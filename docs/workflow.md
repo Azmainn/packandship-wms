@@ -1,0 +1,363 @@
+# App build workflow
+
+Nov 29, 2026 ·
+
+## How it works
+
+You decide and merge. Claude builds each feature in its own cloud session. Loops and scheduled tasks do the chores. Files in the repo hold the memory, so any session can be thrown away and restarted.
+
+| Who | Does | Where |
+| --- | --- | --- |
+| You | Pick what's next, answer questions, approve specs, merge PRs | Phone (Code tab) or laptop |
+| Cloud sessions (Claude) | One per feature: run the skill pipeline from spec to PR | claude.ai/code; laptop can be closed |
+| Your terminal (Claude) | `/ship`, `/code-review`, `/loop`, agy reviews, local-only work | Laptop |
+| Auto-fix and scheduled tasks | Fix CI, answer review comments, merge `main` into PRs, check `main` nightly | Cloud |
+| Repo files | AGENTS.md, docs/scope, docs/specs, design.md, gates | GitHub |
+
+Three rules hold it together:
+
+1. One feature = one thread = one branch = one PR.
+2. Every feature has numbered acceptance criteria in a spec, plus a command that proves them.
+3. Nothing reaches `main` without your merge.
+
+## One-time setup
+
+Do these once, in order. Steps 1–3 can happen before you connect the repo; the rest right after. Everything you paste comes from the copy-paste kit at the end.
+
+1. **Laptop tools.** Claude Code v2.1.330+, GitHub CLI 2.63+ (signed in with `gh auth login`), git 2.38+. On Windows, run Claude Code inside WSL: on native Windows, `/ship` opens the PR but never starts its watch.
+2. **GitHub.** Push the repo. Protect `main`: require a pull request and passing checks, block force-pushes, leave auto-merge off. This is the one guard every agent has to pass.
+3. **Claude GitHub App.** Install it on the repo from github.com/apps/claude. Auto-fix and GitHub-triggered scheduled tasks need it.
+4. **CI on GitHub.** If you don't have one yet, add the workflow from the kit. Auto-fix and branch protection only work when checks exist.
+5. **Skills.** In the repo root run `npx skills@latest add JavaScript-Mastery-Pro/skills` (installs into `.agents/skills`, which agy reads), then `node .orca-team/tools/sync-skills.mjs` to mirror into `.claude/skills`. Rename or drop the clashing skills listed under "Keep, merge or drop". Commit both folders: cloud sessions load committed skills.
+6. **Context file.** Run `/audit`. Tell it: one root AGENTS.md, no nested ones (cloud threads and root-CLAUDE.md setups skip nested files). Paste the rules block from the kit at its top. Make the root `CLAUDE.md` exactly `@AGENTS.md`.
+7. **Plan.** Run `/scope` and point it at TASK.md and docs/PRD.md. Pick **Tracer bullet** delivery (the golden path working end to end first) and **Beta** depth. Mark the demo-path features **GA**.
+8. **Cloud environment** (claude.ai/code, edit your environment):
+   - Network access: **Custom**, keep the default domains, add only the hosts your app calls.
+   - Network secrets: the API keys your app uses. The proxy attaches them outside the VM, so Claude never sees them.
+   - Environment variables: non-secret config only, such as the test `DATABASE_URL`. Anyone using the environment can read them.
+   - Setup script: from the kit. Keep it under 5 minutes so the environment gets cached.
+   - Tests run on the VM's own Postgres 16. Neon is for previews and production.
+9. **Connectors.** Connect Neon and Vercel on claude.ai. Cloud sessions and scheduled tasks reach them without allowlist entries.
+10. **Repo settings.** Commit `.claude/settings.json` and `.claude/skills/steward/SKILL.md` from the kit.
+11. **Scheduled tasks.** Create the three in "Chores on autopilot" with `/schedule`.
+12. **Retire the swarm.** Stop launching Orca workers. Keep `gates.mjs` and `envtool.mjs`. `docs/scope/` replaces PLAN.md and STATUS.md.
+13. **Projects, later and optional.** Project threads don't load repo skills, hooks or settings, only the root CLAUDE.md. Before using one, upload the skills to your claude.ai account and set the thread model to Sonnet. Until then, plain cloud sessions do everything this doc describes.
+
+## The feature loop at a glance
+
+&#91;embedded content: feature loop · 7 steps and a bug path\]
+
+Steps 4 and 5 run without you. Review findings loop back to auto-fix until the PR is green, and only you merge.
+
+## The feature loop, step by step
+
+Each feature runs these eight steps. Steps 2–6 happen in one cloud session, so you only start two sessions per feature.
+
+| # | Step | Run | Where | Writes | Done when |
+| --- | --- | --- | --- | --- | --- |
+| 1 | Decide | `/architect <feature>` | Cloud session; answer its questions from your phone | `docs/specs/NNNN-<feature>.md` (Proposed) with numbered acceptance criteria | You've read the criteria and said go |
+| 2 | Build | The `/goal` prompt from the kit (it runs `/develop`) | New cloud session | Code, migrations, `design.md`; spec moves to In Progress | The spec's gate and `npm run ci` pass in the transcript |
+| 3 | Prove | `/check verify` | Same session | Check steps (`verify.md`) | Every criterion walked in the running app |
+| 4 | Lock in | `/test` | Same session | Tests; spec moves to Accepted | Tests pass |
+| 5 | Write up | `/document`, then `/sync` | Same session | PR body, CHANGELOG, scope and AGENTS.md fixes | Edits ride in the same PR |
+| 6 | Open PR | "Open a PR and turn on auto-fix" | Same session | PR, watched by auto-fix | CI green |
+| 7 | Review | `/code-review <PR#> --comment`, plus the PR-review scheduled task | Laptop; cloud | Inline PR comments, which auto-fix answers | No open findings |
+| 8 | Merge | You | Phone or GitHub | — | Merged; archive the session |
+
+- **Local variant.** For work that needs your laptop, run steps 1–5 in your terminal, then `/ship`. It commits, pushes, opens the PR, runs `/code-review`, and watches the PR until it's green. Keep that session open and start your next change in a second clone.
+- **Shortcuts.** Bug: `/debug`, then `/test`, then a PR. Tiny change: `/develop`, then `/check verify`, then a PR. Status check: `/scope` with no arguments.
+- **Parallel work.** At most 3 build sessions at once, on specs that touch different folders. Two sessions on one spec will conflict.
+- **Why step 2 starts fresh.** The spec carries every decision, so the build reads the file instead of a long design chat.
+
+## Reviews: what checks what
+
+`/ship` is real, but it runs only from your laptop's terminal; cloud sessions don't have it. For PRs built in the cloud, the same job is auto-fix plus `/code-review <PR#> --comment`.
+
+| Check | Catches | When | Runs |
+| --- | --- | --- | --- |
+| CI: `npm run ci` + gates | Broken contracts, slice-boundary leaks, eval regressions | Every push | GitHub Actions |
+| `/check verify` | Features that don't work in the real app; missing empty, loading and error states | Before the PR | Cloud session |
+| PR-review scheduled task | First-pass bugs while you're away | Each new PR | Cloud |
+| `/code-review <PR#> --comment` | Correctness bugs, posted inline; auto-fix then fixes them | Every PR, before merge | Laptop |
+| `/ship` | The same review, plus a watch that fixes CI, comments and conflicts | PRs you built locally | Laptop |
+| `/security-review` | Vulnerabilities in your branch's diff | Auth, uploads, money; before submitting | Laptop |
+| agy (Gemini) review | Blind spots Claude models share | Contracts and core logic; before submitting | Laptop |
+| `/code-review ultra` | A deeper multi-agent review in the cloud | The one or two riskiest PRs | Laptop, runs in cloud |
+
+- **What `/ship` does.** Commits and pushes your branch, opens the PR as you, reviews it with `/code-review`, then watches it: fixes failing checks, merge conflicts, review comments and its own findings. You merge. `/steward` starts the watch without the review.
+- **Its limits.** Terminal only, session open, computer awake, branch checked out. A `Bash(git push *)` deny rule stops the watch from starting. Its pushes skip your git hooks, so branch protection is the real guard. Keep auto-merge off, or a watch can end in a merge.
+- **Skip for now.** JS Mastery's `/check review`: its docs never say which model it runs on, and `/code-review` covers the same ground. Claude Code Review and PR Steward: Team and Enterprise plans only.
+
+## Chores on autopilot
+
+Six chores run without you, plus one optional. The prompts are in the kit.
+
+| Chore | How | Cadence | Where |
+| --- | --- | --- | --- |
+| Fix red CI, answer review comments | Auto-fix on each PR | Every GitHub event | Cloud |
+| Merge `main` into conflicted PRs | "PR babysitter" scheduled task | Hourly, in your working hours | Cloud |
+| Review each new PR | "PR review" scheduled task, GitHub trigger `pull_request.opened` | Per PR | Cloud |
+| Health check of `main` | "Nightly health" scheduled task | Once a night | Cloud |
+| Status while you're at the desk | `/loop 30m …` | Every 30 minutes | Laptop |
+| Push a number up (eval score, coverage) | `/goal …` with a turn limit | Until met | Cloud session |
+| Cluster tester feedback (optional) | Scheduled task, GitHub trigger on issues labelled `feedback` | Per issue | Cloud |
+
+- Auto-fix never sees merge conflicts, because GitHub sends no event for them. That's why the babysitter exists.
+- Create scheduled tasks with `/schedule` or at claude.ai/code/routines. The minimum interval is one hour, each run counts against your plan like a normal session, and GitHub events past the hourly cap are dropped.
+- `/loop` runs only while that terminal session stays open, and recurring loops expire after 7 days.
+- `/goal` checks its condition after every turn with a small model that only reads the transcript. Write conditions the transcript can prove: an exit code, a score the eval prints.
+
+## Your daily rhythm
+
+Your job is decisions and taste; everything else waits in a queue for you. Spend the time you save on what only you can do: the domain rules in each spec and the small details users notice.
+
+| When | Where | Time | Do |
+| --- | --- | --- | --- |
+| Morning | Phone | 10 min | Read the nightly-health summary. Merge green PRs. Answer sessions waiting on you. |
+| Start of work | Phone or laptop | 15 min | `/scope` with no arguments for status. Pick the next 2–3 features and start an `/architect` session for each. |
+| During the day | Phone | As things land | Approve specs. Start one build session per approved spec, at most 3 at once. |
+| At the desk | Laptop | 30 min | `/code-review <PR#> --comment` on new PRs, the status `/loop` running, merges, `/ship` for laptop work. |
+| Evening | Laptop | 30 min | agy pass and `/security-review` on core or risky PRs. Start 1–2 long `/goal` sessions (evals, hardening) for the night. |
+| Night | — | — | The babysitter pauses; nightly health runs. |
+
+## Files and who owns them
+
+Each file has one owner, which is what keeps them trustworthy. A spec moves Proposed → In Progress → Accepted; it becomes Superseded when replaced, or Assumed when something gets built before it was decided.
+
+| File | Created by | Changed by | Holds |
+| --- | --- | --- | --- |
+| `AGENTS.md` (root only), `CLAUDE.md` = `@AGENTS.md` | `/audit` plus your rules block | `/sync` | Stack, commands, conventions, rules |
+| `TASK.md`, `docs/PRD.md` | You | You | The problem and the MUSTs |
+| `docs/scope/` | `/scope` | `/develop` advances it; `/scope` and `/sync` reconcile it | What to build, in what order; replaces PLAN.md and STATUS.md |
+| `docs/specs/NNNN-*.md` | `/architect` | `/develop` moves the status line only | One decision with numbered acceptance criteria; replaces new ADRs |
+| `design.md` + CSS tokens | `/develop`, on the first UI build | `/develop` | Art direction; the real values live in CSS |
+| `contracts/openapi.json` | The spec that needs it | Only through a spec | The API-to-web contract |
+| `CHANGELOG.md`, PR bodies | `/document` | `/document` | Write-ups from the real diff |
+| `.orca-team/tools/gates.mjs`, `gates.json` | You | You | The "done when" commands |
+| `.claude/skills/`, `.agents/skills/` | `npx skills` plus the skills you keep | You, never mid-event | The pipeline; cloud sessions load it |
+| `.claude/skills/steward/SKILL.md` | You | You | House rules for `/ship` and `/steward` watches |
+| `.claude/settings.json` | You | You | The read-deny on `.env` files |
+
+## Keep, merge or drop
+
+Run one pipeline: JS Mastery's nine skills. Keep your own skills only where they add expertise the nine lack, because two skills for the same stage make Claude load the wrong one.
+
+**Worth taking from JS Mastery:** state lives in files, not chat, which is exactly what fresh cloud sessions need. Numbered acceptance criteria run from decision to test. Built is not done until verify and tests pass. `/develop` stops instead of guessing, and records any guess as an Assumed spec. **Skip:** nested AGENTS.md files (cloud threads ignore them) and `/check review` (unclear model).
+
+| Skills | Decision | Why |
+| --- | --- | --- |
+| scope, audit, architect, develop, check, test, document, sync, debug | Keep | The pipeline. Its `/debug` replaces Claude Code's built-in `/debug`, which only reads Claude Code's own logs |
+| Your `code-review` | Rename, e.g. `review-standards` | The same name replaces the built-in `/code-review`, which `/ship` runs |
+| Your `security-review` | Rename, e.g. `security-checklist` | The same name replaces the built-in `/security-review` in terminal sessions |
+| swarm-lead, tech-lead-integration, credentials-gate, receiving-code-review | Drop | Orca-era roles; PRs, auto-fix and the rules block replace them |
+| product-requirements, solution-architecture, system-design, ux-flow-design | Drop; move project facts into AGENTS.md or a spec | `/scope` and `/architect` own these stages |
+| backend-engineering, frontend-engineering, verification-before-completion, sqa-testing | Drop; move stack rules into AGENTS.md | `/develop`, `/check verify` and `/test` own these stages |
+| production-standards, production-hardening | Keep | Your definition of done; the rules block points to it |
+| ai-engineering, claude-api, llmops-observability, eval-engineering, ai-red-team | Keep | AI expertise the nine don't have |
+| data-engineering, database-engineering | Keep, merged into one | Migrations and data pipelines |
+| frontend-design, web-design-guidelines, vercel-react-best-practices, webapp-testing | Keep | UI quality, and browser driving for `/check verify` |
+| semgrep, supply-chain-risk-auditor, differential-review, find-bugs, property-based-testing | Keep | Review and test techniques, not stages |
+| vercel-deploy, demo-docs | Keep | Deploys and the demo script |
+
+Also retire: Orca workers, the LEAD role, `model-routing.md` and the quota ladders. agy stays as an optional second-opinion reviewer.
+
+## Copy-paste kit
+
+Everything marked "from the kit" above. Replace the `<…>` placeholders.
+
+**1. Root `CLAUDE.md`.** One line, so Claude Code always loads AGENTS.md:
+
+```
+@AGENTS.md
+```
+
+**2. Rules block.** Paste at the top of AGENTS.md once `/audit` has written it:
+
+```markdown
+## Rules for every agent
+1. The task is in TASK.md and the plan in docs/scope/. Never ask the human to restate them. Missing detail: make the most reasonable assumption and record it as an Assumed spec or in the PR body.
+2. Load `production-standards` before building or reviewing. Speed cuts scope, never quality.
+3. Build only from a spec in docs/specs/. If something load-bearing is undecided, run /architect first.
+4. Done = /check verify walked every acceptance criterion, /test passes, and `npm run ci` plus the spec's gate are green. Built is not done.
+5. One feature per branch and PR. Edit only the paths in the spec's build plan. contracts/openapi.json changes only through its own spec.
+6. Never read, print, log or commit .env or any key. Check env with `node .orca-team/tools/envtool.mjs check`. A missing key goes in the PR body.
+7. Never merge a PR, push to main, deploy to production, submit, delete data or spend money. Open a PR and say what is needed.
+8. Commit small and often.
+```
+
+**3. `.claude/settings.json`.** Blocks reading `.env` files and prepares cloud sessions. Don't add a `Bash(git push *)` deny: it stops `/ship`'s watch.
+
+```json
+{
+  "permissions": {
+    "deny": ["Read(./.env)", "Read(./.env.*)", "Read(!.env.example)"]
+  },
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup|resume",
+        "hooks": [
+          { "type": "command", "command": "bash \"$CLAUDE_PROJECT_DIR\"/scripts/cloud_start.sh" }
+        ]
+      }
+    ]
+  }
+}
+```
+
+**4. `scripts/cloud_start.sh`.** Runs only in cloud sessions: starts Postgres and reinstalls dependencies when the lockfile changes.
+
+```bash
+#!/bin/bash
+[ "$CLAUDE_CODE_REMOTE" = "true" ] || exit 0
+cd "$CLAUDE_PROJECT_DIR" || exit 1
+service postgresql start >/dev/null 2>&1 || true
+hashes=node_modules/.deps.sha256
+if ! sha256sum --check --status "$hashes" 2>/dev/null; then
+  npm ci && sha256sum package.json package-lock.json > "$hashes"
+fi
+# API dependencies: swap in your manager (uv sync, poetry install, pip install -r ...)
+(cd apps/api && uv sync) >/dev/null 2>&1 || true
+exit 0
+```
+
+**5. `.claude/skills/steward/SKILL.md`.** House rules that `/ship` and `/steward` follow during a watch:
+
+```markdown
+---
+name: steward
+description: House rules for /ship and /steward watches in this repository
+user-invocable: false
+disable-model-invocation: true
+---
+
+- Work on failing checks, merge conflicts and correctness findings from /code-review.
+- Required checks: `npm run ci`, then the gate named in the PR's spec (`node .orca-team/tools/gates.mjs <id>`).
+- Fix the cause, never the test. Don't skip, delete or loosen a failing test.
+- Don't edit contracts/openapi.json, merged migrations or another feature's folder to make a check pass. Comment what's needed instead.
+- Regenerate lockfiles with the package manager; never edit them by hand.
+```
+
+**6. Cloud environment.** Environment variable (a throwaway test database, not a secret):
+
+```
+DATABASE_URL=postgresql://postgres:postgres@localhost:5432/postgres
+```
+
+Setup script:
+
+```bash
+#!/bin/bash
+apt-get update -qq && apt-get install -y -qq postgresql-16-pgvector || true
+service postgresql start && su postgres -c "psql -c \"ALTER USER postgres PASSWORD 'postgres'\"" || true
+service postgresql stop || true
+npx --yes playwright install --with-deps chromium || true
+```
+
+**7. Session prompts.** Run build sessions in Auto mode.
+
+Decide:
+
+```
+/architect <feature>. Read TASK.md, docs/PRD.md and docs/scope/ first. Ask me only what you can't work out yourself. End with numbered acceptance criteria and the gate id that proves them.
+```
+
+Build, in a new session:
+
+```
+/goal Spec docs/specs/<NNNN>-<feature>.md is built with /develop, proven with /check verify and covered by /test; /document and /sync have run; and a PR is open with auto-fix on. The transcript must show every acceptance criterion passing, `node .orca-team/tools/gates.mjs <id>` exiting 0 and `npm run ci` exiting 0. Change no files outside the spec's build plan. Stop after 40 turns.
+```
+
+Push a score up:
+
+```
+/goal `npm run eval` prints a score of at least <target>, and no single case scores lower than on main. Change prompts and retrieval only, never the eval set or the scorer. Stop after 25 turns.
+```
+
+**8. Scheduled tasks.** Create each with `/schedule` or at claude.ai/code/routines.
+
+PR babysitter, custom cron `0 9-23 * * *` (check the timezone):
+
+```
+For each open PR in this repo: if GitHub shows a merge conflict with main, merge main into the PR's branch, resolve it keeping both sides' intent, run `npm run ci`, and push to that branch. If CI has been red for over 30 minutes with no new commits, fix the cause and push. Never merge, approve, force-push or edit files outside the PR's spec. End with one line per PR: number, state, action taken.
+```
+
+PR review, GitHub trigger `pull_request.opened`:
+
+```
+Review the pull request that started this run. Read its spec in docs/specs/ and load production-standards. Check the diff against the acceptance criteria; look for correctness bugs, security holes and missing error states. Post at most 10 findings as inline review comments with gh, worst first, no style nits. If nothing is serious, post one comment saying so. Don't push code.
+```
+
+Nightly health, daily around 02:00:
+
+```
+On main: run `npm run ci` and `node .orca-team/tools/gates.mjs all`. If anything is red, fix the smallest cause on a new claude/ branch and open a PR naming the failing gate. Then run /sync; if it changed files, add them to that PR or open one. End with five lines: gates green or red, PRs opened, specs flagged stale.
+```
+
+Feedback triage (optional), GitHub trigger on issues opened:
+
+```
+If the issue that started this run isn't labelled feedback, stop. Otherwise find the docs/scope/ row it belongs to, label the issue with that feature, and comment one line: duplicate of #N, bug for /debug, or needs a new spec. Change no code.
+```
+
+**9. Status loop**, on the laptop:
+
+```
+/loop 30m List my open PRs with gh: CI state, merge conflicts, unresolved review threads. One line each, worst first. Fix nothing.
+```
+
+**10. `.github/workflows/ci.yml`**, only if you have no CI yet. Mock LLM calls in CI; never put real keys in a workflow.
+
+```yaml
+name: ci
+on:
+  pull_request:
+  push:
+    branches: [main]
+jobs:
+  ci:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready --health-interval 5s
+          --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: astral-sh/setup-uv@v6   # drop if the API doesn't use uv
+      - run: npm ci
+      - run: npm run ci
+```
+
+## Hard rules and gotchas
+
+**Only you, always:** merging to `main`, production deploys, submitting the project, adding or rotating secrets, and anything that costs money. Keep auto-merge off so a watch or auto-fix can never end in a merge.
+
+- **`/ship` and `/steward`** run only in a terminal, never in cloud sessions. The watch ends if the session closes, you switch branches, run `/clear`, or start a `/loop` in that session, so run the status loop elsewhere. `/ship` spots secrets by file name only; check your files.
+- **Auto-fix ignores merge conflicts.** The babysitter, or a "merge main" message to the session, handles them.
+- **`/loop`** stops with its session, and recurring loops expire after 7 days. **Scheduled tasks** run at most hourly and draw on your plan like any session.
+- **Project threads** load only the root `CLAUDE.md` and `.claude/rules/`: no repo skills, hooks, settings or `.mcp.json`. Plain cloud sessions load all of them.
+- **Nested AGENTS.md files** are skipped once a root `CLAUDE.md` exists, and Project threads skip subfolder instruction files entirely. Keep one root AGENTS.md.
+- **Same-name skills win.** Your `code-review` skill would replace the review `/ship` runs; rename it.
+- **Cloud sessions start from a fresh clone:** no `.env`, no local MCP servers, only allowlisted hosts. Playwright fetches browsers from its own CDN; if the setup script's install fails, add that host to the allowlist.
+- **Network secrets** don't attach for every host; the docs list the exceptions. Mock the LLM in tests regardless.
+- **Neon from the cloud:** test that a session can actually reach it before you rely on it. Tests don't need it.
+- **Limits.** Parallel sessions use your plan in proportion. Three focused sessions beat five scattered ones.
+
+## Sources
+
+- Claude Code docs: [/ship and /steward](https://code.claude.com/docs/en/ship-command.md), [/code-review](https://code.claude.com/docs/en/code-review-local.md), [PR Steward instructions file](https://code.claude.com/docs/en/pr-steward-pull-requests.md), [Claude Ship plans](https://code.claude.com/docs/en/claude-ship.md)
+- Claude Code docs: [cloud sessions and auto-fix](https://code.claude.com/docs/en/claude-code-on-the-web.md), [cloud environments](https://code.claude.com/docs/en/cloud-environments.md), [Projects](https://code.claude.com/docs/en/claude-projects.md), [mobile](https://code.claude.com/docs/en/mobile.md)
+- Claude Code docs: [/loop](https://code.claude.com/docs/en/scheduled-tasks.md), [/goal](https://code.claude.com/docs/en/goal.md), [scheduled tasks (routines)](https://code.claude.com/docs/en/routines.md), [agent teams](https://code.claude.com/docs/en/agent-teams.md)
+- Claude Code docs: [CLAUDE.md and AGENTS.md](https://code.claude.com/docs/en/memory.md), [permissions](https://code.claude.com/docs/en/permissions.md), [skills](https://code.claude.com/docs/en/skills.md), [commands](https://code.claude.com/docs/en/commands)
+- JS Mastery: [workflow guide](https://jsmastery.com/workflow-guides), [skills page](https://jsmastery.com/skills), [repository](https://github.com/jsmastery-pro/skills)
