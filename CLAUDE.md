@@ -1,40 +1,46 @@
-# CLAUDE.md: WMS + OMS
+# CLAUDE.md: OMS-first WMS (multi-client 3PL)
 
-Multi-client warehouse system. Full design is in `ARCHITECTURE.md`. Read it before starting any task.
+Full design: `ARCHITECTURE.md`. Source of truth for scope and workflow: `docs/Blueprint_OMS_WMS.pdf`. Read both before starting any task. If they disagree, stop and ask.
 
 ## How to work
-- Plan first (plan mode) for each task; then build in thin vertical slices: schema, domain logic, API, UI, tests.
-- Follow the build phases in `ARCHITECTURE.md` section 15. Do not start a phase early.
-- If the spec is silent or conflicts with the task, ask. Record any decision in `docs/adr/NNNN-title.md`.
+- Plan first (plan mode) for each task, then build in thin vertical slices: schema, domain logic, API, UI, tests.
+- Follow the phases in `ARCHITECTURE.md` section 17. Do not start a phase before the previous exit criteria pass.
+- If the spec is silent or conflicts with the task, ask. Record decisions in `docs/adr/NNNN-title.md`.
 - Commit small and often. Never commit secrets or `.env` files.
-- Run typecheck, lint and tests before saying a task is done. Show the results.
+- Run typecheck, lint and tests before saying a task is done, and show the results.
 
 ## Stack
-TypeScript (strict), pnpm monorepo, PostgreSQL + Drizzle, NestJS API, Next.js web (PWA), pg-boss worker, Zod everywhere, Vitest + Testcontainers + Playwright.
+TypeScript (strict), pnpm monorepo, PostgreSQL + Drizzle, NestJS API (one modular application), Next.js web, BullMQ/Redis jobs + Postgres outbox, Zod everywhere, Stripe (wallet top-ups), a multi-carrier shipping provider behind an adapter, Vitest + Testcontainers + Playwright.
+
+## Module ownership
+OMS owns the order lifecycle. WMS owns physical stock. Shipping owns packages and labels. Billing owns money. Modules talk only through commands and persisted events (outbox). Never write into another module's tables.
 
 ## Rules that must never be broken
-1. **Inventory is a ledger.** Never overwrite a stock number. Insert a `stock_movements` row and update `stock_balances` in the same transaction, with row locks. No negative stock.
-2. **Order status changes only through the domain `transition()` function**, and every change writes an `order_events` row in the same transaction.
-3. **Tenant isolation:** every tenant table has `org_id` and Postgres RLS. The app connects as a non-owner role and sets `app.org_id` per transaction. Never trust a client-supplied `org_id` or `client_id`.
-4. **Label buying spends money.** Write a `label_attempts` row before calling the vendor, use an idempotency key (`batchId:orderId`), reconcile `unknown` outcomes before any retry, isolate failures per order. Never blindly retry a purchase.
-5. **An order is `SHIPPED` only after its label is purchased AND printed.** SHIPPED means handed off, not delivered.
-6. **Batch creation is one transaction** that locks orders `READY → IN_BATCH` and verifies the affected row count. An order can be in only one active batch.
-7. **Validate every boundary with Zod** (HTTP, webhooks, jobs, env). Parameterized queries only.
-8. **Webhooks:** verify the signature on the raw body, store in `webhook_inbox` (unique event id), return 200 fast, process in the worker, upsert idempotently.
-9. **Secrets** live only in the environment or secret manager. Encrypt integration credentials at rest. Never log secrets or PII.
-10. **Authorization is checked on the server** with the central policy function, deny by default. The UI hiding a button is not security.
-11. **Migrations** are forward-only SQL, reviewed by a human, and never run on production without a fresh backup.
-12. Do not invent third-party API endpoints. Read the vendor's or platform's official docs first, and code against our adapter interfaces.
+1. **Stock is a ledger.** Never overwrite a quantity. Insert a movement and update the balance in the same transaction with row locks. Reservations are separate from on-hand. No negative stock. Scans carry a `scan_id` so repeats never double-post.
+2. **Money is a ledger.** Wallet entries are append-only, unique by business event, in integer cents. Available = posted credits − posted debits − active holds. Never recompute or rewrite a past charge.
+3. **Order status changes only through the domain `transition()` function**, with an `order_events` row in the same transaction. Never let an external storefront status drive an internal state.
+4. **Statuses:** NEW → READY_TO_SHIP → PROCESSING → LABEL_CREATED → SHIPPED → DELIVERED, plus exception states (ON_HOLD, AWAITING_STOCK, AWAITING_PAYMENT, CANCELLED, PARTIALLY_SHIPPED, RETURN_IN_PROGRESS). `LABEL_CREATED` means purchased, not handed off. `SHIPPED` needs a dispatch scan or explicit handoff. After dispatch use an RMA, never "unship"; never erase the original shipment.
+5. **Label purchase is an idempotent saga:** claim → authorize wallet hold → persist `label_attempt` BEFORE calling the provider → confirm (store label, post debit, release hold, outbox event) → print the stored file → dispatch. On a timeout mark the attempt `unknown`, keep funds held, and reconcile with the provider. **Never blindly buy again.** One active label per package. Reprint never buys a new label. Failed rows release their hold and retry only after fresh validation.
+6. **Batches:** regular (manual selection) and express (SKU group) both claim orders in ONE transaction that checks expected order versions and row counts. Express grouping key = `client_id + warehouse_id + item signature + package profile + required service/handling`; exclude holds, backorders, active batches and labeled lines; no mixed-SKU orders unless a fixed kit signature matches. Max 100 orders per batch (configurable). Each row's result persists independently.
+7. **Pricing:** deterministic pure function in `packages/domain`. `markup = max(min_markup, flat_cents + round(base × percent))`; price = base + markup + disclosed fees. Never assume a zone or silently apply zero markup; block the quote or use an approved fallback. Reject ambiguous rule overlaps at publish. Freeze rule version, inputs, base cost and price at purchase.
+8. **Visibility:** warehouse users never see carrier cost, markup or margin (only `admin`/`finance`). Client users see only their own data, client prices and invoice lines. Mask PII for roles without need.
+9. **Tenant isolation:** every tenant table has `org_id` (and `client_id` where client-owned) with Postgres RLS. The app connects as a non-owner role and sets scope per transaction. Never trust client-supplied tenant IDs, prices or client IDs from the UI.
+10. **Validate every boundary with Zod.** Parameterized queries only. Authorize every operation on the server with the central deny-by-default policy.
+11. **Webhooks and imports:** verify signatures on the raw body, store the raw event reference, dedupe by unique event/source ID, return fast, process in the worker. Never silently discard invalid CSV rows.
+12. **Secrets** only in the environment/secret manager; encrypt integration credentials and PII at rest; signed expiring URLs for labels; never log secrets or PII. Stripe hosted UI only; never touch card data.
+13. **Migrations** are forward-only SQL, reviewed by a human, never run on production without a fresh backup.
+14. **Do not invent third-party API endpoints.** Read the official Shopify, Stripe and carrier docs first, and code against our adapter interfaces.
+15. **Do not enable live bulk label buying** until wallet and unknown-outcome recovery are tested.
 
 ## Conventions
-- IDs: UUIDv7. Time: `timestamptz` in UTC. Money: integer minor units + currency. Weight in grams, dimensions in mm.
-- Business logic lives in `packages/domain` (pure, no I/O). Controllers stay thin.
-- Errors: `{ code, message, details? }`. Mutating endpoints that spend money accept `Idempotency-Key`.
-- Every new feature ships with tests. Domain code needs unit tests; anything touching the database needs an integration test; anything user-facing in the main flow needs an e2e test.
-- Add tenant-isolation and role tests for every new endpoint.
+- UUID keys; `timestamptz` UTC; money as integer cents + currency (USD); ounces and inches stored as decimals (convert to lb/oz only for display); percentages as basis points.
+- Business logic in `packages/domain` (pure, no I/O). Controllers stay thin.
+- Errors `{ code, message, details? }`. Commands that change money or stock take a request/idempotency key.
+- Every feature ships with tests: unit for domain code, integration for anything touching the database, e2e for the main flows. Add tenant-isolation and role-visibility tests for every new endpoint. The release scenarios in `ARCHITECTURE.md` section 13 are the minimum sign-off.
+- UI: stable left nav, hide features a role can't use, default queue Ready to Ship, one primary action per screen, 44 px scan targets, server-side pagination.
 
 ## Definition of done
-Typecheck, lint, tests and migration check pass in CI. Tenant isolation and permission tests exist for new endpoints. Audit log written for business changes. Deployed to staging and checked by a human.
+Typecheck, lint, tests and migration check pass in CI. Isolation, role and visibility tests exist for new endpoints. Audit log and events written for business changes. Deployed to staging and checked by a human.
 
 ## Scope guard
-v1 excludes returns, delivery tracking, client billing, native scanner apps, forecasting, multiple label vendors and multiple store platforms. Keep adapter interfaces ready; do not build these.
+MVP = Shopify + manual/CSV orders, multi-client tenancy, regular and express fulfillment, stock and reservation, receiving, pick/pack, dispatch, returns, rate shopping, labels and voids, markup, prepaid wallet, service billing, client portal essentials. US domestic parcel, one warehouse (data model supports more). Do NOT build: other channels, postpaid invoicing, multi-warehouse routing, EDI/POS, lot/serial scanning, international customs, carrier claims, accounting integrations, combine-orders. Keep adapter interfaces ready for them.
