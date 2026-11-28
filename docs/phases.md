@@ -1,12 +1,25 @@
 # OMS/WMS phases: deliverables for Claude, Alif and Ayaz
 
-Nov 29, 2026&#32;
-
 Claude writes every slice: specs, code, tests and PR write-ups. Alif owns what users see and do; Ayaz owns what moves money, stock and data; the owner makes the business calls. Each phase ends on staging, and the next starts only after its exit check passes.
 
 ## At a glance
 
-&#91;embedded content: build roadmap · 7 phases, 7 gates\]
+```mermaid
+flowchart TD
+    p0["Phase 0: Foundation"] --> g0{{"Exit: sandbox accounts and decisions approved, isolation test passes"}}
+    g0 --> p1["Phase 1: OMS core"]
+    p1 --> g1{{"Exit: no duplicate imports, orders reach Ready to Ship"}}
+    g1 --> p2["Phase 2: Shipping MVP"]
+    p2 --> g2{{"Exit: one real test shipment, correct debit and refund"}}
+    g2 --> p3["Phase 3: Warehouse"]
+    p3 --> g3{{"Exit: inventory matches a physical count"}}
+    g3 --> p4["Phase 4: Express + billing"]
+    p4 --> g4{{"Exit: 100-order sandbox batch, costs reconcile"}}
+    g4 --> p5["Phase 5: Hardening"]
+    p5 --> g5{{"Exit: acceptance tests pass, one pilot client signs off"}}
+    g5 --> p6["Phase 6: Expansion"]
+    p6 --> g6{{"Exit: each integration passes its own check before the next starts"}}
+```
 
 Phases run strictly in order, but inside a phase both lanes build in parallel.
 
@@ -25,7 +38,7 @@ The lanes are a proposal: swap them if Ayaz is the stronger UI person. **Two-key
 
 ## How one slice moves between you
 
-Every slice follows the same six steps; the commands and prompts are in Doc. Slices are vertical: schema, domain, API, UI, tests.
+Every slice follows the same six steps; the commands and prompts are in [docs/workflow.md](workflow.md). Slices are vertical: schema, domain, API, UI, tests.
 
 1. The lane owner starts an `/architect` session. Claude drafts the spec with numbered acceptance criteria.
 2. The spec lands as its own small PR. The lane owner merges it, and both of you do for two-key areas. Merged means approved, and spec numbers can't collide.
@@ -170,4 +183,4 @@ Each one blocks the phase it's listed under. Tick them as they're settled.
 
 - OMS-first WMS: Product & Engineering Blueprint, v1.0, November 2026 (PDF): build phases, acceptance tests, stack, roles, pricing and wallet rules
 - The owner's original brief, from the shared ChatGPT conversation
-- Doc: the per-slice commands, review stack and copy-paste kit
+- [docs/workflow.md](workflow.md): the per-slice commands, review stack and copy-paste kit
