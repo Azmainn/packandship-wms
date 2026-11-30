@@ -1,6 +1,9 @@
 # CLAUDE.md: OMS-first WMS (multi-client 3PL)
 
-Full design: `ARCHITECTURE.md`. Source of truth for scope and workflow: `docs/Blueprint_OMS_WMS.pdf`. Read both before starting any task. If they disagree, stop and ask.
+Full design: `ARCHITECTURE.md`. Source of truth for scope and workflow: `docs/Blueprint_OMS_WMS.pdf`; read its Markdown copy, `docs/blueprint.md`, instead of the PDF (the PDF wins if they differ). Read both before starting any task. If they disagree, stop and ask.
+
+- How we work: `docs/workflow.md`
+- Phases and who owns what: `docs/phases.md`
 
 ## How to work
 - Plan first (plan mode) for each task, then build in thin vertical slices: schema, domain logic, API, UI, tests.
