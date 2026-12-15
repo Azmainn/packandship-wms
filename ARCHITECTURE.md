@@ -3,7 +3,7 @@
 > Audience: Claude Code. Read this file and `CLAUDE.md` before every task.
 > Source of truth for scope and workflow: `docs/Blueprint_OMS_WMS.pdf` (Product Blueprint v1.0, November 2026). Keep that PDF in the repo. If this file and the blueprint disagree, stop and ask.
 > If the spec is silent, choose the simplest option and record it in `docs/adr/NNNN-title.md`.
-> v3 (15 Dec 2026) applies the founder decisions in `docs/adr/0001-dispatch-prepaid-sku-view-design.md`. Where v3 differs from the blueprint, that ADR records the owner's decision.
+> v3 (15 Dec 2026) applies the founder decisions in `docs/adr/0001-dispatch-prepaid-sku-view-design.md`. Where v3 differs from the blueprint, that ADR records the owner's decision. ADR 0002 (15 Dec 2026) supersedes ADR 0001 item 2: buying a label marks the order Shipped, and Calatonship is the shipping provider.
 
 ## 1. Product in one paragraph
 
@@ -44,7 +44,7 @@ Modules talk through commands and persisted events (outbox), never by writing in
 | Files | S3-compatible object storage | Label PDFs; private, signed expiring URLs |
 | Auth | Better Auth (sessions, TOTP MFA); confirm in an ADR | No hand-rolled password handling |
 | Shopify | GraphQL Admin API: orders, fulfillment-order flow, webhooks | |
-| Shipping provider | An approved multi-carrier API behind `ShippingProvider` (candidates: Shippo, or Calatonship direct for USPS) | Chosen in Phase 0. The adapter must also create and fetch SCAN forms (section 10), because a SCAN form can only include labels bought from the same provider account. |
+| Shipping provider | **Calatonship** (decided 15 Dec 2026; Shippo is not used for now) behind the `ShippingProvider` adapter, on our own Calatonship vendor account | The adapter covers rates, labels, voids, tracking and SCAN forms (section 10); a SCAN form can only include labels bought through the same vendor account. Other providers can be added behind the same interface later. |
 | Payments | Stripe hosted Checkout / PaymentIntents for wallet top-ups | No card data touches our servers |
 | Printing | PDF 4x6 labels; optional signed local print bridge later | Scale: manual entry or USB bridge |
 | Testing | Vitest, Testcontainers (real Postgres), Playwright | Section 13 |
@@ -100,8 +100,8 @@ Hierarchy: **Organization** (the operator running the platform) → **Warehouses
 - Every tenant table has `org_id`; client-owned tables also have `client_id`. **Postgres RLS is on for all of them.** The app connects as a non-owner role and sets `app.org_id` (and client/warehouse scope) with `SET LOCAL` per transaction. Migrations use a separate privileged role.
 - **Roles:** `admin`, `finance`, `supervisor`, `operator`, `client_admin`, `client_viewer`. Scopes (warehouse, client) are enforced on every query and object. MFA is required for privileged roles. Authorization is a central deny-by-default policy checked on the server.
 - **Visibility rules:** client users see only their own records, balances, client prices and invoice lines. Warehouse (operator/supervisor) users never see carrier cost, markup or margin. Only `admin`/`finance` see cost, markup and margin. Mask PII for roles without need.
-- **Navigation (stable left nav, hide what a role can't use):** Overview · Orders (tabs: Ready to ship | On hold | Ready to dispatch | Shipped | All orders; views: list or By SKU; time filter: since 12 AM, week, month, quarter, lifetime) · Dispatch (scan packages, SCAN forms, handoff) · Inventory (products, stock by location, adjustments, counts) · Warehouse (receiving, pick tasks, pack station, locations) · Shipments (labels, batches, tracking, voids) · Returns · Store management (accounts, contracts, stores, onboarding, markup) · User management · Billing (wallet, transactions, invoices, shipping markup) · Reports / Settings.
-- **Overview dashboard:** actionable queues, not charts. KPIs: Ready to ship, Awaiting stock, Ready to dispatch, Exceptions; queues for Ready to ship, Incoming ASNs, Awaiting carrier, Returns to inspect; a "Needs attention" list (invalid addresses, insufficient stock, low client balance, failed store sync). Every KPI links to its filtered queue.
+- **Navigation (stable left nav, hide what a role can't use):** Overview · Orders (tabs: Ready to ship | On hold | Shipped | All orders; the Shipped tab shows each package's dispatch stage and can filter to Not handed off; views: list or By SKU; time filter: since 12 AM, week, month, quarter, lifetime) · Dispatch (scan packages, SCAN forms, handoff) · Inventory (products, stock by location, adjustments, counts) · Warehouse (receiving, pick tasks, pack station, locations) · Shipments (labels, batches, tracking, voids) · Returns · Store management (accounts, contracts, stores, onboarding, markup) · User management · Billing (wallet, transactions, invoices, shipping markup) · Reports / Settings.
+- **Overview dashboard:** actionable queues, not charts. KPIs: Ready to ship, Awaiting stock, Ready to dispatch (shipped, not yet handed off), Exceptions; queues for Ready to ship, Incoming ASNs, Awaiting carrier, Returns to inspect; a "Needs attention" list (invalid addresses, insufficient stock, low client balance, failed store sync). Every KPI links to its filtered queue.
 
 ## 7. Data model
 
@@ -116,7 +116,7 @@ Conventions: UUID primary keys; tenant-scoped foreign keys; immutable events; `t
 | Stock | `stock_movements` (**append-only ledger**: sku_id, from/to location, qty, type, reason_code, ref, scan_id, actor, at); `stock_balances` (sku, location, on_hand; CHECK on_hand >= 0); `reservations` (sku_id, fulfillment_line_id, qty, status) |
 | Orders | `orders` (client_id, store_id, source_id; **unique (store_id, source_id)**; order_version; status; payment_state (the channel's paid flag only); ship_to; service_promise; tags; hold fields); `order_lines`; `order_events` (append-only status history with actor/reason); `order_notes` (**append-only**: order_id, type `customer_issue`/`cancellation_request`/`hold_reason`/`ok_to_dispatch`/`internal`, body, visible_to_client, author, at; the channel's order note imports as the first row) |
 | Fulfillment | `fulfillments` (order_id, warehouse_id, state, owner); `fulfillment_lines` (order_line_id, qty; no quantity double-fulfillment); `tasks` (pick/pack, claimed_by); `batches` (type `REGULAR`/`SKU_GROUP`, grouping_key, status, frozen order ids, limit); `batch_items` (**an order or fulfillment line can be in only one active batch**) |
-| Shipping | `packages` (fulfillment_id, dims_in, weight_oz, preset, measured); `rate_quotes` (frozen package inputs, provider rate id, base_cost_cents, sell_price_cents, rule_version, zone, billable weight basis, expires_at); `label_attempts` (**unique idempotency_key**, status `started`/`succeeded`/`failed`/`unknown`); `labels` (package_id, tracking, provider_shipment_id, file_key, status; **partial unique index: one active label per package**); `dispatches` (client_id, carrier, ship_date, status `open`/`handed_off`, handed_off_by, handed_off_at); `dispatch_scans` (**unique scan_id**, dispatch_id, label_id, result `ok`/`duplicate`/`wrong_dispatch`/`unknown`); `scan_forms` (dispatch_id, provider, provider_form_ref, form_number, file_key, status `requested`/`created`/`failed`/`cancelled`); `scan_form_labels` (**a label can be on only one active SCAN form**) |
+| Shipping | `packages` (fulfillment_id, dims_in, weight_oz, preset, measured); `rate_quotes` (frozen package inputs, provider rate id, base_cost_cents, sell_price_cents, rule_version, zone, billable weight basis, expires_at); `label_attempts` (**unique idempotency_key**, status `started`/`succeeded`/`failed`/`unknown`); `labels` (package_id, tracking, provider_shipment_id, file_key, status; **partial unique index: one active label per package**); `dispatches` (client_id, carrier, ship_date, status `open`/`handed_off`, handed_off_by, handed_off_at); each package's dispatch stage (`awaiting_scan`/`scanned`/`on_scan_form`/`handed_off`) is derived from these rows, never stored on the order; `dispatch_scans` (**unique scan_id**, dispatch_id, label_id, result `ok`/`duplicate`/`wrong_dispatch`/`unknown`); `scan_forms` (dispatch_id, provider, provider_form_ref, form_number, file_key, status `requested`/`created`/`failed`/`cancelled`); `scan_form_labels` (**a label can be on only one active SCAN form**) |
 | Pricing | `markup_plans` (client_id or default, version, status `draft`/`published`, effective_at); `markup_rules` (carrier, service, optional origin warehouse, zone set, weight interval with exact boundaries, method, flat_cents, percent_bp, min_markup_cents, fixed_sell_cents, priority) |
 | Billing | `wallets` (client_id, currency); `wallet_ledger` (**unique event_key**, type, cents, status, refs); `wallet_holds`; `payments` (**unique provider payment id**); `charges` (fee type, event ref, quantity, contract/rate version, status `pending`/`approved`/`posted`); `invoices`, `invoice_lines` |
 | Inbound / returns | `asns`, `asn_lines`, `receipts`, `discrepancies` (photos); `rmas`, `rma_lines` (linked to the original order and shipment; disposition) |
@@ -132,9 +132,10 @@ On hand = physically held. **Available = sellable on hand − active reservation
 |---|---|---|---|
 | Receive + put away | + qty on receipt; bin transfer nets to zero | none | Receipt and transfer events; stock is not sellable until put away / QA policy allows |
 | Allocate order | no change | + qty | Atomic availability check |
-| Pick / pack | bin transfer nets to zero (bin → staging/packing) | held until dispatch | Scan order, SKU, location |
-| Dispatch | − qty | − fulfilled qty | **One issue event per shipment** |
-| Cancel before dispatch | no change; return picked stock to bin | − qty | Release after verification |
+| Pick / pack | bin transfer nets to zero (bin → staging/packing) | held until the label is bought | Scan order, SKU, location |
+| Label bought (order Shipped) | − qty | − fulfilled qty | **One issue event per shipment**, in the same transaction as the label and debit |
+| Void before handoff | + qty back to the packing location | + qty | Reverses the issue exactly once |
+| Cancel before label | no change; return picked stock to bin | − qty | Release after verification |
 | Return accepted | + qty into quarantine, then transfer by disposition | none | RMA disposition |
 
 1. Never overwrite stock. Each change inserts a ledger row and updates `stock_balances` in the same transaction, locking balance rows in a consistent order.
@@ -153,17 +154,16 @@ stateDiagram-v2
   NEW --> AWAITING_STOCK: insufficient stock
   AWAITING_STOCK --> READY_TO_SHIP: stock arrives
   READY_TO_SHIP --> PROCESSING: claim task or batch
-  PROCESSING --> LABEL_CREATED: package valid, fresh quote, funds authorized, provider confirms label
-  LABEL_CREATED --> SHIPPED: dispatch scan / handoff confirmed
-  LABEL_CREATED --> READY_TO_SHIP: unused label void confirmed
+  PROCESSING --> SHIPPED: package valid, fresh quote, funds authorized, provider confirms label
+  SHIPPED --> READY_TO_SHIP: void confirmed before handoff (label not on an active SCAN form)
   SHIPPED --> DELIVERED: carrier confirms
   READY_TO_SHIP --> ON_HOLD
   ON_HOLD --> READY_TO_SHIP: released
   NEW --> CANCELLED
   READY_TO_SHIP --> CANCELLED
   SHIPPED --> RETURN_IN_PROGRESS: RMA created
-  LABEL_CREATED --> PARTIALLY_SHIPPED: only some fulfillments dispatched
-  PARTIALLY_SHIPPED --> SHIPPED: remaining fulfillments dispatched
+  PROCESSING --> PARTIALLY_SHIPPED: labels bought for only some fulfillments
+  PARTIALLY_SHIPPED --> SHIPPED: remaining labels bought
 ```
 
 Rules:
@@ -171,11 +171,12 @@ Rules:
 - **Never let an external storefront status drive an internal state.** Normalize first.
 - **Readiness gates** for `READY_TO_SHIP`: paid on the channel, complete address, mapped SKUs, sufficient reserved stock, active client, no holds. A client can be set to an explicit **shipping-only mode** that skips stock reservation.
 - **Wallet short:** there is no payment state. If the client's wallet can't cover a label, the order stays `READY_TO_SHIP`, the buy is blocked, and the UI says how much to top up.
-- `PROCESSING` locks the fulfillment lines against other operators. `LABEL_CREATED` means purchased and **not handed off**; the UI calls it **Ready to dispatch**. `SHIPPED` is set when the dispatch is handed off (staff press Mark handed off after the SCAN form, or the carrier's first acceptance scan arrives), then notifies the channel per contract. Buying a label never sets `SHIPPED`. `DELIVERED` comes from carrier tracking. Carrier acceptance is tracked separately.
+- `PROCESSING` locks the fulfillment lines against other operators. **Buying a label sets `SHIPPED`** (owner rule of 29 Nov 2026, confirmed 15 Dec 2026): the same transaction stores the label, posts the wallet debit, issues the stock and writes the outbox event that posts the channel fulfillment with tracking. There is no `LABEL_CREATED` order status. Physical dispatch is tracked on the package, not the order: Awaiting scan → Scanned → On SCAN form → Handed off (section 10); the UI calls packages that are shipped but not handed off **Ready to dispatch**. `DELIVERED` comes from carrier tracking.
+- **Void before handoff** (label not on an active SCAN form, no carrier acceptance scan): a confirmed void moves the order back to `READY_TO_SHIP`, returns the stock, refunds the wallet and cancels or updates the channel fulfillment. A re-label sends the new tracking to the channel.
 - **Edit address/items:** version the order, release and re-reserve affected items, invalidate quotes. Stop if a label is active; void and reopen first.
 - **Hold/release:** reason, owner, timestamp, visible in the exception queue. Held orders cannot buy labels. A hold or a cancel always writes an `order_notes` row with the reason.
 - **Order notes:** replace the sheet's Comments/Note columns. Typed (customer issue, cancellation request, hold reason, OK to dispatch, internal), append-only, staff choose per note whether the client sees it. Client users can add notes and request a cancellation; staff confirm it. The latest note shows on the order row.
-- **Split / partial ship:** allocate quantities to fulfillment records, keep source line linkage, no double-fulfillment. The order shows `PARTIALLY_SHIPPED` until every fulfillment is dispatched. **Cancel:** before handoff, release stock, cancel tasks and void any unused label. After dispatch use an RMA; never "unship".
+- **Split / partial ship:** allocate quantities to fulfillment records, keep source line linkage, no double-fulfillment. The order shows `PARTIALLY_SHIPPED` until every fulfillment has a label. **Cancel:** before the label, release stock and cancel tasks; after the label but before handoff, void first (which reverses the Shipped status), then cancel. After handoff use an RMA; never "unship".
 - **After shipment** the original shipment is never erased. Returns create an RMA or replacement fulfillment.
 - Automation rules can never bypass holds or permissions.
 
@@ -214,11 +215,11 @@ Both paths create a `batches` row (`REGULAR` or `SKU_GROUP`) so one claim, locki
 - **Pick:** scan bin, scan item, confirm quantity; shortage goes to exceptions. Picked stock transfers to staging.
 - **Pack:** scan order and each SKU, select packaging, weigh, create label, match tracking to the order. **Reprint never buys a new label.**
 - **Dispatch** (its own screen, admin and warehouse roles): one dispatch per client, carrier and ship date, because the USPS form prints the shipper's name.
-    1. Ready to dispatch: every `LABEL_CREATED` package for that client and carrier.
+    1. Ready to dispatch: every package of a `SHIPPED` order for that client and carrier that isn't handed off yet.
     2. Scan: scan each tracking barcode (keyboard-wedge scanner, 48 px input). A repeat scan counts once; a package of another client, carrier or dispatch is rejected with a message. Show scanned vs expected.
     3. SCAN form (USPS): create one PS Form 5630 from the **scanned** labels only, through the provider that sold those labels; store the form number and PDF. Unscanned packages wait for the next dispatch. A label on an active form can't be voided until the form is cancelled. UPS/FedEx have no SCAN form: scan, then hand off.
-    4. Handoff: Mark handed off (or the first carrier acceptance scan) moves the orders to `SHIPPED`, issues stock (one issue event per shipment) and posts channel fulfillment with tracking.
-    - Provider notes (checked 15 Dec 2026): Calatonship `POST /api/order/scan-form` takes Calatonship order IDs or numbers and returns the form number and PDF link; it needs our own `vendor-token` from their business manager and only covers orders printed through Calatonship. Shippo `POST /manifests` takes Shippo transaction IDs (same carrier account, origin and ship date; up to 500 labels per form) and is asynchronous. Read the current docs before coding (rule 14).
+    4. Handoff: Mark handed off (or the first carrier acceptance scan) records `handed_off_at` on the dispatch and its packages. The order is already `SHIPPED` and its stock already issued at purchase, so handoff changes neither; after handoff a label can no longer be voided (RMA only).
+    - Provider notes (checked 15 Dec 2026): Calatonship `POST /api/order/scan-form` takes Calatonship order IDs or numbers and returns the form number and PDF link; it needs our own `vendor-token` and API domain from their business manager and only covers orders printed through Calatonship under the same vendor. Calatonship also has rate, print, cancel, label, tracking and batch APIs. Read the current docs before coding (rule 14).
     - A daily cut-off time per warehouse (to confirm) decides which ship date a label belongs to.
 - **Returns / RMA:** create an RMA linked to the order and quantities; optional return label; receive into quarantine; inspect with reason and photos; disposition: restock, refurbish, scrap or return to vendor. Track credit and fees separately.
 - **Exceptions:** lost/damaged package, wrong pick, count variance, late shipment, failed label or sync. Each has an owner, reason, SLA and resolution. Replacement shipments are recorded without overwriting the original.
@@ -276,12 +277,12 @@ sequenceDiagram
   W->>W: Submit: persist label_attempt (started) BEFORE the call
   W->>P: buy label (stored rate id, idempotency key)
   P-->>W: label + tracking
-  W->>W: Confirm: one tx stores label, posts debit, releases hold, writes outbox event
+  W->>W: Confirm: one tx stores label, posts debit, releases hold, sets SHIPPED, issues stock once, writes outbox event (channel fulfillment)
   U->>A: Print: reuse the stored label file (never rebuy)
   U->>A: Dispatch: scan tracking into the dispatch
   A->>P: create SCAN form for the scanned labels
   U->>A: Mark handed off
-  A->>A: tx: SHIPPED, one stock issue, outbox event for channel fulfillment
+  A->>A: tx: record handoff on dispatch and packages
 ```
 
 Rules:
@@ -291,7 +292,7 @@ Rules:
 4. **Partial success** inside a batch is normal: each row persists independently; the download/print covers the successful subset.
 5. Use row locks or serializable checks on wallet, stock and claims. Ledger uniqueness by business event. Never trust prices or client IDs from the UI.
 6. Outbox events commit in the same transaction as the state and the debit. Event delivery is retried; consumers deduplicate.
-7. Void: a confirmed void of an unused label reopens the order; refund is tracked separately. A dispatched package goes through the RMA flow instead.
+7. Void: allowed only before handoff and while the label is on no active SCAN form. A confirmed void reverses everything the purchase did, in one transaction: order back to `READY_TO_SHIP`, stock returned once, wallet refund entry, outbox event to cancel or update the channel fulfillment. A handed-off package goes through the RMA flow instead.
 8. Daily reconciliation report: provider labels vs local labels, carrier debits vs expected cost, wallet ledger vs payment provider, unresolved voids and holds.
 9. **Do not enable live bulk label buying until the wallet and unknown-outcome recovery are tested.** A shipping-only pilot (no inventory control) is an acceptable first step.
 
@@ -311,7 +312,7 @@ Rules:
 | `POST /orders/{id}/notes` | type, body, visible_to_client | `order.note_added` |
 | `POST /dispatches/{id}/scans` | tracking barcode, scan ID | `dispatch.scanned` |
 | `POST /dispatches/{id}/scan-form` | request key | `scan_form.created` / `scan_form.failed` |
-| `POST /dispatches/{id}/handoff` | request key | `shipment.dispatched` |
+| `POST /dispatches/{id}/handoff` | request key | `dispatch.handed_off` |
 | `POST /wallet/topups` | amount, currency; hosted session | `wallet.credited` (via webhook) |
 | `POST /markup-plans/{id}/publish` | validated draft, effective time | `pricing.published` |
 
@@ -327,8 +328,9 @@ Rules:
 | Wallet | Two simultaneous purchases exceed the balance | Only affordable charges authorized |
 | Label retry | Provider succeeds but response times out | Unknown state; reconcile; no second label or debit |
 | Batch | 40 successes, 2 failures; retry failed rows | 40 preserved, 2 retried, no duplicate charges |
-| Void / return | Unused label void vs already dispatched package | Confirmed void reopens; dispatched order uses RMA |
-| Dispatch | Same tracking scanned twice; channel sync fails | One scan, one stock issue; retry sync independently |
+| Void / return | Void before handoff vs a handed-off package | Void reverses status, stock, debit and channel fulfillment exactly once; handed-off order uses RMA |
+| Label = Shipped | Buy a label; channel sync fails | One tx sets Shipped, one stock issue, one debit; channel sync retries independently |
+| Dispatch | Same tracking scanned twice | One scan; handoff changes no status or stock |
 | SCAN form | 30 scanned, 2 unscanned; void a label on the form | Form has 30; 2 wait for the next form; void refused until the form is cancelled |
 | Wallet short | Batch total exceeds available balance | No hold, no attempt; orders stay Ready to ship; top-up prompt |
 | Reconcile | Carrier later adjusts label cost; refund pending | Separate auditable entry; correct statement |
@@ -376,7 +378,7 @@ Build in vertical slices (schema → domain → API → UI → tests); each phas
 
 ## 18. Open decisions (record answers as ADRs)
 
-1. Shipping provider and the actual carrier contract (markup/resale permission, void rules, zone and billable-weight data).
+1. The carrier contract behind Calatonship (markup/resale permission, void rules, zone and billable-weight data).
 2. Stripe funding model, auto-funding limits, chargeback policy, sales tax and legal review.
 3. Whether to start with a shipping-only pilot before inventory-controlled fulfillment.
 4. Redis-backed queue (BullMQ) as in the blueprint vs a Postgres-only queue.
@@ -384,6 +386,5 @@ Build in vertical slices (schema → domain → API → UI → tests); each phas
 6. Printers, label format and whether a local print bridge is needed at launch; scale integration.
 7. How delivery status is sourced (provider tracking webhooks vs polling).
 8. Tenancy model: single-operator at first, or sell to other operators from the start (RLS by `org_id` supports both).
-9. Label source for USPS: Calatonship direct (needs our own vendor account; today's connection belongs to Top Gun Cargo) or Shippo. SCAN forms must come from the same provider as the labels.
+9. Our own Calatonship vendor account (today's connection belongs to Top Gun Cargo): vendor token, API domain, sandbox, rate card, and written permission to resell labels with markup.
 10. Daily dispatch cut-off time and whether USPS accepts several SCAN forms (one per client) per pickup.
-11. `docs/phases.md` still says buying a label = Shipped (29 Nov 2026); this file and ADR 0001 say Shipped at handoff. Owner to confirm, then align phases.md.

@@ -2,6 +2,7 @@
 
 - Status: accepted by the owner (Azman), 15 Dec 2026, except where marked "to confirm"
 - Amended 15 Dec 2026: markup cells hold percent + dollars (item 5)
+- Item 2 and the open label-source question are superseded by ADR 0002 (Shipped at label purchase; Calatonship)
 - Spec draft with the interview questions: "Order dispatch and SCAN forms: spec draft v0.1" (Claude Doc in the project)
 - Clickable reference: `prototypes/oms-app/index.html` in the project files
 
@@ -11,8 +12,8 @@ Orders are tracked today in a Google Sheet per client. Labels are bought in Pira
 
 ## Decisions
 
-1. **Dispatch is a core screen.** Ready to dispatch → scan each package → USPS SCAN form (PS Form 5630) from the scanned labels → Mark handed off. One dispatch per client, carrier and ship date.
-2. **Shipped means handed off.** A bought label is `LABEL_CREATED`, shown as "Ready to dispatch". `SHIPPED` is set at handoff or the first carrier acceptance scan. (To confirm: `docs/phases.md` still says label = Shipped.)
+1. **Dispatch is a core screen.** Ready to dispatch (shipped packages not yet handed off) → scan each package → USPS SCAN form (PS Form 5630) from the scanned labels → Mark handed off. One dispatch per client, carrier and ship date.
+2. ~~Shipped means handed off.~~ Superseded by ADR 0002: buying a label sets `SHIPPED`; dispatch is tracked per package.
 3. **Prepaid only.** Every client is prepaid. No `AWAITING_PAYMENT` state and no postpaid invoicing. A short wallet blocks the purchase and the order stays Ready to ship. Each client has its own Stripe customer profile for top-ups.
 4. **No Express tab.** SKU batches start from a By SKU view of the Orders queue. The grouping key, single-transaction claim and 100-order limit are unchanged; the batch type is renamed `SKU_GROUP`.
 5. **Markup by zone and weight** per carrier service, edited as a grid, replacing one percent per carrier. Each cell holds both a percent and a dollar amount (decided 15 Dec 2026).
@@ -23,11 +24,11 @@ Orders are tracked today in a Google Sheet per client. Labels are bought in Pira
 
 ## Open
 
-- USPS label source: Calatonship direct (needs our own vendor token) or Shippo. A SCAN form can only include labels from the same provider account.
+- ~~USPS label source~~: decided in ADR 0002 (Calatonship).
 - Daily cut-off time; whether USPS takes one form per client at each pickup.
 
 ## Consequences
 
 - `ShippingProvider` gains SCAN form create/fetch.
 - New tables: `order_notes`, `dispatch_scans`, `scan_forms`, `scan_form_labels`; `dispatches` reshaped.
-- `docs/phases.md` still names the Express tab and the old Shipped rule; update it once item 2 is confirmed.
+- `docs/phases.md` updated with this ADR and ADR 0002 (By SKU view instead of the Express tab).
