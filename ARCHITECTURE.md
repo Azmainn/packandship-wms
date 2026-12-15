@@ -235,7 +235,7 @@ Flow: rate request (origin + destination + parcel) → carrier quote (cost, serv
 - **Resolution priority:** most specific client + carrier/service + origin rule; then client wildcard; then default plan. Explicit priority for same-level matches; **reject ambiguous overlaps at publish**.
 - **Missing zone or weight:** never assume a zone or silently apply zero markup. Use an approved fallback rule, or block the quote and create a resolution task.
 - **Billable weight:** use carrier-reported billable weight/zone when available, else verified carrier/service rules. Record actual weight, dimensional weight, rounded billable weight and zone source.
-- **Versioning:** draft → validate → publish with an effective date and audit history. At purchase, **freeze** the rule version, quote inputs, base cost and selling price. Never rewrite charges retroactively. The admin UI is a matrix per carrier service (weight bands down, zones 1–2, 3 … 9 across), with clone plan, preview of affected client prices, and a test quote. Markup is set by zone and weight, not one percent per carrier. Whether each cell holds dollars, a percent or both is open (section 18).
+- **Versioning:** draft → validate → publish with an effective date and audit history. At purchase, **freeze** the rule version, quote inputs, base cost and selling price. Never rewrite charges retroactively. The admin UI is a matrix per carrier service (weight bands down, zones 1–2, 3 … 9 across), with clone plan, preview of affected client prices, and a test quote. Markup is set by zone and weight, not one percent per carrier. **Each cell holds both a percent of carrier cost and a dollar amount** (decided 15 Dec 2026), shown as "10% + $0.30"; the plan's minimum markup still applies.
 - **Base cost:** provider shipping cost plus included carrier surcharges/insurance, counted exactly once. Optional client fees are disclosed separately. Re-rate if package or service changes.
 - **Carrier adjustments** after purchase are a separate ledger entry linked to the label (pass through or absorb per contract); never recalculate the original markup.
 
@@ -385,6 +385,5 @@ Build in vertical slices (schema → domain → API → UI → tests); each phas
 7. How delivery status is sourced (provider tracking webhooks vs polling).
 8. Tenancy model: single-operator at first, or sell to other operators from the start (RLS by `org_id` supports both).
 9. Label source for USPS: Calatonship direct (needs our own vendor account; today's connection belongs to Top Gun Cargo) or Shippo. SCAN forms must come from the same provider as the labels.
-10. Markup cell value: flat dollars, percent, or both per zone × weight cell.
-11. Daily dispatch cut-off time and whether USPS accepts several SCAN forms (one per client) per pickup.
-12. `docs/phases.md` still says buying a label = Shipped (29 Nov 2026); this file and ADR 0001 say Shipped at handoff. Owner to confirm, then align phases.md.
+10. Daily dispatch cut-off time and whether USPS accepts several SCAN forms (one per client) per pickup.
+11. `docs/phases.md` still says buying a label = Shipped (29 Nov 2026); this file and ADR 0001 say Shipped at handoff. Owner to confirm, then align phases.md.
