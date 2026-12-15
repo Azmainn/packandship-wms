@@ -13,7 +13,7 @@ flowchart TD
     p2 --> g2{{"Exit: one real test shipment, correct debit and refund"}}
     g2 --> p3["Phase 3: Warehouse"]
     p3 --> g3{{"Exit: inventory matches a physical count"}}
-    g3 --> p4["Phase 4: Express + billing"]
+    g3 --> p4["Phase 4: SKU batches + billing"]
     p4 --> g4{{"Exit: 100-order sandbox batch, costs reconcile"}}
     g4 --> p5["Phase 5: Hardening"]
     p5 --> g5{{"Exit: acceptance tests pass, one pilot client signs off"}}
@@ -67,11 +67,11 @@ Goal: orders from Shopify, CSV and manual entry land once, in one normalized for
 | Who | Delivers |
 | --- | --- |
 | Owner | Pilot client's store access; hold reasons and status wording |
-| Alif | Approved specs, checked on staging, for: the Orders tab (Fulfillment, Express Fulfillment, All Orders), order detail drawer, filters and saved views, manual orders, CSV import with an error file, address and item edits, holds |
+| Alif | Approved specs, checked on staging, for: the Orders queue (tabs Ready to ship, On hold, Shipped, All orders; list and By SKU views; time filters; Sync orders), order notes, order detail drawer, filters and saved views, manual orders, CSV import with an error file, address and item edits, holds |
 | Ayaz | The same for: the Shopify connector (backfill, webhooks plus polling, signature checks, retries, dead-letter queue), idempotent import, stock reservations |
 | Claude | Clients, users and stores; the canonical order schema with versions; the status machine with a logged transition for every change; readiness gates; the slices above. Tests: the same webhook or CSV retried 5 times gives one order; two orders competing for the last unit give one reservation |
 
-**Exit check:** Ayaz replays a Shopify webhook 5 times on staging, Alif imports a CSV with bad rows, and both see clean orders reach Ready to Ship. The Express Fulfillment tab is only a shell until Phase 4.
+**Exit check:** Ayaz replays a Shopify webhook 5 times on staging, Alif imports a CSV with bad rows, and both see clean orders reach Ready to Ship. The By SKU view only lists SKU groups until Phase 4 adds batches.
 
 ## Phase 2: Shipping MVP
 
@@ -79,10 +79,10 @@ Goal: regular fulfillment end to end: package, quote with markup, pay from the w
 
 | Who | Delivers |
 | --- | --- |
-| Owner | Markup matrix v1 for the pilot (zone × weight bands, flat or percent, minimum), package presets, services offered, wallet rules (minimum balance, auto-funding cap), void and refund policy |
+| Owner | Markup matrix v1 for the pilot (zone × weight bands; each cell a percent plus a dollar amount; minimum), package presets, services offered, wallet rules (minimum balance, auto-funding cap), void and refund policy |
 | Alif | Regular fulfillment flow (Orders, Package, Rates, Review); rate review that hides cost and margin from non-finance roles; markup matrix editor (draft, validate, publish); wallet screen |
-| Ayaz | Carrier rate adapter; the label purchase saga, where an unknown outcome stays held and is never bought twice; Stripe top-ups through hosted checkout and webhooks; wallet ledger; 4×6 printer setup; the real test shipment and void |
-| Claude | The markup engine as a pure function in integer cents with versioned rules; wallet holds, debits and refunds; the slices above. Tests: the 1 lb boundary, an unknown zone blocks the quote, two purchases exceeding the balance, a provider timeout after a successful purchase, a void that reverses status, stock and the store's fulfillment, and a re-label that sends its new tracking to the store |
+| Ayaz | The Calatonship adapter (rates, labels, voids, tracking) on our own vendor account; the label purchase saga, where an unknown outcome stays held and is never bought twice; Stripe top-ups through hosted checkout and webhooks; wallet ledger; 4×6 printer setup; the real test shipment and void |
+| Claude | The markup engine as a pure function in integer cents with versioned rules; wallet holds, debits and refunds; the slices above. Tests: buying a label sets Shipped, issues stock and posts one debit in one transaction; the 1 lb boundary, an unknown zone blocks the quote, two purchases exceeding the balance, a provider timeout after a successful purchase, a void that reverses status, stock and the store's fulfillment, and a re-label that sends its new tracking to the store |
 
 **Exit check:** Ayaz buys one real label and voids another; Alif confirms the debit, the refund and the statement lines match. Per the blueprint, live bulk label buying stays off until the wallet and unknown-outcome tests pass.
 
@@ -93,20 +93,20 @@ Goal: physical stock under control: receive, put away, pick, pack, dispatch, ret
 | Who | Delivers |
 | --- | --- |
 | Owner | Location naming (zone, aisle, rack, bin), adjustment reason codes and who approves them, return dispositions, warehouse staff and their roles |
-| Alif | Scan-station screens (44 px targets, scanner input, one primary action per screen) for receiving, pick tasks, the pack station and dispatch; inventory screens; all tested on the actual scanner device |
-| Ayaz | The stock ledger and movement rules (receive, allocate, pick, dispatch, cancel, return); ASN receiving and discrepancies; dispatch manifests; Shopify stock sync; scanners, scale and bin labels for the pilot area |
-| Claude | Locations, products and barcodes; receiving and putaway; immutable stock events; pick and pack with scans; the dispatch batch; returns with quarantine and disposition; cycle counts with variance approval. Tests: a voided label returns its stock exactly once; on-hand, reserved and available always add up |
+| Alif | Scan-station screens (44 px targets, scanner input, one primary action per screen) for receiving, pick tasks, the pack station and the Dispatch screen (scan packages, SCAN form, Mark handed off); inventory screens; all tested on the actual scanner device |
+| Ayaz | The stock ledger and movement rules (receive, allocate, pick, dispatch, cancel, return); ASN receiving and discrepancies; dispatch scans and Calatonship SCAN forms; Shopify stock sync; scanners, scale and bin labels for the pilot area |
+| Claude | Locations, products and barcodes; receiving and putaway; immutable stock events; pick and pack with scans; dispatch per client, carrier and ship date with scan to verify, SCAN form and handoff; returns with quarantine and disposition; cycle counts with variance approval. Tests: a voided label returns its stock exactly once; a repeat scan counts once; only scanned labels go on a SCAN form; a label on an active form can't be voided; on-hand, reserved and available always add up |
 
 **Exit check:** count the pilot area with the warehouse supervisor and compare. Ayaz leads; Alif watches how staff use the screens.
 
-## Phase 4: Express + billing
+## Phase 4: SKU batches + billing
 
-Goal: express fulfillment by SKU, and event-based 3PL billing that clients see in their portal. **Exit:** a 100-order sandbox batch; costs reconcile.
+Goal: SKU batches from the Orders By SKU view, and event-based 3PL billing that clients see in their portal. **Exit:** a 100-order sandbox batch; costs reconcile.
 
 | Who | Delivers |
 | --- | --- |
 | Owner | 3PL fee schedule (receiving, pick and pack, packaging, storage, returns, special work), statement format, batch size limit (blueprint default: 100), which clients get the portal |
-| Alif | Express Fulfillment tab (SKU groups, order preview, batch progress, retrying failed rows); client portal (orders, inventory, ASN submission, tracking, returns, wallet, invoices); statement layout |
+| Alif | By SKU batches (SKU cards with photos, order preview, batch progress, retrying failed rows); client portal (orders, inventory, ASN submission, tracking, returns, wallet, invoices); statement layout |
 | Ayaz | Batch jobs (async, per-row progress, only unstarted work can be cancelled); fee events to charges to approval to period close; reconciliation of labels, charges and ledger |
 | Claude | The exact grouping key (client, warehouse, item signature, package profile, service); claiming a batch and revalidating before buying; partial success without duplicate charges; fee events and statements; the portal. Tests: mixed quantities or clients form separate groups; 40 successes and 2 failures retry with no duplicate charge |
 
@@ -153,18 +153,19 @@ Each one blocks the phase it's listed under. Tick them as they're settled.
 
 **Before Phase 0 exits**
 
-- [ ] Carrier provider and contract allow reselling labels with markup; void and refund rules are known
+- [x] Shipping provider: Calatonship, decided by the owner on 15 Dec 2026 (Shippo not used for now; ADR 0002)
+- [ ] Our own Calatonship vendor account (token, API domain, sandbox, rate card); the contract allows reselling labels with markup; void and refund rules are known
 - [ ] Stripe model for prepaid top-ups through hosted checkout, cleared with Stripe for service credits
 - [ ] Launch scope: U.S. domestic parcel, one warehouse, Shopify plus CSV and manual orders
 - [ ] Pilot client chosen
-- [x] The "Shipped" rule, decided by the owner on 29 Nov 2026
+- [x] The "Shipped" rule, decided by the owner on 29 Nov 2026 and confirmed on 15 Dec 2026 (ADR 0002)
 
-  Buying a label marks the order Shipped, issues its stock and notifies the store, and the client's wallet must already cover the label. A void reverses all of it: the order returns to Ready to Ship, the stock goes back, and the store's fulfillment is cancelled or updated with the new tracking.
+  Buying a label marks the order Shipped, issues its stock and notifies the store, and the client's wallet must already cover the label. A void reverses all of it: the order returns to Ready to Ship, the stock goes back, and the store's fulfillment is cancelled or updated with the new tracking. A void is allowed only before handoff and while the label is on no active SCAN form. Scanning, the SCAN form and handoff are tracked per package on the Dispatch screen and don't change the order status.
 
 **Before Phase 2**
 
-- [ ] Markup matrix v1: zone groups, weight bands, flat or percent, minimum markup
-- [ ] Wallet rules: minimum balance, auto-funding cap, what a negative balance blocks
+- [ ] Markup matrix v1: zone groups, weight bands, minimum markup (cell format decided 15 Dec 2026: percent plus dollars)
+- [ ] Wallet rules: minimum balance, auto-funding cap (all clients prepaid, decided 15 Dec 2026: the wallet never goes negative)
 - [ ] Void and refund policy for clients
 
 **Before Phase 3**
