@@ -1,0 +1,57 @@
+# Phase 0: Foundation
+
+Decisions made, sandbox accounts open, and a deployed hello world that already has auth, tenant isolation and an audit log. The stack itself is already chosen in `ARCHITECTURE.md` section 3; the stack spec confirms it and fills the open choices.
+
+**Exit check:** sandbox accounts and decisions approved; Ayaz runs the isolation test on staging. Owner decisions that block this exit are listed in `docs/phases.md`. · not yet passed
+
+Back to [index](index.md).
+
+### 1. Stack & architecture · planned · needs a decision · Ayaz
+Confirm the stack from `ARCHITECTURE.md` section 3 in a spec, settle the open items it leaves (queue choice, hosting and object storage, auth library ADR), then scaffold the monorepo (`apps/api`, `apps/web`, `apps/worker`, `packages/*`) so every later slice builds on real structure.
+**Done when:** the stack decision is recorded, the empty monorepo boots locally (API, web, worker), builds in strict TypeScript, and `pnpm run ci` exists even if it only typechecks.
+- [ ] Decide the stack (spec): `/architect stack & architecture`
+
+### 2. Coding standards & tooling · planned · Ayaz
+Capture conventions from the real scaffold into root `AGENTS.md`, then install lint, format, pre commit hooks, CI (typecheck, lint, unit, integration, audit, secret scan, migration check), Dependabot and CODEOWNERS for the two key paths.
+**Done when:** root `AGENTS.md` reflects the real stack and rules, CI runs on every PR and blocks merge on failure, and branch protection requires code owner review on auth, tenancy, billing, pricing, stock ledger and migration paths.
+- [ ] Capture conventions + tooling choices: `/audit`
+
+### 3. Environments & deploy pipeline · planned · needs a decision · Ayaz
+Dev, staging and production, each with its own database, Redis, secrets and private label bucket; automated forward only migrations that run before the new version starts; structured logs, error tracking, encrypted backups.
+**Done when:** a merge to `main` deploys a hello world to staging, migrations run through a privileged role separate from the app role, and production cannot migrate without a fresh backup.
+- [ ] Design it (spec): `/architect environments & deploy pipeline`
+
+### 4. Data model v0 · planned · needs a decision · two key
+Core entities and conventions every module builds on: organizations, warehouses (default "Pack and Ship"), clients, users and scopes, stores, SKUs, orders and lines, plus the money, stock and time conventions (integer cents, ounces and inches, basis points, UUIDs, `timestamptz`).
+**Done when:** the v0 schema and its first migration exist, every tenant table carries `org_id` (and `client_id` where client owned), and later slices (reservations, labels, wallet) can be added without a breaking migration.
+- [ ] Design it (spec): `/architect data model v0`
+
+### 5. Tenancy & row level security · planned · needs a decision · Ayaz · two key
+Postgres RLS on every tenant table; the app connects as a non owner role and sets org, client and warehouse scope with `SET LOCAL` per transaction; tenant IDs are never trusted from the UI.
+**Done when:** an integration test proves client A cannot read or write client B's rows through the app role, even with a forged ID, and a missing scope denies by default.
+- [ ] Design it (spec): `/architect tenancy & row level security`
+
+### 6. Authentication & MFA · planned · needs a decision · two key
+Server side sessions, Argon2id hashing, TOTP MFA required for privileged roles, login rate limiting, secure cookies and CSRF protection, with no hand rolled password code.
+**Done when:** a user can sign in and out, privileged roles cannot reach the app without MFA, and repeated failed logins are throttled.
+- [ ] Design it (spec): `/architect authentication & MFA`
+
+### 7. Roles & authorization policy · planned · needs a decision · two key
+The six roles (`admin`, `finance`, `supervisor`, `operator`, `client_admin`, `client_viewer`), warehouse and client scopes, and one central deny by default policy checked on the server, including the visibility rules for carrier cost, markup and margin.
+**Done when:** every endpoint goes through the policy, an unlisted action is denied, and a test shows warehouse roles never receive cost, markup or margin fields.
+- [ ] Design it (spec): `/architect roles & authorization policy`
+
+### 8. Audit log, outbox & job queue · planned · needs a decision · Ayaz · two key
+An append only audit log (no update or delete grant for the app role), a Postgres outbox committed in the same transaction as state, and a background queue with retries, a dead letter queue and progress, with a relay from outbox to queue.
+**Done when:** a business change writes its audit row and outbox event in one transaction, the relay delivers it at least once, consumers deduplicate, and a failing job lands in the dead letter queue.
+- [ ] Design it (spec): `/architect audit log, outbox & job queue`
+
+### 9. Design system & app shell · planned · needs a decision · Alif
+`design.md` and the base components from `ARCHITECTURE.md` section 15 (invoice style light theme, one accent `#1F5EFF`, Inter, pill buttons and tags, Phosphor Light icons, Sonner toasts, dark mode option), plus the reusable table, detail drawer, filters, status chips, bottom bulk bar and the stable left nav that hides what a role cannot use.
+**Done when:** `design.md` covers type, colour, spacing and components; the shell renders the nav per role; components handle focus, keyboard and 44 px scan targets; empty and error states exist for table and drawer.
+- [ ] Design it (spec): `/architect design system & app shell`
+
+### 10. Tenant isolation thread (walking skeleton) · planned
+The first real thread through every layer, on staging: an admin signs in with MFA, creates a client, invites a client user; that user signs in and sees only their own client. Every step writes an audit row.
+**Done when:** the flow works on staging end to end (DB, API, UI), the cross client read is denied in both the API and the UI, and the isolation test runs in CI.
+- [ ] Build it: `/develop tenant isolation thread`
