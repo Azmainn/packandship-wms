@@ -20,7 +20,7 @@ Orders are tracked today in a Google Sheet per client. Labels are bought in Pira
 6. **Order notes**: typed, append-only, optionally visible to the client; holds and cancels require one.
 7. **Product photos** from Shopify on orders, SKU cards and Dispatch.
 8. **Time filters** on Orders: since 12 AM, week, month, quarter, lifetime; and a Sync orders button.
-9. **Design direction:** the clean invoice reference (light default, monochrome, pill shapes, thin lines) with one accent `#1F5EFF` used sparingly, including a soft glow on the active sidebar item; no gradients or decorative glows; progressive disclosure, five default order columns.
+9. **Design direction:** the clean invoice reference (light default, monochrome, pill shapes, thin lines) with one accent `#1F5EFF` used sparingly, including a flat, faint fill on the active sidebar item (amended 16 Dec 2026: the earlier soft glow is removed); no gradients or glows; Phosphor Light icons (16 Dec 2026); progressive disclosure, five default order columns.
 
 ## Open
 
