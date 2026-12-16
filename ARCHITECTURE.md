@@ -354,6 +354,8 @@ Also test per role: warehouse users never see carrier cost or margin; client use
 
 **Icons (decided 16 Dec 2026):** Phosphor Icons (`@phosphor-icons/web` or `@phosphor-icons/react`), Light weight everywhere; Regular at most for the active nav item. Not Lucide.
 
+**Notifications (decided 16 Dec 2026):** every toast and transient notification uses **Sonner** (`sonner`, the toast component shadcn/ui ships): one `<Toaster />` at the bottom right, styled with our tokens (white card, thin border, neutral shadow, Phosphor icon by type: success, error, info). Blocking errors and confirmations for money or destructive changes stay in dialogs or inline, not toasts.
+
 **Simplicity rules:** show what most people need first and put the rest behind one click, never more than two levels (Orders: store and time filters visible, SKU and service under More filters; order page: the 3 best rates, the rest behind Show more). Orders list defaults to 5 columns: Order (with the latest note when there is one), Item (photo, SKU × qty, weight), Ship to, Store, Best rate or Label; status only on All orders. Bulk actions appear only after a selection, in a bar fixed at the bottom. Text left-aligned, money right-aligned with tabular digits. Product photos on order rows, SKU cards, the order page and Dispatch.
 
 14–16 px body, 12–14 px grid, 44 px scan/mobile targets, visible focus, readable contrast; one primary action per screen. Persistent client/warehouse context, saved filters, inline validation, empty and error states, progress and retry, accessible confirmations for money or destructive changes. Build the design system (table, drawer, filters, status chips) before adding pages.
