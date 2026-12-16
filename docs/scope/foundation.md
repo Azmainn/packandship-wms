@@ -6,10 +6,16 @@ Decisions made, sandbox accounts open, and a deployed hello world that already h
 
 Back to [index](index.md).
 
-### 1. Stack & architecture · planned · needs a decision · Ayaz
+### 1. Stack & architecture · in-progress · Ayaz
 Confirm the stack from `ARCHITECTURE.md` section 3 in a spec, settle the open items it leaves (queue choice, hosting and object storage, auth library ADR), then scaffold the monorepo (`apps/api`, `apps/web`, `apps/worker`, `packages/*`) so every later slice builds on real structure.
 **Done when:** the stack decision is recorded, the empty monorepo boots locally (API, web, worker), builds in strict TypeScript, and `pnpm run ci` exists even if it only typechecks.
-- [ ] Decide the stack (spec): `/architect stack & architecture`
+spec [0001](../specs/0001-stack-architecture/index.md) · ADR 0003
+- [x] Decide the stack (spec): `/architect stack & architecture`
+- [ ] Scaffold from the decision: `/develop stack & architecture`
+- [ ] Verify it: `/check verify stack & architecture`
+- [ ] Test it: `/test stack & architecture`
+- [ ] Review it (fresh model): `/check review stack & architecture`
+- [ ] Document it: `/document stack & architecture`
 
 ### 2. Coding standards & tooling · planned · Ayaz
 Capture conventions from the real scaffold into root `AGENTS.md`, then install lint, format, pre commit hooks, CI (typecheck, lint, unit, integration, audit, secret scan, migration check), Dependabot and CODEOWNERS for the two key paths.
