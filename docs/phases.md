@@ -54,9 +54,9 @@ Goal: decisions made, sandbox accounts open, and a deployed hello-world that alr
 | Who | Delivers |
 | --- | --- |
 | Owner | Carrier provider and contract (resale with markup allowed), Stripe model, launch scope, pilot client, the "Shipped" rule (see the decisions section) |
-| Alif | GitHub repo and the build workflow, adapted to TypeScript (drop the uv and pgvector lines from the kit, add Redis); `/scope` run on the blueprint; approved design system (`design.md`) and navigation shell |
-| Ayaz | Hosting for web, API, Postgres, Redis and label storage; dev, staging and production; sandbox accounts (carrier API, Stripe test mode, Shopify dev store); secrets in the cloud environment; CI, branch protection and CODEOWNERS |
-| Claude | Specs: stack (the blueprint's Next.js, NestJS, Postgres and Redis), tenancy with row-level security, the six roles, audit log, schema v0. Code: monorepo scaffold, auth with MFA, RLS scaffold, audit log, staging deploy. Tests: client A can't read client B, plus one gate script per phase exit that build sessions use as their done check |
+| Alif | GitHub repo and the build workflow, adapted to TypeScript (drop the uv and pgvector lines from the kit, no Redis needed, ADR 0003); `/scope` run on the blueprint; approved design system (`design.md`) and navigation shell |
+| Ayaz | Hosting for web, API, Postgres and label storage (free tiers until the first paying customer, ADR 0003); dev, staging and production; sandbox accounts (carrier API, Stripe test mode, Shopify dev store); secrets in the cloud environment; CI, branch protection and CODEOWNERS |
+| Claude | Specs: stack (the blueprint's Next.js, NestJS and Postgres; jobs on pg-boss, ADR 0003), tenancy with row-level security, the six roles, audit log, schema v0. Code: monorepo scaffold, auth with MFA, RLS scaffold, audit log, staging deploy. Tests: client A can't read client B, plus one gate script per phase exit that build sessions use as their done check |
 
 **Exit check:** Ayaz runs the isolation test on staging; the owner approves the decisions list.
 
@@ -119,22 +119,24 @@ Goal: safe enough for a real client. **Exit:** acceptance tests pass; one pilot 
 | Who | Delivers |
 | --- | --- |
 | Owner | Go-live date; payment and legal review (prepaid credits, auto-funding, chargebacks, sales tax); a support owner; final sign-off with the pilot client |
-| Alif | Runs the blueprint's 11-scenario acceptance checklist with Ayaz; support SOPs; pilot onboarding (contract, users, store connection, SKU mapping, carrier plan, wallet funding) |
+| Alif | Runs the release sign-off scenarios in `ARCHITECTURE.md` section 13 (14 today) with Ayaz; support SOPs; pilot onboarding (contract, users, store connection, SKU mapping, carrier plan, wallet funding) |
 | Ayaz | Security fixes; monitoring and alerts (failed or unknown labels, low balance, sync failures); a backup restore test; carrier adjustment handling; the daily reconciliation report |
-| Claude | `/security-review` and `/code-review ultra` on money and tenancy code; the 11 acceptance scenarios as automated tests; alert rules; reconciliation jobs; SOP and runbook drafts; an order-grid load test (under 2 s at p95) |
+| Claude | `/security-review` and `/code-review ultra` on money and tenancy code; the `ARCHITECTURE.md` section 13 sign-off scenarios (14 today) as automated tests; alert rules; reconciliation jobs; SOP and runbook drafts; an order-grid load test (under 2 s at p95) |
 
-**Exit check:** all 11 scenarios pass on staging, run by both of you; the pilot client signs off with the owner.
+**Exit check:** every `ARCHITECTURE.md` section 13 sign-off scenario passes on staging, run by both of you; the pilot client signs off with the owner.
 
 ## Phase 6: Expansion
 
 Goal: grow one addition at a time through the same loop. **Exit:** each integration ships and passes its own check before the next starts.
 
+All clients are prepaid (ADR 0001). Postpaid billing is not planned; if it is ever wanted, it gets its own owner decision and ADR first.
+
 | Who | Delivers |
 | --- | --- |
-| Owner | Order of new channels (WooCommerce, Amazon, eBay, Walmart), postpaid terms, a second warehouse, EDI clients |
-| Alif | UX for postpaid invoices, warehouse switching and automation rules |
+| Owner | Order of new channels (WooCommerce, Amazon, eBay, Walmart), a second warehouse, EDI clients |
+| Alif | UX for warehouse switching and automation rules |
 | Ayaz | One new connector or warehouse at a time, each with its own staging check |
-| Claude | One spec and slice per integration; postpaid invoices; warehouse routing; automation rules that can't bypass holds or permissions |
+| Claude | One spec and slice per integration; warehouse routing; automation rules that can't bypass holds or permissions |
 
 ## Rules for two developers working with Claude
 

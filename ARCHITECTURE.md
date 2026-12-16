@@ -40,7 +40,7 @@ Modules talk through commands and persisted events (outbox), never by writing in
 | API | NestJS modular monolith, REST, OpenAPI from Zod | One module per domain; one application and database at first |
 | Validation | Zod on every boundary | Shared in `packages/shared` |
 | Web UI | Next.js + React + Tailwind, responsive | Reusable table and detail-drawer components. Define the design system before pages (section 15). Clickable reference: the HTML prototype in the project files (`prototypes/oms-app/index.html`). |
-| Jobs | Redis-backed queue (BullMQ) + a Postgres **outbox** table | Retries, dead-letter queue, progress for batches |
+| Jobs | Postgres queue (pg-boss) + a Postgres **outbox** table, no Redis (ADR 0003) | Retries, dead-letter queue, schedules; batch progress in our own rows |
 | Files | S3-compatible object storage | Label PDFs; private, signed expiring URLs |
 | Auth | Better Auth (sessions, TOTP MFA); confirm in an ADR | No hand-rolled password handling |
 | Shopify | GraphQL Admin API: orders, fulfillment-order flow, webhooks | |
@@ -385,10 +385,10 @@ Build in vertical slices (schema → domain → API → UI → tests); each phas
 1. The carrier contract behind Calatonship (markup/resale permission, void rules, zone and billable-weight data).
 2. Stripe funding model, auto-funding limits, chargeback policy, sales tax and legal review.
 3. Whether to start with a shipping-only pilot before inventory-controlled fulfillment.
-4. Redis-backed queue (BullMQ) as in the blueprint vs a Postgres-only queue.
+4. ~~Redis-backed queue (BullMQ) as in the blueprint vs a Postgres-only queue.~~ Decided 16 Dec 2026: pg-boss on Postgres (ADR 0003).
 5. Hosting target and object storage provider.
 6. Printers, label format and whether a local print bridge is needed at launch; scale integration.
-7. How delivery status is sourced (provider tracking webhooks vs polling).
+7. ~~How delivery status is sourced (provider tracking webhooks vs polling).~~ Decided 16 Dec 2026: Calatonship tracking webhooks plus a daily poll (ADR 0004).
 8. Tenancy model: single-operator at first, or sell to other operators from the start (RLS by `org_id` supports both).
 9. Our own Calatonship vendor account (today's connection belongs to Top Gun Cargo): vendor token, API domain, sandbox, rate card, and written permission to resell labels with markup.
 10. Daily dispatch cut-off time and whether USPS accepts several SCAN forms (one per client) per pickup.

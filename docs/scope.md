@@ -80,9 +80,9 @@ These are from `ARCHITECTURE.md` §18. Record each answer as an ADR.
 1. **Calatonship vendor account:** token, API domain, sandbox, rate card, and written permission to resell labels with markup. Phase 0 exit and Phase 2 depend on it.
 2. **Stripe:** funding model, auto-funding limits, chargebacks, sales tax, legal review.
 3. **Shipping-only pilot:** whether to run one before stock control.
-4. **Queue:** BullMQ on Redis vs Postgres only.
-5. **Hosting and object storage.**
+4. ~~**Queue**~~ decided 16 Dec 2026: pg-boss on Postgres, no Redis (ADR 0003).
+5. ~~**Hosting and object storage**~~ decided 16 Dec 2026: free tiers until the first paying customer, then Render paid; R2 for files (ADR 0003).
 6. **Printers, label format, scale.**
-7. **Delivery status:** tracking webhooks or polling.
+7. ~~**Delivery status**~~ decided 16 Dec 2026: Calatonship tracking webhooks plus a daily poll (ADR 0004).
 8. **Tenancy:** single operator, or other operators from the start.
 9. **Dispatch:** daily cut-off time, and whether USPS accepts one SCAN form per client per pickup.
