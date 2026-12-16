@@ -30,7 +30,7 @@ Modules talk only through commands and events (outbox). No module writes into an
 - **Shipping:** Calatonship behind the `ShippingProvider` adapter, for rate shopping, labels, voids and tracking.
 - **Markup:** a grid per carrier service (zone × weight band). Each cell holds a percent and a dollar amount, and the plan's minimum markup still applies.
 - **Stock:** an append-only ledger, with reservations kept separate from on-hand stock. Also covers receiving, locations, and pick/pack with scanning.
-- **Dispatch:** scan every package, then create a USPS SCAN form from the scanned labels only, then record handoff.
+- **Dispatch:** scan every package, then record handoff. USPS only: before handoff, create a SCAN form from the scanned labels only. UPS and FedEx have no SCAN form.
 - **Returns:** RMA, quarantine, then a disposition.
 - **Billing:**
   - Prepaid wallet only, topped up through Stripe's hosted pages.
@@ -73,7 +73,7 @@ We are in Phase 0.
 | 2 Shipping MVP | Rates, markup, wallet, labels, voids | One real test shipment; correct debit and refund |
 | 3 Warehouse | Stock ledger, receiving, pick/pack, dispatch with SCAN forms, returns | Inventory matches a physical count |
 | 4 SKU batches and billing | By SKU view, partial retries, fees, statements, portal | 100-order sandbox batch; costs reconcile |
-| 5 Hardening | Security review, reconciliation, pilot | One pilot client signs off |
+| 5 Hardening | Security review, reconciliation, pilot | Acceptance tests pass; one pilot client signs off |
 
 ## Open decisions that block the scope
 These are from `ARCHITECTURE.md` §18. Record each answer as an ADR.
