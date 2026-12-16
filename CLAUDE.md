@@ -13,7 +13,7 @@ Full design: `ARCHITECTURE.md` (v3; founder decisions of 15 Dec 2026 are in `doc
 - Run typecheck, lint and tests before saying a task is done, and show the results.
 
 ## Stack
-TypeScript (strict), pnpm monorepo, PostgreSQL + Drizzle, NestJS API (one modular application), Next.js web, BullMQ/Redis jobs + Postgres outbox, Zod everywhere, Stripe (wallet top-ups), Calatonship as the shipping provider behind the `ShippingProvider` adapter (Shippo not used for now), Vitest + Testcontainers + Playwright.
+TypeScript (strict), pnpm monorepo, PostgreSQL + Drizzle, NestJS API (one modular application), Next.js web, pg-boss jobs on Postgres + Postgres outbox (no Redis; ADR 0003), Zod everywhere, Stripe (wallet top-ups), Calatonship as the shipping provider behind the `ShippingProvider` adapter (Shippo not used for now), Vitest + Testcontainers + Playwright.
 
 ## Module ownership
 OMS owns the order lifecycle. WMS owns physical stock. Shipping owns packages and labels. Billing owns money. Modules talk only through commands and persisted events (outbox). Never write into another module's tables.

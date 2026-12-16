@@ -16,6 +16,8 @@ Leaving the smaller setup calls open (runtime version, driver, contract tooling,
 
 All four options keep the fixed layers; they differ in the open ones. Each is described as its best advocate would.
 
+> **Revised 16 Dec 2026 (owner decision):** the owner requires $0 running costs until the first paying customer. That tips the queue choice to the Postgres-only side (pg-boss, close to Option 2): no Redis to host or pay for, and the outbox hand-off becomes one transaction. The rest of Option 1 stands. See the spec's Stage 0 section and ADR 0003.
+
 ### Option 1: The blueprint stack on Render, with BullMQ, R2 and Better Auth (chosen)
 
 NestJS API, Next.js web and a Node worker on Render (Virginia), Render Postgres with point in time recovery, Render Key Value for BullMQ, Cloudflare R2 for files, Better Auth with database sessions, Postmark for email. (basis: `ARCHITECTURE.md` section 3 and the blueprint's Redis backed jobs)

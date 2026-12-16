@@ -119,20 +119,6 @@
       "source": "microsoft/playwright-cli",
       "sourceType": "github"
     },
-    "redis-core": {
-      "commit": "74708dab4b3f81a9845803c3f642a4f7d443af69",
-      "computedHash": "90a1693b597e61a3224a203661e26022f94d2c17cea1f659d826cd783aea34d5",
-      "skillPath": "skills/redis-core/SKILL.md",
-      "source": "redis/agent-skills",
-      "sourceType": "github"
-    },
-    "redis-security": {
-      "commit": "74708dab4b3f81a9845803c3f642a4f7d443af69",
-      "computedHash": "7dabb9be1e67a8a5b0ddd1eb8bdb0984df6d24117c2aa074dbb2741a2671c825",
-      "skillPath": "skills/redis-security/SKILL.md",
-      "source": "redis/agent-skills",
-      "sourceType": "github"
-    },
     "scope": {
       "commit": "43b69e44c9ca905fe3a3418ccdf4102255e20d40",
       "computedHash": "384dbf12c45824c6a4f676b954ce2fd9b9746fa714f781a25c567ef32400298e",

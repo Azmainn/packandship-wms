@@ -23,7 +23,7 @@ Capture conventions from the real scaffold into root `AGENTS.md`, then install l
 - [ ] Capture conventions + tooling choices: `/audit`
 
 ### 3. Environments & deploy pipeline · planned · needs a decision · Ayaz
-Dev, staging and production, each with its own database, Redis, secrets and private label bucket; automated forward only migrations that run before the new version starts; structured logs, error tracking, encrypted backups.
+Dev, staging and production, each with its own database, secrets and private label bucket; automated forward only migrations that run before the new version starts; structured logs, error tracking, encrypted backups.
 **Done when:** a merge to `main` deploys a hello world to staging, migrations run through a privileged role separate from the app role, and production cannot migrate without a fresh backup.
 - [ ] Design it (spec): `/architect environments & deploy pipeline`
 

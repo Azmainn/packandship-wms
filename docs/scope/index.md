@@ -5,7 +5,7 @@ An OMS first warehouse platform for a multi client 3PL (US domestic parcel). Sta
 **Build approach:** Tracer Bullet (prove the whole pipe works end to end first, then thicken one segment at a time, each slice real and shippable).
 **Workflow:** GA (after `/develop`: `/check verify`, `/test`, a fresh model `/check review`, then `/document`). The project default level of rigor, because this product moves money and stock for many tenants and every two key area needs a careful review. A few low risk features carry `· Beta`. `/architect` is the recommended first stop for a feature with a real decision, but you can skip it when you already know the build.
 
-_These are recommendations to keep your build orderly, not requirements. Skip anything that does not fit: if you already know how to build a feature, use `/develop` and skip `/architect`. You decide when a feature is `done`._
+_These are recommendations to keep your build orderly, not requirements. Skip anything that does not fit: if you already know how to build a feature, use `/develop` and skip `/architect`. You decide when a feature is `done`, but only after `CLAUDE.md`'s Definition of done holds (CI, tests, isolation and role tests, staging check); the skippable parts are the optional workflow steps, never those checks._
 
 **Sources this scope follows:** `ARCHITECTURE.md` (v3), `CLAUDE.md`, `docs/blueprint.md`, `docs/phases.md` (lanes, exit checks, owner decisions), ADR 0001 and ADR 0002. Phases run strictly in order: a phase starts only after the previous exit check passes on staging and is marked here.
 
