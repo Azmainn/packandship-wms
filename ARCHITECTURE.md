@@ -388,7 +388,7 @@ Build in vertical slices (schema → domain → API → UI → tests); each phas
 4. ~~Redis-backed queue (BullMQ) as in the blueprint vs a Postgres-only queue.~~ Decided 16 Dec 2026: pg-boss on Postgres (ADR 0003).
 5. Hosting target and object storage provider.
 6. Printers, label format and whether a local print bridge is needed at launch; scale integration.
-7. How delivery status is sourced (provider tracking webhooks vs polling).
+7. ~~How delivery status is sourced (provider tracking webhooks vs polling).~~ Decided 16 Dec 2026: Calatonship tracking webhooks plus a daily poll (ADR 0004).
 8. Tenancy model: single-operator at first, or sell to other operators from the start (RLS by `org_id` supports both).
 9. Our own Calatonship vendor account (today's connection belongs to Top Gun Cargo): vendor token, API domain, sandbox, rate card, and written permission to resell labels with markup.
 10. Daily dispatch cut-off time and whether USPS accepts several SCAN forms (one per client) per pickup.

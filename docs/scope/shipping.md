@@ -56,6 +56,11 @@ The outbox consumer that posts the Shopify fulfillment with tracking after a pur
 **Done when:** a failed Shopify call never undoes the Shipped state, it retries until it succeeds or lands in the exception queue, and duplicate deliveries create one fulfillment.
 - [ ] Design it (spec): `/architect channel fulfillment sync`
 
+### 35a. Tracking updates and Delivered · planned · Ayaz
+Receive Calatonship tracking webhooks and run a daily poll for shipped, undelivered packages (ADR 0004); normalize events; move orders to `DELIVERED` through `transition()`; flag exceptions on Needs attention with an order note; record a carrier acceptance scan as handoff when none exists.
+**Done when:** a sandbox delivered event moves the order to `DELIVERED` once even if sent twice; a missed webhook is caught by the poll; an exception changes no status and adds a note.
+- [ ] Design it (spec): `/architect tracking updates`
+
 ### 36. Bulk regular fulfillment · planned · needs a decision
 Select several orders in the list view, run the same drawer with "apply to selected orders" only for compatible orders, claim them as a `REGULAR` batch in one transaction that checks order versions, and persist each row's result independently. Live bulk buying stays off until features 29 and 32 are tested.
 **Done when:** a changed order fails the claim with a clear list, partial success keeps the good labels, failed rows retry with no duplicate charge, and the review step shows the total before any spend.
