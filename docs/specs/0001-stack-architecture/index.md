@@ -94,7 +94,12 @@ These close the gaps the cross check found (16 Dec 2026). They are binding for f
 
 **Cookies, CSRF and CORS**
 - Session cookies are `Secure`, `HttpOnly`, `SameSite=Lax`, with the `__Host-` prefix (host only, path `/`). `trustedOrigins` is `[WEB_ORIGIN]`.
-- A global Nest guard rejects every `POST`, `PUT`, `PATCH` and `DELETE` under `/api/v1` whose `Origin` (or, when absent, `Sec-Fetch-Site`) does not match `WEB_ORIGIN`. Better Auth's own check covers `/api/auth`.
+- A global Nest guard checks every `POST`, `PUT`, `PATCH` and `DELETE` under `/api/v1` in this order, and rejects with `403 { code: "CSRF_ORIGIN_REJECTED" }`:
+  1. `Origin` present: allow only if it equals `WEB_ORIGIN` exactly (scheme, host and port); any other value, including `null`, is rejected.
+  2. `Origin` absent, `Sec-Fetch-Site` present: allow only if it is the token `same-origin`; `same-site`, `cross-site` and `none` are rejected. (It is a token, never compared with `WEB_ORIGIN`.)
+  3. Both absent: reject. Browsers send at least one of them on these methods, and server to server callers use the webhook routes, which this guard skips.
+
+  Better Auth's own check covers `/api/auth`.
 - CORS is disabled on the API (same origin), which satisfies section 14's "CORS limited to our web origin".
 
 **Webhooks**
@@ -107,7 +112,7 @@ These close the gaps the cross check found (16 Dec 2026). They are binding for f
 
 **Outbox, queues and consumers**
 - The relay selects a small batch (for example 100 rows) with `FOR UPDATE SKIP LOCKED`, adds them to BullMQ with a short Redis timeout, marks them sent, and commits at once; it never holds the transaction while Redis is slow.
-- Consumers are idempotent through a `processed_events` table in Postgres (unique event id, written in the consumer's own transaction), not through BullMQ job ids. Completed jobs are kept 7 days and failed jobs 30 days. Sent outbox rows are kept at least 7 days so they can be replayed after a Redis loss.
+- Consumers are idempotent through a `processed_events` table in Postgres, unique on **`(consumer, event_id)`** (the consumer is a stable handler name), written in that consumer's own transaction together with its effects, not through BullMQ job ids. Each consumer of an event records its own row, so one consumer finishing never makes another skip its work. Completed jobs are kept 7 days and failed jobs 30 days. Sent outbox rows are kept at least 7 days so they can be replayed after a Redis loss.
 - Job names and Zod payload schemas live in `packages/shared`; the queue table (attempts, backoff, concurrency) is feature 8's.
 - Saga state (`label_attempts` and friends) lives in Postgres rows; a BullMQ job is only a trigger. A scheduled sweeper rescans attempts in `unknown` or stale `started` state and reconciles them with the provider (CLAUDE.md rule 5).
 
@@ -186,7 +191,7 @@ Feature 1's scaffold sub task builds a **bootable skeleton with health checks**,
 
 - [ ] Before feature 6: confirm the latest patched Better Auth version (the Argon2id check moved into the feature 1 scaffold spike).
 - [ ] Constraint for feature 3: Render `preDeployCommand` runs migrations with `DATABASE_MIGRATOR_URL`; `render.yaml` is the source of truth; base images pinned by digest; a secret rotation runbook (including `BETTER_AUTH_SECRET` and `DATA_ENCRYPTION_KEYS`) names its owners; the connection budget is documented.
-- [ ] Constraint for feature 4: include an `idempotency_keys` table (key, request hash, stored response) for money and stock commands, a `processed_events` table, the org settings table, and an `outbox` with a unique event id plus `org_id` and `client_id`.
+- [ ] Constraint for feature 4: include an `idempotency_keys` table (key, request hash, stored response) for money and stock commands, a `processed_events` table unique on `(consumer, event_id)`, the org settings table, and an `outbox` with a unique event id plus `org_id` and `client_id`.
 - [ ] Constraint for feature 5: define three database roles (app non owner, migrator, relay with cross tenant read of `outbox` only) and how Better Auth tables are reached outside tenant RLS.
 - [ ] Constraint for features 6 and 8: audit Better Auth events (sign in, failures, MFA changes) through Better Auth database hooks writing to `audit_log`.
 - [ ] Constraint for feature 8: a queue table (name, attempts, backoff, concurrency), failed job alerts, an outbox lag warning (age of the oldest unsent row), and one active label job per package.
