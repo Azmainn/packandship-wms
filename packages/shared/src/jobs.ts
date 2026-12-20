@@ -14,11 +14,6 @@ export const jobs = {
 
 export type JobName = (typeof jobs)[keyof typeof jobs]["name"];
 
-export interface SendOptions {
-  /** Caller-supplied key used to dedupe a job (for the outbox relay: the event id). */
-  singletonKey?: string;
-}
-
 /**
  * The only way app code talks to the job queue (ADR 0003). pg-boss sits behind
  * it today; BullMQ could return behind the same port.
@@ -27,8 +22,10 @@ export interface JobQueue {
   send<J extends (typeof jobs)[keyof typeof jobs]>(
     job: J,
     payload: z.infer<J["payload"]>,
-    options?: SendOptions,
   ): Promise<string | null>;
+  // No dedupe option yet. Consumers dedupe through processed_events (spec 0001), and the
+  // outbox relay (feature 8) will key jobs by event id, e.g. pg-boss's caller-supplied
+  // job `id`, with a test that a second send of the same event creates no second job.
   /** True when the queue backend is reachable and started. */
   isHealthy(): Promise<boolean>;
 }

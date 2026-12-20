@@ -1,5 +1,5 @@
 import { PgBoss } from "pg-boss";
-import { jobs, type JobQueue, type SendOptions } from "@pns/shared";
+import { jobs, type JobQueue } from "@pns/shared";
 import { DEAD_LETTER_QUEUE, queueDefinitions } from "./queues";
 
 export interface WorkerLogger {
@@ -59,9 +59,8 @@ export async function startWorker(options: StartWorkerOptions): Promise<RunningW
 
   let started = true;
   const queue: JobQueue = {
-    async send(job, payload, sendOptions?: SendOptions) {
-      const data = job.payload.parse(payload);
-      return boss.send(job.name, data, sendOptions?.singletonKey ? { singletonKey: sendOptions.singletonKey } : {});
+    async send(job, payload) {
+      return boss.send(job.name, job.payload.parse(payload));
     },
     async isHealthy() {
       if (!started) return false;

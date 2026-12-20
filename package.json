@@ -6,7 +6,8 @@
     "node": ">=24 <25"
   },
   "scripts": {
-    "dev": "turbo run dev",
+    "dev": "turbo run dev --filter=@pns/api --filter=@pns/web",
+    "dev:worker": "turbo run dev --filter=@pns/worker",
     "build": "turbo run build",
     "typecheck": "turbo run typecheck",
     "test": "turbo run test",

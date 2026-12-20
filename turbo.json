@@ -15,6 +15,9 @@
         "dist/**",
         ".next/**",
         "!.next/cache/**"
+      ],
+      "env": [
+        "API_INTERNAL_URL"
       ]
     },
     "typecheck": {
@@ -32,7 +35,20 @@
     },
     "dev": {
       "cache": false,
-      "persistent": true
+      "persistent": true,
+      "dependsOn": [
+        "^build"
+      ],
+      "passThroughEnv": [
+        "DATABASE_URL",
+        "DATABASE_POOL_MAX",
+        "WEB_ORIGIN",
+        "PORT",
+        "TRUST_PROXY",
+        "WORKER_IN_PROCESS",
+        "LOG_LEVEL",
+        "API_INTERNAL_URL"
+      ]
     }
   }
 }

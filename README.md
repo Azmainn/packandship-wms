@@ -23,7 +23,7 @@ Needs Node 24 (`.nvmrc`) and Corepack (`corepack enable`, which picks up the pin
 docker compose up -d          # Postgres 16 and MinIO
 cp .env.example .env
 pnpm install
-pnpm --filter @pns/api --filter @pns/web dev   # API :4000 (with the worker inside), web :3000
+pnpm dev                      # builds the packages, then API :4000 (worker inside) and web :3000
 ```
 
 Open http://localhost:3000: the page shows the API, database and queue status through the proxy.
