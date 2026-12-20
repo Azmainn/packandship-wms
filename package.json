@@ -9,12 +9,13 @@
     "dev": "turbo run dev --filter=@pns/api --filter=@pns/web",
     "dev:worker": "turbo run dev --filter=@pns/worker",
     "build": "turbo run build",
+    "build:packages": "turbo run build --filter=@pns/api^... --filter=@pns/web^... --output-logs=errors-only",
     "typecheck": "turbo run typecheck",
     "test": "turbo run test",
-    "ci": "turbo run typecheck test && pnpm run lint && pnpm run format:check",
-    "lint": "eslint . --max-warnings=0",
+    "lint": "pnpm run build:packages && eslint . --max-warnings=0",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
+    "ci": "turbo run typecheck test && pnpm run lint && pnpm run format:check",
     "prepare": "husky"
   },
   "devDependencies": {

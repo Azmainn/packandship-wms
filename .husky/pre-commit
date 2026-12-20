@@ -1,1 +1,3 @@
+# Type-aware lint needs the workspace packages' .d.ts files (turbo caches this).
+pnpm run build:packages
 pnpm exec lint-staged
