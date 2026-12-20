@@ -4,9 +4,9 @@ import { validateApiEnv } from "./env";
 describe("validateApiEnv", () => {
   const ok = { DATABASE_URL: "postgres://u:p@localhost/db", WEB_ORIGIN: "http://localhost:3000" };
 
-  it("applies defaults (worker runs as its own service)", () => {
+  it("applies defaults (worker runs inside the API)", () => {
     const env = validateApiEnv(ok);
-    expect(env).toMatchObject({ PORT: 4000, TRUST_PROXY: 0, WORKER_IN_PROCESS: false });
+    expect(env).toMatchObject({ PORT: 4000, TRUST_PROXY: 0, WORKER_IN_PROCESS: true });
   });
 
   it("refuses to boot without WEB_ORIGIN", () => {

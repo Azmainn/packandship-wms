@@ -8,10 +8,11 @@ export const apiEnvSchema = baseEnvSchema.extend(databaseEnvSchema.shape).extend
   /** The one allowed browser origin (used by the CSRF guard and Better Auth later). */
   WEB_ORIGIN: z.url(),
   /**
-   * Run the queue handlers inside the API process. Off by default: on Render the worker
-   * is its own service (apps/worker). Turn on only for a single-process setup.
+   * Run the queue handlers inside the API process. On by default (ADR 0003: one API
+   * service until the first real order). Set false once apps/worker runs as its own
+   * Render service; the API then only sends jobs.
    */
-  WORKER_IN_PROCESS: envFlag.default(false),
+  WORKER_IN_PROCESS: envFlag.default(true),
 });
 
 export type ApiEnv = z.infer<typeof apiEnvSchema>;

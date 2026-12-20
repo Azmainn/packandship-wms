@@ -7,11 +7,12 @@ Multi-client 3PL platform: OMS first, then WMS. Read `CLAUDE.md` and `ARCHITECTU
 ```
 apps/api        NestJS API (global prefix /api), GET /api/health
 apps/web        Next.js app; /api/* is proxied to the API (same origin)
-apps/worker     pg-boss queue handlers; runs as its own process
+apps/worker     pg-boss queue handlers; run inside the API today, can split out later
 packages/db     Postgres pool (Drizzle schema arrives with feature 4)
 packages/shared Zod env parsing, job names and the JobQueue port
 packages/domain Pure business logic, no I/O (boundary test enforces it)
 packages/integrations/{channels,shipping,payments}  Adapter interfaces (later features)
+spikes/better-auth-argon2  Proof that Better Auth's hash/verify hooks give Argon2id everywhere
 ```
 
 ## Run it locally
@@ -22,7 +23,7 @@ Needs Node 24 (`.nvmrc`) and Corepack (`corepack enable`, which picks up the pin
 docker compose up -d          # Postgres 16 and MinIO
 cp .env.example .env
 pnpm install
-pnpm dev                      # API :4000, web :3000, worker
+pnpm --filter @pns/api --filter @pns/web dev   # API :4000 (with the worker inside), web :3000
 ```
 
 Open http://localhost:3000: the page shows the API, database and queue status through the proxy.

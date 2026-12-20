@@ -13,6 +13,8 @@ describe.skipIf(!url)("startWorker", () => {
     worker = await startWorker({
       connectionString: url ?? "",
       poolMax: 3,
+      // Own schema, so an API test running at the same time cannot take these jobs.
+      schema: "pgboss_worker_test",
       logger: {
         info: (message, meta) => message === "noop job handled" && handled.push(meta?.note),
         error: () => undefined,

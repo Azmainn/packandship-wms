@@ -16,6 +16,8 @@ export interface StartWorkerOptions {
    * client, for an API process when the worker runs as its own service.
    */
   consume?: boolean;
+  /** Postgres schema for pg-boss tables. Default `pgboss`; tests use their own. */
+  schema?: string;
 }
 
 export interface RunningWorker {
@@ -24,9 +26,9 @@ export interface RunningWorker {
 }
 
 /**
- * Starts pg-boss on our Postgres and registers the handlers. On Render it runs as its
- * own service (`main.ts`); the API calls it with `consume: false` to get a send-only
- * queue, or `consume: true` when WORKER_IN_PROCESS is on.
+ * Starts pg-boss on our Postgres and registers the handlers. Today the API calls it
+ * in-process (WORKER_IN_PROCESS=true, ADR 0003). Splitting out later: run `main.ts`
+ * as its own service and set WORKER_IN_PROCESS=false, so the API only sends.
  */
 export async function startWorker(options: StartWorkerOptions): Promise<RunningWorker> {
   const { logger } = options;
@@ -34,7 +36,7 @@ export async function startWorker(options: StartWorkerOptions): Promise<RunningW
     connectionString: options.connectionString,
     max: options.poolMax,
     application_name: "pns-worker",
-    schema: "pgboss",
+    schema: options.schema ?? "pgboss",
   });
   // pg-boss reports background errors through this event; without a listener they would throw.
   boss.on("error", (err: Error) => logger.error("pg-boss error", { message: err.message }));

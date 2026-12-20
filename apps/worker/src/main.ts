@@ -2,7 +2,7 @@ import { parseEnv } from "@pns/shared";
 import { workerEnvSchema } from "./env";
 import { startWorker } from "./worker";
 
-// Standalone worker process (its own Render service). Structured logging (pino) arrives with feature 8.
+// Standalone worker process, for when the worker becomes its own service (not used yet). Structured logging (pino) arrives with feature 8.
 const log = (level: string) => (message: string, meta?: Record<string, unknown>) =>
   console.log(JSON.stringify({ level, time: new Date().toISOString(), service: "worker", message, ...meta }));
 
