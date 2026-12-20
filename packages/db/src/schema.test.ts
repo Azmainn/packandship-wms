@@ -33,6 +33,7 @@ const TABLE_CLASSES: Record<string, "global" | "org" | "client"> = {
   idempotency_keys: "org",
   outbox: "org",
   processed_events: "org",
+  invites: "org",
   stores: "client",
   skus: "client",
   orders: "client",

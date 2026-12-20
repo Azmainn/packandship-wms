@@ -48,6 +48,7 @@ const GRANTS: Record<string, { app: Priv[]; relay: Priv[] }> = {
   idempotency_keys: { app: ALL_PRIVS, relay: [] },
   outbox: { app: ["SELECT", "INSERT"], relay: ["SELECT"] },
   processed_events: { app: ["SELECT", "INSERT"], relay: [] },
+  invites: { app: SIU, relay: [] },
 };
 
 const dp = createDataProtection({ encryptionKeys: `k1:${testKey()}`, indexKey: testKey() });
