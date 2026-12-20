@@ -31,7 +31,7 @@ This spec decides how people get into the app. Accounts come only from an email 
 - **AC-12**: Admins can invite any role into their org. Client admins can invite only `client_admin` or `client_viewer` users, and only with clients all inside their own scope. Each role's invite carries exactly the scopes it needs (see the validation table). Any other invite gets `403 { code: "INVITE_NOT_ALLOWED" }` or `422`. Inviting an email that already has an account answers exactly as a normal invite does, and the account owner gets a short notice email instead. Admins can list, resend and revoke any open invite; client admins only invites whose clients are all theirs. A resend makes the old link stop working.
 - **AC-13**: An admin can reset another user's two factor (for a lost phone). That ends the user's sessions, removes their password, and emails them a 7 day recovery link to set a new one; if the role requires two factor they must set it up again right after (AC-5). Users with a required role cannot turn two factor off themselves. `pnpm auth:recover --email` (run as the migrator) does the same from the terminal, for when the last admin loses their phone.
 - **AC-14**: Every `POST`, `PUT`, `PATCH` and `DELETE` under `/api/v1` passes the Origin and Fetch Metadata check from spec 0001, or gets `403 { code: "CSRF_ORIGIN_REJECTED" }`. The session cookie is named `__Host-pns.session_token` and is `Secure`, `HttpOnly`, `SameSite=Lax`, `Path=/`, with no `Domain`.
-- **AC-15**: The first admin of an org can be created without the app: `pnpm auth:invite-admin --email --name` (run as the migrator) creates the user and prints a one time invite link to the terminal once. Run again while that invite is open or expired, it revokes it and prints a new link; once the org has an active admin it refuses. Nothing else ever prints a link or token outside development.
+- **AC-15**: The first admin of an org can be created without the app: `pnpm auth:invite-admin --email --name` (run as the migrator) creates the user and prints a one time invite link to the terminal once. Run again while that invite is open or expired, it revokes it and prints a new link; once the org has an active admin it refuses. Nothing else prints a link or token, except the `log` mail transport while no real customer data exists.
 
 ## Decision
 
@@ -66,7 +66,7 @@ No change to `public.users`: an invite creates the `users` row with `status = 'i
 
 Grants: `pns_app` gets `USAGE` on schema `auth` and `SELECT, INSERT, UPDATE, DELETE` on its tables (signing out and cleanup delete sessions). `pns_relay` gets nothing there. The catalog test (spec 0003 AC-1) gains `invites`, and a new test pins the `auth` schema grants and the `app.open_invite` owner and grants.
 
-**Invite lifecycle**: created, then `sent` (email went out), then `accepted`, `revoked` or expired (`expires_at` passed). A resend revokes the open invite and creates a new one. Every change of state is one guarded `UPDATE ... WHERE accepted_at IS NULL AND revoked_at IS NULL AND expires_at > now() RETURNING`; zero rows means the invite is no longer valid.
+**Invite lifecycle**: created, then `sent` (email went out), then `accepted`, `revoked` or expired (`expires_at` passed). A resend revokes the open invite and creates a new one. Every change of state is one guarded `UPDATE ... RETURNING`, with two guards. Accept uses `WHERE accepted_at IS NULL AND revoked_at IS NULL AND expires_at > now()`, so an expired link can never be used. Revoke, resend and `auth:invite-admin` use `WHERE accepted_at IS NULL AND revoked_at IS NULL` (no expiry check), so an expired invite can still be revoked and its slot in the one open invite per user index freed for the replacement. Zero rows means the invite is no longer valid for that action.
 
 **Invite validation**:
 
@@ -115,7 +115,7 @@ Our endpoints (under `/api/v1`, Zod validated, CSRF guard, errors `{ code, messa
 | `/users` | GET | `cursor?`, `limit` (max 100) | `id, name, email, role, status, mfaEnabled` | admin | 401, 403 |
 | `/users/:id/two-factor/reset` | POST | none | `{ reset: true }` | admin | 403, 404, 502 |
 
-**Invite accept** (one transaction, AC-1): `app.open_invite(hash)` gives the org; then in `withBootstrapScope(org)`: check the password (AC-9) before any write, claim the invite with the guarded `UPDATE`, hash with Better Auth's `ctx.password.hash` (the Argon2id hook), insert or replace the `auth.account` credential row, set `auth.user.email_verified = true` and `users.status = 'active'`; commit. After the commit, create the session with Better Auth's `internalAdapter.createSession` and set the cookie. If that last step fails the user simply signs in; a retry of accept gets `410` and the page links to sign in.
+**Invite accept** (one transaction, AC-1): `app.open_invite(hash)` gives the org; check the password (AC-9, including the breach lookup that may wait up to 3 seconds) before opening any transaction, so a slow lookup never holds a database connection; then in `withBootstrapScope(org)`: claim the invite with the guarded `UPDATE`, hash with Better Auth's `ctx.password.hash` (the Argon2id hook), insert or replace the `auth.account` credential row, set `auth.user.email_verified = true` and `users.status = 'active'`; commit. After the commit, create the session with Better Auth's `internalAdapter.createSession` and set the cookie. If that last step fails the user simply signs in; a retry of accept gets `410` and the page links to sign in.
 
 **Invite create and send**: one transaction writes `users` (or reuses the invited one), `user_scopes`, `auth.user` and the invite row with `sent_at` null. Then the email is sent and awaited; on success `sent_at` is set, on failure the answer is `502 EMAIL_SEND_FAILED` and the invite stays for a resend. When the email already has an account (any org), nothing is created, the owner gets a "someone tried to invite you" email, and the answer is the normal `{ status: "sent" }`.
 
@@ -163,7 +163,7 @@ Web pages (Next.js, plain invoice style per CLAUDE.md; feature 9 restyles them l
 - Invite rules (AC-12, validation table) are checked on the server in the invite service, and RLS on `invites` backs them. Feature 7's central policy will take these rules over unchanged.
 - Rate limits: per IP (Better Auth rules above) plus per email (our lockout). The lockout lets someone who knows an email lock it for 15 minutes; logs show it, and admins can see it.
 - Enumeration: sign in, reset request, locked and invite answers don't reveal whether an email exists.
-- Breach check failure (Pwned Passwords unreachable within 3 seconds): fail open, keep the length rule, log a warning to Sentry.
+- Breach check failure (Pwned Passwords unreachable within 3 seconds): fail open, keep the length rule, log a warning to Sentry. The check is never run inside an open database transaction (accept, reset and change password alike).
 - Secrets: `BETTER_AUTH_SECRET` signs cookies, keys the lockout HMAC and encrypts the two factor secrets (Better Auth's own encryption, see rationale). Never logged.
 - Logs: sign in success and failure, lockouts, two factor enable, disable and reset, invite create, resend, revoke and accept are structured events with user id and org id, never email, IP or tokens. Feature 8 moves them into `audit_log`.
 - PII: staff and client user emails are plain in `users.email` (as spec 0002 left them). Session IP and user agent are kept for security review and removed with the session (daily cleanup deletes expired sessions, verifications and lockout rows older than a day).
@@ -193,7 +193,7 @@ Web pages (Next.js, plain invoice style per CLAUDE.md; feature 9 restyles them l
 - Client admin invites into their own clients (ok), with one foreign client, as `admin` role, or as `operator` (403); can't see staff invites; an existing email gets the normal answer and a notice email. Verifies **AC-12**.
 - Admin resets a client admin's two factor: sessions end, the old password fails, the recovery link sets a new one and leads to setup; the client admin can't disable their own; `auth:recover` works from the terminal. Verifies **AC-13**.
 - Cross origin POST and POST with neither header get 403; the cookie's exact name and attributes are checked. Verifies **AC-14**.
-- `auth:invite-admin` twice reissues the link; after the admin accepts, it refuses; production mode refuses the log transport. Verifies **AC-15**.
+- `auth:invite-admin` twice reissues the link; after the admin accepts, it refuses; it reissues an expired invite; boot refuses the log transport when `REAL_CUSTOMER_DATA=true`; a revoke or resend works on an expired invite. Verifies **AC-15**.
 
 ## Build plan
 
