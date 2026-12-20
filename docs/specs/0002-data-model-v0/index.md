@@ -1,7 +1,7 @@
 # 0002. Data model v0: tenancy, stores, SKUs and orders
 
 **Date**: 2026-12-20
-**Status**: Proposed
+**Status**: In Progress
 
 ## Summary
 

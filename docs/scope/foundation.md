@@ -28,10 +28,14 @@ Dev, staging and production, each with its own database, secrets and private lab
 **Done when:** a merge to `main` deploys a hello world to staging, migrations run through a privileged role separate from the app role, and production cannot migrate without a fresh backup.
 - [ ] Design it (spec): `/architect environments & deploy pipeline`
 
-### 4. Data model v0 · planned · needs a decision · two key
+### 4. Data model v0 · in-progress · two key
 Core entities and conventions every module builds on: organizations, warehouses (default "Pack and Ship"), clients, users and scopes, stores, SKUs, orders and lines, plus the money, stock and time conventions (integer cents, ounces and inches, basis points, UUIDs, `timestamptz`).
 **Done when:** the v0 schema and its first migration exist, every tenant table carries `org_id` (and `client_id` where client owned), and later slices (reservations, labels, wallet) can be added without a breaking migration.
-- [ ] Design it (spec): `/architect data model v0`
+spec [0002](../specs/0002-data-model-v0/index.md) · code in `packages/db` (schema, `migrations/0000_data_model_v0.sql`, seed, data protection), settings in `packages/shared`
+- [x] Design it (spec): `/architect data model v0` (owner answers recorded 20 Dec 2026)
+- [x] Build it: `/develop data model v0` (AC-1 to AC-12 covered by `packages/db` tests)
+- [ ] Verify it: `/check verify data model v0`
+- [ ] Review it (fresh model, two key: Ayaz): `/check review data model v0`
 
 ### 5. Tenancy & row level security · planned · needs a decision · Ayaz · two key
 Postgres RLS on every tenant table; the app connects as a non owner role and sets org, client and warehouse scope with `SET LOCAL` per transaction; tenant IDs are never trusted from the UI.

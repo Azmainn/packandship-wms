@@ -47,6 +47,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Typecheck, tests, lint, format
         run: pnpm run ci
+      - name: Drizzle schema matches the migrations (no new migration to generate)
+        run: pnpm --filter @pns/db run db:check
       - name: Migrations are forward only
         run: node scripts/check-migrations.mjs "${{ github.event.pull_request.base.sha || github.event.before }}"
       - name: Dependency audit (production, high and above)

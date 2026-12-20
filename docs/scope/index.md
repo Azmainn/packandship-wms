@@ -28,7 +28,7 @@ _These are recommendations to keep your build orderly, not requirements. Skip an
 | 1 | Stack & architecture | Foundation | in-progress |
 | 2 | Coding standards & tooling | Foundation | planned |
 | 3 | Environments & deploy pipeline | Foundation | planned |
-| 4 | Data model v0 | Foundation | planned |
+| 4 | Data model v0 | Foundation | in-progress |
 | 5 | Tenancy & row level security | Foundation | planned |
 | 6 | Authentication & MFA | Foundation | planned |
 | 7 | Roles & authorization policy | Foundation | planned |
