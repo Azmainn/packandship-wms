@@ -1,0 +1,143 @@
+import { createCipheriv, createDecipheriv, createHmac, randomBytes } from "node:crypto";
+
+/**
+ * App level encryption and blind indexes for customer details (spec 0002, CLAUDE.md
+ * rule 12). Errors never include a key or a plain value.
+ *
+ * Stored format: `v1:<kid>:<base64(iv | tag | ciphertext)>`, AES-256-GCM, 12 byte IV,
+ * 16 byte tag. The `context` string is bound as associated data, so a ciphertext copied
+ * to another field or org fails to decrypt.
+ */
+export class DataProtectionError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "DataProtectionError";
+  }
+}
+
+const KEY_BYTES = 32;
+const IV_BYTES = 12;
+const TAG_BYTES = 16;
+const KID = /^[A-Za-z0-9_-]{1,32}$/;
+
+export interface DataProtectionKeys {
+  /** `kid:base64key,kid:base64key`; the first key encrypts, all keys decrypt. */
+  encryptionKeys: string;
+  /** base64, 32 bytes. */
+  indexKey: string;
+}
+
+export interface DataProtection {
+  /** The key id new values are written with. */
+  readonly activeKeyId: string;
+  encryptField(plain: string, context: string): string;
+  decryptField(stored: string, context: string): string;
+  /** Keyed hash of a whole value, or null when the normalized value is empty. */
+  blindIndex(orgId: string, field: string, normalized: string): string | null;
+}
+
+function decodeKey(base64: string, what: string): Buffer {
+  const key = Buffer.from(base64, "base64");
+  if (key.length !== KEY_BYTES || key.toString("base64") !== base64.replace(/\s/g, "")) {
+    throw new DataProtectionError(`${what} must be ${KEY_BYTES} bytes, base64 encoded`);
+  }
+  return key;
+}
+
+export function parseKeyring(spec: string): { activeKeyId: string; keys: Map<string, Buffer> } {
+  const keys = new Map<string, Buffer>();
+  let activeKeyId: string | undefined;
+  for (const entry of spec
+    .split(",")
+    .map((e) => e.trim())
+    .filter(Boolean)) {
+    const sep = entry.indexOf(":");
+    const kid = sep > 0 ? entry.slice(0, sep) : "";
+    if (!KID.test(kid))
+      throw new DataProtectionError("DATA_ENCRYPTION_KEYS: each entry is kid:base64key");
+    if (keys.has(kid))
+      throw new DataProtectionError(`DATA_ENCRYPTION_KEYS: key id ${kid} is listed twice`);
+    keys.set(kid, decodeKey(entry.slice(sep + 1), `DATA_ENCRYPTION_KEYS key ${kid}`));
+    activeKeyId ??= kid;
+  }
+  if (activeKeyId === undefined) throw new DataProtectionError("DATA_ENCRYPTION_KEYS: no keys");
+  return { activeKeyId, keys };
+}
+
+export function createDataProtection(config: DataProtectionKeys): DataProtection {
+  const { activeKeyId, keys } = parseKeyring(config.encryptionKeys);
+  const indexKey = decodeKey(config.indexKey, "DATA_INDEX_KEY");
+  const activeKey = keys.get(activeKeyId) as Buffer;
+
+  return {
+    activeKeyId,
+
+    encryptField(plain, context) {
+      const iv = randomBytes(IV_BYTES);
+      const cipher = createCipheriv("aes-256-gcm", activeKey, iv);
+      cipher.setAAD(Buffer.from(context, "utf8"));
+      const body = Buffer.concat([cipher.update(plain, "utf8"), cipher.final()]);
+      const packed = Buffer.concat([iv, cipher.getAuthTag(), body]).toString("base64");
+      return `v1:${activeKeyId}:${packed}`;
+    },
+
+    decryptField(stored, context) {
+      const [version, kid, packed, extra] = stored.split(":");
+      if (version !== "v1" || !kid || packed === undefined || extra !== undefined) {
+        throw new DataProtectionError("not an encrypted value");
+      }
+      const key = keys.get(kid);
+      if (!key) throw new DataProtectionError(`unknown key id ${kid}`);
+      const raw = Buffer.from(packed, "base64");
+      if (raw.length < IV_BYTES + TAG_BYTES) throw new DataProtectionError("ciphertext too short");
+      const decipher = createDecipheriv("aes-256-gcm", key, raw.subarray(0, IV_BYTES));
+      decipher.setAAD(Buffer.from(context, "utf8"));
+      decipher.setAuthTag(raw.subarray(IV_BYTES, IV_BYTES + TAG_BYTES));
+      try {
+        return Buffer.concat([
+          decipher.update(raw.subarray(IV_BYTES + TAG_BYTES)),
+          decipher.final(),
+        ]).toString("utf8");
+      } catch {
+        throw new DataProtectionError("decryption failed (wrong key, context or tampered value)");
+      }
+    },
+
+    blindIndex(orgId, field, normalized) {
+      if (normalized === "") return null;
+      return createHmac("sha256", indexKey)
+        .update(`${orgId}:${field}:${normalized}`, "utf8")
+        .digest("base64url");
+    },
+  };
+}
+
+// Normalizers: the API runs a search term through the same function before hashing it.
+
+/** Lowercase, trim, strip accents, collapse inner whitespace. */
+export function normalizeText(value: string): string {
+  return value.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().trim().replace(/\s+/g, " ");
+}
+
+/** Whole words of a name, normalized and deduplicated ("Jane O'Neil" → jane, o, neil). */
+export function nameTokens(value: string): string[] {
+  return [
+    ...new Set(
+      normalizeText(value)
+        .split(/[^\p{L}\p{N}]+/u)
+        .filter(Boolean),
+    ),
+  ];
+}
+
+/** Digits only; a US number written with its leading country code 1 keeps its last 10. */
+export function normalizePhone(value: string): string {
+  const digits = value.replace(/\D/g, "");
+  return digits.length === 11 && digits.startsWith("1") ? digits.slice(1) : digits;
+}
+
+/** US: the first 5 digits (ZIP+4 → ZIP). Elsewhere: uppercase, no spaces. */
+export function normalizePostalCode(value: string, country: string): string {
+  if (country.toUpperCase() === "US") return value.replace(/\D/g, "").slice(0, 5);
+  return value.toUpperCase().replace(/\s+/g, "");
+}

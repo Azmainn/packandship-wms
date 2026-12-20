@@ -59,3 +59,13 @@ export const databaseEnvSchema = z.object({
   DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
   DATABASE_POOL_MAX: z.coerce.number().int().min(1).max(100).default(10),
 });
+
+/**
+ * Data protection keys (spec 0002). `DATA_ENCRYPTION_KEYS` is a keyring
+ * `kid:base64key,kid:base64key` of 32 byte AES-256-GCM keys, active key first.
+ * `DATA_INDEX_KEY` is one 32 byte base64 HMAC key for blind indexes.
+ */
+export const dataProtectionEnvSchema = z.object({
+  DATA_ENCRYPTION_KEYS: z.string().min(1),
+  DATA_INDEX_KEY: z.string().min(1),
+});

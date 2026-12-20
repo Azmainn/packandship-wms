@@ -1,2 +1,7 @@
-// Drizzle schema. Empty in the scaffold; Data model v0 (feature 4) adds the tables.
-export {};
+// Drizzle schema for data model v0 (spec 0002). The reviewed SQL in ../../migrations is
+// the source of truth for what Drizzle can't express (extension, triggers).
+export * from "./tenancy";
+export * from "./catalog";
+export * from "./orders";
+export * from "./platform";
+export { citext } from "./columns";

@@ -8,6 +8,8 @@
   "scripts": {
     "dev": "turbo run dev --filter=@pns/api --filter=@pns/web",
     "dev:worker": "turbo run dev --filter=@pns/worker",
+    "db:migrate": "turbo run build --filter=@pns/db... --output-logs=errors-only && pnpm --filter @pns/db run db:migrate",
+    "db:seed": "turbo run build --filter=@pns/db... --output-logs=errors-only && pnpm --filter @pns/db run db:seed",
     "build": "turbo run build",
     "build:packages": "turbo run build --filter=@pns/api^... --filter=@pns/web^... --output-logs=errors-only",
     "typecheck": "turbo run typecheck",
