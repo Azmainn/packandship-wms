@@ -7,7 +7,9 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
     "dev": "tsx watch --env-file-if-exists=../../.env src/main.ts",
-    "start": "node dist/main.js"
+    "start": "node dist/main.js",
+    "auth:invite-admin": "node --env-file-if-exists=../../.env dist/scripts/auth-cli.js invite-admin",
+    "auth:recover": "node --env-file-if-exists=../../.env dist/scripts/auth-cli.js recover"
   },
   "dependencies": {
     "@nestjs/common": "^11.2.14",
