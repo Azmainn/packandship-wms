@@ -18,6 +18,12 @@ if (!base || /^0+$/.test(base)) {
 
 const git = (...args) => execFileSync("git", args, { encoding: "utf8" });
 
+/** Journal entries at a commit; none when the journal didn't exist yet (first migration). */
+function readJournalAt(commit) {
+  const exists = git("ls-tree", "--name-only", commit, "--", JOURNAL).trim() !== "";
+  return exists ? (JSON.parse(git("show", `${commit}:${JOURNAL}`)).entries ?? []) : [];
+}
+
 const problems = git("diff", "--name-status", "--no-renames", `${base}...HEAD`, "--", DIR)
   .split("\n")
   .filter(Boolean)
@@ -28,7 +34,7 @@ const problems = git("diff", "--name-status", "--no-renames", `${base}...HEAD`, 
 const journalChanged = git("diff", "--name-only", `${base}...HEAD`, "--", JOURNAL).trim() !== "";
 if (journalChanged && !problems.some((p) => p.endsWith(JOURNAL))) {
   const mergeBase = git("merge-base", base, "HEAD").trim();
-  const before = JSON.parse(git("show", `${mergeBase}:${JOURNAL}`)).entries ?? [];
+  const before = readJournalAt(mergeBase);
   const after = JSON.parse(readFileSync(JOURNAL, "utf8")).entries ?? [];
   before.forEach((entry, i) => {
     if (JSON.stringify(entry) !== JSON.stringify(after[i])) {
