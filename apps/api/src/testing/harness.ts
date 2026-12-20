@@ -9,7 +9,7 @@ import { setupQueues } from "@pns/worker";
 import request from "supertest";
 import type { Auth } from "../auth/auth";
 import { PasswordPolicy } from "../auth/password-policy";
-import { AUTH, MAILER, PASSWORDS } from "../auth/tokens";
+import { AUTH, MAILER, PASSWORDS, PUBLIC_LIMIT } from "../auth/tokens";
 import type { InviteService as InviteServiceType } from "../invites/invite.service";
 
 export const ORIGIN = "http://localhost:3000";
@@ -59,6 +59,8 @@ export async function startHarness(baseUrl: string): Promise<Harness> {
   const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
     .overrideProvider(PASSWORDS)
     .useValue(breach.policy)
+    .overrideProvider(PUBLIC_LIMIT)
+    .useValue({ max: 10_000, windowMs: 900_000 })
     .compile();
   const app = moduleRef.createNestApplication<NestExpressApplication>({ rawBody: true });
   configureApp(app);

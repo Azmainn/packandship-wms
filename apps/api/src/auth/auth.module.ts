@@ -14,7 +14,7 @@ import { Lockout } from "./lockout";
 import { MeController } from "./me.controller";
 import { PasswordPolicy } from "./password-policy";
 import { SessionGuard } from "./session.guard";
-import { AUTH, LOCKOUT, MAILER, PASSWORDS } from "./tokens";
+import { AUTH, LOCKOUT, MAILER, PASSWORDS, PUBLIC_LIMIT } from "./tokens";
 
 type Config = ConfigService<ApiEnv, true>;
 
@@ -88,6 +88,7 @@ type Config = ConfigService<ApiEnv, true>;
         });
       },
     },
+    { provide: PUBLIC_LIMIT, useValue: { max: 10, windowMs: 15 * 60_000 } },
     InviteService,
     // Order matters: the origin check runs before the session is read.
     { provide: APP_GUARD, useClass: CsrfGuard },

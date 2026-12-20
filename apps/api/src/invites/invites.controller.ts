@@ -17,6 +17,7 @@ import { z } from "zod";
 import { Public } from "../auth/decorators";
 import { takeRateLimit } from "../auth/ip-limit";
 import { CurrentAuth, type RequestAuth } from "../auth/request-auth";
+import { PUBLIC_LIMIT } from "../auth/tokens";
 import { ApiError, parseInput } from "../common/errors";
 import { DATABASE } from "../infra.module";
 import { InviteService, inviteInputSchema } from "./invite.service";
@@ -34,6 +35,7 @@ export class InvitesController {
   constructor(
     @Inject(InviteService) private readonly invites: InviteService,
     @Inject(DATABASE) private readonly db: Database,
+    @Inject(PUBLIC_LIMIT) private readonly limit: { max: number; windowMs: number },
   ) {}
 
   @Get()
@@ -64,12 +66,8 @@ export class InvitesController {
   }
 
   async #limit(req: Request): Promise<void> {
-    const ok = await takeRateLimit(
-      this.db.authDb,
-      `pns-invites:${req.ip ?? "unknown"}`,
-      10,
-      900_000,
-    );
+    const key = `pns-invites:${req.ip ?? "unknown"}`;
+    const ok = await takeRateLimit(this.db.authDb, key, this.limit.max, this.limit.windowMs);
     if (!ok) throw new ApiError(429, "TOO_MANY_REQUESTS", "Too many requests. Try again later.");
   }
 

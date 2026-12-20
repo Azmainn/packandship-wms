@@ -3,7 +3,7 @@ import { schema as s, withBootstrapScope, type Database } from "@pns/db";
 import type { Mailer } from "@pns/integrations-email";
 import { betterAuth, type BetterAuthOptions } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
-import { APIError, createAuthMiddleware } from "better-auth/api";
+import { APIError, createAuthMiddleware, getSessionFromCtx } from "better-auth/api";
 import { twoFactor } from "better-auth/plugins/two-factor";
 import { and, eq } from "drizzle-orm";
 import type { Lockout } from "./lockout";
@@ -222,7 +222,8 @@ function authOptions(deps: AuthDeps, disabledPaths: string[]): BetterAuthOptions
           }
           return;
         }
-        if (TWO_FACTOR_STEP.has(ctx.path) && !ctx.context.session) {
+        if (TWO_FACTOR_STEP.has(ctx.path)) {
+          // Only the sign in step has a pending cookie; enrollment (signed in) has none.
           const email = await pendingTwoFactorEmail(ctx);
           if (email && (await lockout.isLocked(email))) throw tooManyAttempts();
           return;
@@ -240,7 +241,9 @@ function authOptions(deps: AuthDeps, disabledPaths: string[]): BetterAuthOptions
           return;
         }
         if (ctx.path === "/two-factor/disable" || ctx.path === "/two-factor/enable") {
-          const user = ctx.context.session?.user as
+          // Hooks run before the endpoint's own session middleware, so read it here.
+          const session = await getSessionFromCtx(ctx);
+          const user = session?.user as
             { id: string; orgId: string; twoFactorEnabled?: boolean | null } | undefined;
           if (!user) return; // Better Auth answers 401
           if (ctx.path === "/two-factor/enable" && user.twoFactorEnabled) {
@@ -280,7 +283,7 @@ function authOptions(deps: AuthDeps, disabledPaths: string[]): BetterAuthOptions
           }
           return;
         }
-        if (TWO_FACTOR_STEP.has(ctx.path) && !ctx.context.session) {
+        if (TWO_FACTOR_STEP.has(ctx.path)) {
           const email = await pendingTwoFactorEmail(ctx);
           if (!email) return;
           if (isApiError(returned)) {
