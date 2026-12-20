@@ -20,7 +20,8 @@ export type ApiEnv = z.infer<typeof apiEnvSchema>;
 /** `ConfigModule` validate hook: fail fast at boot, naming bad variables only. */
 export function validateApiEnv(raw: Record<string, unknown>): ApiEnv {
   const strings = Object.fromEntries(
-    Object.entries(raw).map(([k, v]) => [k, v === undefined ? undefined : String(v)]),
+    // process.env holds strings only; anything else is dropped rather than stringified.
+    Object.entries(raw).map(([k, v]) => [k, typeof v === "string" ? v : undefined]),
   );
   return parseEnv(apiEnvSchema, strings);
 }

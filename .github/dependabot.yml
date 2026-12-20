@@ -1,0 +1,22 @@
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 10
+    groups:
+      # Exact-pinned libraries that touch money, sessions or the schema get their own PRs.
+      minor-and-patch:
+        update-types: [minor, patch]
+        exclude-patterns:
+          - better-auth
+          - drizzle-orm
+          - drizzle-kit
+          - pg
+          - pg-boss
+          - nestjs-zod
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly

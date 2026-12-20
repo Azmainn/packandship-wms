@@ -19,7 +19,7 @@ const params = { algorithm: 2, memoryCost: 19_456, timeCost: 2, parallelism: 1 }
 
 const calls = { hash: 0, verify: 0 };
 
-describe.skipIf(!url)("Better Auth with Argon2id hooks", () => {
+describe.skipIf(!url && !process.env.CI)("Better Auth with Argon2id hooks", () => {
   let pool: Pool;
   let auth: ReturnType<typeof makeAuth>;
 
@@ -84,12 +84,18 @@ describe.skipIf(!url)("Better Auth with Argon2id hooks", () => {
     const res = await auth.api.signInEmail({ body: { email, password }, asResponse: true });
     expect(res.status).toBe(200);
     expect(calls.verify).toBe(1);
-    cookie = res.headers.getSetCookie().map((c) => c.split(";")[0]).join("; ");
+    cookie = res.headers
+      .getSetCookie()
+      .map((c) => c.split(";")[0])
+      .join("; ");
     expect(cookie).toContain("session_token");
   });
 
   it("sign in with a wrong password is rejected by the verify hook", async () => {
-    const res = await auth.api.signInEmail({ body: { email, password: "wrong password here" }, asResponse: true });
+    const res = await auth.api.signInEmail({
+      body: { email, password: "wrong password here" },
+      asResponse: true,
+    });
     expect(res.status).toBe(401);
     expect(calls.verify).toBe(1);
   });
@@ -114,7 +120,10 @@ describe.skipIf(!url)("Better Auth with Argon2id hooks", () => {
     expect(calls.hash).toBe(1);
     expect(await storedHash()).toMatch(/^\$argon2id\$/);
 
-    const res = await auth.api.signInEmail({ body: { email, password: newPassword }, asResponse: true });
+    const res = await auth.api.signInEmail({
+      body: { email, password: newPassword },
+      asResponse: true,
+    });
     expect(res.status).toBe(200);
   });
 });

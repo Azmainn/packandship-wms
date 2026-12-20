@@ -48,11 +48,12 @@ export async function startWorker(options: StartWorkerOptions): Promise<RunningW
   }
 
   if (options.consume ?? true) {
-    await boss.work(jobs.noop.name, async (batch) => {
+    await boss.work(jobs.noop.name, (batch) => {
       for (const job of batch) {
         const payload = jobs.noop.payload.parse(job.data);
         logger.info("noop job handled", { jobId: job.id, note: payload.note });
       }
+      return Promise.resolve();
     });
     logger.info("worker started", { queues: queueDefinitions.map((q) => q.name) });
   }

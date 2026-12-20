@@ -1,0 +1,49 @@
+# AGENTS.md
+
+Tool-neutral guide for coding agents. The rules that must never be broken live in `CLAUDE.md`; the stack decision is `docs/specs/0001-stack-architecture/` and ADR 0003. This file records how the code is actually set up. If they disagree, stop and ask.
+
+## Commands
+
+| Command                                        | What it does                                                                                                   |
+| ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `pnpm install`                                 | Install; also sets up the pre-commit hook (husky + lint-staged)                                                |
+| `pnpm dev`                                     | Builds packages, then runs API (:4000, worker inside) and web (:3000)                                          |
+| `pnpm run ci`                                  | Typecheck + tests (turbo), then lint and format check. `pnpm ci` is pnpm's own clean-install command, not this |
+| `pnpm lint` / `pnpm format`                    | ESLint (type-aware, zero warnings) / Prettier write                                                            |
+| `node scripts/check-migrations.mjs <base-sha>` | Fails if an existing migration file changed (forward only)                                                     |
+
+Local services: `docker compose up -d` (Postgres 16, MinIO; bound to 127.0.0.1). Copy `.env.example` to `.env`.
+
+## Stack as built
+
+- Node 24, pnpm 12 (pinned by `packageManager`), Turborepo 2, TypeScript 6.0 `strict` (+ `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`). TypeScript 7 is not used yet: typescript-eslint supports up to 6.0.
+- `apps/api`: NestJS 11 on Express (nestjs-zod does not support Nest 12 yet). Global prefix `/api`. Env parsed with Zod through `@nestjs/config` `validate`.
+- `apps/worker`: pg-boss 12 in schema `pgboss`. Runs inside the API (`WORKER_IN_PROCESS=true`) until the first real order; `src/main.ts` is the standalone entry for later.
+- `apps/web`: Next.js 16 App Router. `/api/*` is rewritten to `API_INTERNAL_URL` (read at build time). No `app/api` route handlers.
+- `packages/shared`: Zod env helpers (`parseEnv` never prints values), job names and payload schemas, the `JobQueue` port.
+- `packages/db`: owns the pg pool; the raw `Pool` is never exported. Drizzle schema starts in feature 4.
+- `packages/domain`: pure. Only relative imports and `zod` (ESLint rule plus `boundary.test.ts`).
+- Internal packages compile to `dist` (CommonJS). Turbo builds dependencies before `typecheck`, `test` and `dev`.
+
+## Conventions
+
+- Nest: inject with explicit `@Inject(Token)` on every constructor parameter. Vitest and tsx do not emit decorator metadata, so implicit type-based injection would break in tests and dev.
+- Zod at every boundary, including API responses the web app reads (see `apps/web/app/health-schema.ts`).
+- Errors: `{ code, message, details? }`. Money as integer cents, weights in ounces, percentages in basis points.
+- Tests sit next to the code as `*.test.ts` (Vitest). Integration tests use `DATABASE_URL`; they skip locally without it and fail in CI (`CI` set) rather than skip. Each test that runs pg-boss workers uses its own pg-boss schema.
+- An e2e test imports `AppModule` inside `beforeAll`, because importing it validates env.
+- Tool telemetry off: set `TURBO_TELEMETRY_DISABLED=1`, `NEXT_TELEMETRY_DISABLED=1`, `DO_NOT_TRACK=1` (CI does).
+- New install scripts must be added to `allowBuilds` in `pnpm-workspace.yaml`. pnpm refuses packages published in the last day, so don't add exclusions to get around that; pick the previous version.
+
+## Review and merge
+
+- CI (`.github/workflows/ci.yml`): typecheck, tests against Postgres 16, lint, format, forward-only migration check, `pnpm audit --prod --audit-level high`, gitleaks secret scan. Actions are pinned by commit SHA.
+- `.github/CODEOWNERS` lists the two-key paths (auth, tenancy, policy, db, billing, pricing, wallet, stock, CI). Branch protection on `main` must require code-owner review and 2 approvals for two-key to hold.
+
+## Agent skills
+
+Installed in `.agents/skills/` (linked into `.claude/skills/`). Where a skill and spec 0001 differ, the spec wins on the choice of tool and the skill wins on how to use it.
+
+- Whole repo: `nestjs`, `nestjs-data`, `nestjs-feature`, `nestjs-production`, `nestjs-testing`, `turborepo`, `supabase-postgres-best-practices`, `vercel-react-best-practices`, `shadcn`, `tanstack-query`, `tanstack-table`, `playwright-cli`, `sentry-*`.
+- Auth (feature 6): `better-auth-best-practices`, `better-auth-security-best-practices`, `two-factor-authentication-best-practices`, `email-and-password-best-practices`, `create-auth`. `nestjs-auth` describes Nest's own auth packages; sign in here is Better Auth.
+- Billing (feature 29): `stripe-best-practices`. Channels (feature 23): `shopify` (keep `DO_NOT_TRACK=1`).

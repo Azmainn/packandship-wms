@@ -8,5 +8,6 @@
     "emitDecoratorMetadata": true,
     "declaration": false
   },
-  "include": ["src"], "exclude": ["vitest.config.ts"]
+  "include": ["src"],
+  "exclude": ["vitest.config.mts"]
 }

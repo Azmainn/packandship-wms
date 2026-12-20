@@ -29,7 +29,9 @@ export class HealthController {
       },
       async () => {
         const indicator = this.indicators.check("queue");
-        return (await this.worker.queue.isHealthy()) ? indicator.up() : indicator.down({ message: "not started" });
+        return (await this.worker.queue.isHealthy())
+          ? indicator.up()
+          : indicator.down({ message: "not started" });
       },
     ]);
   }

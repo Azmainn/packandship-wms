@@ -6,7 +6,14 @@ export const metadata = { title: "Pack and Ship" };
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="en">
-      <body style={{ margin: 0, background: "#f4f4f4", fontFamily: "Inter, system-ui, sans-serif", color: "#111" }}>
+      <body
+        style={{
+          margin: 0,
+          background: "#f4f4f4",
+          fontFamily: "Inter, system-ui, sans-serif",
+          color: "#111",
+        }}
+      >
         {children}
       </body>
     </html>

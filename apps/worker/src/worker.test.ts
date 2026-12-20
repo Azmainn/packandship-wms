@@ -2,10 +2,10 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { jobs } from "@pns/shared";
 import { startWorker, type RunningWorker } from "./worker";
 
-// Integration: needs Postgres. Uses DATABASE_URL when set.
+// Integration: needs Postgres. Uses DATABASE_URL; skipped locally without it, but never skipped in CI.
 const url = process.env.DATABASE_URL;
 
-describe.skipIf(!url)("startWorker", () => {
+describe.skipIf(!url && !process.env.CI)("startWorker", () => {
   const handled: unknown[] = [];
   let worker: RunningWorker;
 

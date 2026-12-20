@@ -4,7 +4,9 @@ import { startWorker } from "./worker";
 
 // Standalone worker process, for when the worker becomes its own service (not used yet). Structured logging (pino) arrives with feature 8.
 const log = (level: string) => (message: string, meta?: Record<string, unknown>) =>
-  console.log(JSON.stringify({ level, time: new Date().toISOString(), service: "worker", message, ...meta }));
+  console.log(
+    JSON.stringify({ level, time: new Date().toISOString(), service: "worker", message, ...meta }),
+  );
 
 async function main() {
   const env = parseEnv(workerEnvSchema);
@@ -17,8 +19,8 @@ async function main() {
     await worker.stop();
     process.exit(0);
   };
-  process.once("SIGTERM", shutdown);
-  process.once("SIGINT", shutdown);
+  process.once("SIGTERM", () => void shutdown());
+  process.once("SIGINT", () => void shutdown());
 }
 
 main().catch((err: unknown) => {

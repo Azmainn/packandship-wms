@@ -1,0 +1,24 @@
+# Two-key paths (docs/phases.md): changes here need review from both developers.
+# Branch protection on main must require code owner review and 2 approvals for this
+# to hold, because GitHub accepts any one listed owner by default.
+# @Azmainn = Ayaz (money, stock, integrations), @ameerul-muminin = Alif (UI).
+
+# Auth, tenancy, roles
+/apps/api/src/auth/            @Azmainn @ameerul-muminin
+/apps/api/src/tenancy/         @Azmainn @ameerul-muminin
+/apps/api/src/policy/          @Azmainn @ameerul-muminin
+
+# Database schema, RLS and migrations
+/packages/db/                  @Azmainn @ameerul-muminin
+
+# Money: billing, wallet, pricing (markup)
+/apps/api/src/billing/         @Azmainn @ameerul-muminin
+/packages/domain/src/pricing/  @Azmainn @ameerul-muminin
+/packages/domain/src/wallet/   @Azmainn @ameerul-muminin
+
+# Stock ledger
+/apps/api/src/wms/             @Azmainn @ameerul-muminin
+/packages/domain/src/stock/    @Azmainn @ameerul-muminin
+
+# CI and repository rules
+/.github/                      @Azmainn @ameerul-muminin
