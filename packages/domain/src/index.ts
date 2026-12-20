@@ -1,0 +1,10 @@
+/**
+ * Pure business logic: order transitions, reservation, grouping, markup, wallet math.
+ * No I/O and no imports from apps, the database or integrations (ARCHITECTURE.md §4).
+ * Features add modules here; see boundary.test.ts for the import rule.
+ */
+
+/** Exhaustiveness helper for discriminated unions. */
+export function assertNever(value: never): never {
+  throw new Error(`Unexpected value: ${JSON.stringify(value)}`);
+}
