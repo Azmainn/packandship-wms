@@ -22,7 +22,8 @@ This spec sets the first database tables every later feature builds on: the oper
 - **AC-5**: The database enforces the conventions: order line `quantity > 0`; weights and dimensions `>= 0`; every status column accepts only its listed values; all times are `timestamptz`; `updated_at` changes on every update through a trigger.
 - **AC-6**: A customer's email and phone are stored only as ciphertext (AES-256-GCM, with the key id in the value); the app reads them back with the right key, still reads values written under an older key after rotation, and a raw `SELECT` never shows the plain value.
 - **AC-7**: Manual and CSV orders get a number `PS-000001`, `PS-000002`, … unique per organization; 50 orders created at the same time get 50 distinct, gap free numbers. Shopify orders keep the store's own order name (for example `#1001`).
-- **AC-8**: `pnpm db:seed` creates one organization with its default warehouse "Pack and Ship" and its settings rows; running it again creates nothing new.
+- **AC-8**: `pnpm db:seed` creates one organization (found again by its unique `slug`) with its default warehouse "Pack and Ship", its settings rows and its `order_number` counter at 0; running it again creates nothing new and does not reset the counter.
+- **AC-11**: Importing the same CSV file twice, or retrying the same manual create with the same idempotency key, creates each order once: the repeat hits the `(store_id, source_id)` unique key and returns the existing order, and no order number is used up by the repeat.
 - **AC-9**: The Drizzle schema in `packages/db/src/schema` matches the migration SQL: `drizzle-kit generate` produces no new migration in CI, and the forward only check passes.
 - **AC-10**: Platform tables hold their guarantees: an outbox row's id is its event id and is unique; `processed_events` rejects a second `(consumer, event_id)`; `idempotency_keys` rejects a second `(org_id, command, key)`.
 
@@ -52,7 +53,7 @@ Tenant classes: **global** (no tenant columns), **org** (`org_id`), **client own
 
 | Table | Class | Columns (beyond id and timestamps) | Keys and constraints |
 |---|---|---|---|
-| `organizations` | global | `name text NOT NULL`, `status text` (`active`, `suspended`) | the tenant root |
+| `organizations` | global | `slug citext NOT NULL`, `name text NOT NULL`, `status text` (`active`, `suspended`) | the tenant root; unique `slug` (the natural key the seed upserts on, e.g. `pack-and-ship`) |
 | `org_settings` | org | `org_id`, `key text`, `value jsonb NOT NULL`, `updated_by uuid NULL → users` | PK `(org_id, key)`; keys listed in `packages/shared` with Zod schemas and defaults (first key: `live_bulk_labels_enabled`, default `false`) |
 | `org_counters` | org | `org_id`, `name text`, `value bigint NOT NULL DEFAULT 0` | PK `(org_id, name)`; `order_number` is the first counter |
 | `warehouses` | org | `org_id`, `code citext NOT NULL`, `name text NOT NULL`, `is_default boolean NOT NULL DEFAULT false`, `address jsonb NULL`, `timezone text NOT NULL DEFAULT 'America/New_York'`, `status` (`active`, `archived`), `archived_at` | unique `(org_id, code)`; unique `(id, org_id)`; partial unique `(org_id) WHERE is_default` (one default per org) |
@@ -82,10 +83,10 @@ No HTTP endpoints. The surface is the `@pns/db` package:
 | Export | Kind | Key inputs | Key outputs | Notes |
 |---|---|---|---|---|
 | `schema` | Drizzle tables | | typed tables | one file per group under `src/schema/` |
-| `nextOrderNumber(tx, orgId)` | function | open transaction, org id | `"PS-000123"` | `UPDATE org_counters SET value = value + 1 ... RETURNING value` (row lock, gap free) |
+| `nextOrderNumber(tx, orgId)` | function | open transaction, org id | `"PS-000123"` | `INSERT INTO org_counters (org_id, name, value) VALUES ($1, 'order_number', 1) ON CONFLICT (org_id, name) DO UPDATE SET value = org_counters.value + 1 RETURNING value` (row lock, gap free; works even if the counter row is missing) |
 | `encryptField(plain)` / `decryptField(stored)` | functions | string | `v1:<kid>:...` / string | AES-256-GCM, keyring from `DATA_ENCRYPTION_KEYS` |
 | `pnpm db:migrate` | script | `DATABASE_MIGRATOR_URL` | applied migrations | drizzle-orm migrator, forward only |
-| `pnpm db:seed` | script | `DATABASE_MIGRATOR_URL`, `SEED_ORG_NAME` | org, default warehouse, settings | idempotent (upsert by natural keys) |
+| `pnpm db:seed` | script | `DATABASE_MIGRATOR_URL`, `SEED_ORG_SLUG`, `SEED_ORG_NAME` | org, default warehouse, settings, counter | idempotent (org upserts on `slug`, warehouse on `(org_id, code)`, settings and counter `ON CONFLICT DO NOTHING`) |
 
 ### Value sourcing
 
@@ -93,13 +94,15 @@ No HTTP endpoints. The surface is the `@pns/db` package:
 |---|---|---|
 | create order (any source) | `org_id`, `client_id` | the store row (`stores.client_id`, `stores.org_id`), never the request |
 | create order | `warehouse_id` | `clients.warehouse_id` at import time |
-| create manual or CSV order | `number`, `source_id` | `nextOrderNumber()`; `source_id` = the same number |
+| create manual or CSV order | `number` | `nextOrderNumber()`, called only after the `(store_id, source_id)` lookup finds no existing order |
+| create CSV order | `source_id` | `csv:` + the client's order id column when the file has one, else `csv:` + SHA-256 of the store id and the row's normalized content (feature 24 names the columns); stable across re-imports |
+| create manual order | `source_id` | `manual:` + the request's idempotency key (required on the create command) |
 | create Shopify order | `number`, `source_id` | Shopify order `name` and order id (feature 23) |
 | create order | `placed_at` | channel's created time; for manual, `now()` |
 | create client | its manual store | inserted in the same transaction by the client command (feature 11) |
 | encrypt email or phone | key id | first key listed in `DATA_ENCRYPTION_KEYS` (the active key) |
 | any setting read | value | `org_settings` row, else the default in `packages/shared` settings schema |
-| seed | org name, default warehouse | `SEED_ORG_NAME` (default "Pack and Ship"); warehouse code `MAIN`, name "Pack and Ship", timezone `America/New_York` |
+| seed | org slug and name, default warehouse, counter | `SEED_ORG_SLUG` (default `pack-and-ship`), `SEED_ORG_NAME` (default "Pack and Ship"); warehouse code `MAIN`, name "Pack and Ship", timezone `America/New_York`; `org_counters` row `order_number` = 0 |
 
 ### Key invariants
 
@@ -117,17 +120,18 @@ Tables carry the columns RLS needs; feature 5 enables RLS on every org and clien
 
 - `DATABASE_MIGRATOR_URL`: privileged connection for `db:migrate` and `db:seed`.
 - `DATA_ENCRYPTION_KEYS`: keyring, `kid1:base64key,kid2:base64key` (32 byte keys, first is active). Already named in spec 0001.
-- `SEED_ORG_NAME` (optional, seed only).
+- `SEED_ORG_SLUG`, `SEED_ORG_NAME` (optional, seed only).
 
 ### Critical test scenarios
 
-- Happy path: migrate an empty database, seed, create a client with its manual store, a SKU, a manual order with two lines; read it back. Verifies **AC-1**, **AC-7**, **AC-8**.
+- Happy path: migrate an empty database, seed, create a client with its manual store, a SKU, a manual order with two lines; read it back. Verifies **AC-1**, **AC-7**, **AC-8** (seed twice; the first order after seed is `PS-000001`).
 - Catalog check: every table is classified and carries its tenant columns. Verifies **AC-2**.
 - Failure: link an order to another client's store, a line to another client's order, a scope to another org's client; each fails. Verifies **AC-3**.
 - Duplicates: same order twice, `abc` and `ABC` SKUs, one shop on two stores, one email twice. Verifies **AC-4**.
 - Constraints: zero quantity, negative weight, unknown status, `updated_at` moves. Verifies **AC-5**.
 - Encryption: round trip, rotation (write with key A, add key B as active, read the old row), raw select shows no plain text. Verifies **AC-6**.
-- Concurrency: 50 parallel manual orders get 50 distinct sequential numbers. Verifies **AC-7**.
+- Concurrency: 50 parallel manual orders get 50 distinct sequential numbers, also for an org with no counter row yet. Verifies **AC-7**.
+- Re-import: insert the same CSV rows twice and the same manual create key twice; order count and counter value are unchanged by the repeat. Verifies **AC-11**.
 - Schema drift: `drizzle-kit generate` in CI finds nothing to generate. Verifies **AC-9**.
 - Platform tables: duplicate event id, duplicate `(consumer, event_id)`, duplicate idempotency key. Verifies **AC-10**.
 
@@ -139,9 +143,9 @@ Tracer Bullet: one migration with the whole v0 model (it is small and every tabl
 2. Drizzle schema files per group (`tenancy.ts`, `catalog.ts`, `orders.ts`, `platform.ts`) and `drizzle-kit generate` the first migration; hand review it (composite keys, partial uniques, CHECKs, `citext` extension, `set_updated_at` trigger) and add what Drizzle can't express as reviewed SQL in the same migration. Satisfies **AC-1**, **AC-2**, **AC-3**, **AC-4**, **AC-5**, **AC-10**.
 3. `db:migrate` script (drizzle-orm migrator on `DATABASE_MIGRATOR_URL`). Satisfies **AC-1**.
 4. `encryptField` / `decryptField` with the keyring and Zod parsing of `DATA_ENCRYPTION_KEYS`. Satisfies **AC-6**.
-5. `nextOrderNumber()`. Satisfies **AC-7**.
+5. `nextOrderNumber()` (upsert form) and the `source_id` builders for CSV and manual orders. Satisfies **AC-7**, **AC-11**.
 6. Settings schema in `packages/shared` (keys, Zod values, defaults) and `db:seed`. Satisfies **AC-8**.
-7. Integration tests for every scenario above, plus the catalog classification test. Satisfies **AC-1** to **AC-10**.
+7. Integration tests for every scenario above, plus the catalog classification test. Satisfies **AC-1** to **AC-11**.
 8. CI: run `drizzle-kit generate` and fail on a new file. Satisfies **AC-9**.
 
 ## Consequences
