@@ -179,7 +179,7 @@ Tracer Bullet: prove one table end to end first (orders, as `pns_app`, inside `w
 
 ## Follow-up
 
-- [ ] Owner answers (20 Dec 2026): warehouse staff limited to their warehouse's clients; admin and finance see all clients; app login can't delete. This draft uses the recommended answer for each.
+- [x] Owner answers (Azman, 20 Dec 2026): warehouse staff see only their warehouse's clients; admin and finance see all clients of the org with no per client grants; the app login can't delete rows (only expired idempotency keys).
 - [ ] Feature 3: Render pre deploy runs `db:migrate`, then `db:roles`, then (staging only) `db:seed`.
 - [ ] Feature 6: session to user lookup outside tenant RLS, then `resolveScope`.
 - [ ] Feature 8: `audit_log` reads `app.user_id()`; the relay connects as `pns_relay`.
