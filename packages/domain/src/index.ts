@@ -1,7 +1,7 @@
 /**
  * Pure business logic: order transitions, reservation, grouping, markup, wallet math.
  * No I/O and no imports from apps, the database or integrations (ARCHITECTURE.md §4).
- * Features add modules here; see boundary.test.ts for the import rule.
+ * Features add modules here; eslint.config.ts and boundary.test.ts enforce the import rule.
  */
 
 /** Exhaustiveness helper for discriminated unions. */

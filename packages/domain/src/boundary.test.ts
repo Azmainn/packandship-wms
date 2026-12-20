@@ -2,7 +2,8 @@ import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
-// packages/domain must stay pure. Until lint lands (feature 2), this test enforces
+// packages/domain must stay pure. eslint (no-restricted-imports) checks static imports;
+// this test also covers dynamic import() and require(), which that rule misses. It enforces
 // the import rule: only relative imports and an allowlist of pure libraries (no node:*, no @pns/db).
 const ALLOWED_PACKAGES = new Set(["zod"]);
 

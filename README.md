@@ -33,7 +33,7 @@ Open http://localhost:3000: the page shows the API, database and queue status th
 ## Checks
 
 ```sh
-pnpm run ci                   # typecheck + tests in every package (note: `pnpm ci` is pnpm's own command)
+pnpm run ci                   # typecheck, tests, lint, format (note: `pnpm ci` is pnpm's own command)
 ```
 
-Integration tests (database, worker, API health) run when `DATABASE_URL` points at a Postgres 16 and are skipped otherwise. To keep tool telemetry off, set `TURBO_TELEMETRY_DISABLED=1` and `NEXT_TELEMETRY_DISABLED=1` in your shell.
+Integration tests (database, worker, API health) run when `DATABASE_URL` points at a Postgres 16 and are skipped otherwise. Conventions for contributors and coding agents are in `AGENTS.md`. To keep tool telemetry off, set `TURBO_TELEMETRY_DISABLED=1` and `NEXT_TELEMETRY_DISABLED=1` in your shell.

@@ -20,7 +20,8 @@ spec [0001](../specs/0001-stack-architecture/index.md) · ADR 0003 · code in `a
 ### 2. Coding standards & tooling · planned · Ayaz
 Capture conventions from the real scaffold into root `AGENTS.md`, then install lint, format, pre commit hooks, CI (typecheck, lint, unit, integration, audit, secret scan, migration check), Dependabot and CODEOWNERS for the two key paths.
 **Done when:** root `AGENTS.md` reflects the real stack and rules, CI runs on every PR and blocks merge on failure, and branch protection requires code owner review on auth, tenancy, billing, pricing, stock ledger and migration paths.
-- [ ] Capture conventions + tooling choices: `/audit`
+- [x] Capture conventions + tooling choices: `/audit` (root `AGENTS.md`, lint, format, hooks, CI, Dependabot, CODEOWNERS)
+- [ ] Turn on branch protection for `main` (owner: required checks, code-owner review, 2 approvals)
 
 ### 3. Environments & deploy pipeline · planned · needs a decision · Ayaz
 Dev, staging and production, each with its own database, secrets and private label bucket; automated forward only migrations that run before the new version starts; structured logs, error tracking, encrypted backups.

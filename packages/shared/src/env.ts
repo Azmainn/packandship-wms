@@ -6,9 +6,7 @@ import { z } from "zod";
  */
 export class EnvError extends Error {
   constructor(public readonly problems: ReadonlyArray<{ name: string; problem: string }>) {
-    super(
-      "Invalid environment:\n" + problems.map((p) => `  - ${p.name}: ${p.problem}`).join("\n"),
-    );
+    super("Invalid environment:\n" + problems.map((p) => `  - ${p.name}: ${p.problem}`).join("\n"));
     this.name = "EnvError";
   }
 }

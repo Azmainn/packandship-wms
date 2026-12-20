@@ -4,10 +4,10 @@ import type { NestExpressApplication } from "@nestjs/platform-express";
 import request from "supertest";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-// Integration: boots the real API against Postgres. Uses DATABASE_URL when set.
+// Integration: boots the real API against Postgres. Uses DATABASE_URL; skipped locally without it, but never skipped in CI.
 const url = process.env.DATABASE_URL;
 
-describe.skipIf(!url)("GET /api/health", () => {
+describe.skipIf(!url && !process.env.CI)("GET /api/health", () => {
   let app: NestExpressApplication;
 
   beforeAll(async () => {
