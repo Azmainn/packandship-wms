@@ -81,7 +81,7 @@ These are from `ARCHITECTURE.md` §18. Record each answer as an ADR.
 2. **Stripe:** funding model, auto-funding limits, chargebacks, sales tax, legal review.
 3. **Shipping-only pilot:** whether to run one before stock control.
 4. ~~**Queue**~~ decided 16 Dec 2026: pg-boss on Postgres, no Redis (ADR 0003).
-5. ~~**Hosting and object storage**~~ decided 16 Dec 2026, revised 20 Dec 2026: Render paid web services for the API and web from the start (about $14 a month), free tiers for the rest until the first paying customer, then full Render paid; R2 for files (ADR 0003).
+5. ~~**Hosting and object storage**~~ decided 16 Dec 2026, revised 20 Dec 2026: Render paid web services for the API and web plus the smallest Render Postgres from the start (about $20 a month), free tiers for the rest until the first paying customer, then full Render paid; R2 for files (ADR 0003).
 6. **Printers, label format, scale.**
 7. ~~**Delivery status**~~ decided 16 Dec 2026: Calatonship tracking webhooks plus a daily poll (ADR 0004).
 8. **Tenancy:** single operator, or other operators from the start.

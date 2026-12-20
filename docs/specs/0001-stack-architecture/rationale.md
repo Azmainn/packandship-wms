@@ -18,7 +18,7 @@ All four options keep the fixed layers; they differ in the open ones. Each is de
 
 > **Revised 16 Dec 2026 (owner decision):** the owner requires $0 running costs until the first paying customer. That tips the queue choice to the Postgres-only side (pg-boss, close to Option 2): no Redis to host or pay for, and the outbox hand-off becomes one transaction. The rest of Option 1 stands. See the spec's Stage 0 section and ADR 0003.
 >
-> **Revised 20 Dec 2026 (owner decision):** free Render services sleep after 15 minutes, so the API and web run on Render's smallest paid web services from the start (about $14 a month, budget $20). Cloudflare Workers Paid with Containers (about $12 a month) was compared and not chosen: containers can't be pinned near the Neon US East database, Cloudflare restarts them without notice, and it needs a Cloudflare-specific front Worker and Next.js build.
+> **Revised 20 Dec 2026 (owner decision):** free Render services sleep after 15 minutes, so the API and web run on Render's smallest paid web services from the start, with the smallest Render Postgres instead of Neon free, whose compute allowance can't cover an always-on worker (about $20 a month, the owner's budget). Cloudflare Workers Paid with Containers (about $12 a month) was compared and not chosen: containers can't be pinned near the database, Cloudflare restarts them without notice, and it needs a Cloudflare-specific front Worker and Next.js build.
 
 ### Option 1: The blueprint stack on Render, with BullMQ, R2 and Better Auth (chosen)
 

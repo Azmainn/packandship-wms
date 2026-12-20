@@ -5,13 +5,13 @@
 
 ## Summary
 
-This spec confirms the stack in `ARCHITECTURE.md` section 3 and closes the open choices it left: a Postgres job queue (pg-boss) behind the Postgres outbox, with no Redis, Render (US East, Virginia) for hosting, Cloudflare R2 for label files, and Better Auth for sign in and MFA. It also settles the smaller setup calls so nobody has to guess later: Node 24, Turborepo, node-postgres, nestjs-zod with a generated typed client, shadcn/ui, Resend, and a same origin proxy from Next.js to the API. Until the first paying customer we run a small Stage 0 setup (below): two Render paid web services, about $14 a month, with everything else on free tiers. For building, it means feature 1 scaffolds one bootable monorepo (API, web, worker) on these exact tools, and every later feature builds on it without reopening the stack.
+This spec confirms the stack in `ARCHITECTURE.md` section 3 and closes the open choices it left: a Postgres job queue (pg-boss) behind the Postgres outbox, with no Redis, Render (US East, Virginia) for hosting, Cloudflare R2 for label files, and Better Auth for sign in and MFA. It also settles the smaller setup calls so nobody has to guess later: Node 24, Turborepo, node-postgres, nestjs-zod with a generated typed client, shadcn/ui, Resend, and a same origin proxy from Next.js to the API. Until the first paying customer we run a small Stage 0 setup (below): two Render paid web services and the smallest Render Postgres, about $20 a month, with everything else on free tiers. For building, it means feature 1 scaffolds one bootable monorepo (API, web, worker) on these exact tools, and every later feature builds on it without reopening the stack.
 
 ## Decision
 
 **Chosen option**: Option 1: The blueprint stack on Render, with pg-boss, R2 and Better Auth (see [rationale.md](rationale.md) for the four full stacks compared).
 
-You build one modular NestJS application, one Next.js web app and one Node worker in a pnpm monorepo, backed by Postgres 16 (jobs included, no Redis), with label files in Cloudflare R2. The paid target is Render's Virginia region with Render managed Postgres; Stage 0 runs the same code on two small Render paid services plus free tiers.
+You build one modular NestJS application, one Next.js web app and one Node worker in a pnpm monorepo, backed by Postgres 16 (jobs included, no Redis), with label files in Cloudflare R2. The paid target is Render's Virginia region with Render managed Postgres; Stage 0 runs the same code on two small Render paid services and the smallest Render Postgres, plus free tiers.
 
 **Implementation skills** (installed 16 Dec 2026 in `.agents/skills/`, linked into `.claude/skills/`): `nestjs` · `nestjs-data` · `nestjs-feature` · `nestjs-production` · `nestjs-testing` · `nestjs-auth` (`nestjs/agent-skills`) · `better-auth-best-practices` · `better-auth-security-best-practices` · `two-factor-authentication-best-practices` · `email-and-password-best-practices` · `create-auth` (`better-auth/skills`) · `turborepo` (`vercel/turborepo`) · `shadcn` (`shadcn-ui/ui`) · `vercel-react-best-practices` (`vercel-labs/agent-skills`) · `tanstack-query` · `tanstack-table` (`tanstack-skills/tanstack-skills`) · `supabase-postgres-best-practices` (`supabase/agent-skills`) · `sentry-sdk-setup` · `sentry-nestjs-sdk` · `sentry-node-sdk` (`getsentry/sentry-for-ai`) · `playwright-cli` (`microsoft/playwright-cli`) · `stripe-best-practices` (`stripe/ai`, from feature 29) · `shopify` (`shopify/shopify-ai-toolkit`, from feature 23)
 
@@ -19,27 +19,27 @@ Where a skill and this spec differ, this spec wins on the stack choice (for exam
 
 ## Stage 0: the low-cost setup until the first paying customer
 
-Owner decisions: on 16 Dec 2026, pay for nothing until customers pay us; revised 20 Dec 2026, because free Render services sleep after 15 minutes, to pay for the two Render web services from the start (about $14 a month, within a budget of $20 a month). Everything else stays free. The code is the same as the paid target above; only where it runs changes. Limits below were checked on the vendors' pages on 16 Dec 2026 (Render prices on 20 Dec 2026) and must be re-checked before relying on them.
+Owner decisions: on 16 Dec 2026, pay for nothing until customers pay us; revised 20 Dec 2026, because free Render services sleep after 15 minutes, to pay for the two Render web services and the smallest Render Postgres from the start (about $20 a month, the owner's budget). Everything else stays free. The code is the same as the paid target above; only where it runs changes. Limits below were checked on the vendors' pages on 16 Dec 2026 (Render prices on 20 Dec 2026) and must be re-checked before relying on them.
 
 | Need | Stage 0 | Limits that matter | Full paid target (when it switches) |
 |---|---|---|---|
 | API (with the worker inside) | Render paid web service, smallest size ($7 a month: under 1 CPU, 512 MB), Hobby workspace ($0) | Always on, no sleep. 512 MB is tight for NestJS plus the in-process worker; watch memory and move up a size if needed | Same API service, plus `apps/worker` as its own background worker |
 | Web (Next.js) | Render paid web service, smallest size ($7 a month) | Always on, no sleep | Render paid web service, 2 instances for production |
-| Postgres | **Neon free** (US East). Not Render free Postgres, which is deleted 30 days after creation and has no backups | 1 GB storage, 100 compute hours a month, sleeps after 5 min idle, restore window 6 hours | Render managed Postgres (or Neon paid) with point in time recovery of at least 7 days |
-| Jobs | pg-boss in the Neon database, run by the worker module inside the API process | Runs around the clock; the API and its jobs share 512 MB | Same pg-boss, in the worker service |
+| Postgres | Render Postgres 16, smallest size (`0.1c-256mb`, $6 a month plus $0.30 per GB of storage), same Virginia region and private network. Not Render free Postgres (deleted 30 days after creation, no backups), and not Neon free: the always-on relay and pg-boss poll every second or two, so the database never idles and Neon's 100 compute hours a month (about 400 hours at its smallest size, against 730 in a month) run out and the database is suspended | Always on; 256 MB RAM, 100 connections; point in time recovery 3 days on the Hobby workspace | Larger Render Postgres size, with point in time recovery of at least 7 days (Pro workspace) |
+| Jobs | pg-boss in the same Render database, run by the worker module inside the API process | Runs around the clock; the API and its jobs share 512 MB | Same pg-boss, in the worker service |
 | Label files | Cloudflare R2 | 10 GB-month storage, 1M writes and 10M reads a month, free egress. Enabling R2 goes through a checkout step that may ask for a payment method; usage under the allowance costs $0 | Same R2, pay as you go |
 | Email | Resend free | 100 a day, 3,000 a month, 1 domain | Resend paid |
 | Errors | Sentry Developer (free) | 5,000 errors a month, 1 user | Sentry Team |
 | Domain | `*.onrender.com` subdomains | No custom domain needed yet | Our domain (needed for the `__Host-` cookie on one origin and for client trust) |
 
 **Rules for Stage 0**
-- Stage 0 is a staging environment only. No real client orders, no live Stripe keys, no live label purchases, no real customer addresses. A sleeping free database and a 6 hour restore window are not acceptable for money or stock (CLAUDE.md rules 1, 2, 13).
-- The API is always on, so scheduled jobs (Shopify polling, reconciliation) and webhooks run as they will in production. Only the Neon database still sleeps after 5 minutes idle and wakes on the next query.
-- Stay within $20 a month: no third Render service (a separate worker would bring it to $21) until the switch below.
-- Connect pg-boss and the app through Neon's **direct** (unpooled) endpoint, so `set_config(..., true)` scope and long-lived queue connections behave as on Render Postgres.
+- Stage 0 is a staging environment only. No real client orders, no live Stripe keys, no live label purchases, no real customer addresses. A 3 day restore window and a 256 MB database are not acceptable for money or stock (CLAUDE.md rules 1, 2, 13).
+- The API and database are always on, so scheduled jobs (Shopify polling, reconciliation) and webhooks run as they will in production.
+- Stay within about $20 a month ($7 + $7 + $6 plus about $0.30 for 1 GB of storage): no third Render service until the switch below.
+- Keep the connection budget small: 100 connections on the smallest database, shared by the API pool and pg-boss.
 - Keep `render.yaml` written for the paid target with the plan as a variable, so moving up is a plan change, not a rewrite.
 
-**When to switch to paid:** before the first paying client's first real order. The switch is: create production on Render paid (API, web, worker, Postgres with point in time recovery), move staging's database to a paid plan if it holds anything worth keeping, add our domain, and turn on the worker service. Expected extra cost at the switch: the worker service, Render Postgres with at least 7 days of point in time recovery (which needs the Pro workspace) and production copies of the services; R2, Resend and Sentry stay free at pilot volumes.
+**When to switch to paid:** before the first paying client's first real order. The switch is: create production on Render paid (API, web, worker, Postgres with point in time recovery), move staging's database to a larger size if needed, add our domain, and turn on the worker service. Expected extra cost at the switch: the worker service, a larger Render Postgres with at least 7 days of point in time recovery (which needs the Pro workspace) and production copies of the services; R2, Resend and Sentry stay free at pilot volumes.
 
 ## Proposed stack
 
@@ -221,7 +221,7 @@ Feature 1's scaffold sub task builds a **bootable skeleton with health checks**,
 - [ ] Before feature 3: confirm Render Postgres point in time recovery retention for the chosen plan, whether Render preview environments fit staging.
 - [ ] Before feature 33 (print and reprint): confirm that R2 presigned URLs work on the S3 endpoint for private label downloads (not on a custom domain), and set the bucket CORS only if browsers ever upload directly.
 - [ ] On scaffold day: confirm the latest pg-boss major, its minimum Postgres version, how a caller-supplied key (event id) dedupes a job, and how to create a job inside our own transaction; confirm that nestjs-zod supports Zod 4.
-- [ ] Open the Render (Hobby workspace, two $7 web services), Neon, Cloudflare R2, Resend and Sentry accounts (Ayaz's lane in `docs/phases.md`), and verify the Resend sending domain (SPF, DKIM).
+- [ ] Open the Render (Hobby workspace, two $7 web services, $6 Postgres), Cloudflare R2, Resend and Sentry accounts (Ayaz's lane in `docs/phases.md`), and verify the Resend sending domain (SPF, DKIM).
 - [ ] Update `ARCHITECTURE.md` section 3 and section 18 items 4 and 5 to match this spec (owner of that document to approve).
 - [ ] No `AGENTS.md` exists yet; `/audit` in feature 2 should capture these stack conventions in root `AGENTS.md`, including an `## Agent skills` section: project wide skills at root (`nestjs*`, `turborepo`, `supabase-postgres-best-practices`, `vercel-react-best-practices`, `shadcn`, `tanstack-*`, `playwright-cli`, `sentry-*`), area skills in nested files (Better Auth skills in the auth area, `stripe-best-practices` in billing, `shopify` in channel integrations).
 - [x] Review the three skills the installer's security scan flagged (16 Dec 2026). `shadcn`: kept; it only runs the official `shadcn` CLI and one local file-scan script. `playwright-cli`: kept; the flag is for running page JavaScript in a browser it drives, which is its job. `shopify`: kept but its usage reporting is removed (it sent the user's prompt, session ids and validated code to shopify.dev); see the local-change note in its SKILL.md and `.claude/settings.json`. `redis-core` and `redis-security` were removed because there is no Redis.
