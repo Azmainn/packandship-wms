@@ -129,15 +129,23 @@ export class Database {
    * no BYPASSRLS, owns no table in `public`. The API refuses to start otherwise.
    */
   async checkLogin(): Promise<LoginCheck> {
+    // pg_has_role(..., 'MEMBER') covers direct and inherited membership and any
+    // role the login could SET ROLE to, so a login that reaches the owner (or a
+    // superuser or BYPASSRLS role) through membership is refused too.
     const { rows } = await this.#pool.query<{
       login: string;
       rolsuper: boolean;
       rolbypassrls: boolean;
       owned: string;
+      via: string | null;
     }>(
       `select r.rolname as login, r.rolsuper, r.rolbypassrls,
               (select count(*) from pg_tables t
-                where t.schemaname = 'public' and t.tableowner = r.rolname) as owned
+                where t.schemaname = 'public'
+                  and pg_has_role(r.oid, t.tableowner::name, 'MEMBER')) as owned,
+              (select string_agg(m.rolname, ', ' order by m.rolname) from pg_roles m
+                where m.oid <> r.oid and (m.rolsuper or m.rolbypassrls)
+                  and pg_has_role(r.oid, m.oid, 'MEMBER')) as via
          from pg_roles r where r.rolname = current_user`,
     );
     const row = rows[0];
@@ -145,7 +153,10 @@ export class Database {
     const problems: string[] = [];
     if (row.rolsuper) problems.push("is a superuser");
     if (row.rolbypassrls) problems.push("has BYPASSRLS");
-    if (Number(row.owned) > 0) problems.push(`owns ${row.owned} table(s) in public`);
+    if (row.via) problems.push(`is a member of a superuser or BYPASSRLS role (${row.via})`);
+    if (Number(row.owned) > 0) {
+      problems.push(`owns, or is a member of the owner of, ${row.owned} table(s) in public`);
+    }
     return { login: row.login, problems };
   }
 

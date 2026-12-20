@@ -19,9 +19,10 @@ import {
   type TenantScope,
   type Tx,
   UnknownUserError,
+  urlForRole,
   withBootstrapScope,
 } from "./index";
-import { createTestDatabase, testBaseUrl, testKey } from "./testing";
+import { createTestDatabase, testBaseUrl, testKey, testPasswords } from "./testing";
 
 // Integration (spec 0003): row level security as the app login sees it. A throwaway
 // database per file. Skipped locally without a database URL, never in CI.
@@ -259,6 +260,39 @@ describe.skipIf(!baseUrl && !process.env.CI)("tenancy and row level security", (
     const err = await asLogin(tdb.appUrl, (c) => failure(c.query(`SET ROLE "${owner}"`)));
     expect(err.code).toBe("42501");
     expect(await app.checkLogin()).toEqual({ login: APP_ROLE, problems: [] });
+  });
+
+  it("AC-2: the boot check refuses a login that reaches the owner through membership", async () => {
+    const suffix = randomUUID().slice(0, 8);
+    const ownerRole = `pns_t_owner_${suffix}`;
+    const login = `pns_t_login_${suffix}`;
+    const table = `zz_owned_${suffix}`;
+    const password = `pw-${randomUUID()}`;
+    const run = (q: string) => asLogin(tdb.url, (c) => c.query(q));
+    // The migrator created ownerRole, so it may grant it and hand it a table.
+    await run(`CREATE ROLE ${ownerRole} NOLOGIN`);
+    await run(`CREATE ROLE ${login} LOGIN PASSWORD '${password}' IN ROLE ${ownerRole}`);
+    const indirect = new Database({
+      connectionString: urlForRole(tdb.url, login, password),
+      poolMax: 1,
+      applicationName: "t",
+    });
+    try {
+      await run(`GRANT ${ownerRole} TO CURRENT_USER`);
+      await run(`GRANT CREATE ON SCHEMA public TO ${ownerRole}`); // a new owner needs it
+      await run(`CREATE TABLE public.${table} (id int)`);
+      await run(`ALTER TABLE public.${table} OWNER TO ${ownerRole}`);
+      const check = await indirect.checkLogin();
+      expect(check.login).toBe(login);
+      expect(check.problems.join("; ")).toMatch(/member of the owner of, 1 table/);
+    } finally {
+      await indirect.close();
+      await run(`DROP TABLE IF EXISTS public.${table}`);
+      await run(`REVOKE CREATE ON SCHEMA public FROM ${ownerRole}`);
+      await run(`REVOKE ${ownerRole} FROM CURRENT_USER`).catch(() => undefined);
+      await run(`DROP ROLE IF EXISTS ${login}`);
+      await run(`DROP ROLE IF EXISTS ${ownerRole}`);
+    }
   });
 
   it("AC-3: with no scope the app login sees nothing and can't insert", async () => {
@@ -586,8 +620,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("tenancy and row level security", (
     const second = await runSeed(tdb.url, { orgSlug: "seed-org" });
     expect(second.orgId).toBe(first.orgId);
 
-    const appPassword = process.env.DATABASE_APP_PASSWORD ?? "pns-app-local-only";
-    const relayPassword = process.env.DATABASE_RELAY_PASSWORD ?? "pns-relay-local-only";
+    const { appPassword, relayPassword } = testPasswords();
     const spies = (["log", "info", "warn", "error"] as const).map((m) =>
       vi.spyOn(console, m).mockImplementation(() => undefined),
     );

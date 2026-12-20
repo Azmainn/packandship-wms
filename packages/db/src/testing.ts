@@ -5,14 +5,21 @@ import { runMigrations } from "./migrate";
 import { setupRoles, urlForRole } from "./roles";
 
 /**
- * Passwords the test helper gives `pns_app` and `pns_relay`. Roles belong to the
- * whole cluster, so tests reuse the ones in the environment (CI and local `.env`)
- * rather than changing a developer's login.
+ * The passwords `db:roles` uses (`DATABASE_APP_PASSWORD`, `DATABASE_RELAY_PASSWORD`).
+ * Roles belong to the whole cluster, so the test helper sets the same ones a
+ * developer's `.env` has, never a default that would lock their local app out.
  */
-const testPasswords = () => ({
-  appPassword: process.env.DATABASE_APP_PASSWORD ?? "pns-app-local-only",
-  relayPassword: process.env.DATABASE_RELAY_PASSWORD ?? "pns-relay-local-only",
-});
+export function testPasswords(): { appPassword: string; relayPassword: string } {
+  const appPassword = process.env.DATABASE_APP_PASSWORD;
+  const relayPassword = process.env.DATABASE_RELAY_PASSWORD;
+  if (!appPassword || !relayPassword) {
+    throw new Error(
+      "Integration tests set the pns_app and pns_relay passwords: export DATABASE_APP_PASSWORD " +
+        "and DATABASE_RELAY_PASSWORD (the same values db:roles uses, see .env.example).",
+    );
+  }
+  return { appPassword, relayPassword };
+}
 
 /** The privileged URL integration tests start from: the migrator, else `DATABASE_URL`. */
 export const testBaseUrl = (): string | undefined =>
@@ -34,6 +41,7 @@ export interface TestDatabase {
  * `db:roles` too, so `appUrl` and `relayUrl` can log in. `drop()` removes it.
  */
 export async function createTestDatabase(baseUrl: string): Promise<TestDatabase> {
+  const passwords = testPasswords(); // before anything is created
   const name = `pns_test_${randomBytes(6).toString("hex")}`;
   const admin = new Client({ connectionString: baseUrl });
   await admin.connect();
@@ -53,7 +61,6 @@ export async function createTestDatabase(baseUrl: string): Promise<TestDatabase>
       await c.end();
     }
   };
-  const passwords = testPasswords();
   try {
     await runMigrations(url.toString());
     await setupRoles(url.toString(), passwords);
