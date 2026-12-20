@@ -1,0 +1,18 @@
+{
+  "name": "packandship-wms",
+  "private": true,
+  "packageManager": "pnpm@12.30.1",
+  "engines": {
+    "node": ">=24 <25"
+  },
+  "scripts": {
+    "dev": "turbo run dev",
+    "build": "turbo run build",
+    "typecheck": "turbo run typecheck",
+    "test": "turbo run test",
+    "ci": "turbo run typecheck test"
+  },
+  "devDependencies": {
+    "turbo": "^2.11.17"
+  }
+}

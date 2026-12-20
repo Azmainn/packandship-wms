@@ -1,0 +1,63 @@
+import { z } from "zod";
+
+/**
+ * Thrown when environment variables fail validation. The message names the
+ * variables and the rule they broke; it never includes a value (CLAUDE.md rule 12).
+ */
+export class EnvError extends Error {
+  constructor(public readonly problems: ReadonlyArray<{ name: string; problem: string }>) {
+    super(
+      "Invalid environment:\n" + problems.map((p) => `  - ${p.name}: ${p.problem}`).join("\n"),
+    );
+    this.name = "EnvError";
+  }
+}
+
+/** Parse `source` (usually `process.env`) with a Zod object schema, or throw an `EnvError`. */
+export function parseEnv<S extends z.ZodObject>(
+  schema: S,
+  source: Record<string, string | undefined> = process.env,
+): z.infer<S> {
+  const result = schema.safeParse(source);
+  if (result.success) return result.data;
+  const problems = result.error.issues.map((issue) => {
+    const name = issue.path.map(String).join(".") || "(root)";
+    const missing = issue.code === "invalid_type" && source[name] === undefined;
+    return { name, problem: missing ? "missing" : describe(issue) };
+  });
+  throw new EnvError(problems);
+}
+
+function describe(issue: z.core.$ZodIssue): string {
+  // Zod messages can echo the received value for some issue kinds; keep only the rule.
+  switch (issue.code) {
+    case "invalid_type":
+      return `expected ${issue.expected}`;
+    case "invalid_value":
+      return `must be one of ${issue.values.map(String).join(", ")}`;
+    case "too_small":
+      return `must be at least ${String(issue.minimum)}`;
+    case "too_big":
+      return `must be at most ${String(issue.maximum)}`;
+    case "invalid_format":
+      return `must be a valid ${issue.format}`;
+    default:
+      return "invalid value";
+  }
+}
+
+/** Common env fields. Apps extend this with only the variables they use. */
+export const baseEnvSchema = z.object({
+  NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
+  LOG_LEVEL: z.enum(["fatal", "error", "warn", "info", "debug", "trace"]).default("info"),
+});
+
+/** `"true"`/`"false"` (and 1/0) env flag. */
+export const envFlag = z
+  .enum(["true", "false", "1", "0"])
+  .transform((v) => v === "true" || v === "1");
+
+export const databaseEnvSchema = z.object({
+  DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
+  DATABASE_POOL_MAX: z.coerce.number().int().min(1).max(100).default(10),
+});
