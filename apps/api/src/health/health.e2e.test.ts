@@ -3,8 +3,6 @@ import { Test } from "@nestjs/testing";
 import type { NestExpressApplication } from "@nestjs/platform-express";
 import request from "supertest";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { AppModule } from "../app.module";
-import { configureApp } from "../bootstrap";
 
 // Integration: boots the real API against Postgres. Uses DATABASE_URL when set.
 const url = process.env.DATABASE_URL;
@@ -13,6 +11,10 @@ describe.skipIf(!url)("GET /api/health", () => {
   let app: NestExpressApplication;
 
   beforeAll(async () => {
+    // Imported here, not at the top: loading AppModule validates env, which must not
+    // run when the suite is skipped (no DATABASE_URL).
+    const { AppModule } = await import("../app.module.js");
+    const { configureApp } = await import("../bootstrap.js");
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
     app = moduleRef.createNestApplication<NestExpressApplication>({ rawBody: true });
     configureApp(app);

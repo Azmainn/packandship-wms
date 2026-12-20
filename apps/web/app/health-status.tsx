@@ -1,8 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-
-type Health = { status: string; details?: Record<string, { status: string }> };
+import { healthSchema, type Health } from "./health-schema";
 
 /** Calls the API through the same origin proxy, exactly as every later screen will. */
 export function HealthStatus() {
@@ -11,8 +10,9 @@ export function HealthStatus() {
 
   useEffect(() => {
     fetch("/api/health", { cache: "no-store" })
-      .then((res) => res.json() as Promise<Health>)
-      .then(setHealth)
+      .then((res) => res.json())
+      // Validate the boundary (CLAUDE.md rule 10); a bad body shows the failure state.
+      .then((body: unknown) => setHealth(healthSchema.parse(body)))
       .catch(() => setFailed(true));
   }, []);
 
@@ -24,7 +24,7 @@ export function HealthStatus() {
         API: <strong>{health.status}</strong>
       </p>
       <ul>
-        {Object.entries(health.details ?? {}).map(([name, d]) => (
+        {Object.entries(health.details).map(([name, d]) => (
           <li key={name}>
             {name}: {d.status}
           </li>
