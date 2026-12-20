@@ -63,7 +63,17 @@ export async function createTestDatabase(baseUrl: string): Promise<TestDatabase>
   };
   try {
     await runMigrations(url.toString());
-    await setupRoles(url.toString(), passwords);
+    // Roles are shared by the whole cluster, so two test files setting the same
+    // role's password at once fail with "tuple concurrently updated". One lock,
+    // taken in the base database every test file shares, puts them in a queue.
+    const lock = new Client({ connectionString: baseUrl });
+    await lock.connect();
+    try {
+      await lock.query("select pg_advisory_lock(hashtext('pns_test_roles'))");
+      await setupRoles(url.toString(), passwords);
+    } finally {
+      await lock.end(); // ending the session releases the lock
+    }
   } catch (error) {
     await drop(); // the caller never gets `drop` on this path
     throw error;

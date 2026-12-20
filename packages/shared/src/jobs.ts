@@ -10,6 +10,11 @@ export const jobs = {
     name: "system.noop",
     payload: z.object({ note: z.string().max(200) }),
   },
+  /** Daily sweep of expired sessions, verifications, lockouts and rate limit rows (spec 0004). */
+  authCleanup: {
+    name: "auth.cleanup",
+    payload: z.object({}),
+  },
 } as const;
 
 export type JobName = (typeof jobs)[keyof typeof jobs]["name"];

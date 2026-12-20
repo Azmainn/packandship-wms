@@ -2,6 +2,7 @@ import { PgBoss } from "pg-boss";
 import { jobs, type JobQueue } from "@pns/shared";
 import { PGBOSS_SCHEMA, queueDefinitions } from "./queues";
 import { allQueueNames } from "./setup";
+import { runAuthCleanup } from "./auth-cleanup";
 
 export interface WorkerLogger {
   info(message: string, meta?: Record<string, unknown>): void;
@@ -75,6 +76,10 @@ export async function startWorker(options: StartWorkerOptions): Promise<RunningW
         logger.info("noop job handled", { jobId: job.id, note: payload.note });
       }
       return Promise.resolve();
+    });
+    await boss.work(jobs.authCleanup.name, async () => {
+      const [sessions, verifications, lockouts, rateLimits] = await runAuthCleanup(boss.getDb());
+      logger.info("auth cleanup done", { sessions, verifications, lockouts, rateLimits });
     });
     logger.info("worker started", { queues: queueDefinitions.map((q) => q.name) });
   }
