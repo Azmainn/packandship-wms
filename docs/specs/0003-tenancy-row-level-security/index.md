@@ -1,7 +1,7 @@
 # 0003. Tenancy and row level security
 
 **Date**: 2026-12-20
-**Status**: Proposed
+**Status**: In Progress
 
 ## Summary
 

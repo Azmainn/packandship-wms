@@ -9,6 +9,21 @@ export const WORKER = Symbol("WORKER");
 
 type Config = ConfigService<ApiEnv, true>;
 
+/**
+ * Refuses to start when `DATABASE_URL`'s login could skip row level security: a
+ * superuser, a BYPASSRLS role or a table owner (spec 0003). It must be `pns_app`.
+ */
+export async function assertRestrictedLogin(db: Database): Promise<void> {
+  const { login, problems } = await db.checkLogin();
+  if (problems.length > 0) {
+    await db.close();
+    throw new Error(
+      `DATABASE_URL must use the app login (pns_app); "${login}" ${problems.join(", ")}. ` +
+        "Row level security would not apply.",
+    );
+  }
+}
+
 /** Database pool and job queue, shared by every module. Closed on shutdown. */
 @Global()
 @Module({
@@ -16,12 +31,15 @@ type Config = ConfigService<ApiEnv, true>;
     {
       provide: DATABASE,
       inject: [ConfigService],
-      useFactory: (config: Config) =>
-        new Database({
+      useFactory: async (config: Config) => {
+        const db = new Database({
           connectionString: config.get("DATABASE_URL"),
           poolMax: config.get("DATABASE_POOL_MAX"),
           applicationName: "pns-api",
-        }),
+        });
+        await assertRestrictedLogin(db);
+        return db;
+      },
     },
     {
       provide: WORKER,

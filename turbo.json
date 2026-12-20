@@ -13,7 +13,13 @@
     },
     "test": {
       "dependsOn": ["^build"],
-      "env": ["DATABASE_URL", "CI"]
+      "env": [
+        "DATABASE_URL",
+        "DATABASE_MIGRATOR_URL",
+        "DATABASE_APP_PASSWORD",
+        "DATABASE_RELAY_PASSWORD",
+        "CI"
+      ]
     },
     "dev": {
       "cache": false,

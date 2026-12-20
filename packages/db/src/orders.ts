@@ -3,7 +3,7 @@ import { and, eq, sql } from "drizzle-orm";
 import type { DataProtection } from "./protection";
 import { clients, orderLines, orders, orgCounters, stores } from "./schema";
 import { encryptShipTo, type ShipTo } from "./ship-to";
-import type { Tx } from "./index";
+import type { Tx } from "./database";
 
 export const ORDER_NUMBER_PREFIX = "PS-";
 

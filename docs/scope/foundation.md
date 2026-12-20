@@ -37,10 +37,14 @@ spec [0002](../specs/0002-data-model-v0/index.md) · code in `packages/db` (sche
 - [ ] Verify it: `/check verify data model v0`
 - [ ] Review it (fresh model, two key: Ayaz): `/check review data model v0`
 
-### 5. Tenancy & row level security · planned · needs a decision · Ayaz · two key
+### 5. Tenancy & row level security · in-progress · Ayaz · two key
 Postgres RLS on every tenant table; the app connects as a non owner role and sets org, client and warehouse scope with `SET LOCAL` per transaction; tenant IDs are never trusted from the UI.
 **Done when:** an integration test proves client A cannot read or write client B's rows through the app role, even with a forged ID, and a missing scope denies by default.
-- [ ] Design it (spec): `/architect tenancy & row level security`
+spec [0003](../specs/0003-tenancy-row-level-security/index.md) · code in `packages/db` (`migrations/0001_row_level_security.sql`, `withScope`, `resolveScope`, `db:roles`), queue setup in `apps/worker`, boot check in `apps/api`
+- [x] Design it (spec): `/architect tenancy & row level security` (owner answers recorded 20 Dec 2026)
+- [x] Build it: `/develop tenancy & row level security` (AC-1 to AC-11 covered by `packages/db`, worker and API tests)
+- [ ] Verify it: `/check verify tenancy & row level security`
+- [ ] Review it (fresh model, two key: Ayaz): `/check review tenancy & row level security`
 
 ### 6. Authentication & MFA · planned · needs a decision · two key
 Server side sessions, Argon2id hashing, TOTP MFA required for privileged roles, login rate limiting, secure cookies and CSRF protection, with no hand rolled password code.

@@ -1,6 +1,13 @@
 import { jobs } from "@pns/shared";
 
-/** Queue settings live next to the handlers. Feature 8 adds the full queue table. */
+/** pg-boss lives in this schema; migration 0001 grants the app and relay roles on it. */
+export const PGBOSS_SCHEMA = "pgboss";
+
+/**
+ * Queue settings live next to the handlers. `pnpm db:migrate` creates every queue
+ * listed here as the migrator; the app only checks they exist (spec 0003). Feature 8
+ * adds the full queue table.
+ */
 export const DEAD_LETTER_QUEUE = "system.dead-letter";
 
 export const queueDefinitions = [

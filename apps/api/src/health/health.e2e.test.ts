@@ -3,14 +3,22 @@ import { Test } from "@nestjs/testing";
 import type { NestExpressApplication } from "@nestjs/platform-express";
 import request from "supertest";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Database } from "@pns/db";
+import { createTestDatabase, testBaseUrl, type TestDatabase } from "@pns/db/testing";
+import { setupQueues } from "@pns/worker";
 
-// Integration: boots the real API against Postgres. Uses DATABASE_URL; skipped locally without it, but never skipped in CI.
-const url = process.env.DATABASE_URL;
+// Integration: boots the real API as the app login (pns_app) on its own migrated
+// database. Skipped locally without a database URL, never in CI.
+const baseUrl = testBaseUrl();
 
-describe.skipIf(!url && !process.env.CI)("GET /api/health", () => {
+describe.skipIf(!baseUrl && !process.env.CI)("GET /api/health", () => {
   let app: NestExpressApplication;
+  let tdb: TestDatabase;
 
   beforeAll(async () => {
+    tdb = await createTestDatabase(baseUrl ?? "");
+    await setupQueues(tdb.url);
+    process.env.DATABASE_URL = tdb.appUrl;
     // Imported here, not at the top: loading AppModule validates env, which must not
     // run when the suite is skipped (no DATABASE_URL).
     const { AppModule } = await import("../app.module.js");
@@ -19,8 +27,11 @@ describe.skipIf(!url && !process.env.CI)("GET /api/health", () => {
     app = moduleRef.createNestApplication<NestExpressApplication>({ rawBody: true });
     configureApp(app);
     await app.init();
+  }, 30_000);
+  afterAll(async () => {
+    await app?.close();
+    await tdb?.drop();
   });
-  afterAll(() => app?.close());
 
   it("reports database and queue up", async () => {
     const res = await request(app.getHttpServer()).get("/api/health").expect(200);
@@ -32,5 +43,15 @@ describe.skipIf(!url && !process.env.CI)("GET /api/health", () => {
 
   it("serves nothing outside the /api prefix", async () => {
     await request(app.getHttpServer()).get("/health").expect(404);
+  });
+
+  it("refuses to start on a login that could skip row level security", async () => {
+    const { assertRestrictedLogin } = await import("../infra.module.js");
+    // The migrator owns the tables, so it must be refused.
+    const owner = new Database({ connectionString: tdb.url, poolMax: 1, applicationName: "t" });
+    await expect(assertRestrictedLogin(owner)).rejects.toThrow(/must use the app login/);
+    const ok = new Database({ connectionString: tdb.appUrl, poolMax: 1, applicationName: "t" });
+    await expect(assertRestrictedLogin(ok)).resolves.toBeUndefined();
+    await ok.close();
   });
 });

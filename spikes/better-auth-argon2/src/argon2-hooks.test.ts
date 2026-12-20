@@ -11,7 +11,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
  * password prompt (enable two factor) and password change. Not production code:
  * feature 6 builds the real auth module on the answer.
  */
-const url = process.env.DATABASE_URL;
+// Owner login: the spike creates and drops its own schema (the app login cannot).
+const url = process.env.DATABASE_MIGRATOR_URL ?? process.env.DATABASE_URL;
 const SCHEMA = "spike_better_auth";
 // Small test parameters; production values come from ARGON2_* env (spec 0001).
 // algorithm 2 = Argon2id (a const enum in @node-rs/argon2, so not importable here).

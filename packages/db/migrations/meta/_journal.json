@@ -8,6 +8,13 @@
       "when": 1797794290332,
       "tag": "0000_data_model_v0",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1797795833129,
+      "tag": "0001_row_level_security",
+      "breakpoints": true
     }
   ]
 }
