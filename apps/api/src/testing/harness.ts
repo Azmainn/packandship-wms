@@ -1,0 +1,197 @@
+import "reflect-metadata";
+import { createHash, createHmac } from "node:crypto";
+import { Test } from "@nestjs/testing";
+import type { NestExpressApplication } from "@nestjs/platform-express";
+import { MigratorDatabase, schema as s } from "@pns/db";
+import { createTestDatabase, type TestDatabase } from "@pns/db/testing";
+import type { MemoryMailer } from "@pns/integrations-email";
+import { setupQueues } from "@pns/worker";
+import request from "supertest";
+import type { Auth } from "../auth/auth";
+import { PasswordPolicy } from "../auth/password-policy";
+import { AUTH, MAILER, PASSWORDS } from "../auth/tokens";
+import type { InviteService as InviteServiceType } from "../invites/invite.service";
+
+export const ORIGIN = "http://localhost:3000";
+/** Passwords the stubbed breach list knows (AC-9). */
+export const BREACHED = ["password1234", "correcthorsebatterystaple"];
+export const GOOD_PASSWORD = "a long and unusual passphrase 7";
+
+const sha1 = (p: string) => createHash("sha1").update(p).digest("hex").toUpperCase();
+
+/** A Pwned Passwords stand in: knows `BREACHED`, can be made slow. */
+export function breachStub() {
+  const state = { down: false, calls: 0 };
+  const fetch = ((url: string | URL) => {
+    state.calls++;
+    if (state.down) return Promise.reject(new Error("timeout"));
+    const prefix = String(url).split("/").at(-1)!;
+    const lines = BREACHED.map(sha1)
+      .filter((h) => h.startsWith(prefix))
+      .map((h) => `${h.slice(5)}:42`);
+    return Promise.resolve(
+      new Response([...lines, "00000000000000000000000000000000000:0"].join("\r\n")),
+    );
+  }) as typeof globalThis.fetch;
+  return { state, policy: new PasswordPolicy({ fetch, timeoutMs: 200 }) };
+}
+
+export interface Harness {
+  app: NestExpressApplication;
+  tdb: TestDatabase;
+  owner: MigratorDatabase;
+  auth: Auth;
+  mailer: MemoryMailer;
+  invites: InviteServiceType;
+  breach: ReturnType<typeof breachStub>["state"];
+  close: () => Promise<void>;
+}
+
+/** Boots the real API on a fresh migrated database, as the app login (pns_app). */
+export async function startHarness(baseUrl: string): Promise<Harness> {
+  const tdb = await createTestDatabase(baseUrl);
+  await setupQueues(tdb.url);
+  process.env.DATABASE_URL = tdb.appUrl;
+  const { AppModule } = await import("../app.module.js");
+  const { configureApp } = await import("../bootstrap.js");
+  const { InviteService } = await import("../invites/invite.service.js");
+  const breach = breachStub();
+  const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
+    .overrideProvider(PASSWORDS)
+    .useValue(breach.policy)
+    .compile();
+  const app = moduleRef.createNestApplication<NestExpressApplication>({ rawBody: true });
+  configureApp(app);
+  await app.init();
+  const owner = new MigratorDatabase({
+    connectionString: tdb.url,
+    poolMax: 2,
+    applicationName: "t",
+  });
+  return {
+    app,
+    tdb,
+    owner,
+    auth: app.get<Auth>(AUTH),
+    mailer: app.get<MemoryMailer>(MAILER),
+    invites: app.get(InviteService),
+    breach: breach.state,
+    close: async () => {
+      await app.close();
+      await owner.close();
+      await tdb.drop();
+    },
+  };
+}
+
+export async function makeOrg(h: Harness, label: string) {
+  return h.owner.transaction(async (tx) => {
+    const [org] = await tx
+      .insert(s.organizations)
+      .values({ slug: `${label}-${crypto.randomUUID().slice(0, 8)}`, name: `Org ${label}` })
+      .returning();
+    const [w1] = await tx
+      .insert(s.warehouses)
+      .values({ orgId: org!.id, code: "W1", name: "W1", isDefault: true })
+      .returning();
+    const [w2] = await tx
+      .insert(s.warehouses)
+      .values({ orgId: org!.id, code: "W2", name: "W2" })
+      .returning();
+    const [c1] = await tx
+      .insert(s.clients)
+      .values({ orgId: org!.id, warehouseId: w1!.id, code: "C1", name: "C1" })
+      .returning();
+    const [c2] = await tx
+      .insert(s.clients)
+      .values({ orgId: org!.id, warehouseId: w2!.id, code: "C2", name: "C2" })
+      .returning();
+    return { org: org!, w1: w1!, w2: w2!, c1: c1!, c2: c2! };
+  });
+}
+
+/** `name=value` pairs from Set-Cookie headers, joined for a Cookie header. */
+export function cookiesFrom(res: request.Response, previous = ""): string {
+  const jar = new Map<string, string>();
+  for (const pair of previous.split("; ").filter(Boolean)) {
+    const i = pair.indexOf("=");
+    jar.set(pair.slice(0, i), pair.slice(i + 1));
+  }
+  const raw = res.headers["set-cookie"] as unknown as string[] | undefined;
+  for (const c of raw ?? []) {
+    const first = c.split(";")[0]!;
+    const i = first.indexOf("=");
+    const name = first.slice(0, i);
+    const value = first.slice(i + 1);
+    if (value === "" || /max-age=0/i.test(c)) jar.delete(name);
+    else jar.set(name, value);
+  }
+  return [...jar].map(([k, v]) => `${k}=${v}`).join("; ");
+}
+
+/** A request with the browser's same origin headers. */
+export function api(h: Harness, cookie = "") {
+  const server = h.app.getHttpServer();
+  const withHeaders = (t: request.Test) =>
+    (cookie ? t.set("cookie", cookie) : t)
+      .set("origin", ORIGIN)
+      .set("sec-fetch-site", "same-origin");
+  return {
+    get: (path: string) => withHeaders(request(server).get(path)),
+    post: (path: string, body?: object) => withHeaders(request(server).post(path)).send(body ?? {}),
+  };
+}
+
+export const tokenFromLink = (link: string) => decodeURIComponent(link.split("#t=")[1] ?? "");
+
+/** The link in the last email to `email`. */
+export function lastLink(h: Harness, email: string): string {
+  const m = h.mailer.lastTo(email);
+  if (!m || !("link" in m)) throw new Error(`no link mailed to ${email}`);
+  return m.link;
+}
+
+/** Accept an invite link over HTTP; returns the session cookie. */
+export async function acceptLink(h: Harness, link: string, password = GOOD_PASSWORD) {
+  const res = await api(h)
+    .post("/api/v1/invites/accept", { token: tokenFromLink(link), password })
+    .expect(200);
+  return {
+    cookie: cookiesFrom(res),
+    body: res.body as { userId: string; mfaSetupRequired: boolean },
+  };
+}
+
+export async function signIn(h: Harness, email: string, password = GOOD_PASSWORD) {
+  const res = await api(h).post("/api/auth/sign-in/email", { email, password });
+  return { res, cookie: cookiesFrom(res) };
+}
+
+/** RFC 6238 TOTP (SHA1, 6 digits, 30 s) for an `otpauth://` URI, computed independently. */
+export function totpCode(totpURI: string, at = Date.now()): string {
+  const secret = new URL(totpURI).searchParams.get("secret")!.replace(/=+$/, "").toUpperCase();
+  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+  let bits = "";
+  for (const ch of secret) bits += alphabet.indexOf(ch).toString(2).padStart(5, "0");
+  const key = Buffer.from(bits.match(/.{8}/g)!.map((b) => parseInt(b, 2)));
+  const counter = Buffer.alloc(8);
+  counter.writeBigUInt64BE(BigInt(Math.floor(at / 30_000)));
+  const mac = createHmac("sha1", key).update(counter).digest();
+  const off = mac[mac.length - 1]! & 0xf;
+  const n = (mac.readUInt32BE(off) & 0x7fffffff) % 1_000_000;
+  return String(n).padStart(6, "0");
+}
+
+/**
+ * Turn two factor on for a signed in user: enable (password), then confirm with a
+ * code. Returns the TOTP URI and backup codes.
+ */
+export async function enrollTwoFactor(h: Harness, cookie: string, password = GOOD_PASSWORD) {
+  const res = await api(h, cookie).post("/api/auth/two-factor/enable", { password }).expect(200);
+  const { totpURI, backupCodes } = res.body as { totpURI: string; backupCodes: string[] };
+  const code = totpCode(totpURI);
+  const verify = await api(h, cookie)
+    .post("/api/auth/two-factor/verify-totp", { code })
+    .expect(200);
+  return { totpURI, backupCodes, cookie: cookiesFrom(verify, cookie) };
+}

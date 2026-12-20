@@ -1,5 +1,5 @@
 {
-  "id": "5f065212-b46e-4f30-968a-bbafae1fbe24",
+  "id": "729fbdab-998e-403b-bcc3-7739a5dc534f",
   "prevId": "9b65fee0-ff61-4b4a-9ec0-afa324114413",
   "version": "7",
   "dialect": "postgresql",
@@ -2533,6 +2533,13 @@
         },
         "client_ids": {
           "name": "client_ids",
+          "type": "uuid[]",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::uuid[]"
+        },
+        "warehouse_ids": {
+          "name": "warehouse_ids",
           "type": "uuid[]",
           "primaryKey": false,
           "notNull": true,

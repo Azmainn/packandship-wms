@@ -2,7 +2,11 @@ import { describe, expect, it } from "vitest";
 import { validateApiEnv } from "./env";
 
 describe("validateApiEnv", () => {
-  const ok = { DATABASE_URL: "postgres://u:p@localhost/db", WEB_ORIGIN: "http://localhost:3000" };
+  const ok = {
+    DATABASE_URL: "postgres://u:p@localhost/db",
+    WEB_ORIGIN: "http://localhost:3000",
+    BETTER_AUTH_SECRET: "s".repeat(32),
+  };
 
   it("applies defaults (worker runs inside the API)", () => {
     const env = validateApiEnv(ok);
@@ -10,6 +14,30 @@ describe("validateApiEnv", () => {
   });
 
   it("refuses to boot without WEB_ORIGIN", () => {
-    expect(() => validateApiEnv({ DATABASE_URL: ok.DATABASE_URL })).toThrow(/WEB_ORIGIN: missing/);
+    expect(() => validateApiEnv({ ...ok, WEB_ORIGIN: undefined })).toThrow(/WEB_ORIGIN: missing/);
+  });
+
+  it("mail: log by default, refused with real customer data; resend needs a sender and key", () => {
+    expect(validateApiEnv(ok).MAIL_TRANSPORT).toBe("log");
+    expect(() => validateApiEnv({ ...ok, REAL_CUSTOMER_DATA: "true" })).toThrow(/MAIL_TRANSPORT/);
+    expect(() => validateApiEnv({ ...ok, MAIL_TRANSPORT: "resend" })).toThrow(
+      /EMAIL_FROM: invalid value[\s\S]*RESEND_API_KEY/,
+    );
+    expect(() => validateApiEnv({ ...ok, MAIL_TRANSPORT: "memory" })).toThrow(/MAIL_TRANSPORT/);
+    expect(
+      validateApiEnv({
+        ...ok,
+        MAIL_TRANSPORT: "resend",
+        EMAIL_FROM: "Pack and Ship <no-reply@mail.example.com>",
+        RESEND_API_KEY: "re_x",
+        REAL_CUSTOMER_DATA: "true",
+      }).MAIL_TRANSPORT,
+    ).toBe("resend");
+  });
+
+  it("needs a 32 character auth secret", () => {
+    expect(() => validateApiEnv({ ...ok, BETTER_AUTH_SECRET: "short" })).toThrow(
+      /BETTER_AUTH_SECRET: must be at least 32/,
+    );
   });
 });

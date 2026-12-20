@@ -146,7 +146,9 @@ export const INVITE_KINDS = ["invite", "recovery"] as const;
 /**
  * Email invites and two factor recovery links (spec 0004). Only the SHA256 of the
  * token is stored. `client_ids` is empty for staff; row level security shows an
- * invite only to a scope that can see every one of its clients.
+ * invite only to a scope that can see every one of its clients. The scopes are
+ * granted (as `user_scopes` rows) when the invite is accepted, so a replaced invite
+ * never leaves stale grants behind.
  */
 export const invites = pgTable(
   "invites",
@@ -158,6 +160,11 @@ export const invites = pgTable(
     kind: text("kind", { enum: INVITE_KINDS }).notNull().default("invite"),
     userId: uuid("user_id").notNull(),
     clientIds: uuid("client_ids")
+      .array()
+      .notNull()
+      .default(sql`'{}'::uuid[]`),
+    /** Staff invites: the warehouses granted on accept (user_scopes rows are written then). */
+    warehouseIds: uuid("warehouse_ids")
       .array()
       .notNull()
       .default(sql`'{}'::uuid[]`),

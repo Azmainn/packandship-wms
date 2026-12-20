@@ -1,0 +1,315 @@
+import { hash, verify } from "@node-rs/argon2";
+import { schema as s, withBootstrapScope, type Database } from "@pns/db";
+import type { Mailer } from "@pns/integrations-email";
+import { betterAuth, type BetterAuthOptions } from "better-auth";
+import { drizzleAdapter } from "better-auth/adapters/drizzle";
+import { APIError, createAuthMiddleware } from "better-auth/api";
+import { twoFactor } from "better-auth/plugins/two-factor";
+import { and, eq } from "drizzle-orm";
+import type { Lockout } from "./lockout";
+import type { PasswordPolicy } from "./password-policy";
+import { CLIENT_SESSION_SECONDS, mfaRequired, SESSION_UPDATE_AGE_SECONDS } from "./session-policy";
+
+/** The session cookie (AC-14). Set by name, so Better Auth adds no prefix of its own. */
+export const SESSION_COOKIE = "__Host-pns.session_token";
+/** Express sets this from `req.ip` (trusting `TRUST_PROXY` hops) and drops any client value. */
+export const CLIENT_IP_HEADER = "x-pns-client-ip";
+
+/**
+ * The only Better Auth routes left open (spec 0004, API surface). Everything else,
+ * sign up included, is disabled, and a test fails if an upgrade adds a route that
+ * isn't listed here or explicitly disabled.
+ */
+export const ALLOWED_AUTH_PATHS = [
+  "/sign-in/email",
+  "/sign-out",
+  "/get-session",
+  "/request-password-reset",
+  "/reset-password",
+  "/change-password",
+  "/two-factor/enable",
+  "/two-factor/verify-totp",
+  "/two-factor/verify-backup-code",
+  "/two-factor/generate-backup-codes",
+  "/two-factor/disable",
+] as const;
+
+export interface AuthSettings {
+  secret: string;
+  /** Public origin the browser uses (the web app, which proxies /api). */
+  baseURL: string;
+  webOrigin: string;
+  argon2: { memoryCost: number; timeCost: number; parallelism: number };
+  /** Per IP limits (Better Auth). Off only in tests that don't exercise them. */
+  rateLimit: boolean;
+}
+
+export interface AuthDeps {
+  db: Database;
+  mailer: Mailer;
+  passwords: PasswordPolicy;
+  lockout: Lockout;
+  settings: AuthSettings;
+  log: (event: string, meta: Record<string, unknown>) => void;
+}
+
+/** Our users row for an auth user, read in the user's org (spec 0003 bootstrap scope). */
+export async function loadUser(db: Database, userId: string, orgId: string) {
+  return withBootstrapScope(db, orgId, async (tx) => {
+    const [row] = await tx
+      .select({
+        id: s.users.id,
+        orgId: s.users.orgId,
+        role: s.users.role,
+        status: s.users.status,
+        name: s.users.name,
+        email: s.users.email,
+      })
+      .from(s.users)
+      .where(eq(s.users.id, userId));
+    return row;
+  });
+}
+
+function passwordRejected(reason: string): APIError {
+  return new APIError("UNPROCESSABLE_ENTITY", {
+    code: "PASSWORD_REJECTED",
+    message: "Choose a different password",
+    details: { reason },
+  });
+}
+
+const tooManyAttempts = () =>
+  new APIError("TOO_MANY_REQUESTS", {
+    code: "TOO_MANY_ATTEMPTS",
+    message: "Too many attempts. Try again in 15 minutes.",
+  });
+
+const isApiError = (v: unknown): v is APIError => v instanceof APIError;
+
+function authOptions(deps: AuthDeps, disabledPaths: string[]): BetterAuthOptions {
+  const { db, settings, lockout, passwords, mailer, log } = deps;
+  // algorithm 2 = Argon2id (a const enum in @node-rs/argon2).
+  const argon = { algorithm: 2, ...settings.argon2 };
+
+  /** The email of the user waiting at the two factor step, from the signed pending cookie. */
+  async function pendingTwoFactorEmail(ctx: {
+    getSignedCookie: (name: string, secret: string) => Promise<string | null | false>;
+    context: {
+      createAuthCookie: (name: string) => { name: string };
+      secret: string;
+      internalAdapter: {
+        findVerificationValue: (id: string) => Promise<{ value: string } | null>;
+        findUserById: (id: string) => Promise<{ email: string } | null>;
+      };
+    };
+  }): Promise<string | null> {
+    const cookie = ctx.context.createAuthCookie("two_factor");
+    const identifier = await ctx.getSignedCookie(cookie.name, ctx.context.secret);
+    if (!identifier) return null;
+    const record = await ctx.context.internalAdapter.findVerificationValue(identifier);
+    if (!record) return null;
+    const user = await ctx.context.internalAdapter.findUserById(record.value);
+    return user?.email ?? null;
+  }
+
+  const TWO_FACTOR_STEP = new Set(["/two-factor/verify-totp", "/two-factor/verify-backup-code"]);
+
+  return {
+    appName: "Pack and Ship",
+    secret: settings.secret,
+    baseURL: settings.baseURL,
+    basePath: "/api/auth",
+    trustedOrigins: [settings.webOrigin],
+    telemetry: { enabled: false },
+    database: drizzleAdapter(db.authDb, {
+      provider: "pg",
+      schema: {
+        user: s.authUser,
+        session: s.authSession,
+        account: s.authAccount,
+        verification: s.authVerification,
+        twoFactor: s.authTwoFactor,
+        rateLimit: s.authRateLimit,
+      },
+    }),
+    disabledPaths,
+    emailAndPassword: {
+      enabled: true,
+      disableSignUp: true,
+      minPasswordLength: 12,
+      maxPasswordLength: 128,
+      resetPasswordTokenExpiresIn: 1800,
+      revokeSessionsOnPasswordReset: true,
+      password: {
+        hash: (password) => hash(password, argon),
+        verify: ({ hash: stored, password }) => verify(stored, password),
+      },
+      // Not awaited by Better Auth's answer, so timing doesn't reveal accounts (AC-10).
+      sendResetPassword: async ({ user, token }) => {
+        const orgId = (user as { orgId?: string }).orgId;
+        if (!orgId) return;
+        const row = await loadUser(db, user.id, orgId);
+        if (row?.status !== "active") return;
+        const [credential] = await db.authDb
+          .select({ id: s.authAccount.id })
+          .from(s.authAccount)
+          .where(
+            and(eq(s.authAccount.userId, user.id), eq(s.authAccount.providerId, "credential")),
+          );
+        if (!credential) return;
+        mailer
+          .send({
+            kind: "reset_password",
+            to: row.email,
+            name: row.name,
+            link: `${settings.webOrigin}/reset-password#t=${encodeURIComponent(token)}`,
+          })
+          .catch(() => log("auth.reset_email_failed", { userId: user.id }));
+      },
+    },
+    user: {
+      additionalFields: { orgId: { type: "string", required: true, input: false } },
+    },
+    session: {
+      expiresIn: CLIENT_SESSION_SECONDS,
+      updateAge: SESSION_UPDATE_AGE_SECONDS,
+      cookieCache: { enabled: false },
+    },
+    rateLimit: {
+      enabled: settings.rateLimit,
+      storage: "database",
+      customRules: {
+        "/sign-in/email": { window: 900, max: 30 },
+        "/two-factor/*": { window: 900, max: 30 },
+        "/request-password-reset": { window: 3600, max: 5 },
+      },
+    },
+    advanced: {
+      database: { generateId: "uuid" },
+      ipAddress: { ipAddressHeaders: [CLIENT_IP_HEADER] },
+      // Secure is set per cookie: Better Auth's own secure mode would prefix the name.
+      useSecureCookies: false,
+      cookiePrefix: "pns",
+      defaultCookieAttributes: { secure: true, sameSite: "lax", httpOnly: true, path: "/" },
+      cookies: { session_token: { name: SESSION_COOKIE } },
+    },
+    plugins: [twoFactor({ issuer: "Pack and Ship" })],
+    databaseHooks: {
+      session: {
+        create: {
+          // A user who isn't active never gets a session (AC-11). Same answer as a
+          // wrong password, so the status isn't revealed.
+          before: async (session) => {
+            const [u] = await db.authDb
+              .select({ orgId: s.authUser.orgId })
+              .from(s.authUser)
+              .where(eq(s.authUser.id, session.userId));
+            const row = u ? await loadUser(db, session.userId, u.orgId) : undefined;
+            if (row?.status !== "active") {
+              throw new APIError("UNAUTHORIZED", { message: "Invalid email or password" });
+            }
+          },
+        },
+      },
+    },
+    hooks: {
+      before: createAuthMiddleware(async (ctx) => {
+        const body = (ctx.body ?? {}) as Record<string, unknown>;
+        if (ctx.path === "/sign-in/email") {
+          if (typeof body.email === "string" && (await lockout.isLocked(body.email))) {
+            throw tooManyAttempts();
+          }
+          return;
+        }
+        if (TWO_FACTOR_STEP.has(ctx.path) && !ctx.context.session) {
+          const email = await pendingTwoFactorEmail(ctx);
+          if (email && (await lockout.isLocked(email))) throw tooManyAttempts();
+          return;
+        }
+        if (ctx.path === "/reset-password" || ctx.path === "/change-password") {
+          const pw = body.newPassword;
+          if (typeof pw === "string") {
+            const problem = await passwords.check(pw);
+            if (problem) throw passwordRejected(problem);
+          }
+          if (ctx.path === "/change-password") {
+            // A password change always ends the user's other sessions (AC-10).
+            return { context: { body: { ...body, revokeOtherSessions: true } } };
+          }
+          return;
+        }
+        if (ctx.path === "/two-factor/disable" || ctx.path === "/two-factor/enable") {
+          const user = ctx.context.session?.user as
+            { id: string; orgId: string; twoFactorEnabled?: boolean | null } | undefined;
+          if (!user) return; // Better Auth answers 401
+          if (ctx.path === "/two-factor/enable" && user.twoFactorEnabled) {
+            // Re-enrolling would swap the secret without proof of the current one.
+            throw new APIError("CONFLICT", {
+              code: "TWO_FACTOR_ALREADY_ENABLED",
+              message: "Two factor is already on",
+            });
+          }
+          if (ctx.path === "/two-factor/disable") {
+            const row = await loadUser(db, user.id, user.orgId);
+            if (!row || mfaRequired(row.role)) {
+              throw new APIError("FORBIDDEN", {
+                code: "MFA_REQUIRED_FOR_ROLE",
+                message: "Your role requires two factor sign in",
+              });
+            }
+          }
+        }
+      }),
+      after: createAuthMiddleware(async (ctx) => {
+        const returned = ctx.context.returned;
+        const body = (ctx.body ?? {}) as Record<string, unknown>;
+        if (ctx.path === "/sign-in/email" && typeof body.email === "string") {
+          if (isApiError(returned)) {
+            if (returned.statusCode === 401) {
+              const { locked } = await lockout.recordFailure(body.email);
+              log(locked ? "auth.locked" : "auth.sign_in_failed", { step: "password" });
+            }
+            return;
+          }
+          const user = (returned as { user?: { id: string; twoFactorEnabled?: boolean } })?.user;
+          // With two factor on, the password alone doesn't complete the sign in.
+          if (user && !user.twoFactorEnabled) {
+            await lockout.clear(body.email);
+            log("auth.sign_in", { userId: user.id });
+          }
+          return;
+        }
+        if (TWO_FACTOR_STEP.has(ctx.path) && !ctx.context.session) {
+          const email = await pendingTwoFactorEmail(ctx);
+          if (!email) return;
+          if (isApiError(returned)) {
+            if (returned.statusCode === 401) {
+              const { locked } = await lockout.recordFailure(email);
+              log(locked ? "auth.locked" : "auth.sign_in_failed", { step: "two_factor" });
+            }
+            return;
+          }
+          await lockout.clear(email);
+          log("auth.sign_in", { step: "two_factor" });
+        }
+      }),
+    },
+  };
+}
+
+export type Auth = ReturnType<typeof betterAuth>;
+
+/**
+ * Builds the Better Auth instance (spec 0004). Every route the library has that is
+ * not in `ALLOWED_AUTH_PATHS` is disabled, read from the library itself, so an
+ * upgrade that adds a route can't open it silently.
+ */
+export function createAuth(deps: AuthDeps): Auth {
+  const probe = betterAuth(authOptions(deps, []));
+  const allowed = new Set<string>(ALLOWED_AUTH_PATHS);
+  const disabled = Object.values(probe.api as Record<string, { path?: string }>)
+    .map((e) => e.path)
+    .filter((p): p is string => typeof p === "string" && !allowed.has(p));
+  return betterAuth(authOptions(deps, [...new Set(disabled)]));
+}

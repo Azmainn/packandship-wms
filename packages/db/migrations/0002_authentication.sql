@@ -77,6 +77,7 @@ CREATE TABLE "invites" (
 	"kind" text DEFAULT 'invite' NOT NULL,
 	"user_id" uuid NOT NULL,
 	"client_ids" uuid[] DEFAULT '{}'::uuid[] NOT NULL,
+	"warehouse_ids" uuid[] DEFAULT '{}'::uuid[] NOT NULL,
 	"invited_by" uuid,
 	"token_hash" text NOT NULL,
 	"expires_at" timestamp with time zone NOT NULL,

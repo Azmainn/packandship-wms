@@ -1,6 +1,10 @@
 import type { INestApplication } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import type { NestExpressApplication } from "@nestjs/platform-express";
+import { toNodeHandler } from "better-auth/node";
+import type { NextFunction, Request, Response } from "express";
+import { CLIENT_IP_HEADER, type Auth } from "./auth/auth";
+import { AUTH } from "./auth/tokens";
 import type { ApiEnv } from "./config/env";
 
 /** HTTP settings shared by `main.ts` and the e2e tests, so tests run the real app shape. */
@@ -10,6 +14,16 @@ export function configureApp(app: NestExpressApplication): INestApplication {
   app.setGlobalPrefix("api");
   app.set("trust proxy", config.get("TRUST_PROXY", { infer: true }));
   app.disable("x-powered-by");
+  // Better Auth owns /api/auth/*. Mounted before the JSON body parser, which would
+  // consume the body it reads. Express resolves the client IP (TRUST_PROXY hops);
+  // any client sent copy of our IP header is replaced.
+  const authHandler = toNodeHandler(app.get<Auth>(AUTH));
+  app.use((req: Request, res: Response, next: NextFunction) => {
+    if (!req.originalUrl.startsWith("/api/auth/")) return next();
+    req.headers[CLIENT_IP_HEADER] = req.ip ?? "";
+    res.setHeader("referrer-policy", "no-referrer");
+    void authHandler(req, res);
+  });
   // Body size cap; rawBody is kept for webhook signature checks (CLAUDE.md rule 11).
   app.useBodyParser("json", { limit: "1mb" });
   app.enableShutdownHooks();
