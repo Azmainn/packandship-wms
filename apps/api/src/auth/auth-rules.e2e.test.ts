@@ -436,6 +436,24 @@ describe.skipIf(!baseUrl && !process.env.CI)("sign in rules (spec 0004)", () => 
         .expect(422);
     });
 
+    it("the invite form options show only what the caller may grant", async () => {
+      const all = await api(h, adminCookie).get("/api/v1/invites/options").expect(200);
+      const body = all.body as { clients: { id: string }[]; warehouses: { id: string }[] };
+      expect(body.clients.map((c) => c.id).sort()).toEqual([o.c1.id, o.c2.id].sort());
+      expect(body.warehouses.map((w) => w.id).sort()).toEqual([o.w1.id, o.w2.id].sort());
+      const mine = await api(h, clientAdmin).get("/api/v1/invites/options").expect(200);
+      expect(mine.body).toEqual({
+        clients: [expect.objectContaining({ id: o.c1.id })],
+        warehouses: [],
+      });
+      const op = await invite({
+        email: email("op-options"),
+        role: "operator",
+        warehouseIds: [o.w1.id],
+      });
+      await api(h, op.cookie).get("/api/v1/invites/options").expect(403);
+    });
+
     it("a client admin sees only invites whose clients are all theirs", async () => {
       const list = await api(h, clientAdmin).get("/api/v1/invites").expect(200);
       const items = list.body.items as { clientIds: string[]; role: string }[];
