@@ -18,12 +18,13 @@ This spec turns on Postgres row level security (RLS: the database itself filters
 - **AC-1**: Every table in the `public` schema has RLS enabled and at least one policy for the app role. A catalog test fails if a table is added without RLS, without a policy, or without its grants being listed in the test.
 - **AC-2**: The app login (`pns_app`) is not a superuser, owns no table, has no `BYPASSRLS` and can't `SET ROLE` to the owner. A test reads `pg_roles` and `pg_tables` to prove it.
 - **AC-3**: Outside `withScope` (no scope set), the app login reads zero rows from every tenant table and every insert into one fails. This holds on a pooled connection that just ran a scoped transaction, after both commit and rollback.
-- **AC-4**: In a scope for org A and client A1, the app login can't read, update or insert a row of client A2 or org B, even when the query names B's ids directly (a forged id). Reads return nothing; writes fail with an RLS violation (`42501`).
+- **AC-4**: In a scope for org A and client A1, rows of client A2 or org B are invisible to the app login, even when the query names their ids directly (a forged id): a select returns no rows, and an update or delete of them changes 0 rows without an error. A write that would put a row outside the scope fails with an RLS violation (`42501`): inserting a row with `client_id = A2` or `org_id = B`, or updating a visible row's `client_id` to A2.
 - **AC-5**: The client list in the scope decides visibility. `all` shows every client of the org; a list shows only those clients; an empty list shows no client owned rows. Org level tables (warehouses, users, settings) show the org's rows in every scope.
 - **AC-6**: `resolveScope(tx, userId)` builds the scope from our tables: `admin` and `finance` get `all` clients of their org; `supervisor` and `operator` get the clients whose `warehouse_id` is in their warehouse scopes; `client_admin` and `client_viewer` get exactly their granted clients; a user who is not `active`, or a staff user with no scopes, gets an empty client list.
 - **AC-7**: The app login can't `DELETE` from any business table (`permission denied`), can't `UPDATE` or `DELETE` `processed_events`, and can't `UPDATE` an outbox row. It may delete expired `idempotency_keys` rows of its own org.
 - **AC-8**: The relay login (`pns_relay`) can select unsent outbox rows of every org and set their `sent_at`, and can't read or write any other table.
 - **AC-9**: `withScope` rejects a malformed scope (an org id that isn't a UUID, a client id that isn't a UUID) before it opens a transaction, and scope is set only with transaction local `set_config(..., true)`.
+- **AC-11**: The API with its in process worker starts and runs jobs as `pns_app`: pg-boss is installed and every queue created by `db:migrate` as the migrator, the app role can send, fetch and complete jobs, and it can't create or drop anything in `pgboss`. A worker started against a missing queue fails at start, naming the queue.
 - **AC-10**: Migrations and `db:seed` still run as the privileged login and are not filtered by RLS. `db:roles` creates or updates the two logins and their passwords, is safe to run again, and never prints a password.
 
 ## Decision
@@ -57,9 +58,19 @@ Policies compare each row's `org_id` (and `client_id`) with transaction local se
 | `idempotency_keys` | `SELECT, INSERT, UPDATE, DELETE` (the `DELETE` policy allows expired rows only) |
 | `outbox` | `SELECT, INSERT` |
 | `processed_events` | `SELECT, INSERT` |
+| schema `pgboss` (all tables, sequences, functions) | `USAGE` on the schema; `SELECT, INSERT, UPDATE, DELETE` on its tables; `EXECUTE` on its functions; no `CREATE` |
 | `drizzle.__drizzle_migrations`, schema `drizzle` | none |
 
-`pns_relay`: `SELECT` on `outbox` and `UPDATE (sent_at)` on `outbox`; nothing else. Both roles get `USAGE` on schemas `public` and `app`.
+`pns_relay`: `SELECT` on `outbox`, `UPDATE (sent_at)` on `outbox`, and the same `pgboss` rights as `pns_app` (it enqueues each job in the transaction that sets `sent_at`); nothing else. Both roles get `USAGE` on schemas `public` and `app`.
+
+### The job queue (pg-boss)
+
+pg-boss tables live in schema `pgboss`, outside tenant RLS: a job payload carries only ids (`org_id`, `client_id`, entity ids), never PII, and the job's database work runs inside `withScope` (spec 0001). Because pg-boss creates tables at install and a partition per queue at `createQueue`, which the app role must not do:
+
+- `db:migrate` also installs or upgrades the pg-boss schema and creates every queue listed in `apps/worker/src/queues.ts` (plus the dead letter queue), connected as the migrator, so the migrator owns all `pgboss` objects.
+- The migration sets `ALTER DEFAULT PRIVILEGES FOR ROLE <migrator> IN SCHEMA pgboss` to grant the rights above to `pns_app` and `pns_relay`, so tables made by later queue creation are covered too.
+- The API and worker start pg-boss with `migrate: false` and `createSchema: false`. On start they check that every queue they consume exists and fail fast naming the missing one, rather than creating it.
+- A new queue in a later feature is added to `queues.ts`; the next `db:migrate` creates it.
 
 ### Scope settings and helper functions
 
@@ -141,12 +152,13 @@ RLS is the last line of defence, not the only one: the central policy (feature 7
 - Catalog: every `public` table has RLS on, a policy for `pns_app`, and exactly the grants in the table above. Verifies **AC-1**, **AC-7**, **AC-8**.
 - Role check: `pns_app` isn't superuser, owns nothing, has no `BYPASSRLS`, isn't a member of the owner role. Verifies **AC-2**.
 - No scope: as `pns_app`, select from all 14 tables returns 0 rows; an insert fails; repeat on a one connection pool right after a scoped commit and a scoped rollback. Verifies **AC-3**.
-- Forged ids: in scope (org A, client A1), select B's order by id, update it, insert an order with `client_id = A2` or `org_id = B`; reads empty, writes `42501`. Verifies **AC-4**.
+- Forged ids: in scope (org A, client A1), select B's order by id (no rows); update it and delete it (0 rows changed, no error); insert an order with `client_id = A2` or `org_id = B` (`42501`); update a visible A1 order's `client_id` to A2 (`42501`). Verifies **AC-4**.
 - Client lists: `all`, `[A1]`, `[]` over the same data. Verifies **AC-5**.
 - `resolveScope` for each of the six roles, an inactive user, a staff user with no scopes, an operator with two warehouses. Verifies **AC-6**.
 - Deletes: `DELETE` on orders, clients, skus fails; `DELETE` of an expired idempotency key works, of a live one removes nothing. Verifies **AC-7**.
 - Relay: as `pns_relay`, read outbox rows of two orgs, set `sent_at`; select from `orders` fails with permission denied. Verifies **AC-8**.
 - Bad scope: non UUID org or client id throws before any query. Verifies **AC-9**.
+- Queue: as `pns_app`, start the worker, send `system.noop` and see it complete; `CREATE TABLE pgboss.x` fails; a worker with an unknown queue fails at start. Verifies **AC-11**.
 - Migrator: seed and migrate twice still pass; `db:roles` twice; captured output has no password. Verifies **AC-10**.
 
 ## Build plan
@@ -159,7 +171,8 @@ Tracer Bullet: prove one table end to end first (orders, as `pns_app`, inside `w
 4. Forged id and no scope tests on `orders`, then widen the migration to every table and turn on the catalog test. Satisfies **AC-1**, **AC-3**, **AC-4**, **AC-5**.
 5. Grants and the delete rules, relay role and policy. Satisfies **AC-7**, **AC-8**.
 6. `resolveScope` and `withBootstrapScope`, with the role table tests. Satisfies **AC-6**.
-7. API: the boot check on its own login (not superuser, no owned tables, no `BYPASSRLS`); health check keeps working as `pns_app`; CI runs `db:roles` before tests. Satisfies **AC-2**, **AC-10**.
+7. Queue: `db:migrate` installs pg-boss and creates the queues as the migrator; grants and default privileges on `pgboss`; `startWorker` runs with `migrate: false`, `createSchema: false` and the queue existence check; the worker and API e2e tests run as `pns_app`. Satisfies **AC-10**, **AC-11**.
+8. API: the boot check on its own login (not superuser, no owned tables, no `BYPASSRLS`); health check keeps working as `pns_app`; CI runs `db:roles` before tests. Satisfies **AC-2**, **AC-10**.
 
 ## Consequences
 
