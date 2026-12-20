@@ -55,7 +55,7 @@ Goal: decisions made, sandbox accounts open, and a deployed hello-world that alr
 | --- | --- |
 | Owner | Carrier provider and contract (resale with markup allowed), Stripe model, launch scope, pilot client, the "Shipped" rule (see the decisions section) |
 | Alif | GitHub repo and the build workflow, adapted to TypeScript (drop the uv and pgvector lines from the kit, no Redis needed, ADR 0003); `/scope` run on the blueprint; approved design system (`design.md`) and navigation shell |
-| Ayaz | Hosting for web, API, Postgres and label storage (free tiers until the first paying customer, ADR 0003); dev, staging and production; sandbox accounts (carrier API, Stripe test mode, Shopify dev store); secrets in the cloud environment; CI, branch protection and CODEOWNERS |
+| Ayaz | Hosting for web, API, Postgres and label storage (two small Render paid web services and the smallest Render Postgres, about $20 a month, and free tiers for the rest until the first paying customer, ADR 0003); dev, staging and production; sandbox accounts (carrier API, Stripe test mode, Shopify dev store); secrets in the cloud environment; CI, branch protection and CODEOWNERS |
 | Claude | Specs: stack (the blueprint's Next.js, NestJS and Postgres; jobs on pg-boss, ADR 0003), tenancy with row-level security, the six roles, audit log, schema v0. Code: monorepo scaffold, auth with MFA, RLS scaffold, audit log, staging deploy. Tests: client A can't read client B, plus one gate script per phase exit that build sessions use as their done check |
 
 **Exit check:** Ayaz runs the isolation test on staging; the owner approves the decisions list.
