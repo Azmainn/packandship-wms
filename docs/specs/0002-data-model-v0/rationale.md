@@ -55,10 +55,10 @@ Smaller calls made in this spec, each with its runner up:
 
 - **`text` + `CHECK` for statuses**, not enum types: forward only migrations can widen a CHECK, but enum values can't be removed or renamed. Runner up: Postgres enums (slightly tighter typing).
 - **Ship to address inline on `orders`**, not an `addresses` table: an order's address is a snapshot that must never change when something else changes; edits version the order (ARCHITECTURE.md section 8). Runner up: an address table with copy on write.
-- **Encrypt email and phone only** (recommended to the owner): staff search by customer name and city every day; email and phone are the most sensitive and nobody searches by them. Disk encryption on the managed database covers the rest. Runner up: encrypt the full address and add a search index.
-- **Store number for Shopify, `PS-000123` for manual and CSV** (recommended to the owner): people search the number their customers quote. Runner up: always our own number.
-- **Several stores per client sharing one SKU list and stock** (recommended to the owner): it matches ARCHITECTURE.md (SKUs and stock belong to the client). Runner up: one store per client.
-- **A client user may hold several client scopes** (recommended to the owner): no extra cost in the model. Runner up: one client per user.
+- **Encrypt every customer detail, with blind indexes for search** (owner's choice, 20 Dec 2026: "privacy first"; I had recommended email and phone only so name and city stay freely searchable). Name, company, street, city, region, postal code, email and phone are AES-256-GCM ciphertext; keyed HMAC hashes per org give exact whole word or whole value search. Cost: no partial or sorted search on those fields, and a decrypt on every read. Runner up: encrypt email and phone only.
+- **Store number for Shopify, `PS-000123` for manual and CSV** (owner confirmed, 20 Dec 2026): people search the number their customers quote. Runner up: always our own number.
+- **Several stores per client sharing one SKU list and stock** (owner confirmed, 20 Dec 2026): it matches ARCHITECTURE.md (SKUs and stock belong to the client). Runner up: one store per client.
+- **A client user may hold several client scopes** (owner confirmed, 20 Dec 2026, only clients explicitly granted): no extra cost in the model. Runner up: one client per user.
 - **Gap free order numbers from a counter row** rather than a Postgres sequence: sequences skip numbers on rollback, and clients notice gaps. The row lock costs little at pilot volume.
 - **`gen_random_uuid()` keys** rather than app generated UUIDv7: simpler, and index locality doesn't matter at this size.
 - **A manual store per client** for manual and CSV orders: keeps `orders.store_id` NOT NULL and one dedupe rule for every source.
