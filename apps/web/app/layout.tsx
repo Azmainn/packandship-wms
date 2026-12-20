@@ -1,20 +1,16 @@
 import type { ReactNode } from "react";
+import { Toaster } from "sonner";
+import "./globals.css";
 
 export const metadata = { title: "Pack and Ship" };
 
-// Placeholder shell. The invoice-style design system and nav arrive with feature 9.
+// Plain invoice style shell. The design system and full nav arrive with feature 9.
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="en">
-      <body
-        style={{
-          margin: 0,
-          background: "#f4f4f4",
-          fontFamily: "Inter, system-ui, sans-serif",
-          color: "#111",
-        }}
-      >
+      <body>
         {children}
+        <Toaster position="bottom-right" />
       </body>
     </html>
   );

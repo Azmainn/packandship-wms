@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { healthSchema, type Health } from "./health-schema";
+import { healthSchema, type Health } from "../health-schema";
 
 /** Calls the API through the same origin proxy, exactly as every later screen will. */
 export function HealthStatus() {

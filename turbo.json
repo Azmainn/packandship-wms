@@ -33,7 +33,18 @@
         "TRUST_PROXY",
         "WORKER_IN_PROCESS",
         "LOG_LEVEL",
-        "API_INTERNAL_URL"
+        "API_INTERNAL_URL",
+        "BETTER_AUTH_SECRET",
+        "BETTER_AUTH_URL",
+        "ARGON2_MEMORY_KIB",
+        "ARGON2_ITERATIONS",
+        "ARGON2_PARALLELISM",
+        "MAIL_TRANSPORT",
+        "EMAIL_FROM",
+        "RESEND_API_KEY",
+        "REAL_CUSTOMER_DATA",
+        "DATABASE_MIGRATOR_URL",
+        "SEED_ORG_SLUG"
       ]
     }
   }

@@ -1,0 +1,86 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { toast } from "sonner";
+import { z } from "zod";
+import { api, messageOf } from "../../../../lib/api";
+import { ErrorText } from "../../../ui";
+
+const userSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  email: z.string(),
+  role: z.string(),
+  status: z.string(),
+  mfaEnabled: z.boolean(),
+});
+const listSchema = z.object({ items: z.array(userSchema), nextCursor: z.string().nullable() });
+type User = z.infer<typeof userSchema>;
+
+/** Users in the org, with the admin's two factor reset (AC-13). */
+export function UsersList({ myId }: { myId: string }) {
+  const [items, setItems] = useState<User[]>([]);
+  const [error, setError] = useState("");
+
+  const [version, setVersion] = useState(0);
+
+  useEffect(() => {
+    let live = true;
+    api("/api/v1/users?limit=100", { schema: listSchema })
+      .then((l) => live && setItems(l.items))
+      .catch((err: unknown) => live && setError(messageOf(err)));
+    return () => {
+      live = false;
+    };
+  }, [version]);
+
+  async function reset(u: User) {
+    try {
+      await api(`/api/v1/users/${u.id}/two-factor/reset`, { body: {}, schema: z.unknown() });
+      toast.success(`Two factor reset. ${u.email} got a link to set up again.`);
+      setVersion((v) => v + 1);
+    } catch (err) {
+      toast.error(messageOf(err));
+    }
+  }
+
+  return (
+    <>
+      <ErrorText>{error}</ErrorText>
+      <table>
+        <thead>
+          <tr>
+            <th>Person</th>
+            <th>Role</th>
+            <th>Status</th>
+            <th>Two factor</th>
+            <th aria-label="Actions" />
+          </tr>
+        </thead>
+        <tbody>
+          {items.map((u) => (
+            <tr key={u.id}>
+              <td>
+                {u.name}
+                <br />
+                <span className="muted">{u.email}</span>
+              </td>
+              <td>{u.role.replace("_", " ")}</td>
+              <td>
+                <span className="pill">{u.status}</span>
+              </td>
+              <td>{u.mfaEnabled ? "On" : "Off"}</td>
+              <td>
+                {u.mfaEnabled && u.id !== myId && (
+                  <button type="button" onClick={() => void reset(u)}>
+                    Reset two factor
+                  </button>
+                )}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </>
+  );
+}

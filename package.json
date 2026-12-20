@@ -21,7 +21,8 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "ci": "turbo run typecheck test && pnpm run lint && pnpm run format:check",
-    "prepare": "husky"
+    "prepare": "husky",
+    "e2e": "API_INTERNAL_URL=http://localhost:4100 turbo run build --filter=@pns/api... --filter=@pns/web... --output-logs=errors-only && pnpm --filter @pns/web e2e"
   },
   "devDependencies": {
     "turbo": "^2.11.17",
