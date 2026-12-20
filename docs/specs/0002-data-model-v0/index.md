@@ -95,7 +95,7 @@ No HTTP endpoints. The surface is the `@pns/db` package:
 | create order (any source) | `org_id`, `client_id` | the store row (`stores.client_id`, `stores.org_id`), never the request |
 | create order | `warehouse_id` | `clients.warehouse_id` at import time |
 | create manual or CSV order | `number` | `nextOrderNumber()`, called only after the `(store_id, source_id)` lookup finds no existing order |
-| create CSV order | `source_id` | `csv:` + the client's order id column when the file has one, else `csv:` + SHA-256 of the store id and the row's normalized content (feature 24 names the columns); stable across re-imports |
+| create CSV order | `source_id` | `csv:` + the client's order id column when the file has one, else `csv:` + SHA-256 of the store id and the row's normalized content (feature 22 names the columns); stable across re-imports |
 | create manual order | `source_id` | `manual:` + the request's idempotency key (required on the create command) |
 | create Shopify order | `number`, `source_id` | Shopify order `name` and order id (feature 23) |
 | create order | `placed_at` | channel's created time; for manual, `now()` |
