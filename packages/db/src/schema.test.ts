@@ -6,20 +6,20 @@ import {
   createOrderOnce,
   createDataProtection,
   csvSourceId,
-  Database,
   decryptShipTo,
   manualSourceId,
   nextOrderNumber,
   runMigrations,
   runSeed,
   schema as s,
+  MigratorDatabase,
   shipToSearch,
 } from "./index";
-import { createTestDatabase, testKey } from "./testing";
+import { createTestDatabase, testBaseUrl, testKey } from "./testing";
 
 // Integration (spec 0002): a throwaway migrated database per file. Skipped locally
 // without DATABASE_URL, never in CI.
-const baseUrl = process.env.DATABASE_URL;
+const baseUrl = testBaseUrl();
 
 /** Every table in `public`, by tenant class (AC-2). A new table fails until it's listed. */
 const TABLE_CLASSES: Record<string, "global" | "org" | "client"> = {
@@ -53,11 +53,11 @@ const shipTo = {
 describe.skipIf(!baseUrl && !process.env.CI)("data model v0", () => {
   let url: string;
   let drop: () => Promise<void>;
-  let db: Database;
+  let db: MigratorDatabase;
   let pg: Client;
 
   /** Run `fn` in a transaction that always rolls back, so cases don't leak rows. */
-  const rollback = async (fn: Parameters<Database["transaction"]>[0]) => {
+  const rollback = async (fn: Parameters<MigratorDatabase["transaction"]>[0]) => {
     const marker = new Error("rollback");
     await db
       .transaction(async (tx) => {
@@ -70,7 +70,10 @@ describe.skipIf(!baseUrl && !process.env.CI)("data model v0", () => {
   };
 
   /** Expect the statement to fail with a Postgres error code (23503 FK, 23505 unique, 23514 check). */
-  const expectPgError = async (code: string, fn: Parameters<Database["transaction"]>[0]) => {
+  const expectPgError = async (
+    code: string,
+    fn: Parameters<MigratorDatabase["transaction"]>[0],
+  ) => {
     let caught: unknown;
     await db.transaction(fn).catch((e: unknown) => (caught = e));
     const err = caught as { code?: string; cause?: { code?: string } } | undefined;
@@ -109,7 +112,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("data model v0", () => {
 
   beforeAll(async () => {
     ({ url, drop } = await createTestDatabase(baseUrl ?? ""));
-    db = new Database({ connectionString: url, poolMax: 20, applicationName: "pns-test" });
+    db = new MigratorDatabase({ connectionString: url, poolMax: 20, applicationName: "pns-test" });
     pg = new Client({ connectionString: url });
     await pg.connect();
     a = await makeTenant("a");

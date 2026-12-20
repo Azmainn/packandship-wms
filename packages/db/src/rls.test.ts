@@ -1,0 +1,645 @@
+import { randomUUID } from "node:crypto";
+import { eq, sql } from "drizzle-orm";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import {
+  APP_ROLE,
+  createDataProtection,
+  createOrderOnce,
+  Database,
+  manualSourceId,
+  MigratorDatabase,
+  RELAY_ROLE,
+  resolveScope,
+  runMigrations,
+  runSeed,
+  schema as s,
+  ScopeError,
+  setupRoles,
+  type TenantScope,
+  type Tx,
+  UnknownUserError,
+  urlForRole,
+  withBootstrapScope,
+} from "./index";
+import { createTestDatabase, testBaseUrl, testKey, testPasswords } from "./testing";
+
+// Integration (spec 0003): row level security as the app login sees it. A throwaway
+// database per file. Skipped locally without a database URL, never in CI.
+const baseUrl = testBaseUrl();
+
+type Priv = "SELECT" | "INSERT" | "UPDATE" | "DELETE";
+const ALL_PRIVS: Priv[] = ["SELECT", "INSERT", "UPDATE", "DELETE"];
+const SIU: Priv[] = ["SELECT", "INSERT", "UPDATE"];
+
+/** Table grants per role (spec 0003, grants table). A new table fails until it's listed. */
+const GRANTS: Record<string, { app: Priv[]; relay: Priv[] }> = {
+  organizations: { app: ["SELECT"], relay: [] },
+  warehouses: { app: SIU, relay: [] },
+  clients: { app: SIU, relay: [] },
+  users: { app: SIU, relay: [] },
+  user_scopes: { app: SIU, relay: [] },
+  stores: { app: SIU, relay: [] },
+  skus: { app: SIU, relay: [] },
+  orders: { app: SIU, relay: [] },
+  order_lines: { app: SIU, relay: [] },
+  org_settings: { app: SIU, relay: [] },
+  org_counters: { app: SIU, relay: [] },
+  idempotency_keys: { app: ALL_PRIVS, relay: [] },
+  outbox: { app: ["SELECT", "INSERT"], relay: ["SELECT"] },
+  processed_events: { app: ["SELECT", "INSERT"], relay: [] },
+};
+
+const dp = createDataProtection({ encryptionKeys: `k1:${testKey()}`, indexKey: testKey() });
+const shipTo = { name: "Jane Smith", address1: "1 Main St", city: "Austin", postalCode: "78701" };
+
+/** The Postgres error behind a drizzle error, if any. */
+function pgError(e: unknown): { code?: string; message?: string } {
+  const err = e as { code?: string; message?: string; cause?: { code?: string; message?: string } };
+  return err?.cause?.code ? err.cause : err;
+}
+
+async function failure(p: Promise<unknown>): Promise<{ code?: string; message?: string }> {
+  try {
+    await p;
+  } catch (e) {
+    return pgError(e);
+  }
+  throw new Error("expected the statement to fail");
+}
+
+const RLS_VIOLATION = /violates row-level security policy/;
+const PERMISSION_DENIED = /permission denied/;
+
+describe.skipIf(!baseUrl && !process.env.CI)("tenancy and row level security", () => {
+  let tdb: Awaited<ReturnType<typeof createTestDatabase>>;
+  let owner: MigratorDatabase;
+  let app: Database;
+
+  /** Org A: warehouses W1, W2; clients A1 (W1), A2 (W2). Org B: one client. One order each. */
+  let f: Awaited<ReturnType<typeof makeFixtures>>;
+
+  async function makeFixtures() {
+    return owner.transaction(async (tx) => {
+      const org = async (label: string) => {
+        const [row] = await tx
+          .insert(s.organizations)
+          .values({ slug: `rls-${label}-${randomUUID().slice(0, 8)}`, name: label })
+          .returning();
+        return row!;
+      };
+      const warehouse = async (orgId: string, code: string) => {
+        const [row] = await tx
+          .insert(s.warehouses)
+          .values({ orgId, code, name: code, isDefault: code === "W1" })
+          .returning();
+        return row!;
+      };
+      const client = async (orgId: string, warehouseId: string, code: string) => {
+        const [c] = await tx
+          .insert(s.clients)
+          .values({ orgId, warehouseId, code, name: code })
+          .returning();
+        const [store] = await tx
+          .insert(s.stores)
+          .values({ orgId, clientId: c!.id, channel: "manual", name: "Manual" })
+          .returning();
+        await tx.insert(s.skus).values({ orgId, clientId: c!.id, sku: "TEE", name: "Tee" });
+        const { order } = await createOrderOnce(tx, dp, {
+          storeId: store!.id,
+          source: "manual",
+          sourceId: manualSourceId(randomUUID()),
+          placedAt: new Date(),
+          shipTo,
+          lines: [{ title: "Tee", quantity: 1 }],
+        });
+        return { client: c!, store: store!, order };
+      };
+      const user = async (
+        orgId: string,
+        role: (typeof s.USER_ROLES)[number],
+        scopes: { warehouseId?: string; clientId?: string }[] = [],
+        status: (typeof s.USER_STATUSES)[number] = "active",
+      ) => {
+        const [u] = await tx
+          .insert(s.users)
+          .values({ orgId, email: `${randomUUID()}@example.com`, name: role, role, status })
+          .returning();
+        for (const sc of scopes) {
+          await tx.insert(s.userScopes).values({
+            orgId,
+            userId: u!.id,
+            warehouseId: sc.warehouseId ?? null,
+            clientId: sc.clientId ?? null,
+          });
+        }
+        return u!;
+      };
+
+      const orgA = await org("a");
+      const orgB = await org("b");
+      const w1 = await warehouse(orgA.id, "W1");
+      const w2 = await warehouse(orgA.id, "W2");
+      const wb = await warehouse(orgB.id, "W1");
+      const a1 = await client(orgA.id, w1.id, "A1");
+      const a2 = await client(orgA.id, w2.id, "A2");
+      const b1 = await client(orgB.id, wb.id, "B1");
+      const users = {
+        admin: await user(orgA.id, "admin"),
+        finance: await user(orgA.id, "finance"),
+        supervisor: await user(orgA.id, "supervisor", [{ warehouseId: w1.id }]),
+        operator: await user(orgA.id, "operator", [{ warehouseId: w1.id }, { warehouseId: w2.id }]),
+        clientAdmin: await user(orgA.id, "client_admin", [{ clientId: a1.client.id }]),
+        clientViewer: await user(orgA.id, "client_viewer", [
+          { clientId: a1.client.id },
+          { clientId: a2.client.id },
+        ]),
+        disabledAdmin: await user(orgA.id, "admin", [], "disabled"),
+        unscopedOperator: await user(orgA.id, "operator"),
+        adminB: await user(orgB.id, "admin"),
+      };
+      return { orgA, orgB, w1, w2, a1, a2, b1, users };
+    });
+  }
+
+  const scopeA1 = (): TenantScope => ({
+    orgId: f.orgA.id,
+    clientIds: [f.a1.client.id],
+    userId: null,
+  });
+
+  beforeAll(async () => {
+    tdb = await createTestDatabase(baseUrl ?? "");
+    owner = new MigratorDatabase({ connectionString: tdb.url, poolMax: 4, applicationName: "t" });
+    app = new Database({ connectionString: tdb.appUrl, poolMax: 4, applicationName: "t" });
+    f = await makeFixtures();
+  }, 30_000);
+
+  afterAll(async () => {
+    await app?.close();
+    await owner?.close();
+    await tdb?.drop();
+  });
+
+  /** One raw connection as `url`'s login, closed after `fn`. */
+  async function asLogin<T>(url: string, fn: (c: Client) => Promise<T>): Promise<T> {
+    const c = new Client({ connectionString: url });
+    await c.connect();
+    try {
+      return await fn(c);
+    } finally {
+      await c.end();
+    }
+  }
+
+  it("AC-1: every table has RLS on, an app policy and exactly the listed grants", async () => {
+    await asLogin(tdb.url, async (c) => {
+      const { rows } = await c.query<{
+        table: string;
+        rls: boolean;
+        forced: boolean;
+        app_policies: number;
+      }>(`
+        select c.relname as table, c.relrowsecurity as rls, c.relforcerowsecurity as forced,
+               (select count(*)::int from pg_policies p
+                 where p.schemaname = 'public' and p.tablename = c.relname
+                   and '${APP_ROLE}' = any(p.roles)) as app_policies
+          from pg_class c join pg_namespace n on n.oid = c.relnamespace
+         where n.nspname = 'public' and c.relkind in ('r', 'p')`);
+      expect(rows.map((r) => r.table).sort()).toEqual(Object.keys(GRANTS).sort());
+      for (const r of rows) {
+        expect(r.rls, r.table).toBe(true);
+        expect(r.forced, r.table).toBe(false); // the owner (migrator) stays unfiltered
+        expect(r.app_policies, r.table).toBeGreaterThan(0);
+      }
+      for (const [table, expected] of Object.entries(GRANTS)) {
+        for (const [role, privs] of [
+          [APP_ROLE, expected.app],
+          [RELAY_ROLE, expected.relay],
+        ] as const) {
+          const { rows: got } = await c.query<{ priv: Priv }>(
+            `select p as priv from unnest($3::text[]) p
+              where has_table_privilege($1, $2, p)`,
+            [role, `public.${table}`, [...ALL_PRIVS, "TRUNCATE", "REFERENCES", "TRIGGER"]],
+          );
+          expect(got.map((g) => g.priv).sort(), `${role} on ${table}`).toEqual([...privs].sort());
+        }
+      }
+      // The relay may change one outbox column and nothing else.
+      const { rows: cols } = await c.query<{ column_name: string }>(
+        `select column_name from information_schema.columns
+          where table_schema = 'public' and table_name = 'outbox'
+            and has_column_privilege($1, 'public.outbox', column_name, 'UPDATE')`,
+        [RELAY_ROLE],
+      );
+      expect(cols.map((x) => x.column_name)).toEqual(["sent_at"]);
+    });
+  });
+
+  it("AC-2: the app login can't skip row level security", async () => {
+    await asLogin(tdb.url, async (c) => {
+      const { rows } = await c.query<{ rolname: string }>(
+        `select rolname, rolsuper, rolbypassrls, rolcreaterole, rolcreatedb,
+                (select count(*)::int from pg_auth_members m where m.member = r.oid) as member_of,
+                (select count(*)::int from pg_tables t where t.tableowner = r.rolname) as owned
+           from pg_roles r where rolname = any($1) order by rolname`,
+        [[APP_ROLE, RELAY_ROLE]],
+      );
+      for (const r of rows) {
+        expect(r, r.rolname).toMatchObject({
+          rolsuper: false,
+          rolbypassrls: false,
+          rolcreaterole: false,
+          rolcreatedb: false,
+          member_of: 0,
+          owned: 0,
+        });
+      }
+    });
+    const owner = new URL(tdb.url).username;
+    const err = await asLogin(tdb.appUrl, (c) => failure(c.query(`SET ROLE "${owner}"`)));
+    expect(err.code).toBe("42501");
+    expect(await app.checkLogin()).toEqual({ login: APP_ROLE, problems: [] });
+  });
+
+  it("AC-2: the boot check refuses a login that reaches the owner through membership", async () => {
+    const suffix = randomUUID().slice(0, 8);
+    const ownerRole = `pns_t_owner_${suffix}`;
+    const login = `pns_t_login_${suffix}`;
+    const table = `zz_owned_${suffix}`;
+    const password = `pw-${randomUUID()}`;
+    const run = (q: string) => asLogin(tdb.url, (c) => c.query(q));
+    // The migrator created ownerRole, so it may grant it and hand it a table.
+    await run(`CREATE ROLE ${ownerRole} NOLOGIN`);
+    await run(`CREATE ROLE ${login} LOGIN PASSWORD '${password}' IN ROLE ${ownerRole}`);
+    const indirect = new Database({
+      connectionString: urlForRole(tdb.url, login, password),
+      poolMax: 1,
+      applicationName: "t",
+    });
+    try {
+      await run(`GRANT ${ownerRole} TO CURRENT_USER`);
+      await run(`GRANT CREATE ON SCHEMA public TO ${ownerRole}`); // a new owner needs it
+      await run(`CREATE TABLE public.${table} (id int)`);
+      await run(`ALTER TABLE public.${table} OWNER TO ${ownerRole}`);
+      const check = await indirect.checkLogin();
+      expect(check.login).toBe(login);
+      expect(check.problems.join("; ")).toMatch(/member of the owner of, 1 table/);
+    } finally {
+      await indirect.close();
+      await run(`DROP TABLE IF EXISTS public.${table}`);
+      await run(`REVOKE CREATE ON SCHEMA public FROM ${ownerRole}`);
+      await run(`REVOKE ${ownerRole} FROM CURRENT_USER`).catch(() => undefined);
+      await run(`DROP ROLE IF EXISTS ${login}`);
+      await run(`DROP ROLE IF EXISTS ${ownerRole}`);
+    }
+  });
+
+  it("AC-3: with no scope the app login sees nothing and can't insert", async () => {
+    await asLogin(tdb.appUrl, async (c) => {
+      for (const table of Object.keys(GRANTS)) {
+        const { rows } = await c.query(`select count(*)::int as n from ${table}`);
+        expect(rows[0].n, table).toBe(0);
+      }
+      const err = await failure(
+        c.query("insert into warehouses (org_id, code, name) values ($1, 'X', 'X')", [f.orgA.id]),
+      );
+      expect(err.message).toMatch(RLS_VIOLATION);
+    });
+  });
+
+  it("AC-3: a pooled connection carries no scope after commit or rollback", async () => {
+    const one = new Database({ connectionString: tdb.appUrl, poolMax: 1, applicationName: "t" });
+    try {
+      const all: TenantScope = { orgId: f.orgA.id, clientIds: "all", userId: f.users.admin.id };
+      expect(await one.withScope(all, (tx) => tx.select().from(s.orders))).toHaveLength(2);
+      expect(await one.settingsOutsideScope()).toEqual({ orgId: "", clientIds: "", userId: "" });
+      await expect(one.withScope(all, () => Promise.reject(new Error("boom")))).rejects.toThrow(
+        "boom",
+      );
+      expect(await one.settingsOutsideScope()).toEqual({ orgId: "", clientIds: "", userId: "" });
+      // The next scope sees only its own settings.
+      expect(
+        await one.withScope({ ...all, clientIds: [] }, (tx) => tx.select().from(s.orders)),
+      ).toHaveLength(0);
+    } finally {
+      await one.close();
+    }
+  });
+
+  it("AC-4: forged ids read nothing and change nothing", async () => {
+    await app.withScope(scopeA1(), async (tx) => {
+      for (const id of [f.b1.order.id, f.a2.order.id]) {
+        expect(await tx.select().from(s.orders).where(eq(s.orders.id, id))).toEqual([]);
+        expect(await tx.select().from(s.orderLines).where(eq(s.orderLines.orderId, id))).toEqual(
+          [],
+        );
+        const res = await tx
+          .update(s.orders)
+          .set({ tags: ["forged"] })
+          .where(eq(s.orders.id, id));
+        expect(res.rowCount).toBe(0);
+      }
+      expect(await tx.select().from(s.clients).where(eq(s.clients.id, f.b1.client.id))).toEqual([]);
+      expect(await tx.select().from(s.organizations)).toEqual([
+        expect.objectContaining({ id: f.orgA.id }),
+      ]);
+    });
+    // Nothing changed underneath.
+    const tags = await owner.transaction((tx) =>
+      tx
+        .select({ tags: s.orders.tags })
+        .from(s.orders)
+        .where(eq(s.orders.tags, ["forged"])),
+    );
+    expect(tags).toEqual([]);
+  });
+
+  it("AC-4: a delete of a hidden row fails on the missing grant", async () => {
+    const err = await failure(
+      app.withScope(scopeA1(), (tx) => tx.delete(s.orders).where(eq(s.orders.id, f.b1.order.id))),
+    );
+    expect(err.message).toMatch(PERMISSION_DENIED);
+  });
+
+  it("AC-4: writes that would land outside the scope fail with 42501", async () => {
+    const base = {
+      storeId: f.a1.store.id,
+      warehouseId: f.w1.id,
+      source: "manual" as const,
+      number: "PS-FORGED",
+      placedAt: new Date(),
+      shipToNameEnc: "x",
+      shipToAddress1Enc: "x",
+      shipToCityEnc: "x",
+      shipToPostalCodeEnc: "x",
+    };
+    const cases: Array<(tx: Tx) => Promise<unknown>> = [
+      // Another client of the same org.
+      (tx) =>
+        tx.insert(s.orders).values({
+          ...base,
+          orgId: f.orgA.id,
+          clientId: f.a2.client.id,
+          storeId: f.a2.store.id,
+          warehouseId: f.w2.id,
+          sourceId: randomUUID(),
+        }),
+      // Another org.
+      (tx) =>
+        tx.insert(s.orders).values({
+          ...base,
+          orgId: f.orgB.id,
+          clientId: f.b1.client.id,
+          storeId: f.b1.store.id,
+          sourceId: randomUUID(),
+        }),
+      // Move a visible order to another client.
+      (tx) =>
+        tx.update(s.orders).set({ clientId: f.a2.client.id }).where(eq(s.orders.id, f.a1.order.id)),
+      // An org level row for another org.
+      (tx) => tx.insert(s.warehouses).values({ orgId: f.orgB.id, code: "X", name: "X" }),
+      // An outbox event for a hidden client.
+      (tx) =>
+        tx
+          .insert(s.outbox)
+          .values({ orgId: f.orgA.id, clientId: f.a2.client.id, type: "t", payload: {} }),
+    ];
+    for (const run of cases) {
+      const err = await failure(app.withScope(scopeA1(), run));
+      expect(err.code).toBe("42501");
+      expect(err.message).toMatch(RLS_VIOLATION);
+    }
+  });
+
+  it("AC-5: the client list decides visibility; org tables show in every scope", async () => {
+    const count = (clientIds: TenantScope["clientIds"]) =>
+      app.withScope({ orgId: f.orgA.id, clientIds, userId: null }, async (tx) => ({
+        clients: (await tx.select().from(s.clients)).length,
+        stores: (await tx.select().from(s.stores)).length,
+        skus: (await tx.select().from(s.skus)).length,
+        orders: (await tx.select().from(s.orders)).length,
+        lines: (await tx.select().from(s.orderLines)).length,
+        warehouses: (await tx.select().from(s.warehouses)).length,
+        users: (await tx.select().from(s.users)).length,
+      }));
+    const org = { warehouses: 2, users: 8 };
+    expect(await count("all")).toEqual({
+      clients: 2,
+      stores: 2,
+      skus: 2,
+      orders: 2,
+      lines: 2,
+      ...org,
+    });
+    expect(await count([f.a1.client.id])).toEqual({
+      clients: 1,
+      stores: 1,
+      skus: 1,
+      orders: 1,
+      lines: 1,
+      ...org,
+    });
+    expect(await count([])).toEqual({
+      clients: 0,
+      stores: 0,
+      skus: 0,
+      orders: 0,
+      lines: 0,
+      ...org,
+    });
+    // A client of another org in the list shows nothing.
+    expect((await count([f.b1.client.id])).orders).toBe(0);
+  });
+
+  it("AC-5: the app can create an order inside its scope", async () => {
+    const { order, created } = await app.withScope(scopeA1(), (tx) =>
+      createOrderOnce(tx, dp, {
+        storeId: f.a1.store.id,
+        source: "manual",
+        sourceId: manualSourceId(randomUUID()),
+        placedAt: new Date(),
+        shipTo,
+        lines: [{ title: "Tee", quantity: 2 }],
+      }),
+    );
+    expect(created).toBe(true);
+    expect(order.clientId).toBe(f.a1.client.id);
+    expect(order.number).toMatch(/^PS-\d{6}$/);
+    // A store of a hidden client is "not found", never used.
+    await expect(
+      app.withScope(scopeA1(), (tx) =>
+        createOrderOnce(tx, dp, {
+          storeId: f.a2.store.id,
+          source: "manual",
+          sourceId: manualSourceId(randomUUID()),
+          placedAt: new Date(),
+          shipTo,
+          lines: [{ title: "Tee", quantity: 1 }],
+        }),
+      ),
+    ).rejects.toThrow("store not found");
+  });
+
+  it("AC-6: resolveScope follows the role", async () => {
+    const resolve = (userId: string, orgId = f.orgA.id) =>
+      withBootstrapScope(app, orgId, (tx) => resolveScope(tx, userId));
+    const sorted = (ids: string[]) => [...ids].sort();
+    const u = f.users;
+    expect(await resolve(u.admin.id)).toEqual({
+      orgId: f.orgA.id,
+      clientIds: "all",
+      userId: u.admin.id,
+    });
+    expect((await resolve(u.finance.id)).clientIds).toBe("all");
+    expect((await resolve(u.supervisor.id)).clientIds).toEqual([f.a1.client.id]);
+    expect((await resolve(u.operator.id)).clientIds).toEqual(
+      sorted([f.a1.client.id, f.a2.client.id]),
+    );
+    expect((await resolve(u.clientAdmin.id)).clientIds).toEqual([f.a1.client.id]);
+    expect((await resolve(u.clientViewer.id)).clientIds).toEqual(
+      sorted([f.a1.client.id, f.a2.client.id]),
+    );
+    expect((await resolve(u.disabledAdmin.id)).clientIds).toEqual([]);
+    expect((await resolve(u.unscopedOperator.id)).clientIds).toEqual([]);
+    // A user of another org is unknown in this org's bootstrap scope.
+    await expect(resolve(u.adminB.id)).rejects.toBeInstanceOf(UnknownUserError);
+    expect((await resolve(u.adminB.id, f.orgB.id)).orgId).toBe(f.orgB.id);
+    // The resolved scope works as a scope.
+    const scope = await resolve(u.supervisor.id);
+    const orders = await app.withScope(scope, (tx) => tx.select().from(s.orders));
+    expect(new Set(orders.map((o) => o.clientId))).toEqual(new Set([f.a1.client.id]));
+  });
+
+  it("AC-7: the app login deletes nothing but expired idempotency keys", async () => {
+    const all: TenantScope = { orgId: f.orgA.id, clientIds: "all", userId: null };
+    for (const table of [s.orders, s.clients, s.skus, s.users, s.warehouses, s.outbox]) {
+      const err = await failure(app.withScope(all, (tx) => tx.delete(table)));
+      expect(err.message).toMatch(PERMISSION_DENIED);
+    }
+    const eventId = randomUUID();
+    await app.withScope(all, (tx) =>
+      tx.insert(s.processedEvents).values({ orgId: f.orgA.id, consumer: "test", eventId }),
+    );
+    for (const run of [
+      (tx: Tx) => tx.update(s.processedEvents).set({ consumer: "x" }),
+      (tx: Tx) => tx.delete(s.processedEvents),
+      (tx: Tx) => tx.update(s.outbox).set({ sentAt: new Date() }),
+    ]) {
+      const err = await failure(app.withScope(all, run));
+      expect(err.message).toMatch(PERMISSION_DENIED);
+    }
+
+    const key = (orgId: string, k: string, expiresAt: Date) => ({
+      orgId,
+      command: "test",
+      key: k,
+      requestHash: "h",
+      expiresAt,
+    });
+    const past = new Date(Date.now() - 60_000);
+    const future = new Date(Date.now() + 3_600_000);
+    await owner.transaction((tx) =>
+      tx
+        .insert(s.idempotencyKeys)
+        .values([
+          key(f.orgA.id, "expired", past),
+          key(f.orgA.id, "live", future),
+          key(f.orgB.id, "expired-b", past),
+        ]),
+    );
+    const deleted = await app.withScope(all, (tx) =>
+      tx.delete(s.idempotencyKeys).returning({ key: s.idempotencyKeys.key }),
+    );
+    expect(deleted.map((d) => d.key)).toEqual(["expired"]);
+    const left = await owner.transaction((tx) =>
+      tx.select({ key: s.idempotencyKeys.key }).from(s.idempotencyKeys),
+    );
+    expect(left.map((l) => l.key).sort()).toEqual(["expired-b", "live"]);
+  });
+
+  it("AC-8: the relay reads every org's outbox, marks rows sent and reads nothing else", async () => {
+    await owner.transaction((tx) =>
+      tx.insert(s.outbox).values([
+        { orgId: f.orgA.id, clientId: f.a1.client.id, type: "relay.test", payload: {} },
+        { orgId: f.orgB.id, clientId: null, type: "relay.test", payload: {} },
+      ]),
+    );
+    await asLogin(tdb.relayUrl, async (c) => {
+      const { rows } = await c.query<{ id: string; org_id: string }>(
+        "select id, org_id from outbox where type = 'relay.test' and sent_at is null",
+      );
+      expect(new Set(rows.map((r) => r.org_id))).toEqual(new Set([f.orgA.id, f.orgB.id]));
+      const sent = await c.query(
+        "update outbox set sent_at = now() where type = 'relay.test' and sent_at is null",
+      );
+      expect(sent.rowCount).toBe(2);
+      // A sent row is no longer the relay's to change.
+      const again = await c.query("update outbox set sent_at = now() where type = 'relay.test'");
+      expect(again.rowCount).toBe(0);
+      for (const q of [
+        "update outbox set type = 'x'",
+        "insert into outbox (org_id, type, payload) values (gen_random_uuid(), 'x', '{}')",
+        "delete from outbox",
+        "select * from orders",
+        "select * from organizations",
+      ]) {
+        expect((await failure(c.query(q))).message, q).toMatch(PERMISSION_DENIED);
+      }
+    });
+  });
+
+  it("AC-9: a malformed scope is rejected before any query", async () => {
+    // Points at nothing: reaching the network would fail differently.
+    const dead = new Database({
+      connectionString: "postgres://nobody:x@127.0.0.1:1/none",
+      poolMax: 1,
+      applicationName: "t",
+    });
+    try {
+      const fn = vi.fn(() => Promise.resolve());
+      const bad: unknown[] = [
+        { orgId: "not-a-uuid", clientIds: "all", userId: null },
+        { orgId: randomUUID(), clientIds: ["x"], userId: null },
+        { orgId: randomUUID(), clientIds: [`${randomUUID()}',*`], userId: null },
+        { orgId: randomUUID(), clientIds: "*", userId: null },
+        { orgId: randomUUID(), clientIds: "all", userId: "admin" },
+      ];
+      for (const scope of bad) {
+        await expect(dead.withScope(scope as TenantScope, fn)).rejects.toBeInstanceOf(ScopeError);
+      }
+      expect(fn).not.toHaveBeenCalled();
+    } finally {
+      await dead.close();
+    }
+  });
+
+  it("AC-10: migrate, seed and roles still run as the migrator, again and again", async () => {
+    await runMigrations(tdb.url);
+    const first = await runSeed(tdb.url, { orgSlug: "seed-org" });
+    const second = await runSeed(tdb.url, { orgSlug: "seed-org" });
+    expect(second.orgId).toBe(first.orgId);
+
+    const { appPassword, relayPassword } = testPasswords();
+    const spies = (["log", "info", "warn", "error"] as const).map((m) =>
+      vi.spyOn(console, m).mockImplementation(() => undefined),
+    );
+    try {
+      await setupRoles(tdb.url, { appPassword, relayPassword });
+      await setupRoles(tdb.url, { appPassword, relayPassword });
+      const printed = spies.flatMap((spy) => spy.mock.calls.flat().map(String)).join("\n");
+      expect(printed).not.toContain(appPassword);
+      expect(printed).not.toContain(relayPassword);
+    } finally {
+      spies.forEach((spy) => spy.mockRestore());
+    }
+    // Both logins still work after a re-run.
+    expect(await asLogin(tdb.appUrl, (c) => c.query("select 1"))).toBeTruthy();
+    expect(await asLogin(tdb.relayUrl, (c) => c.query("select 1"))).toBeTruthy();
+    // The seed org is invisible to the app until a scope names it.
+    const n = await app.withScope({ orgId: first.orgId, clientIds: "all", userId: null }, (tx) =>
+      tx.execute(sql`select count(*)::int as n from warehouses`),
+    );
+    expect(n.rows[0]).toEqual({ n: 1 });
+  });
+});

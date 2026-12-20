@@ -18,10 +18,10 @@ Local services: `docker compose up -d` (Postgres 16, MinIO; bound to 127.0.0.1).
 
 - Node 24, pnpm 12 (pinned by `packageManager`), Turborepo 2, TypeScript 6.0 `strict` (+ `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`). TypeScript 7 is not used yet: typescript-eslint supports up to 6.0.
 - `apps/api`: NestJS 11 on Express (nestjs-zod does not support Nest 12 yet). Global prefix `/api`. Env parsed with Zod through `@nestjs/config` `validate`.
-- `apps/worker`: pg-boss 12 in schema `pgboss`. Runs inside the API (`WORKER_IN_PROCESS=true`) until the first real order; `src/main.ts` is the standalone entry for later.
+- `apps/worker`: pg-boss 12 in schema `pgboss`. Runs inside the API (`WORKER_IN_PROCESS=true`) until the first real order; `src/main.ts` is the standalone entry for later. `pnpm db:migrate` installs pg-boss and creates every queue in `src/queues.ts` as the migrator; the worker starts with `migrate: false` and fails if a queue is missing.
 - `apps/web`: Next.js 16 App Router. `/api/*` is rewritten to `API_INTERNAL_URL` (read at build time). No `app/api` route handlers.
 - `packages/shared`: Zod env helpers (`parseEnv` never prints values), job names and payload schemas, the `JobQueue` port.
-- `packages/db`: owns the pg pool; the raw `Pool` is never exported. Drizzle schema starts in feature 4.
+- `packages/db`: owns the pg pool; the raw `Pool` is never exported. Tenant queries run in `Database.withScope(scope, fn)` as `pns_app`, filtered by row level security (spec 0003); `MigratorDatabase` is for seed, roles and test setup only. A new table enables RLS, adds its `pns_app` policy and lists its grants in the same migration; the catalog test in `src/rls.test.ts` fails otherwise.
 - `packages/domain`: pure. Only relative imports and `zod` (ESLint rule plus `boundary.test.ts`).
 - Internal packages compile to `dist` (CommonJS). Turbo builds dependencies before `typecheck`, `test` and `dev`.
 
@@ -30,7 +30,7 @@ Local services: `docker compose up -d` (Postgres 16, MinIO; bound to 127.0.0.1).
 - Nest: inject with explicit `@Inject(Token)` on every constructor parameter. Vitest and tsx do not emit decorator metadata, so implicit type-based injection would break in tests and dev.
 - Zod at every boundary, including API responses the web app reads (see `apps/web/app/health-schema.ts`).
 - Errors: `{ code, message, details? }`. Money as integer cents, weights in ounces, percentages in basis points.
-- Tests sit next to the code as `*.test.ts` (Vitest). Integration tests use `DATABASE_URL`; they skip locally without it and fail in CI (`CI` set) rather than skip. Each test that runs pg-boss workers uses its own pg-boss schema.
+- Tests sit next to the code as `*.test.ts` (Vitest). Integration tests start from `DATABASE_MIGRATOR_URL` (else `DATABASE_URL`) and make their own database with `createTestDatabase` from `@pns/db/testing`, which also returns `pns_app` and `pns_relay` URLs (it needs `DATABASE_APP_PASSWORD` and `DATABASE_RELAY_PASSWORD`, and never invents passwords for these cluster wide roles); they skip locally without it and fail in CI (`CI` set) rather than skip.
 - An e2e test imports `AppModule` inside `beforeAll`, because importing it validates env.
 - Tool telemetry off: set `TURBO_TELEMETRY_DISABLED=1`, `NEXT_TELEMETRY_DISABLED=1`, `DO_NOT_TRACK=1` (CI does).
 - New install scripts must be added to `allowBuilds` in `pnpm-workspace.yaml`. pnpm refuses packages published in the last day, so don't add exclusions to get around that; pick the previous version.

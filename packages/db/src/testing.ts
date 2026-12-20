@@ -1,14 +1,47 @@
 import { randomBytes } from "node:crypto";
 import { Client } from "pg";
+import { APP_ROLE, RELAY_ROLE } from "./database";
 import { runMigrations } from "./migrate";
+import { setupRoles, urlForRole } from "./roles";
 
 /**
- * A throwaway, migrated database for one test file, created next to `DATABASE_URL`'s
- * database (the role needs CREATEDB, as in CI and local dev). `drop()` removes it.
+ * The passwords `db:roles` uses (`DATABASE_APP_PASSWORD`, `DATABASE_RELAY_PASSWORD`).
+ * Roles belong to the whole cluster, so the test helper sets the same ones a
+ * developer's `.env` has, never a default that would lock their local app out.
  */
-export async function createTestDatabase(
-  baseUrl: string,
-): Promise<{ url: string; drop: () => Promise<void> }> {
+export function testPasswords(): { appPassword: string; relayPassword: string } {
+  const appPassword = process.env.DATABASE_APP_PASSWORD;
+  const relayPassword = process.env.DATABASE_RELAY_PASSWORD;
+  if (!appPassword || !relayPassword) {
+    throw new Error(
+      "Integration tests set the pns_app and pns_relay passwords: export DATABASE_APP_PASSWORD " +
+        "and DATABASE_RELAY_PASSWORD (the same values db:roles uses, see .env.example).",
+    );
+  }
+  return { appPassword, relayPassword };
+}
+
+/** The privileged URL integration tests start from: the migrator, else `DATABASE_URL`. */
+export const testBaseUrl = (): string | undefined =>
+  process.env.DATABASE_MIGRATOR_URL ?? process.env.DATABASE_URL;
+
+export interface TestDatabase {
+  /** The migrator (owner) login: not filtered by row level security. */
+  url: string;
+  /** `pns_app`, as the API connects. */
+  appUrl: string;
+  /** `pns_relay`, as the outbox relay connects. */
+  relayUrl: string;
+  drop: () => Promise<void>;
+}
+
+/**
+ * A throwaway, migrated database for one test file, created next to `baseUrl`'s
+ * database (the login needs CREATEDB and CREATEROLE, as in CI and local dev). Runs
+ * `db:roles` too, so `appUrl` and `relayUrl` can log in. `drop()` removes it.
+ */
+export async function createTestDatabase(baseUrl: string): Promise<TestDatabase> {
+  const passwords = testPasswords(); // before anything is created
   const name = `pns_test_${randomBytes(6).toString("hex")}`;
   const admin = new Client({ connectionString: baseUrl });
   await admin.connect();
@@ -30,11 +63,17 @@ export async function createTestDatabase(
   };
   try {
     await runMigrations(url.toString());
+    await setupRoles(url.toString(), passwords);
   } catch (error) {
     await drop(); // the caller never gets `drop` on this path
     throw error;
   }
-  return { url: url.toString(), drop };
+  return {
+    url: url.toString(),
+    appUrl: urlForRole(url.toString(), APP_ROLE, passwords.appPassword),
+    relayUrl: urlForRole(url.toString(), RELAY_ROLE, passwords.relayPassword),
+    drop,
+  };
 }
 
 /** Fresh 32 byte base64 keys for tests. */

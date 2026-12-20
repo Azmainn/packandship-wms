@@ -1,6 +1,7 @@
 import { PgBoss } from "pg-boss";
 import { jobs, type JobQueue } from "@pns/shared";
-import { DEAD_LETTER_QUEUE, queueDefinitions } from "./queues";
+import { PGBOSS_SCHEMA, queueDefinitions } from "./queues";
+import { allQueueNames } from "./setup";
 
 export interface WorkerLogger {
   info(message: string, meta?: Record<string, unknown>): void;
@@ -16,8 +17,14 @@ export interface StartWorkerOptions {
    * client, for an API process when the worker runs as its own service.
    */
   consume?: boolean;
-  /** Postgres schema for pg-boss tables. Default `pgboss`; tests use their own. */
-  schema?: string;
+}
+
+/** Thrown at start when a queue the app uses doesn't exist yet. */
+export class MissingQueueError extends Error {
+  constructor(public readonly queue: string) {
+    super(`Queue "${queue}" does not exist. Run \`pnpm db:migrate\` to create it.`);
+    this.name = "MissingQueueError";
+  }
 }
 
 export interface RunningWorker {
@@ -26,9 +33,14 @@ export interface RunningWorker {
 }
 
 /**
- * Starts pg-boss on our Postgres and registers the handlers. Today the API calls it
- * in-process (WORKER_IN_PROCESS=true, ADR 0003). Splitting out later: run `main.ts`
- * as its own service and set WORKER_IN_PROCESS=false, so the API only sends.
+ * Starts pg-boss on our Postgres and registers the handlers. It connects as the
+ * app login (`pns_app`), so it never installs, migrates or creates anything:
+ * `pnpm db:migrate` does that as the migrator (spec 0003), and a missing queue
+ * fails the start.
+ *
+ * Today the API calls it in-process (WORKER_IN_PROCESS=true, ADR 0003). Splitting
+ * out later: run `main.ts` as its own service and set WORKER_IN_PROCESS=false, so
+ * the API only sends.
  */
 export async function startWorker(options: StartWorkerOptions): Promise<RunningWorker> {
   const { logger } = options;
@@ -36,15 +48,24 @@ export async function startWorker(options: StartWorkerOptions): Promise<RunningW
     connectionString: options.connectionString,
     max: options.poolMax,
     application_name: "pns-worker",
-    schema: options.schema ?? "pgboss",
+    schema: PGBOSS_SCHEMA,
+    migrate: false,
+    createSchema: false,
+    // REINDEX needs table ownership, which the app login doesn't have. Index bloat
+    // still shows as a pg-boss warning; the operator reindexes as the migrator.
+    reindex: false,
   });
   // pg-boss reports background errors through this event; without a listener they would throw.
   boss.on("error", (err: Error) => logger.error("pg-boss error", { message: err.message }));
 
   await boss.start();
-  await boss.createQueue(DEAD_LETTER_QUEUE);
-  for (const def of queueDefinitions) {
-    await boss.createQueue(def.name, { ...def.options });
+  try {
+    for (const name of allQueueNames()) {
+      if (!(await boss.getQueue(name))) throw new MissingQueueError(name);
+    }
+  } catch (error) {
+    await boss.stop({ graceful: false });
+    throw error;
   }
 
   if (options.consume ?? true) {

@@ -34,8 +34,12 @@ jobs:
           --health-cmd "pg_isready -U packandship"
           --health-interval 5s --health-timeout 5s --health-retries 10
     env:
-      # Integration tests refuse to skip when CI is set (see the test files).
-      DATABASE_URL: postgres://packandship:packandship@localhost:5432/packandship
+      # Integration tests refuse to skip when CI is set (see the test files). The
+      # service user stands in for the migrator; tests make their own databases.
+      DATABASE_MIGRATOR_URL: postgres://packandship:packandship@localhost:5432/packandship
+      DATABASE_URL: postgres://pns_app:pns-app-ci-only-password@localhost:5432/packandship
+      DATABASE_APP_PASSWORD: pns-app-ci-only-password
+      DATABASE_RELAY_PASSWORD: pns-relay-ci-only-password
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -45,6 +49,9 @@ jobs:
           node-version-file: .nvmrc
       - run: corepack enable
       - run: pnpm install --frozen-lockfile
+      - name: Migrate, set up logins and seed, twice (spec 0003, AC-10)
+        run: |
+          for run in 1 2; do pnpm db:migrate && pnpm db:roles && pnpm db:seed; done
       - name: Typecheck, tests, lint, format
         run: pnpm run ci
       - name: Drizzle schema matches the migrations (no new migration to generate)

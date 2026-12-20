@@ -8,8 +8,9 @@
   "scripts": {
     "dev": "turbo run dev --filter=@pns/api --filter=@pns/web",
     "dev:worker": "turbo run dev --filter=@pns/worker",
-    "db:migrate": "turbo run build --filter=@pns/db... --output-logs=errors-only && pnpm --filter @pns/db run db:migrate",
+    "db:migrate": "turbo run build --filter=@pns/db... --filter=@pns/worker... --output-logs=errors-only && pnpm --filter @pns/db run db:migrate && pnpm --filter @pns/worker run queues:setup",
     "db:seed": "turbo run build --filter=@pns/db... --output-logs=errors-only && pnpm --filter @pns/db run db:seed",
+    "db:roles": "turbo run build --filter=@pns/db... --output-logs=errors-only && pnpm --filter @pns/db run db:roles",
     "build": "turbo run build",
     "build:packages": "turbo run build --filter=@pns/api^... --filter=@pns/web^... --output-logs=errors-only",
     "typecheck": "turbo run typecheck",
