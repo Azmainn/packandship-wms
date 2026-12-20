@@ -101,7 +101,14 @@ describe("ship to columns (AC-6, AC-12)", () => {
   it("encrypts every field, keeps country plain, and decrypts back", () => {
     const cols = encryptShipTo(dp, ORG_A, shipTo);
     const plain = JSON.stringify(cols);
-    for (const v of ["Jane", "Smith", "Acme", "Main", "New York", "10001", "Example", "555"]) {
+    for (const v of [
+      "Jane Smith",
+      "1 Main St",
+      "New York",
+      "10001-1234",
+      "Jane@Example.com",
+      "212-555-0100",
+    ]) {
       expect(plain).not.toContain(v);
     }
     expect(cols.shipToAddress2Enc).toBeNull();

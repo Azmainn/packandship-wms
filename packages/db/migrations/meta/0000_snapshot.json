@@ -1,5 +1,5 @@
 {
-  "id": "dc302292-e1c4-4788-b4b5-36a1b7c6521d",
+  "id": "2b883be7-c17d-46de-b5ad-d1983eae8475",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "version": "7",
   "dialect": "postgresql",
@@ -1857,6 +1857,21 @@
           ],
           "columnsTo": [
             "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        },
+        "outbox_client_fk": {
+          "name": "outbox_client_fk",
+          "tableFrom": "outbox",
+          "tableTo": "clients",
+          "columnsFrom": [
+            "client_id",
+            "org_id"
+          ],
+          "columnsTo": [
+            "id",
+            "org_id"
           ],
           "onDelete": "restrict",
           "onUpdate": "no action"

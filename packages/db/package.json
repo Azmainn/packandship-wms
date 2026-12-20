@@ -9,8 +9,8 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
     "db:generate": "drizzle-kit generate",
-    "db:migrate": "node dist/scripts/migrate.js",
-    "db:seed": "node dist/scripts/seed.js",
+    "db:migrate": "node --env-file-if-exists=../../.env dist/scripts/migrate.js",
+    "db:seed": "node --env-file-if-exists=../../.env dist/scripts/seed.js",
     "db:check": "drizzle-kit generate && git diff --exit-code --stat -- migrations && test -z \"$(git ls-files --others --exclude-standard -- migrations)\""
   },
   "dependencies": {

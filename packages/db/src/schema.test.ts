@@ -404,20 +404,25 @@ describe.skipIf(!baseUrl && !process.env.CI)("data model v0", () => {
         lines: [{ title: "Tee", quantity: 1 }],
       }),
     );
-    const { rows } = await pg.query(
-      "select row_to_json(o)::text as raw from orders o where id = $1",
+    // Check only the protected columns (ids and source ids are random and could contain
+    // any short digit run), and only plain values long enough not to occur by chance.
+    const { rows } = await pg.query<Record<string, string | null>>(
+      `select ship_to_name_enc, ship_to_company_enc, ship_to_address1_enc, ship_to_address2_enc,
+              ship_to_city_enc, ship_to_region_enc, ship_to_postal_code_enc, ship_to_email_enc,
+              ship_to_phone_enc from orders where id = $1`,
       [order.id],
     );
+    const stored = Object.values(rows[0] ?? {}).filter((v): v is string => v !== null);
+    expect(stored).toHaveLength(7); // every field given in shipTo
+    for (const value of stored) expect(value).toMatch(/^v1:k1:[A-Za-z0-9+/]+=*$/);
     for (const plain of [
-      "Jane",
-      "Smith",
-      "Main St",
+      "Jane Smith",
+      "1 Main St",
       "New York",
-      "10001",
       "jane@example.com",
-      "555",
+      "212-555-0100",
     ]) {
-      expect(rows[0].raw).not.toContain(plain);
+      for (const value of stored) expect(value).not.toContain(plain);
     }
     expect(decryptShipTo(dp, a.org.id, order)).toMatchObject(shipTo);
   });
@@ -606,6 +611,22 @@ describe.skipIf(!baseUrl && !process.env.CI)("data model v0", () => {
     );
     await expectPgError("23505", (tx) =>
       tx.insert(s.outbox).values({ id: eventId, orgId: a.org.id, type: "test.event", payload: {} }),
+    );
+    // An event of org A can't name org B's client, or a client that doesn't exist.
+    await expectPgError("23503", (tx) =>
+      tx
+        .insert(s.outbox)
+        .values({ orgId: a.org.id, clientId: b.client.id, type: "test.event", payload: {} }),
+    );
+    await expectPgError("23503", (tx) =>
+      tx
+        .insert(s.outbox)
+        .values({ orgId: a.org.id, clientId: randomUUID(), type: "test.event", payload: {} }),
+    );
+    await db.transaction((tx) =>
+      tx
+        .insert(s.outbox)
+        .values({ orgId: a.org.id, clientId: a.client.id, type: "test.event", payload: {} }),
     );
     await db.transaction((tx) =>
       tx.insert(s.processedEvents).values({ orgId: a.org.id, consumer: "c", eventId }),

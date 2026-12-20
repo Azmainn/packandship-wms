@@ -19,19 +19,22 @@ export async function createTestDatabase(
   }
   const url = new URL(baseUrl);
   url.pathname = `/${name}`;
-  await runMigrations(url.toString());
-  return {
-    url: url.toString(),
-    drop: async () => {
-      const c = new Client({ connectionString: baseUrl });
-      await c.connect();
-      try {
-        await c.query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`);
-      } finally {
-        await c.end();
-      }
-    },
+  const drop = async () => {
+    const c = new Client({ connectionString: baseUrl });
+    await c.connect();
+    try {
+      await c.query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`);
+    } finally {
+      await c.end();
+    }
   };
+  try {
+    await runMigrations(url.toString());
+  } catch (error) {
+    await drop(); // the caller never gets `drop` on this path
+    throw error;
+  }
+  return { url: url.toString(), drop };
 }
 
 /** Fresh 32 byte base64 keys for tests. */

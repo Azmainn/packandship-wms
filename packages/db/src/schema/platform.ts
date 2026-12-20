@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import {
   check,
+  foreignKey,
   index,
   jsonb,
   pgTable,
@@ -10,7 +11,7 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 import { createdAt, inList, timestamps } from "./columns";
-import { organizations } from "./tenancy";
+import { clients, organizations } from "./tenancy";
 
 export const IDEMPOTENCY_STATUSES = ["in_progress", "completed"] as const;
 
@@ -52,6 +53,12 @@ export const outbox = pgTable(
     createdAt: createdAt(),
   },
   (t) => [
+    // Checked only when client_id is set: an event can't name another org's client.
+    foreignKey({
+      name: "outbox_client_fk",
+      columns: [t.clientId, t.orgId],
+      foreignColumns: [clients.id, clients.orgId],
+    }).onDelete("restrict"),
     index("outbox_unsent_idx")
       .on(t.occurredAt)
       .where(sql`sent_at IS NULL`),
