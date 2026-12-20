@@ -5,7 +5,23 @@ updates:
     schedule:
       interval: weekly
     open-pull-requests-limit: 10
+    # Majors we hold back on purpose. Closing a Dependabot PR only skips that one
+    # version, so without these rules every new release would reopen the same PR.
+    ignore:
+      # NestJS stays on 11: nestjs-zod supports only Nest 10 and 11. Move all
+      # @nestjs/* packages together, by hand, when that changes.
+      - dependency-name: "@nestjs/*"
+        update-types: ["version-update:semver-major"]
+      # typescript-eslint supports TypeScript up to 6.x.
+      - dependency-name: "typescript"
+        update-types: ["version-update:semver-major"]
+      # Types must match the Node 24 runtime (.nvmrc, CI, Render).
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
     groups:
+      # NestJS packages must share one version, so they always update together.
+      nestjs:
+        patterns: ["@nestjs/*"]
       # Exact-pinned libraries that touch money, sessions or the schema get their own PRs.
       minor-and-patch:
         update-types: [minor, patch]
