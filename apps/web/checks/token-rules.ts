@@ -52,32 +52,60 @@ const MISSING_BREAKPOINT = /^(?:max-)?(?:sm|2xl)$/;
 /** A variant bracket holding a raw value rather than a selector or a state. */
 const RAW_IN_BRACKET = /^-?\d*\.?\d+(?:px|rem|em|%|vh|vw|dvh|svh|ch|ms|s)?$|^#[0-9a-f]{3,8}$/i;
 
-/** The contents of every string literal on a line ("…", '…' and `…`), as one string each. */
-function literals(line: string): string[] {
-  const out: string[] = [];
+/**
+ * The contents of every string literal in a file ("…", '…' and `…`), grouped by the
+ * line each piece sits on. A template literal carries on across lines, so the middle
+ * lines of a multi line class list are checked too; a quote or apostrophe never
+ * does. Comments are skipped, so a backtick or apostrophe in one opens nothing.
+ */
+function literalsByLine(source: string): string[][] {
+  const lines: string[][] = [[]];
   let quote = "";
   let buf = "";
-  for (let i = 0; i < line.length; i++) {
-    const c = line[i]!;
+  let comment: "" | "line" | "block" = "";
+  for (let i = 0; i < source.length; i++) {
+    const c = source[i]!;
+    const next = source[i + 1] ?? "";
+    if (c === "\n") {
+      if (quote === "`") lines[lines.length - 1]!.push(buf);
+      else if (quote) {
+        lines[lines.length - 1]!.push(buf);
+        quote = ""; // an unclosed quote or apostrophe (text like "don't") ends here
+      }
+      buf = "";
+      if (comment === "line") comment = "";
+      lines.push([]);
+      continue;
+    }
+    if (comment) {
+      if (comment === "block" && c === "*" && next === "/") {
+        comment = "";
+        i++;
+      }
+      continue;
+    }
     if (!quote) {
-      if (c === '"' || c === "'" || c === "`") {
+      if (c === "/" && next === "/") comment = "line";
+      else if (c === "/" && next === "*") comment = "block";
+      else if (c === '"' || c === "'" || c === "`") {
         quote = c;
         buf = "";
       }
       continue;
     }
     if (c === "\\") {
-      buf += line[i + 1] ?? "";
+      buf += next;
       i++;
     } else if (c === quote) {
-      out.push(buf);
+      lines[lines.length - 1]!.push(buf);
       quote = "";
+      buf = "";
     } else {
       buf += c;
     }
   }
-  if (quote) out.push(buf); // a template literal that runs onto the next line
-  return out;
+  if (quote) lines[lines.length - 1]!.push(buf);
+  return lines;
 }
 
 /** Splits a class on top level `:`, so `md:hover:p-4` gives `md`, `hover`, `p-4`. */
@@ -140,6 +168,7 @@ function withoutComments(line: string): string {
 
 export function findTokenViolations(source: string, kind: "tsx" | "ts" | "css"): TokenViolation[] {
   const out: TokenViolation[] = [];
+  const byLine = kind === "css" ? [] : literalsByLine(source);
   source.split("\n").forEach((text, i) => {
     if (EXEMPT.test(text)) return;
     const line = i + 1;
@@ -151,7 +180,7 @@ export function findTokenViolations(source: string, kind: "tsx" | "ts" | "css"):
     }
     if (INLINE_STYLE.test(text)) add("inline style");
     if (kind === "tsx" && COLOUR_PROP.test(text)) add("named colour");
-    for (const lit of literals(text)) {
+    for (const lit of byLine[i] ?? []) {
       for (const cls of lit.split(/\s+/)) {
         if (!cls || !CLASS_LIKE.test(cls)) continue;
         for (const rule of classViolations(cls)) add(rule);

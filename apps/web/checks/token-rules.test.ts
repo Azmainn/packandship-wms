@@ -52,6 +52,28 @@ describe("findTokenViolations (spec 0008 AC-1)", () => {
     expect(rules(`// see #123 for the history`, "ts")).toEqual([]);
   });
 
+  it("checks every line of a multi line class list", () => {
+    const src = ["const c = cn(`", "  flex gap-2", "  w-[13px] p-1.5 duration-200", "`);"].join(
+      "\n",
+    );
+    expect(findTokenViolations(src, "tsx")).toEqual([
+      { line: 3, rule: "arbitrary value in a class w-[13px]", text: "w-[13px] p-1.5 duration-200" },
+      { line: 3, rule: "fractional spacing p-1.5", text: "w-[13px] p-1.5 duration-200" },
+      { line: 3, rule: "raw duration duration-200", text: "w-[13px] p-1.5 duration-200" },
+    ]);
+  });
+
+  it("is not thrown off by an apostrophe or a backtick in text or comments", () => {
+    const src = [
+      "// the `Button` has one primary; don't add two",
+      "<p>Don't stop</p>",
+      'const c = "w-[13px]";',
+    ].join("\n");
+    expect(findTokenViolations(src, "tsx").map((v) => [v.line, v.rule])).toEqual([
+      [3, "arbitrary value in a class w-[13px]"],
+    ]);
+  });
+
   it("rejects inline styles in every form", () => {
     expect(rules(`<p style={{ color: "red" }} />`)).toEqual(["inline style"]);
     expect(rules(`el.style.color = x;`, "ts")).toEqual(["inline style"]);
