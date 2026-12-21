@@ -2,13 +2,16 @@
 
 Read this first in every new session, then `CLAUDE.md` (Autopilot loop), `AGENTS.md`, `docs/workflow.md`, `docs/scope/foundation.md`. Keep this file short and current: update it in place before a session ends and commit it with the work.
 
-Last updated: 21 Dec 2026, Max account session 1 (Opus 5.5), branch `claude/brave-tesla-kkynf2`.
+Last updated: 21 Dec 2026, Max account session 1 (Opus 5.5). Session 1's docs merged as PR 88.
 
 ## Models and memory
 - Main session: Opus 5.5 builds, tests and fixes. Specs: `spec-writer` agent. Reviews: `reviewer` agent. Both pin Fable 5.2 in `.claude/agents/`; pass no `model` override. Never Sonnet or smaller. If Fable can't run, say so in the file and the report and fall back to a fresh Opus subagent given the same agent file.
 - No project memory on this account. This file is the memory. One fresh session per feature.
 
-## Where things stand (main after PR 87)
+## Owner standing rules
+- Don't wait for the owner (21 Dec 2026). Run the whole Autopilot loop without stopping for a go-ahead: open the PR, answer Greptile, and merge as soon as Greptile scores 5/5 and CI is green. Only spec decisions that are the owner's alone, and outside actions only they can do (Render, two key sign off), wait for them.
+
+## Where things stand (main after PR 88)
 | # | Feature | State |
 |---|---|---|
 | 1 | Monorepo scaffold | Done |
