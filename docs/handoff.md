@@ -19,20 +19,20 @@ Last updated: 21 Dec 2026, Max account session 1 (Opus 5.5), branch `claude/brav
 | 6 | Sign in + 2FA (PR 80, 81, spec 0004) | Merged. Two key review pending. |
 | 7 | Roles and permissions (PR 82, 83, spec 0005) | Merged. Two key review pending. |
 | 8 | Audit, outbox relay, job queue (PR 84, spec 0006) | Merged. Two key review pending (not in Alif's brief yet). |
-| 9 | Design system and app shell | Spec questions started (spec 0008, `spec-writer`). Waiting on owner answers and the design references. |
+| 9 | Design system and app shell | Spec 0008 in questions (`spec-writer` on Fable 5.2), round 1 answered. |
 | 10 | Walking skeleton on staging | Not started. Needs 3 (staging live) and 9. Phase 0 ends when it works. |
 
 Two key review packet: `docs/reviews/2026-12-21-two-key-review-4-8.md` (open findings per feature and the three owner calls).
 
 ## Owner decisions pending
 - Two key sign off of features 4 to 8 by Azman and Alif (table in the packet).
-- Feature 9 spec round 1 questions (nav list, nav per role, unbuilt pages, smallest screen, label grey, brand mark).
 
 ## Owner decisions made this session (21 Dec 2026)
 - AAD: yes, bind encrypted customer details to their order row, built with orders core (#4) before real data.
 - Better Auth tables on their own DB login: yes. ADR to write, built with feature 10.
 - `pns_app` access to pg-boss tables: accepted for now (ids only); revisit if payloads carry more.
-- Design references: owner will upload them to the chat; commit them under `design-refs/` and `prototypes/oms-app/`.
+- Design references: invoice and sidebar images committed in `design-refs/` (sidebar is layout only; look stays section 15). No HTML prototypes for now: go with the spec-writer's picks and approve the look on the showcase page.
+- Feature 9 round 1: ARCHITECTURE v3 nav list (Reports and Settings separate); nav per role as derived from spec 0005, no new permission; every allowed item shown from day one, unbuilt pages are placeholders naming their phase; tablet (768 px) and up fully designed, phones get a working shell; small labels `#6b6b6b` (amends section 15), `#8a8a8a` for icons, placeholders, large text; brand mark is the text "Pack&Ship" in Inter.
 
 ## Missing inputs
 - `design-refs/invoice-reference.png` and the sidebar inspiration image are not in the repo.
