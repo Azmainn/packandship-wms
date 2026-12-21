@@ -37,6 +37,8 @@ Any Agent Skills client on macOS, Linux, or Windows:
 
 ### 1. Determine the author model, then pick a DIFFERENT reviewer
 
+**Project override (Pack&Ship, owner 21 Dec 2026).** In this repo skip steps 1a to 1c and the author model question: the session builds on Opus 5.5 and the reviewer is always the project agent `reviewer` (`.claude/agents/reviewer.md`, Fable 5.2, fresh context). In Step 4 spawn it with `subagent_type: reviewer` and no `model` parameter (a per call model would override its Fable pin); it already has the tools it needs. Steps 2, 3 and 5 apply as written.
+
 Do not rely on self-introspection or the "You are powered by…" system prompt line (written at session start, stale the moment the user switches with `/model`): the model cannot reliably name itself. Detect from durable config, then confirm.
 
 **1a: Detect the author model (best effort).** The author model is whatever is generating code in this session. Using your file tools, read `ANTHROPIC_MODEL` from the env if set, and check `.claude/settings.local.json`, `.claude/settings.json`, and the user-level `.claude/settings.json` in the home directory for a `"model"` value. Map ids to families: `claude-opus-*` → `opus`, `claude-sonnet-*` → `sonnet`, `claude-haiku-*` → `haiku`, `claude-fable-*` → `fable`. Use the system-prompt value only as a last-resort weak hint, possibly stale.

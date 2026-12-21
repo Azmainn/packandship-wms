@@ -45,11 +45,11 @@ Do these once, in order. Steps 1–3 can happen before you connect the repo; the
 
 ```mermaid
 flowchart TD
-    decide["1 Decide: /architect drafts the spec"]
+    decide["1 Decide: spec-writer agent (Fable 5.2) drafts the spec"]
     subgraph session["One cloud session, runs without you"]
         build["2 Build: /goal runs /develop"] --> prove["3 Prove: /check verify"]
         prove --> lockin["4 Lock in: /test"]
-        lockin --> fresh["4b Fresh model review: /check review"]
+        lockin --> fresh["4b Fresh model review: reviewer agent (Fable 5.2)"]
         fresh --> writeup["5 Write up: /document, then /sync"]
         writeup --> openpr["6 Open PR, auto-fix on"]
     end
@@ -61,11 +61,22 @@ flowchart TD
     bug(["Bug"]) --> debug["/debug"]
     debug --> bugverify["/check verify"]
     bugverify --> bugtest["/test"]
-    bugtest --> bugreview["/check review, fresh model"]
+    bugtest --> bugreview["/check review, reviewer agent"]
     bugreview -->|"open a PR"| review
 ```
 
 Steps 2–6 run in one cloud session without you, and the agent runs every skill itself (see "Autopilot loop" in `CLAUDE.md`): you never need to type `/check verify`, `/test`, `/check review`, `/document` or `/sync`. Review findings loop back to auto-fix until the PR is green. The owner's merge rule (21 Dec 2026): Greptile 5/5 plus green CI means the agent may merge.
+
+## Models: Opus builds, Fable specs and reviews
+
+Keep every session on Opus 5.5; you never switch models by hand. Two project agents in `.claude/agents/` pin Fable 5.2 (`claude-fable-5-2`) in their frontmatter, so Claude Code runs them on Fable automatically (owner, 21 Dec 2026):
+
+| Agent | Step | What it does |
+| --- | --- | --- |
+| `spec-writer` | 1 Decide | The `/architect` job. Phase `questions` returns the owner questions round by round, each with a recommended pick (the last round shows the data model to confirm when tables change); the session asks you; phase `write` writes `docs/specs/NNNN-*` from your answers. |
+| `reviewer` | 4 Lock in | The `/check review` job, in a fresh context with no build history. Reads the diff against `main` and writes `docs/reviews/<date>-<feature>.md`. Read only on code. |
+
+The session passes no `model` override when it calls them, because a per call model beats the agent's frontmatter. If `CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1` is set, or an `availableModels` setting leaves Fable out, the agents quietly run on another model, so fix that first. If Fable can't run at all (for example no usage credits), the session says so in the review or spec file and falls back to a fresh Opus subagent with the same agent file. To check they load, ask the session "which subagents can you call?" and look for both names; `claude plugin validate .claude/agents` checks the frontmatter.
 
 ## The feature loop, step by step
 
@@ -73,10 +84,10 @@ Each feature runs these eight steps. Steps 2–6 happen in one cloud session, so
 
 | # | Step | Run | Where | Writes | Done when |
 | --- | --- | --- | --- | --- | --- |
-| 1 | Decide | `/architect <feature>` | Cloud session; answer its questions from your phone | `docs/specs/NNNN-<feature>.md` (Proposed) with numbered acceptance criteria | You've read the criteria and said go |
+| 1 | Decide | `spec-writer` agent (Fable 5.2) does the `/architect` job: `phase: questions`, then `phase: write` with your answers | Cloud session; answer its questions from your phone | `docs/specs/NNNN-<feature>.md` (Proposed) with numbered acceptance criteria | You've read the criteria and said go |
 | 2 | Build | The `/goal` prompt from the kit (it runs `/develop`) | New cloud session | Code, migrations, `design.md`; spec moves to In Progress | The spec's gate and `pnpm run ci` pass in the transcript |
 | 3 | Prove | `/check verify` | Same session | Check steps (`verify.md`) | Every criterion walked in the running app |
-| 4 | Lock in | `/test`, then `/check review` by a fresh Opus subagent (independent, never Sonnet) | Same session | Tests; `docs/reviews/<date>-<feature>.md`; spec moves to Accepted | Tests pass; every blocker and major fixed |
+| 4 | Lock in | `/test`, then `/check review` by the `reviewer` agent (Fable 5.2, fresh context, never Sonnet) | Same session | Tests; `docs/reviews/<date>-<feature>.md`; spec moves to Accepted | Tests pass; every blocker and major fixed |
 | 5 | Write up | `/document`, then `/sync` | Same session | PR body, CHANGELOG, scope and AGENTS.md fixes | Edits ride in the same PR |
 | 6 | Open PR | "Open a PR and turn on auto-fix" | Same session | PR, watched by auto-fix | CI green |
 | 7 | Review | `/code-review <PR#> --comment`, plus the PR-review scheduled task | Laptop; cloud | Inline PR comments, which auto-fix answers | No open findings |
@@ -104,7 +115,7 @@ Each feature runs these eight steps. Steps 2–6 happen in one cloud session, so
 
 - **What `/ship` does.** Commits and pushes your branch, opens the PR as you, reviews it with `/code-review`, then watches it: fixes failing checks, merge conflicts, review comments and its own findings. You merge. `/steward` starts the watch without the review.
 - **Its limits.** Terminal only, session open, computer awake, branch checked out. A `Bash(git push *)` deny rule stops the watch from starting. Its pushes skip your git hooks, so branch protection is the real guard. Keep auto-merge off, or a watch can end in a merge.
-- **`/check review` runs every time** (since 21 Dec 2026), as a fresh Opus subagent that starts with no build context (owner, 21 Dec 2026: Opus is the independent reviewer, never Sonnet), before the PR opens. Claude Code Review and PR Steward: Team and Enterprise plans only.
+- **`/check review` runs every time** (since 21 Dec 2026), through the `reviewer` agent in `.claude/agents/reviewer.md`: Fable 5.2 in a fresh context with no build context (owner, 21 Dec 2026: Fable is the independent reviewer, never Sonnet), before the PR opens. Claude Code Review and PR Steward: Team and Enterprise plans only.
 
 ## Chores on autopilot
 
@@ -160,7 +171,7 @@ Each file has one owner, which is what keeps them trustworthy. A spec moves Prop
 
 Run one pipeline: JS Mastery's nine skills. Keep your own skills only where they add expertise the nine lack, because two skills for the same stage make Claude load the wrong one.
 
-**Worth taking from JS Mastery:** state lives in files, not chat, which is exactly what fresh cloud sessions need. Numbered acceptance criteria run from decision to test. Built is not done until verify and tests pass. `/develop` stops instead of guessing, and records any guess as an Assumed spec. **Skip:** nested AGENTS.md files (cloud threads ignore them). `/check review` is kept (since 21 Dec 2026) and always runs as a fresh Opus subagent with no build context.
+**Worth taking from JS Mastery:** state lives in files, not chat, which is exactly what fresh cloud sessions need. Numbered acceptance criteria run from decision to test. Built is not done until verify and tests pass. `/develop` stops instead of guessing, and records any guess as an Assumed spec. **Skip:** nested AGENTS.md files (cloud threads ignore them). `/check review` is kept (since 21 Dec 2026) and always runs through the `reviewer` agent (Fable 5.2) with no build context.
 
 | Skills | Decision | Why |
 | --- | --- | --- |
@@ -291,7 +302,7 @@ Decide:
 Build, in a new session:
 
 ```
-/goal Spec docs/specs/<NNNN>-<feature>.md is built with /develop, proven with /check verify, covered by /test and reviewed by /check review on a fresh Opus subagent with every blocker and major fixed; /document and /sync have run; and a PR is open with auto-fix on. The transcript must show every acceptance criterion passing, `pnpm run gate <id>` exiting 0 and `pnpm run ci` exiting 0. Change no files outside the spec's build plan. Stop after 40 turns.
+/goal Spec docs/specs/<NNNN>-<feature>.md is built with /develop, proven with /check verify, covered by /test and reviewed by /check review on the `reviewer` agent (Fable 5.2) with every blocker and major fixed; /document and /sync have run; and a PR is open with auto-fix on. The transcript must show every acceptance criterion passing, `pnpm run gate <id>` exiting 0 and `pnpm run ci` exiting 0. Change no files outside the spec's build plan. Stop after 40 turns.
 ```
 
 Push a number up:

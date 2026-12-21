@@ -12,6 +12,8 @@ Write everything this skill produces, files and messages alike, in plain simple 
 
 ## What this skill does
 
+**Project override (Pack&Ship, owner 21 Dec 2026).** If you are the main session, do not run this skill yourself: delegate to the `spec-writer` agent (`.claude/agents/spec-writer.md`, Fable 5.2) with no `model` parameter, as `CLAUDE.md` "Autopilot loop" step 0 describes, ask the owner the questions it returns, and after its `write` phase run the steps of `internal/after-subagent.md` yourself (cross check offer, confirmation, status, scope link). If you are the `spec-writer` agent, follow this skill as your agent file adjusts it.
+
 Runs structured discovery, weighs options, and writes or updates a build spec in `docs/specs/`. The main thread writes; it offloads only reading the codebase or fetching the web to a cheap subagent (see *Subagents*). Four modes:
 
 | Mode | When | Design behaviour |
