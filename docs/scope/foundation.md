@@ -46,10 +46,16 @@ spec [0003](../specs/0003-tenancy-row-level-security/index.md) · code in `packa
 - [ ] Verify it: `/check verify tenancy & row level security`
 - [ ] Review it (fresh model, two key: Ayaz): `/check review tenancy & row level security`
 
-### 6. Authentication & MFA · planned · needs a decision · two key
+### 6. Authentication & MFA · in-progress · two key
 Server side sessions, Argon2id hashing, TOTP MFA required for privileged roles, login rate limiting, secure cookies and CSRF protection, with no hand rolled password code.
 **Done when:** a user can sign in and out, privileged roles cannot reach the app without MFA, and repeated failed logins are throttled.
-- [ ] Design it (spec): `/architect authentication & MFA`
+spec [0004](../specs/0004-authentication-mfa/index.md) · code in `apps/api/src/auth` and `apps/api/src/invites` (Better Auth, session and CSRF guards, invites, lockout), `packages/db` (`migrations/0002_authentication.sql`), `packages/integrations/email`, `apps/worker` (`auth.cleanup`), `apps/web` (sign in pages, `e2e/`)
+- [x] Design it (spec): `/architect authentication & MFA` (owner answers recorded 20 Dec 2026; PR 79)
+- [x] Build it: `/develop authentication & MFA` (AC-1 to AC-15 covered by API, db and worker tests, plus Playwright `pnpm e2e`)
+- [ ] Verify it: `/check verify authentication & MFA`
+- [ ] Test it: `/test authentication & MFA`
+- [ ] Review it (fresh model, two key: Ayaz): `/check review authentication & MFA`
+- [ ] Document it: `/document pr`
 
 ### 7. Roles & authorization policy · planned · needs a decision · two key
 The six roles (`admin`, `finance`, `supervisor`, `operator`, `client_admin`, `client_viewer`), warehouse and client scopes, and one central deny by default policy checked on the server, including the visibility rules for carrier cost, markup and margin.

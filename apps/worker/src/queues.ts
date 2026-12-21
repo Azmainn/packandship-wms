@@ -22,4 +22,17 @@ export const queueDefinitions = [
       deleteAfterSeconds: 7 * 24 * 3600,
     },
   },
+  {
+    name: jobs.authCleanup.name,
+    options: {
+      retryLimit: 2,
+      retryDelay: 60,
+      retryBackoff: true,
+      deadLetter: DEAD_LETTER_QUEUE,
+      deleteAfterSeconds: 7 * 24 * 3600,
+    },
+  },
 ] as const;
+
+/** Cron schedules, in UTC, created by `pnpm db:migrate` (spec 0004: auth cleanup daily). */
+export const scheduleDefinitions = [{ name: jobs.authCleanup.name, cron: "17 8 * * *" }] as const;

@@ -1,7 +1,7 @@
 # 0004. Authentication and two factor sign in
 
 **Date**: 2026-12-21
-**Status**: Proposed
+**Status**: In Progress
 
 ## Summary
 

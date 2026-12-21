@@ -11,6 +11,8 @@
     "db:migrate": "turbo run build --filter=@pns/db... --filter=@pns/worker... --output-logs=errors-only && pnpm --filter @pns/db run db:migrate && pnpm --filter @pns/worker run queues:setup",
     "db:seed": "turbo run build --filter=@pns/db... --output-logs=errors-only && pnpm --filter @pns/db run db:seed",
     "db:roles": "turbo run build --filter=@pns/db... --output-logs=errors-only && pnpm --filter @pns/db run db:roles",
+    "auth:invite-admin": "turbo run build --filter=@pns/api... --output-logs=errors-only && pnpm --filter @pns/api run auth:invite-admin",
+    "auth:recover": "turbo run build --filter=@pns/api... --output-logs=errors-only && pnpm --filter @pns/api run auth:recover",
     "build": "turbo run build",
     "build:packages": "turbo run build --filter=@pns/api^... --filter=@pns/web^... --output-logs=errors-only",
     "typecheck": "turbo run typecheck",
@@ -19,7 +21,8 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "ci": "turbo run typecheck test && pnpm run lint && pnpm run format:check",
-    "prepare": "husky"
+    "prepare": "husky",
+    "e2e": "API_INTERNAL_URL=http://localhost:4100 turbo run build --filter=@pns/api... --filter=@pns/web... --output-logs=errors-only && pnpm --filter @pns/web e2e"
   },
   "devDependencies": {
     "turbo": "^2.11.17",

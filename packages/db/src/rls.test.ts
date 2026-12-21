@@ -22,7 +22,7 @@ import {
   urlForRole,
   withBootstrapScope,
 } from "./index";
-import { createTestDatabase, testBaseUrl, testKey, testPasswords } from "./testing";
+import { createTestDatabase, testBaseUrl, testKey, testPasswords, withRolesLock } from "./testing";
 
 // Integration (spec 0003): row level security as the app login sees it. A throwaway
 // database per file. Skipped locally without a database URL, never in CI.
@@ -48,6 +48,7 @@ const GRANTS: Record<string, { app: Priv[]; relay: Priv[] }> = {
   idempotency_keys: { app: ALL_PRIVS, relay: [] },
   outbox: { app: ["SELECT", "INSERT"], relay: ["SELECT"] },
   processed_events: { app: ["SELECT", "INSERT"], relay: [] },
+  invites: { app: SIU, relay: [] },
 };
 
 const dp = createDataProtection({ encryptionKeys: `k1:${testKey()}`, indexKey: testKey() });
@@ -625,8 +626,10 @@ describe.skipIf(!baseUrl && !process.env.CI)("tenancy and row level security", (
       vi.spyOn(console, m).mockImplementation(() => undefined),
     );
     try {
-      await setupRoles(tdb.url, { appPassword, relayPassword });
-      await setupRoles(tdb.url, { appPassword, relayPassword });
+      await withRolesLock(baseUrl ?? tdb.url, async () => {
+        await setupRoles(tdb.url, { appPassword, relayPassword });
+        await setupRoles(tdb.url, { appPassword, relayPassword });
+      });
       const printed = spies.flatMap((spy) => spy.mock.calls.flat().map(String)).join("\n");
       expect(printed).not.toContain(appPassword);
       expect(printed).not.toContain(relayPassword);

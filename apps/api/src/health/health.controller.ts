@@ -2,9 +2,11 @@ import { Controller, Get, Inject } from "@nestjs/common";
 import { HealthCheck, HealthCheckService, HealthIndicatorService } from "@nestjs/terminus";
 import type { Database } from "@pns/db";
 import type { RunningWorker } from "@pns/worker";
+import { Public } from "../auth/decorators";
 import { DATABASE, WORKER } from "../infra.module";
 
 /** `GET /api/health`: checks Postgres and the job queue. No auth; returns no tenant data. */
+@Public()
 @Controller("health")
 export class HealthController {
   constructor(

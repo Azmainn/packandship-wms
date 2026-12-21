@@ -90,6 +90,16 @@ export class Database {
   }
 
   /**
+   * The Drizzle handle for Better Auth and the session guard (spec 0004). Only for
+   * the `auth` schema, which sits outside tenant row level security. Tenant tables
+   * read through it see no rows (no scope is set), so it can't leak tenant data;
+   * use `withScope` for those.
+   */
+  get authDb(): Db {
+    return this.#db;
+  }
+
+  /**
    * Run `fn` in one transaction scoped to `scope`. The settings are transaction
    * local (`set_config(..., true)`), so a pooled connection never carries them
    * into the next checkout. Commits when `fn` resolves, rolls back when it throws.

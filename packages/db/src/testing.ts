@@ -25,6 +25,23 @@ export function testPasswords(): { appPassword: string; relayPassword: string } 
 export const testBaseUrl = (): string | undefined =>
   process.env.DATABASE_MIGRATOR_URL ?? process.env.DATABASE_URL;
 
+/**
+ * Roles are shared by the whole cluster, so two test files setting the same role's
+ * password at once fail with "tuple concurrently updated". Every test that runs
+ * `setupRoles` does it inside this lock, taken in the base database all test files
+ * share, so they queue instead.
+ */
+export async function withRolesLock<T>(baseUrl: string, fn: () => Promise<T>): Promise<T> {
+  const lock = new Client({ connectionString: baseUrl });
+  await lock.connect();
+  try {
+    await lock.query("select pg_advisory_lock(hashtext('pns_test_roles'))");
+    return await fn();
+  } finally {
+    await lock.end(); // ending the session releases the lock
+  }
+}
+
 export interface TestDatabase {
   /** The migrator (owner) login: not filtered by row level security. */
   url: string;
@@ -63,7 +80,7 @@ export async function createTestDatabase(baseUrl: string): Promise<TestDatabase>
   };
   try {
     await runMigrations(url.toString());
-    await setupRoles(url.toString(), passwords);
+    await withRolesLock(baseUrl, () => setupRoles(url.toString(), passwords));
   } catch (error) {
     await drop(); // the caller never gets `drop` on this path
     throw error;

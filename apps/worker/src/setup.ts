@@ -1,5 +1,5 @@
 import { PgBoss } from "pg-boss";
-import { DEAD_LETTER_QUEUE, PGBOSS_SCHEMA, queueDefinitions } from "./queues";
+import { DEAD_LETTER_QUEUE, PGBOSS_SCHEMA, queueDefinitions, scheduleDefinitions } from "./queues";
 
 /** Every queue the app uses, dead letter first (its target must exist). */
 export const allQueueNames = (): string[] => [
@@ -32,6 +32,9 @@ export async function setupQueues(migratorUrl: string): Promise<void> {
       } else {
         await boss.createQueue(def.name, { ...def.options });
       }
+    }
+    for (const sched of scheduleDefinitions) {
+      await boss.schedule(sched.name, sched.cron, {}, { tz: "UTC" });
     }
   } finally {
     await boss.stop({ graceful: false });

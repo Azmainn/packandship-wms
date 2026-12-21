@@ -30,7 +30,7 @@ _These are recommendations to keep your build orderly, not requirements. Skip an
 | 3 | Environments & deploy pipeline | Foundation | planned |
 | 4 | Data model v0 | Foundation | in-progress |
 | 5 | Tenancy & row level security | Foundation | in-progress |
-| 6 | Authentication & MFA | Foundation | planned |
+| 6 | Authentication & MFA | Foundation | in-progress |
 | 7 | Roles & authorization policy | Foundation | planned |
 | 8 | Audit log, outbox & job queue | Foundation | planned |
 | 9 | Design system & app shell | Foundation | planned |

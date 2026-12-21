@@ -1,0 +1,603 @@
+import { Inject, Injectable, Logger } from "@nestjs/common";
+import { ConfigService } from "@nestjs/config";
+import { schema as s, type Database, type TenantScope, type Tx, withBootstrapScope } from "@pns/db";
+import { EmailSendError, type Mailer } from "@pns/integrations-email";
+import { serializeSignedCookie } from "better-call";
+import { and, desc, eq, gt, inArray, isNull, lt, sql } from "drizzle-orm";
+import { z } from "zod";
+import { type Auth } from "../auth/auth";
+import type { PasswordPolicy } from "../auth/password-policy";
+import type { RequestAuth } from "../auth/request-auth";
+import { mfaRequired, type Role } from "../auth/session-policy";
+import { AUTH, MAILER, PASSWORDS } from "../auth/tokens";
+import { ApiError } from "../common/errors";
+import type { ApiEnv } from "../config/env";
+import { DATABASE } from "../infra.module";
+import { hashToken, INVITE_TTL_MS, newToken } from "./tokens";
+
+export const inviteInputSchema = z.object({
+  email: z.email().max(254),
+  name: z.string().trim().min(1).max(120),
+  role: z.enum(s.USER_ROLES),
+  clientIds: z.array(z.uuid()).max(100).optional(),
+  warehouseIds: z.array(z.uuid()).max(100).optional(),
+});
+export type InviteInput = z.infer<typeof inviteInputSchema>;
+
+const STAFF_WAREHOUSE: ReadonlySet<Role> = new Set(["supervisor", "operator"]);
+const CLIENT_ROLES: ReadonlySet<Role> = new Set(["client_admin", "client_viewer"]);
+
+const notAllowed = () => new ApiError(403, "INVITE_NOT_ALLOWED", "You can't send this invite");
+const invalidInvite = () => new ApiError(410, "INVITE_INVALID", "This invite is no longer valid");
+const emailFailed = () =>
+  new ApiError(502, "EMAIL_SEND_FAILED", "The email could not be sent. Try resending.");
+
+export type InviteStatus = "pending" | "sent" | "accepted" | "revoked" | "expired";
+
+function statusOf(row: {
+  sentAt: Date | null;
+  acceptedAt: Date | null;
+  revokedAt: Date | null;
+  expiresAt: Date;
+}): InviteStatus {
+  if (row.acceptedAt) return "accepted";
+  if (row.revokedAt) return "revoked";
+  if (row.expiresAt.getTime() <= Date.now()) return "expired";
+  return row.sentAt ? "sent" : "pending";
+}
+
+/** Who sends an invite: a signed in user, or the terminal (first admin, recovery). */
+export interface Inviter {
+  userId: string | null;
+  scope: TenantScope;
+}
+
+/**
+ * Invites and recovery links (spec 0004). Every write runs in the caller's tenant
+ * scope, so row level security backs the rules checked here.
+ */
+@Injectable()
+export class InviteService {
+  readonly #log = new Logger("Invites");
+  readonly #webOrigin: string;
+
+  constructor(
+    @Inject(DATABASE) private readonly db: Database,
+    @Inject(AUTH) private readonly auth: Auth,
+    @Inject(MAILER) private readonly mailer: Mailer,
+    @Inject(PASSWORDS) private readonly passwords: PasswordPolicy,
+    @Inject(ConfigService) config: ConfigService<ApiEnv, true>,
+  ) {
+    this.#webOrigin = new URL(config.get("WEB_ORIGIN", { infer: true })).origin;
+  }
+
+  /** The validation table (AC-12): who may invite which role, with which scopes. */
+  authorize(actor: { role: Role; scope: TenantScope }, input: InviteInput): void {
+    const clientIds = input.clientIds ?? [];
+    const warehouseIds = input.warehouseIds ?? [];
+    const shapeError = (field: string) =>
+      new ApiError(422, "INVITE_SCOPE_INVALID", "This role needs different scopes", { field });
+
+    if (actor.role === "admin") {
+      // any role
+    } else if (actor.role === "client_admin") {
+      if (!CLIENT_ROLES.has(input.role)) throw notAllowed();
+      const mine = actor.scope.clientIds;
+      if (mine !== "all" && !clientIds.every((id) => mine.includes(id))) throw notAllowed();
+    } else {
+      throw notAllowed();
+    }
+
+    if (STAFF_WAREHOUSE.has(input.role)) {
+      if (warehouseIds.length === 0) throw shapeError("warehouseIds");
+      if (clientIds.length > 0) throw shapeError("clientIds");
+    } else if (CLIENT_ROLES.has(input.role)) {
+      if (clientIds.length === 0) throw shapeError("clientIds");
+      if (warehouseIds.length > 0) throw shapeError("warehouseIds");
+    } else if (clientIds.length > 0 || warehouseIds.length > 0) {
+      throw shapeError(clientIds.length > 0 ? "clientIds" : "warehouseIds");
+    }
+  }
+
+  /** `POST /invites`. The answer is the same when the email already has an account. */
+  async create(actor: RequestAuth, input: InviteInput): Promise<{ status: "sent" }> {
+    this.authorize(actor, input);
+    await this.#send({ userId: actor.userId, scope: actor.scope }, input, "invite");
+    return { status: "sent" };
+  }
+
+  /**
+   * Terminal path (`auth:invite-admin`, AC-15): the org's first admin. Returns the
+   * link to print. Refuses once the org has an active admin.
+   */
+  async issueFirstAdmin(orgId: string, email: string, name: string): Promise<string> {
+    const active = await withBootstrapScope(this.db, orgId, async (tx) => {
+      const rows = await tx
+        .select({ id: s.users.id })
+        .from(s.users)
+        .where(and(eq(s.users.role, "admin"), eq(s.users.status, "active")))
+        .limit(1);
+      return rows.length > 0;
+    });
+    if (active) throw new Error("This organization already has an active admin");
+    const link = await this.#send(
+      { userId: null, scope: { orgId, clientIds: "all", userId: null } },
+      { email, name, role: "admin" },
+      "invite",
+      { printOnly: true },
+    );
+    if (!link) throw new Error("An account with this email already exists elsewhere");
+    return link;
+  }
+
+  /**
+   * Creates (or replaces) the open invite and sends it. Returns the link, or null
+   * when the email belongs to an existing account (that owner got a notice instead).
+   */
+  async #send(
+    inviter: Inviter,
+    input: InviteInput,
+    kind: "invite" | "recovery",
+    opts: { printOnly?: boolean } = {},
+  ): Promise<string | null> {
+    const email = input.email.trim().toLowerCase();
+    const token = newToken();
+    const created = await this.db.withScope(inviter.scope, async (tx) => {
+      const [org] = await tx
+        .select({ name: s.organizations.name })
+        .from(s.organizations)
+        .where(eq(s.organizations.id, inviter.scope.orgId));
+      if (!org) throw notAllowed();
+      await this.#checkScopesExist(tx, input);
+
+      // auth.user is global (no RLS), so it finds the email in any org.
+      const [existing] = await tx
+        .select({ id: s.authUser.id, orgId: s.authUser.orgId, name: s.authUser.name })
+        .from(s.authUser)
+        .where(eq(s.authUser.email, email));
+      let userId: string;
+      if (existing) {
+        const reusable = await this.#reusableInvited(tx, existing.id, existing.orgId, inviter);
+        if (!reusable) return { existing: { email, name: existing.name } } as const;
+        userId = existing.id;
+        await tx
+          .update(s.users)
+          .set({ role: input.role, name: input.name })
+          .where(eq(s.users.id, userId));
+        await tx.update(s.authUser).set({ name: input.name }).where(eq(s.authUser.id, userId));
+        await this.#revokeOpen(tx, userId);
+      } else {
+        const [u] = await tx
+          .insert(s.users)
+          .values({
+            orgId: inviter.scope.orgId,
+            email,
+            name: input.name,
+            role: input.role,
+            status: "invited",
+          })
+          .returning({ id: s.users.id });
+        userId = u!.id;
+        await tx.insert(s.authUser).values({
+          id: userId,
+          orgId: inviter.scope.orgId,
+          email,
+          name: input.name,
+          emailVerified: false,
+        });
+      }
+      // The scopes travel on the invite and become user_scopes rows on accept.
+      const [invite] = await tx
+        .insert(s.invites)
+        .values({
+          orgId: inviter.scope.orgId,
+          kind,
+          userId,
+          clientIds: [...new Set(input.clientIds ?? [])],
+          warehouseIds: [...new Set(input.warehouseIds ?? [])],
+          invitedBy: inviter.userId,
+          tokenHash: hashToken(token),
+          expiresAt: new Date(Date.now() + INVITE_TTL_MS),
+        })
+        .returning({ id: s.invites.id });
+      return { inviteId: invite!.id, userId, orgName: org.name };
+    });
+
+    if ("existing" in created) {
+      await this.mailer
+        .send({ kind: "existing_account", to: created.existing.email, name: created.existing.name })
+        .catch(() => this.#log.warn({ event: "invite.notice_failed" }));
+      this.#log.log({ event: "invite.existing_account", orgId: inviter.scope.orgId });
+      return null;
+    }
+
+    const link = `${this.#webOrigin}/invite#t=${token}`;
+    if (!opts.printOnly) {
+      try {
+        await this.mailer.send({
+          kind,
+          to: email,
+          name: input.name,
+          orgName: created.orgName,
+          link,
+        });
+      } catch (e) {
+        if (e instanceof EmailSendError) throw emailFailed();
+        throw e;
+      }
+    }
+    await this.db.withScope(inviter.scope, (tx) =>
+      tx.update(s.invites).set({ sentAt: new Date() }).where(eq(s.invites.id, created.inviteId)),
+    );
+    this.#log.log({
+      event: kind === "invite" ? "invite.created" : "invite.recovery_created",
+      orgId: inviter.scope.orgId,
+      userId: created.userId,
+    });
+    return link;
+  }
+
+  async #checkScopesExist(tx: Tx, input: InviteInput): Promise<void> {
+    const unknown = (field: string) =>
+      new ApiError(422, "INVITE_SCOPE_INVALID", "Unknown warehouse or client", { field });
+    const wh = [...new Set(input.warehouseIds ?? [])];
+    if (wh.length > 0) {
+      const rows = await tx
+        .select({ id: s.warehouses.id })
+        .from(s.warehouses)
+        .where(inArray(s.warehouses.id, wh));
+      if (rows.length !== wh.length) throw unknown("warehouseIds");
+    }
+    const cl = [...new Set(input.clientIds ?? [])];
+    if (cl.length > 0) {
+      // RLS: only clients in the inviter's scope are visible.
+      const rows = await tx
+        .select({ id: s.clients.id })
+        .from(s.clients)
+        .where(inArray(s.clients.id, cl));
+      if (rows.length !== cl.length) throw unknown("clientIds");
+    }
+  }
+
+  /**
+   * An existing email may be invited again only while it is still `invited` in this
+   * org, and only if its open invite (if any) is one the inviter can see.
+   */
+  async #reusableInvited(
+    tx: Tx,
+    userId: string,
+    orgId: string,
+    inviter: Inviter,
+  ): Promise<boolean> {
+    if (orgId !== inviter.scope.orgId) return false;
+    // Lock the user first, as accept does, so a replace and an accept run one after
+    // the other: if the accept wins, this sees `active` and changes nothing.
+    const [u] = await tx
+      .select({ status: s.users.status })
+      .from(s.users)
+      .where(eq(s.users.id, userId))
+      .for("update");
+    if (u?.status !== "invited") return false;
+    const open = await tx.execute<{ visible: boolean }>(sql`
+      select app.clients_visible(client_ids) as visible from invites
+       where user_id = ${userId} and accepted_at is null and revoked_at is null`);
+    return open.rows.every((r) => r.visible);
+  }
+
+  async #revokeOpen(tx: Tx, userId: string): Promise<void> {
+    // Revoke guard: no expiry check, so an expired invite frees its slot too.
+    await tx
+      .update(s.invites)
+      .set({ revokedAt: new Date() })
+      .where(
+        and(
+          eq(s.invites.userId, userId),
+          isNull(s.invites.acceptedAt),
+          isNull(s.invites.revokedAt),
+        ),
+      );
+  }
+
+  /** `GET /invites`: open and recent invites the caller can see (RLS filtered). */
+  async list(actor: RequestAuth, cursor: string | undefined, limit: number) {
+    return this.db.withScope(actor.scope, async (tx) => {
+      const before = cursor ? new Date(cursor) : undefined;
+      const rows = await tx
+        .select({
+          id: s.invites.id,
+          email: s.users.email,
+          name: s.users.name,
+          role: s.users.role,
+          clientIds: s.invites.clientIds,
+          kind: s.invites.kind,
+          expiresAt: s.invites.expiresAt,
+          sentAt: s.invites.sentAt,
+          acceptedAt: s.invites.acceptedAt,
+          revokedAt: s.invites.revokedAt,
+          createdAt: s.invites.createdAt,
+        })
+        .from(s.invites)
+        .innerJoin(s.users, eq(s.users.id, s.invites.userId))
+        .where(before ? lt(s.invites.createdAt, before) : undefined)
+        .orderBy(desc(s.invites.createdAt))
+        .limit(limit + 1);
+      const page = rows.slice(0, limit);
+      return {
+        items: page.map((r) => ({
+          id: r.id,
+          email: r.email,
+          name: r.name,
+          role: r.role,
+          kind: r.kind,
+          clientIds: r.clientIds,
+          status: statusOf(r),
+          expiresAt: r.expiresAt.toISOString(),
+          sentAt: r.sentAt?.toISOString() ?? null,
+        })),
+        nextCursor: rows.length > limit ? page.at(-1)!.createdAt.toISOString() : null,
+      };
+    });
+  }
+
+  /** Loads an invite the actor may manage: visible by RLS, and (client admin) all clients theirs. */
+  async #manageable(tx: Tx, id: string) {
+    const [row] = await tx
+      .select({
+        id: s.invites.id,
+        userId: s.invites.userId,
+        kind: s.invites.kind,
+        clientIds: s.invites.clientIds,
+        warehouseIds: s.invites.warehouseIds,
+        acceptedAt: s.invites.acceptedAt,
+        revokedAt: s.invites.revokedAt,
+        email: s.users.email,
+        name: s.users.name,
+        role: s.users.role,
+      })
+      .from(s.invites)
+      .innerJoin(s.users, eq(s.users.id, s.invites.userId))
+      .where(eq(s.invites.id, id));
+    if (!row) throw new ApiError(404, "NOT_FOUND", "Invite not found");
+    if (row.acceptedAt || row.revokedAt) throw invalidInvite();
+    return row;
+  }
+
+  #assertManager(actor: RequestAuth): void {
+    if (actor.role !== "admin" && actor.role !== "client_admin") throw notAllowed();
+  }
+
+  /** `POST /invites/:id/revoke`. Works on an expired invite too. */
+  async revoke(actor: RequestAuth, id: string): Promise<{ revoked: true }> {
+    this.#assertManager(actor);
+    await this.db.withScope(actor.scope, async (tx) => {
+      await this.#manageable(tx, id);
+      const done = await tx
+        .update(s.invites)
+        .set({ revokedAt: new Date() })
+        .where(and(eq(s.invites.id, id), isNull(s.invites.acceptedAt), isNull(s.invites.revokedAt)))
+        .returning({ id: s.invites.id });
+      if (done.length === 0) throw invalidInvite();
+    });
+    this.#log.log({ event: "invite.revoked", orgId: actor.orgId, inviteId: id });
+    return { revoked: true };
+  }
+
+  /** `POST /invites/:id/resend`: revokes the open invite and sends a new link. */
+  async resend(actor: RequestAuth, id: string): Promise<{ status: "sent"; expiresAt: string }> {
+    this.#assertManager(actor);
+    const row = await this.db.withScope(actor.scope, (tx) => this.#manageable(tx, id));
+    if (row.kind === "recovery") {
+      await this.#sendRecovery({ userId: actor.userId, scope: actor.scope }, row.userId);
+    } else {
+      await this.#send(
+        { userId: actor.userId, scope: actor.scope },
+        {
+          email: row.email,
+          name: row.name,
+          role: row.role,
+          warehouseIds: row.warehouseIds,
+          clientIds: row.clientIds,
+        },
+        "invite",
+      );
+    }
+    this.#log.log({ event: "invite.resent", orgId: actor.orgId, inviteId: id });
+    return { status: "sent", expiresAt: new Date(Date.now() + INVITE_TTL_MS).toISOString() };
+  }
+
+  /** The invite behind a token, or 410. Runs before any scope exists (`app.open_invite`). */
+  async #open(token: string): Promise<{ inviteId: string; orgId: string }> {
+    const hash = hashToken(token);
+    // Any org's scope will do: the function ignores RLS and returns only id and org.
+    const { rows } = await this.db.authDb.execute<{ invite_id: string; org_id: string }>(
+      sql`select invite_id, org_id from app.open_invite(${hash})`,
+    );
+    const row = rows[0];
+    if (!row) throw invalidInvite();
+    return { inviteId: row.invite_id, orgId: row.org_id };
+  }
+
+  /** `POST /invites/preview`. */
+  async preview(token: string): Promise<{ email: string; orgName: string; kind: string }> {
+    const { inviteId, orgId } = await this.#open(token);
+    return withBootstrapScope(this.db, orgId, async (tx) => {
+      const [row] = await tx
+        .select({ email: s.users.email, orgName: s.organizations.name, kind: s.invites.kind })
+        .from(s.invites)
+        .innerJoin(s.users, eq(s.users.id, s.invites.userId))
+        .innerJoin(s.organizations, eq(s.organizations.id, s.invites.orgId))
+        .where(eq(s.invites.id, inviteId));
+      if (!row) throw invalidInvite();
+      return row;
+    });
+  }
+
+  /**
+   * `POST /invites/accept` (AC-1): password check first (it may call out for up to 3
+   * seconds, so no connection is held), then one transaction claims the invite and
+   * stores the credential; the session is created after the commit.
+   */
+  async accept(
+    token: string,
+    password: string,
+  ): Promise<{ userId: string; mfaSetupRequired: boolean; cookie: string | null }> {
+    const { inviteId, orgId } = await this.#open(token);
+    const problem = await this.passwords.check(password);
+    if (problem) {
+      throw new ApiError(422, "PASSWORD_REJECTED", "Choose a different password", {
+        reason: problem,
+      });
+    }
+    const ctx = await this.auth.$context;
+    const passwordHash = await ctx.password.hash(password);
+
+    const claimed = await withBootstrapScope(this.db, orgId, async (tx) => {
+      // The user's row is locked before the invite, the same order a replacing
+      // invite uses, so the two never interleave (or deadlock).
+      const [user] = await tx
+        .select({ role: s.users.role, status: s.users.status })
+        .from(s.users)
+        .where(
+          eq(
+            s.users.id,
+            sql`(select user_id from ${s.invites} where ${s.invites.id} = ${inviteId})`,
+          ),
+        )
+        .for("update");
+      if (!user || user.status === "disabled" || user.status === "archived") return null;
+      const [invite] = await tx
+        .update(s.invites)
+        .set({ acceptedAt: new Date() })
+        .where(
+          and(
+            eq(s.invites.id, inviteId),
+            isNull(s.invites.acceptedAt),
+            isNull(s.invites.revokedAt),
+            gt(s.invites.expiresAt, sql`now()`),
+          ),
+        )
+        .returning({
+          userId: s.invites.userId,
+          kind: s.invites.kind,
+          clientIds: s.invites.clientIds,
+          warehouseIds: s.invites.warehouseIds,
+        });
+      if (!invite) return null;
+      const userId = invite.userId;
+      await tx
+        .delete(s.authAccount)
+        .where(and(eq(s.authAccount.userId, userId), eq(s.authAccount.providerId, "credential")));
+      await tx.insert(s.authAccount).values({
+        userId,
+        accountId: userId,
+        providerId: "credential",
+        password: passwordHash,
+      });
+      const [au] = await tx
+        .update(s.authUser)
+        .set({ emailVerified: true, updatedAt: new Date() })
+        .where(eq(s.authUser.id, userId))
+        .returning({ twoFactorEnabled: s.authUser.twoFactorEnabled });
+      await tx.update(s.users).set({ status: "active" }).where(eq(s.users.id, userId));
+      if (invite.kind === "invite") {
+        const scopes = [
+          ...invite.warehouseIds.map((warehouseId) => ({ warehouseId, clientId: null })),
+          ...invite.clientIds.map((clientId) => ({ warehouseId: null, clientId })),
+        ];
+        if (scopes.length > 0) {
+          await tx
+            .insert(s.userScopes)
+            .values(scopes.map((sc) => ({ ...sc, orgId, userId })))
+            .onConflictDoNothing();
+        }
+      }
+      return { userId, role: user.role, twoFactorEnabled: au?.twoFactorEnabled ?? false };
+    });
+    if (!claimed) throw invalidInvite();
+    this.#log.log({ event: "invite.accepted", orgId, userId: claimed.userId });
+
+    let cookie: string | null = null;
+    try {
+      const session = await ctx.internalAdapter.createSession(claimed.userId);
+      const c = ctx.authCookies.sessionToken;
+      cookie = await serializeSignedCookie(c.name, session.token, ctx.secret, {
+        ...c.attributes,
+        maxAge: ctx.sessionConfig.expiresIn,
+      });
+    } catch {
+      // The account is ready; the person signs in normally.
+      this.#log.warn({ event: "invite.session_failed", userId: claimed.userId });
+    }
+    return {
+      userId: claimed.userId,
+      mfaSetupRequired: mfaRequired(claimed.role) && !claimed.twoFactorEnabled,
+      cookie,
+    };
+  }
+
+  /**
+   * Two factor reset (AC-13): ends the user's sessions, removes their password and
+   * two factor, and sends a 7 day recovery link. `actor` null = the terminal.
+   */
+  async resetTwoFactor(inviter: Inviter, userId: string): Promise<string | null> {
+    return this.#sendRecovery(inviter, userId);
+  }
+
+  async #sendRecovery(inviter: Inviter, userId: string): Promise<string | null> {
+    const token = newToken();
+    const created = await this.db.withScope(inviter.scope, async (tx) => {
+      const [user] = await tx
+        .select({ email: s.users.email, name: s.users.name, status: s.users.status })
+        .from(s.users)
+        .where(eq(s.users.id, userId));
+      if (!user) throw new ApiError(404, "NOT_FOUND", "User not found");
+      const [org] = await tx
+        .select({ name: s.organizations.name })
+        .from(s.organizations)
+        .where(eq(s.organizations.id, inviter.scope.orgId));
+      await tx.delete(s.authTwoFactor).where(eq(s.authTwoFactor.userId, userId));
+      await tx
+        .delete(s.authAccount)
+        .where(and(eq(s.authAccount.userId, userId), eq(s.authAccount.providerId, "credential")));
+      await tx
+        .update(s.authUser)
+        .set({ twoFactorEnabled: false, updatedAt: new Date() })
+        .where(eq(s.authUser.id, userId));
+      await tx.delete(s.authSession).where(eq(s.authSession.userId, userId));
+      await this.#revokeOpen(tx, userId);
+      const [invite] = await tx
+        .insert(s.invites)
+        .values({
+          orgId: inviter.scope.orgId,
+          kind: "recovery",
+          userId,
+          clientIds: [],
+          invitedBy: inviter.userId,
+          tokenHash: hashToken(token),
+          expiresAt: new Date(Date.now() + INVITE_TTL_MS),
+        })
+        .returning({ id: s.invites.id });
+      return { inviteId: invite!.id, email: user.email, name: user.name, orgName: org?.name ?? "" };
+    });
+    const link = `${this.#webOrigin}/invite#t=${token}`;
+    if (inviter.userId) {
+      try {
+        await this.mailer.send({
+          kind: "recovery",
+          to: created.email,
+          name: created.name,
+          orgName: created.orgName,
+          link,
+        });
+      } catch (e) {
+        if (e instanceof EmailSendError) throw emailFailed();
+        throw e;
+      }
+    }
+    await this.db.withScope(inviter.scope, (tx) =>
+      tx.update(s.invites).set({ sentAt: new Date() }).where(eq(s.invites.id, created.inviteId)),
+    );
+    this.#log.log({ event: "auth.two_factor_reset", orgId: inviter.scope.orgId, userId });
+    return link;
+  }
+}

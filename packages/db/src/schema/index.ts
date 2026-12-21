@@ -5,3 +5,4 @@ export * from "./catalog";
 export * from "./orders";
 export * from "./platform";
 export { citext } from "./columns";
+export * from "./auth";
