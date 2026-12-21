@@ -32,7 +32,7 @@ _After `/develop`, the closing steps (`/check verify`, `/test`, a fresh model `/
 | 5 | Tenancy & row level security | Foundation | in-progress |
 | 6 | Authentication & MFA | Foundation | in-progress |
 | 7 | Roles & authorization policy | Foundation | in-progress |
-| 8 | Audit log, outbox & job queue | Foundation | planned |
+| 8 | Audit log, outbox & job queue | Foundation | in-progress |
 | 9 | Design system & app shell | Foundation | planned |
 | 10 | Tenant isolation thread (walking skeleton) | Foundation | planned |
 | 11 | Client & store management | 1 OMS core | planned |

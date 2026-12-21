@@ -1,0 +1,55 @@
+import { z } from "zod";
+import { ACTIONS, ROLES, type Action } from "@pns/domain";
+
+/**
+ * Every audit action and the only detail keys it may carry (spec 0006 AC-3). Details
+ * hold ids, enums, counts and booleans, never customer or personal data: no email,
+ * name, address, phone, IP address, token or request body. A new action goes here.
+ */
+const none = z.strictObject({});
+const role = z.enum(ROLES);
+const count = z.number().int().min(0).max(10_000);
+
+/** `METHOD /api/...` with path parameters as `:name`, never the URL's own ids. */
+const routePattern = z
+  .string()
+  .max(200)
+  .regex(/^(GET|POST|PUT|PATCH|DELETE) \/api(\/[a-z][a-z0-9_-]*|\/:[a-zA-Z]+)*$/)
+  // No ids: a run of 8 hex characters is a UUID (or part of one), not a route segment.
+  .refine((r) => !/[0-9a-f]{8}/.test(r), "route holds an id");
+
+export const auditActions = {
+  "invite.created": {
+    targetType: "invite",
+    details: z.strictObject({ role, clientCount: count, warehouseCount: count }),
+  },
+  "invite.resent": { targetType: "invite", details: none },
+  "invite.revoked": { targetType: "invite", details: none },
+  "invite.accepted": { targetType: "user", details: z.strictObject({ role }) },
+  "user.scopes_changed": {
+    targetType: "user",
+    details: z.strictObject({ clientCount: count, warehouseCount: count }),
+  },
+  "user.two_factor_reset": { targetType: "user", details: none },
+  "user.two_factor_enabled": { targetType: "user", details: none },
+  "user.password_changed": { targetType: "user", details: none },
+  "user.password_reset": { targetType: "user", details: none },
+  "auth.sign_in": { targetType: "user", details: none },
+  "auth.sign_in_failed": {
+    targetType: "user",
+    details: z.strictObject({ reason: z.enum(["password", "code"]), locked: z.boolean() }),
+  },
+  "authz.denied": {
+    targetType: null,
+    details: z.strictObject({
+      action: z.enum(ACTIONS as [Action, ...Action[]]),
+      route: routePattern,
+    }),
+  },
+} as const satisfies Record<string, { targetType: string | null; details: z.ZodObject }>;
+
+export type AuditAction = keyof typeof auditActions;
+export type AuditDetails<A extends AuditAction> = z.infer<(typeof auditActions)[A]["details"]>;
+
+export const isAuditAction = (value: unknown): value is AuditAction =>
+  typeof value === "string" && Object.hasOwn(auditActions, value);

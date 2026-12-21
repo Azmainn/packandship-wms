@@ -33,6 +33,7 @@ const TABLE_CLASSES: Record<string, "global" | "org" | "client"> = {
   idempotency_keys: "org",
   outbox: "org",
   processed_events: "org",
+  audit_log: "org",
   invites: "org",
   stores: "client",
   skus: "client",
@@ -150,7 +151,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("data model v0", () => {
     const { rows: nullable } = await pg.query(`
       select table_name, column_name from information_schema.columns
       where table_schema = 'public' and column_name in ('org_id', 'client_id') and is_nullable = 'YES'
-        and not (table_name in ('outbox', 'user_scopes') and column_name = 'client_id')`);
+        and not (table_name in ('outbox', 'user_scopes', 'audit_log') and column_name = 'client_id')`);
     expect(nullable).toEqual([]);
   });
 

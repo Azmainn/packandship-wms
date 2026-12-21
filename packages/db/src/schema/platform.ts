@@ -11,7 +11,7 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 import { createdAt, inList, timestamps } from "./columns";
-import { clients, organizations } from "./tenancy";
+import { clients, organizations, users } from "./tenancy";
 
 export const IDEMPOTENCY_STATUSES = ["in_progress", "completed"] as const;
 
@@ -77,4 +77,60 @@ export const processedEvents = pgTable(
     processedAt: timestamp("processed_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [primaryKey({ name: "processed_events_pkey", columns: [t.consumer, t.eventId] })],
+);
+
+export const AUDIT_ACTOR_KINDS = ["user", "system"] as const;
+
+/**
+ * Append only for the app (spec 0006): `pns_app` may only SELECT and INSERT. The actor
+ * defaults to the transaction's `app.user_id`, and RLS rejects any other value.
+ * Holds field names and ids, never customer or personal data.
+ */
+export const auditLog = pgTable(
+  "audit_log",
+  {
+    id: uuid("id")
+      .primaryKey()
+      .default(sql`gen_random_uuid()`),
+    orgId: uuid("org_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "restrict" }),
+    clientId: uuid("client_id"),
+    actorKind: text("actor_kind", { enum: AUDIT_ACTOR_KINDS })
+      .notNull()
+      .default(
+        sql`CASE WHEN nullif(current_setting('app.user_id', true), '') IS NULL THEN 'system' ELSE 'user' END`,
+      ),
+    actorUserId: uuid("actor_user_id").default(
+      sql`nullif(current_setting('app.user_id', true), '')::uuid`,
+    ),
+    action: text("action").notNull(),
+    targetType: text("target_type"),
+    targetId: uuid("target_id"),
+    changedFields: text("changed_fields")
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
+    details: jsonb("details")
+      .notNull()
+      .default(sql`'{}'::jsonb`),
+    occurredAt: timestamp("occurred_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({
+      name: "audit_log_client_fk",
+      columns: [t.clientId, t.orgId],
+      foreignColumns: [clients.id, clients.orgId],
+    }).onDelete("restrict"),
+    foreignKey({
+      name: "audit_log_actor_fk",
+      columns: [t.actorUserId, t.orgId],
+      foreignColumns: [users.id, users.orgId],
+    }).onDelete("restrict"),
+    check("audit_log_actor_kind_check", inList("actor_kind", AUDIT_ACTOR_KINDS)),
+    check("audit_log_actor_check", sql`(actor_kind = 'user') = (actor_user_id IS NOT NULL)`),
+    index("audit_log_org_time_idx").on(t.orgId, t.occurredAt.desc(), t.id.desc()),
+    index("audit_log_target_idx").on(t.orgId, t.targetType, t.targetId),
+    index("audit_log_actor_idx").on(t.orgId, t.actorUserId, t.occurredAt.desc()),
+  ],
 );

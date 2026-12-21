@@ -9,6 +9,7 @@ export const PERMISSIONS = {
   "me.read": ["admin", "finance", "supervisor", "operator", "client_admin", "client_viewer"],
   "users.read": ["admin", "client_admin"],
   "users.reset_two_factor": ["admin"],
+  "audit.read": ["admin"],
   "invites.read": ["admin", "client_admin"],
   "invites.manage": ["admin", "client_admin"],
   "clients.read": ["admin", "finance", "supervisor", "operator", "client_admin", "client_viewer"],
