@@ -4,13 +4,14 @@ Tool-neutral guide for coding agents. The rules that must never be broken live i
 
 ## Commands
 
-| Command                                        | What it does                                                                                                   |
-| ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| `pnpm install`                                 | Install; also sets up the pre-commit hook (husky + lint-staged)                                                |
-| `pnpm dev`                                     | Builds packages, then runs API (:4000, worker inside) and web (:3000)                                          |
-| `pnpm run ci`                                  | Typecheck + tests (turbo), then lint and format check. `pnpm ci` is pnpm's own clean-install command, not this |
-| `pnpm lint` / `pnpm format`                    | ESLint (type-aware, zero warnings) / Prettier write                                                            |
-| `node scripts/check-migrations.mjs <base-sha>` | Fails if an existing migration file changed (forward only)                                                     |
+| Command                                          | What it does                                                                                                   |
+| ------------------------------------------------ | -------------------------------------------------------------------------------------------------------------- |
+| `pnpm install`                                   | Install; also sets up the pre-commit hook (husky + lint-staged)                                                |
+| `pnpm dev`                                       | Builds packages, then runs API (:4000, worker inside) and web (:3000)                                          |
+| `pnpm run ci`                                    | Typecheck + tests (turbo), then lint and format check. `pnpm ci` is pnpm's own clean-install command, not this |
+| `pnpm lint` / `pnpm format`                      | ESLint (type-aware, zero warnings) / Prettier write                                                            |
+| `node scripts/check-migrations.mjs <base-sha>`   | Fails if an existing migration file changed (forward only)                                                     |
+| `node scripts/check-render-yaml.mjs render.yaml` | Validates the Render Blueprint against Render's schema; refuses literal secret values                          |
 
 Local services: `docker compose up -d` (Postgres 16, MinIO; bound to 127.0.0.1). Copy `.env.example` to `.env`.
 
@@ -37,12 +38,14 @@ Local services: `docker compose up -d` (Postgres 16, MinIO; bound to 127.0.0.1).
 - Audit and events (spec 0006): a business change calls `recordAudit(tx, ...)` and, when other modules care, `emitEvent(tx, ...)` from `@pns/db` inside the same `withScope` transaction. New audit actions and their allowed detail keys go in `packages/shared/src/audit.ts` (ids, enums, counts, booleans only; field names, never values); new event types and their queue routes go in `packages/shared/src/events.ts`, and each routed queue must exist in `apps/worker/src/queues.ts`. Consumers wrap their writes in `handleEventOnce`. The relay runs in the worker as `pns_relay` and needs `DATABASE_RELAY_URL` wherever the worker consumes. `GET /api/v1/audit` is admin only.
 - RLS: `app.user_in_scope` (SECURITY DEFINER) needs `users` and `user_scopes` without `FORCE ROW LEVEL SECURITY`.
 - Production refuses `TRUST_PROXY=0` (API) and a missing `API_INTERNAL_URL` (web build).
+- Deploys (spec 0007, `docs/runbooks/deploy.md`): `render.yaml` defines staging (private API service, web, Postgres 16); Render builds `apps/api/Dockerfile` and `apps/web/Dockerfile` from the repo root after GitHub checks pass. The API's pre deploy step (`dist/deploy/predeploy.js`) migrates as the owner; its start command (`dist/deploy/launch.js`) derives `DATABASE_URL`/`DATABASE_RELAY_URL` from `DATABASE_MIGRATOR_URL` plus the role passwords and drops the owner login before the app loads. New API env vars go in `render.yaml` too. Every app knows `DEPLOY_ENV`; `parseEnv` treats an empty value as unset. The web reads `API_INTERNAL_HOSTPORT` on Render and builds as Next `standalone`.
+- Logs and errors: pino JSON via `nestjs-pino`; requests log id, method, path, status and time only, and every line passes `scrubText` (query params, emails). Sentry only when `SENTRY_DSN` is set, scrubbed, unexpected errors and dead letters only. Never log a request body or header.
 - Tool telemetry off: set `TURBO_TELEMETRY_DISABLED=1`, `NEXT_TELEMETRY_DISABLED=1`, `DO_NOT_TRACK=1` (CI does).
 - New install scripts must be added to `allowBuilds` in `pnpm-workspace.yaml`. pnpm refuses packages published in the last day, so don't add exclusions to get around that; pick the previous version.
 
 ## Review and merge
 
-- CI (`.github/workflows/ci.yml`): typecheck, tests against Postgres 16, lint, format, forward-only migration check, `pnpm audit --prod --audit-level high`, gitleaks secret scan. Actions are pinned by commit SHA.
+- CI (`.github/workflows/ci.yml`): typecheck, tests against Postgres 16 (with PostgreSQL 16 client tools in `PG_BIN`), lint, format, forward-only migration check, `pnpm audit --prod --audit-level high`, gitleaks secret scan, and the images job (Render schema check, both Docker images built, the API image's pre deploy step and launcher run against Postgres 16). Actions are pinned by commit SHA; base images by digest.
 - `.github/CODEOWNERS` lists the two-key paths (auth, tenancy, policy, db, billing, pricing, wallet, stock, CI). Branch protection on `main` must require code-owner review and 2 approvals for two-key to hold.
 
 ## Agent skills

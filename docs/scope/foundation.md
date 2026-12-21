@@ -23,10 +23,17 @@ Capture conventions from the real scaffold into root `AGENTS.md`, then install l
 - [x] Capture conventions + tooling choices: `/audit` (root `AGENTS.md`, lint, format, hooks, CI, Dependabot, CODEOWNERS)
 - [ ] Turn on branch protection for `main` (owner: required checks, code-owner review, 2 approvals)
 
-### 3. Environments & deploy pipeline · planned · needs a decision · Ayaz
+### 3. Environments & deploy pipeline · in-progress · Ayaz
 Dev, staging and production, each with its own database, secrets and private label bucket; automated forward only migrations that run before the new version starts; structured logs, error tracking, encrypted backups.
 **Done when:** a merge to `main` deploys a hello world to staging, migrations run through a privileged role separate from the app role, and production cannot migrate without a fresh backup.
-- [ ] Design it (spec): `/architect environments & deploy pipeline`
+spec [0007](../specs/0007-environments-deploy-pipeline/index.md) · `render.yaml`, `apps/*/Dockerfile`, `apps/api/src/deploy`, `apps/api/src/observability`, runbooks in `docs/runbooks/`
+- [x] Design it (spec): `/architect environments & deploy pipeline` (owner answers recorded 21 Dec 2026)
+- [x] Build it: `/develop environments & deploy pipeline`
+- [x] Verify it: `/check verify environments & deploy pipeline` ([ledger](../reviews/2026-12-21-feature-3-verify.md); image builds proven in CI)
+- [x] Test it: `/test environments & deploy pipeline`
+- [x] Review it (fresh model): `/check review environments & deploy pipeline` ([findings](../reviews/2026-12-21-feature-3-deploy.md), 2 blockers and 1 major fixed)
+- [x] Document it: `/document pr` (PR 85, runbooks)
+- [ ] Owner: create staging on Render from the Blueprint (`docs/runbooks/deploy.md` section 1); first green merge deploys it
 
 ### 4. Data model v0 · in-progress · two key
 Core entities and conventions every module builds on: organizations, warehouses (default "Pack and Ship"), clients, users and scopes, stores, SKUs, orders and lines, plus the money, stock and time conventions (integer cents, ounces and inches, basis points, UUIDs, `timestamptz`).

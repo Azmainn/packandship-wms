@@ -87,7 +87,11 @@ describe.skipIf(!baseUrl && !process.env.CI)("central policy (spec 0005)", () =>
       _router?: { stack: Layer[] };
     };
     const stack = (express.router ?? express._router)!.stack;
-    const served = stack.filter((l) => l.route && !l.route.path.startsWith("/api/auth"));
+    // `/api{/*splat}` is nestjs-pino's middleware mount (binds each request's logger
+    // for Nest's Logger, spec 0007), not a handler.
+    const served = stack.filter(
+      (l) => l.route && l.route.path !== "/api{/*splat}" && !l.route.path.startsWith("/api/auth"),
+    );
     expect(served.length).toBeGreaterThan(5);
     expect(served.length).toBe(h.app.get(RoutePolicyCheck).scannedCount());
   });

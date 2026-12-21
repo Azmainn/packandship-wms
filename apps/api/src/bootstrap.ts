@@ -6,6 +6,7 @@ import type { NextFunction, Request, Response } from "express";
 import { ALLOWED_AUTH_PATHS, CLIENT_IP_HEADER, type Auth } from "./auth/auth";
 import { AUTH } from "./auth/tokens";
 import type { ApiEnv } from "./config/env";
+import { logSettings, requestLogger } from "./observability/logging";
 
 const ALLOWED: ReadonlySet<string> = new Set(ALLOWED_AUTH_PATHS);
 
@@ -16,6 +17,8 @@ export function configureApp(app: NestExpressApplication): INestApplication {
   app.setGlobalPrefix("api");
   app.set("trust proxy", config.get("TRUST_PROXY", { infer: true }));
   app.disable("x-powered-by");
+  // One JSON line per request, first, so Better Auth's routes are logged too (spec 0007).
+  app.use(requestLogger(logSettings(config)));
   // Better Auth owns /api/auth/*. Mounted before the JSON body parser, which would
   // consume the body it reads. Express resolves the client IP (TRUST_PROXY hops);
   // any client sent copy of our IP header is replaced.

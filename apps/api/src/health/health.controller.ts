@@ -1,7 +1,10 @@
 import { Controller, Get, Inject } from "@nestjs/common";
+import { ConfigService } from "@nestjs/config";
 import { HealthCheck, HealthCheckService, HealthIndicatorService } from "@nestjs/terminus";
 import type { Database } from "@pns/db";
+import { releaseOf } from "@pns/shared";
 import type { RunningWorker } from "@pns/worker";
+import type { ApiEnv } from "../config/env";
 import { Public } from "../auth/decorators";
 import { DATABASE, WORKER } from "../infra.module";
 
@@ -14,12 +17,13 @@ export class HealthController {
     @Inject(HealthIndicatorService) private readonly indicators: HealthIndicatorService,
     @Inject(DATABASE) private readonly db: Database,
     @Inject(WORKER) private readonly worker: RunningWorker,
+    @Inject(ConfigService) private readonly config: ConfigService<ApiEnv, true>,
   ) {}
 
   @Get()
   @HealthCheck()
-  check() {
-    return this.health.check([
+  async check() {
+    const result = await this.health.check([
       async () => {
         const indicator = this.indicators.check("database");
         try {
@@ -36,5 +40,13 @@ export class HealthController {
           : indicator.down({ message: "not started" });
       },
     ]);
+    // Which build answered (spec 0007, AC-10): env and short commit, nothing else.
+    return {
+      ...result,
+      release: releaseOf({
+        DEPLOY_ENV: this.config.get("DEPLOY_ENV", { infer: true }),
+        RENDER_GIT_COMMIT: this.config.get("RENDER_GIT_COMMIT", { infer: true }),
+      }),
+    };
   }
 }

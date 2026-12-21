@@ -1,8 +1,13 @@
+import path from "node:path";
 import type { NextConfig } from "next";
 import { webEnv } from "./env";
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
+  // Docker image (spec 0007): a self contained server, traced from the repo root so
+  // workspace packages are included.
+  output: "standalone",
+  outputFileTracingRoot: path.join(__dirname, "..", ".."),
   // Invite and reset links carry their token in the fragment; no page ever sends a
   // Referer, and no page may be framed (spec 0004).
   async headers() {
