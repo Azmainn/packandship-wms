@@ -115,12 +115,14 @@ export async function startWorker(options: StartWorkerOptions): Promise<RunningW
       }
     });
     // Spec 0006 AC-10: a job out of retries lands here; say so loudly, without payload values.
-    await boss.work(DEAD_LETTER_QUEUE, (batch) => {
+    // pg-boss keeps the source queue and original job id on the dead letter copy
+    // (metadata), so every queue reports its name, even jobs with no data.
+    await boss.work(DEAD_LETTER_QUEUE, { includeMetadata: true }, (batch) => {
       for (const job of batch) {
         const data = (job.data ?? {}) as { eventId?: unknown; queue?: unknown };
         reporter.report("job dead lettered", {
-          jobId: job.id,
-          queue: typeof data.queue === "string" ? data.queue : null,
+          jobId: job.sourceId ?? job.id,
+          queue: job.sourceName ?? (typeof data.queue === "string" ? data.queue : null),
           eventId: typeof data.eventId === "string" ? data.eventId : null,
         });
       }

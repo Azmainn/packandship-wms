@@ -17,19 +17,38 @@ export function jobIdFor(eventId: string, queue: string): string {
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-${v}-${variant}-${h.slice(20, 32)}`;
 }
 
-// A stuck row is retried every pass; log it once per process, not once a second.
-const warned = new Set<string>();
-function warnOnce(
-  logger: WorkerLogger,
-  eventId: string,
-  message: string,
-  meta: Record<string, unknown>,
-): void {
-  if (warned.has(eventId)) return;
-  if (warned.size > 10_000) warned.clear();
-  warned.add(eventId);
-  logger.error(message, { eventId, ...meta });
+/** How long a row that could not be sent waits before this process tries it again. */
+export const RELAY_PARK_MS = 60_000;
+
+/**
+ * Rows this process could not send, with when to try again. Parked rows are left out
+ * of the next passes, so a pile of stuck rows at the front of the outbox never hides
+ * the newer rows behind it. They stay unsent in the table, so a restart (or another
+ * worker) tries them again.
+ */
+export class ParkedRows {
+  readonly #until = new Map<string, number>();
+  constructor(readonly parkMs = RELAY_PARK_MS) {}
+
+  /** Ids still parked at `now` (expired entries are dropped). */
+  active(now = Date.now()): string[] {
+    const ids: string[] = [];
+    for (const [id, until] of this.#until) {
+      if (until > now) ids.push(id);
+      else this.#until.delete(id);
+    }
+    return ids;
+  }
+
+  /** Parks a row; true the first time, so the log line is written once per park. */
+  park(id: string, now = Date.now()): boolean {
+    const first = !this.#until.has(id);
+    this.#until.set(id, now + this.parkMs);
+    return first;
+  }
 }
+
+const defaultParked = new ParkedRows();
 
 interface OutboxRow {
   id: string;
@@ -46,15 +65,20 @@ interface OutboxRow {
  * Rows of an unknown type, or whose send fails, stay unsent. Returns how many rows it
  * marked sent.
  */
-export async function relayOnce(pool: Pool, boss: PgBoss, logger: WorkerLogger): Promise<number> {
+export async function relayOnce(
+  pool: Pool,
+  boss: PgBoss,
+  logger: WorkerLogger,
+  parked: ParkedRows = defaultParked,
+): Promise<number> {
   const client: PoolClient = await pool.connect();
   try {
     await client.query("BEGIN");
     const { rows } = await client.query<OutboxRow>(
       `SELECT id, org_id, client_id, type, payload FROM outbox
-        WHERE sent_at IS NULL ORDER BY occurred_at, id
+        WHERE sent_at IS NULL AND id <> ALL($2::uuid[]) ORDER BY occurred_at, id
         LIMIT $1 FOR UPDATE SKIP LOCKED`,
-      [RELAY_BATCH],
+      [RELAY_BATCH, parked.active()],
     );
     const db = { executeSql: (text: string, values?: unknown[]) => client.query(text, values) };
     const sent: string[] = [];
@@ -62,7 +86,12 @@ export async function relayOnce(pool: Pool, boss: PgBoss, logger: WorkerLogger):
       // Unknown type (say, a newer API than this worker): leave it unsent for a
       // worker that knows it, never drop it.
       if (!isEventType(row.type)) {
-        warnOnce(logger, row.id, "outbox event type not in the registry", { type: row.type });
+        if (parked.park(row.id)) {
+          logger.error("outbox event type not in the registry", {
+            eventId: row.id,
+            type: row.type,
+          });
+        }
         continue;
       }
       // One savepoint per row: a row that fails to send stays unsent and the rest
@@ -84,10 +113,13 @@ export async function relayOnce(pool: Pool, boss: PgBoss, logger: WorkerLogger):
         sent.push(row.id);
       } catch (error) {
         await client.query("ROLLBACK TO SAVEPOINT relay_row");
-        warnOnce(logger, row.id, "outbox event could not be sent", {
-          type: row.type,
-          error: error instanceof Error ? error.name : "unknown",
-        });
+        if (parked.park(row.id)) {
+          logger.error("outbox event could not be sent", {
+            eventId: row.id,
+            type: row.type,
+            error: error instanceof Error ? error.name : "unknown",
+          });
+        }
       }
     }
     if (sent.length > 0) {
@@ -116,6 +148,7 @@ export function startRelay(
 ): RunningRelay {
   const pool = new Pool({ connectionString, max: 2, application_name: "pns-relay" });
   pool.on("error", (err) => logger.error("relay pool error", { message: err.message }));
+  const parked = new ParkedRows();
   let stopped = false;
   let timer: NodeJS.Timeout | undefined;
   let current: Promise<void> = Promise.resolve();
@@ -123,10 +156,10 @@ export function startRelay(
     current = (async () => {
       try {
         // Keep going while full batches come back, then wait.
-        while (!stopped && (await relayOnce(pool, boss, logger)) === RELAY_BATCH);
+        while (!stopped && (await relayOnce(pool, boss, logger, parked)) === RELAY_BATCH);
       } catch (error) {
         logger.error("relay pass failed", {
-          message: error instanceof Error ? error.message : "unknown",
+          error: error instanceof Error ? error.name : "unknown",
         });
       }
       if (!stopped) timer = setTimeout(tick, intervalMs);

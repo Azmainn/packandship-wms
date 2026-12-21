@@ -27,6 +27,7 @@
       "dependsOn": ["^build"],
       "passThroughEnv": [
         "DATABASE_URL",
+        "DATABASE_RELAY_URL",
         "DATABASE_POOL_MAX",
         "WEB_ORIGIN",
         "PORT",

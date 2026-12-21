@@ -6,7 +6,7 @@ import { Database, emitEvent, MigratorDatabase, schema as s } from "@pns/db";
 import { createTestDatabase, testBaseUrl, type TestDatabase } from "@pns/db/testing";
 import { events, jobs } from "@pns/shared";
 import { DEAD_LETTER_QUEUE, PGBOSS_SCHEMA, queueDefinitions } from "./queues";
-import { jobIdFor, relayOnce } from "./relay";
+import { jobIdFor, ParkedRows, relayOnce } from "./relay";
 import { setupQueues } from "./setup";
 import { startWorker, type RunningWorker } from "./worker";
 
@@ -149,7 +149,8 @@ describe.skipIf(!baseUrl && !process.env.CI)("outbox relay (spec 0006)", () => {
             ? Promise.reject(new Error("queue missing"))
             : boss.send(queue, data, opts),
       } as unknown as PgBoss;
-      expect(await relayOnce(pool, flaky, log)).toBe(2);
+      const parked = new ParkedRows(0); // retry at once, for this test
+      expect(await relayOnce(pool, flaky, log, parked)).toBe(2);
       const unsent = await sql<{ id: string }>(
         "select id from outbox where id = any($1) and sent_at is null",
         [ids],
@@ -157,8 +158,29 @@ describe.skipIf(!baseUrl && !process.env.CI)("outbox relay (spec 0006)", () => {
       expect(unsent.map((r) => r.id)).toEqual([bad]);
       expect(await jobCount(ids)).toBe(2);
       expect(errors).toContain("outbox event could not be sent");
-      expect(await relayOnce(pool, boss, log)).toBe(1); // the next pass sends it
+      expect(await relayOnce(pool, boss, log, parked)).toBe(1); // the next pass sends it
       expect(await jobCount(ids)).toBe(3);
+    });
+
+    it("AC-8: a full batch of stuck rows never hides the newer rows behind it", async () => {
+      const stuck: string[] = [];
+      for (let i = 0; i < 100; i++) stuck.push(await emit(`stuck ${i}`));
+      const good = await emit("behind the stuck ones");
+      const failing = new Set(stuck);
+      const flaky = {
+        send: (queue: string, data: { eventId: string }, opts: object) =>
+          failing.has(data.eventId)
+            ? Promise.reject(new Error("queue missing"))
+            : boss.send(queue, data, opts),
+      } as unknown as PgBoss;
+      const parked = new ParkedRows();
+      expect(await relayOnce(pool, flaky, log, parked)).toBe(0); // all 100 fail and park
+      expect(await relayOnce(pool, flaky, log, parked)).toBe(1); // the newer row goes out
+      expect(await jobCount([good])).toBe(1);
+      failing.clear();
+      expect(await relayOnce(pool, boss, log, new ParkedRows())).toBe(100); // a fresh relay retries them
+      // Tidy up: 101 probe jobs would only slow the running worker tests below.
+      await sql("delete from pgboss.job where data->>'eventId' = any($1)", [[...stuck, good]]);
     });
 
     it("AC-8: the relay login reads nothing outside the outbox", async () => {
@@ -244,5 +266,12 @@ describe.skipIf(!baseUrl && !process.env.CI)("outbox relay (spec 0006)", () => {
         "queue",
       ]);
     });
+
+    it("AC-10: a job with no data still reports its queue and its own id", async () => {
+      const jobId = await failing.send("test.always-fails", {});
+      await expect
+        .poll(() => reports.find((r) => r.jobId === jobId), { timeout: 20_000, interval: 250 })
+        .toMatchObject({ queue: "test.always-fails", eventId: null });
+    }, 30_000);
   });
 });
