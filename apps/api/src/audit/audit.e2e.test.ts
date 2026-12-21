@@ -164,6 +164,40 @@ describe.skipIf(!baseUrl && !process.env.CI)("audit log (spec 0006)", () => {
     await noEmailInLog();
   });
 
+  it("AC-5: the failure that locks the email says so", async () => {
+    const { e, body } = await invite({ role: "operator", warehouseIds: [o.w1.id] });
+    for (let i = 0; i < 5; i++) await signIn(h, e, "wrong password here");
+    const failed = await rows({ action: "auth.sign_in_failed", targetId: body.userId });
+    expect(failed.map((r) => (r.details as { locked: boolean }).locked)).toEqual([
+      false,
+      false,
+      false,
+      false,
+      true,
+    ]);
+  });
+
+  it("AC-5: repeats of one refusal within a minute write one row", async () => {
+    const { body, cookie } = await invite({ role: "operator", warehouseIds: [o.w1.id] });
+    for (let i = 0; i < 3; i++) await api(h, cookie).get("/api/v1/invites/options").expect(403);
+    const denied = (await rows({ action: "authz.denied" })).filter(
+      (r) => r.actorUserId === body.userId,
+    );
+    expect(denied).toHaveLength(1);
+  });
+
+  it("AC-4: a signed in user checking a code is not a sign in", async () => {
+    const { body, cookie } = await invite({ role: "operator", warehouseIds: [o.w1.id] });
+    const enrolled = await enrollTwoFactor(h, cookie);
+    const before = await rows({ targetId: body.userId });
+    await api(h, enrolled.cookie)
+      .post("/api/auth/two-factor/verify-totp", { code: totpCode(enrolled.totpURI) })
+      .catch(() => undefined);
+    const after = await rows({ targetId: body.userId });
+    expect(after.map((r) => r.action)).toEqual(before.map((r) => r.action));
+    expect(after.filter((r) => r.action === "user.two_factor_enabled")).toHaveLength(1);
+  });
+
   it("AC-5: a sign in without two factor writes auth.sign_in", async () => {
     const { e, body } = await invite({ role: "operator", warehouseIds: [o.w1.id] });
     expect((await signIn(h, e)).res.status).toBe(200);

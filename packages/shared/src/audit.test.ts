@@ -24,6 +24,8 @@ describe("audit and event registries", () => {
   it("refuse an id inside a route pattern", () => {
     const route = auditActions["authz.denied"].details.shape.route;
     expect(route.safeParse("POST /api/v1/invites/:id/resend").success).toBe(true);
+    expect(route.safeParse("HEAD (unknown)").success).toBe(true);
+    expect(route.safeParse("GET /x (unknown)").success).toBe(false);
     expect(
       route.safeParse("POST /api/v1/invites/0b6f2c1e-1111-4222-8333-944455556666/resend").success,
     ).toBe(false);

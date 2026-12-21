@@ -152,7 +152,7 @@ function authOptions(deps: AuthDeps, disabledPaths: string[]): BetterAuthOptions
         (tx) => recordAudit(tx, { action, orgId: user.orgId, targetId: user.id, details }),
       );
     } catch (e) {
-      log("audit.write_failed", { action, message: e instanceof Error ? e.message : "unknown" });
+      log("audit.write_failed", { action, error: e instanceof Error ? e.name : "unknown" });
     }
   }
 
@@ -166,7 +166,26 @@ function authOptions(deps: AuthDeps, disabledPaths: string[]): BetterAuthOptions
   }
 
   // What the before hook learned about a request, for the after hook (same Request object).
-  const pending = new WeakMap<object, { enroll?: boolean; resetUserId?: string }>();
+  const pending = new WeakMap<
+    object,
+    {
+      enroll?: { id: string; orgId: string };
+      signIn?: boolean;
+      resetUserId?: string;
+      changer?: { id: string; orgId: string };
+    }
+  >();
+  /**
+   * Audit side work (lookups and the write) never changes Better Auth's answer: any
+   * failure is logged and swallowed (spec 0006 AC-2 build note).
+   */
+  const auditSafely = async (work: () => Promise<unknown>): Promise<void> => {
+    try {
+      await work();
+    } catch {
+      log("audit.write_failed", {});
+    }
+  };
   const keyOf = (ctx: { request?: Request | undefined }) => ctx.request as object | undefined;
 
   const TWO_FACTOR_STEP = new Set(["/two-factor/verify-totp", "/two-factor/verify-backup-code"]);
@@ -344,7 +363,18 @@ function authOptions(deps: AuthDeps, disabledPaths: string[]): BetterAuthOptions
           const email = await pendingTwoFactorEmail(ctx);
           if (email && (await lockout.isLocked(email))) throw tooManyAttempts();
           const key = keyOf(ctx);
-          if (key && !email) pending.set(key, { enroll: true });
+          if (key && email) pending.set(key, { signIn: true });
+          if (key && !email) {
+            // Signed in and confirming a new enrollment (two factor not on yet).
+            await auditSafely(async () => {
+              const session = await getSessionFromCtx(ctx);
+              const me = session?.user as
+                { id: string; orgId: string; twoFactorEnabled?: boolean | null } | undefined;
+              if (me && !me.twoFactorEnabled) {
+                pending.set(key, { enroll: { id: me.id, orgId: me.orgId } });
+              }
+            });
+          }
           return;
         }
         if (ctx.path === "/reset-password" || ctx.path === "/change-password") {
@@ -352,14 +382,24 @@ function authOptions(deps: AuthDeps, disabledPaths: string[]): BetterAuthOptions
           // route can't be used as a free Pwned Passwords oracle. Better Auth answers
           // the others with its own error.
           if (!(await mayChangePassword(ctx, body))) return;
-          if (ctx.path === "/reset-password") {
-            const query = (ctx.query ?? {}) as Record<string, unknown>;
-            const token = typeof body.token === "string" ? body.token : query.token;
-            const row = await ctx.context.internalAdapter.findVerificationValue(
-              `reset-password:${String(token)}`,
-            );
-            const key = keyOf(ctx);
-            if (key && row) pending.set(key, { resetUserId: row.value });
+          const key = keyOf(ctx);
+          if (key && ctx.path === "/reset-password") {
+            await auditSafely(async () => {
+              const query = (ctx.query ?? {}) as Record<string, unknown>;
+              const token = typeof body.token === "string" ? body.token : query.token;
+              const row = await ctx.context.internalAdapter.findVerificationValue(
+                `reset-password:${String(token)}`,
+              );
+              if (row) pending.set(key, { resetUserId: row.value });
+            });
+          }
+          if (key && ctx.path === "/change-password") {
+            // Read the user now: the change may end sessions before the after hook.
+            await auditSafely(async () => {
+              const session = await getSessionFromCtx(ctx);
+              const me = session?.user as { id: string; orgId: string } | undefined;
+              if (me) pending.set(key, { changer: { id: me.id, orgId: me.orgId } });
+            });
           }
           const pw = body.newPassword;
           if (typeof pw === "string") {
@@ -405,15 +445,18 @@ function authOptions(deps: AuthDeps, disabledPaths: string[]): BetterAuthOptions
               const { locked } = await lockout.recordFailure(body.email);
               log(locked ? "auth.locked" : "auth.sign_in_failed", { step: "password" });
               // An unknown email writes no row: no org, and the email is personal data.
-              const known = await userByEmail(body.email);
-              if (known) {
-                await auditAuth(
-                  "auth.sign_in_failed",
-                  known,
-                  { reason: "password", locked },
-                  false,
-                );
-              }
+              const email = body.email;
+              await auditSafely(async () => {
+                const known = await userByEmail(email);
+                if (known) {
+                  await auditAuth(
+                    "auth.sign_in_failed",
+                    known,
+                    { reason: "password", locked },
+                    false,
+                  );
+                }
+              });
             }
             return;
           }
@@ -426,8 +469,10 @@ function authOptions(deps: AuthDeps, disabledPaths: string[]): BetterAuthOptions
           if (user && !user.twoFactorEnabled) {
             await lockout.clear(body.email);
             log("auth.sign_in", { userId: user.id });
-            if (user.orgId)
-              await auditAuth("auth.sign_in", { id: user.id, orgId: user.orgId }, {}, true);
+            const orgId = user.orgId;
+            if (orgId) {
+              await auditSafely(() => auditAuth("auth.sign_in", { id: user.id, orgId }, {}, true));
+            }
           }
           return;
         }
@@ -438,18 +483,19 @@ function authOptions(deps: AuthDeps, disabledPaths: string[]): BetterAuthOptions
             if (email && returned.statusCode === 401) {
               const { locked } = await lockout.recordFailure(email);
               log(locked ? "auth.locked" : "auth.sign_in_failed", { step: "two_factor" });
-              const known = await userByEmail(email);
-              if (known)
-                await auditAuth("auth.sign_in_failed", known, { reason: "code", locked }, false);
+              await auditSafely(async () => {
+                const known = await userByEmail(email);
+                if (known)
+                  await auditAuth("auth.sign_in_failed", known, { reason: "code", locked }, false);
+              });
             }
             return;
           }
           const step = keyOf(ctx) ? pending.get(keyOf(ctx)!) : undefined;
           if (step?.enroll) {
             // Signed in and turning two factor on, not a sign in.
-            const session = await getSessionFromCtx(ctx);
-            const me = session?.user as { id: string; orgId: string } | undefined;
-            if (me) await auditAuth("user.two_factor_enabled", me, {}, true);
+            const me = step.enroll;
+            await auditSafely(() => auditAuth("user.two_factor_enabled", me, {}, true));
             return;
           }
           // On success Better Auth has already consumed the pending row, so take the
@@ -458,24 +504,31 @@ function authOptions(deps: AuthDeps, disabledPaths: string[]): BetterAuthOptions
           if (!user?.email) return;
           await lockout.clear(user.email);
           log("auth.sign_in", { step: "two_factor", userId: user.id });
-          const known = await userByEmail(user.email);
-          if (known) await auditAuth("auth.sign_in", known, {}, true);
+          // Only the sign in step is a sign in (not a signed in user checking a code).
+          if (step?.signIn) {
+            const signedIn = user.email;
+            await auditSafely(async () => {
+              const known = await userByEmail(signedIn);
+              if (known) await auditAuth("auth.sign_in", known, {}, true);
+            });
+          }
           return;
         }
         if (ctx.path === "/change-password" && !isApiError(returned)) {
-          const session = await getSessionFromCtx(ctx);
-          const me = session?.user as { id: string; orgId: string } | undefined;
-          if (me) await auditAuth("user.password_changed", me, {}, true);
+          const me = keyOf(ctx) ? pending.get(keyOf(ctx)!)?.changer : undefined;
+          if (me) await auditSafely(() => auditAuth("user.password_changed", me, {}, true));
           return;
         }
         if (ctx.path === "/reset-password" && !isApiError(returned)) {
           const userId = keyOf(ctx) ? pending.get(keyOf(ctx)!)?.resetUserId : undefined;
           if (!userId) return;
-          const [row] = await db.authDb
-            .select({ id: s.authUser.id, orgId: s.authUser.orgId })
-            .from(s.authUser)
-            .where(eq(s.authUser.id, userId));
-          if (row) await auditAuth("user.password_reset", row, {}, false);
+          await auditSafely(async () => {
+            const [row] = await db.authDb
+              .select({ id: s.authUser.id, orgId: s.authUser.orgId })
+              .from(s.authUser)
+              .where(eq(s.authUser.id, userId));
+            if (row) await auditAuth("user.password_reset", row, {}, false);
+          });
         }
       }),
     },

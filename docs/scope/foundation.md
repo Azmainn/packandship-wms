@@ -81,14 +81,14 @@ An append only audit log (no update or delete grant for the app role), a Postgre
 **Done when:** a business change writes its audit row and outbox event in one transaction, the relay delivers it at least once, consumers deduplicate, and a failing job lands in the dead letter queue.
 spec [0006](../specs/0006-audit-log-outbox-queue/index.md) · code in `packages/db` (`0005_audit_log`, audit and outbox helpers), `packages/shared` (registries), `apps/worker` (relay, dead letters), `apps/api` (audit endpoint, audited changes)
 - [x] Design it (spec): `/architect audit log, outbox & job queue` (owner answers recorded 21 Dec 2026)
-- [ ] Build it: `/develop audit log, outbox & job queue`
-  - [ ] Audit table, registries, audit and event helpers (AC-1, AC-2, AC-3, AC-7, AC-9)
-  - [ ] Relay, dead letters, end to end (AC-8, AC-10, AC-11)
-  - [ ] Existing changes and security events audited (AC-4, AC-5)
-  - [ ] Audit read endpoint (AC-6)
-- [ ] Verify it: `/check verify audit log, outbox & job queue`
-- [ ] Test it: `/test audit log, outbox & job queue`
-- [ ] Review it (fresh Opus): `/check review audit log, outbox & job queue`
+- [x] Build it: `/develop audit log, outbox & job queue`
+  - [x] Audit table, registries, audit and event helpers (AC-1, AC-2, AC-3, AC-7, AC-9)
+  - [x] Relay, dead letters, end to end (AC-8, AC-10, AC-11)
+  - [x] Existing changes and security events audited (AC-4, AC-5)
+  - [x] Audit read endpoint (AC-6)
+- [x] Verify it: `/check verify audit log, outbox & job queue`
+- [x] Test it: `/test audit log, outbox & job queue`
+- [x] Review it (fresh Opus): `/check review audit log, outbox & job queue`
 - [ ] Two key review: Ayaz
 
 ### 9. Design system & app shell · planned · needs a decision · Alif

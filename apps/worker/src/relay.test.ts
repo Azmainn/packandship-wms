@@ -4,8 +4,8 @@ import { PgBoss } from "pg-boss";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Database, emitEvent, MigratorDatabase, schema as s } from "@pns/db";
 import { createTestDatabase, testBaseUrl, type TestDatabase } from "@pns/db/testing";
-import { jobs } from "@pns/shared";
-import { DEAD_LETTER_QUEUE, PGBOSS_SCHEMA } from "./queues";
+import { events, jobs } from "@pns/shared";
+import { DEAD_LETTER_QUEUE, PGBOSS_SCHEMA, queueDefinitions } from "./queues";
 import { jobIdFor, relayOnce } from "./relay";
 import { setupQueues } from "./setup";
 import { startWorker, type RunningWorker } from "./worker";
@@ -84,6 +84,15 @@ describe.skipIf(!baseUrl && !process.env.CI)("outbox relay (spec 0006)", () => {
     );
   });
 
+  describe("event routes", () => {
+    it("every route in the event registry is a queue the worker creates", () => {
+      const defined = new Set<string>(queueDefinitions.map((q) => q.name));
+      for (const [type, spec] of Object.entries(events)) {
+        for (const queue of spec.routes) expect([type, defined.has(queue)]).toEqual([type, true]);
+      }
+    });
+  });
+
   describe("relayOnce, no worker running", () => {
     let boss: PgBoss;
     let pool: Pool;
@@ -116,7 +125,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("outbox relay (spec 0006)", () => {
       expect(await jobCount(ids)).toBe(3);
     });
 
-    it("AC-8: an event type with no route is marked sent with no job, and logged", async () => {
+    it("AC-8: an event type this worker doesn't know stays unsent, and is logged", async () => {
       const [row] = await sql<{ id: string }>(
         "insert into outbox (org_id, type, payload) values ($1, 'test.unknown', '{}') returning id",
         [orgId],
@@ -126,8 +135,30 @@ describe.skipIf(!baseUrl && !process.env.CI)("outbox relay (spec 0006)", () => {
         "select sent_at is not null as sent from outbox where id = $1",
         [row!.id],
       );
-      expect(after!.sent).toBe(true);
+      expect(after!.sent).toBe(false); // kept for a worker that knows the type
       expect(errors).toContain("outbox event type not in the registry");
+      await sql("update outbox set sent_at = now() where id = $1", [row!.id]); // tidy up
+    });
+
+    it("AC-8: a row whose send fails stays unsent; the rest of the batch goes out", async () => {
+      const ids = await Promise.all(["d", "e", "f"].map((n) => emit(n)));
+      const bad = ids[1]!;
+      const flaky = {
+        send: (queue: string, data: { eventId: string }, opts: object) =>
+          data.eventId === bad
+            ? Promise.reject(new Error("queue missing"))
+            : boss.send(queue, data, opts),
+      } as unknown as PgBoss;
+      expect(await relayOnce(pool, flaky, log)).toBe(2);
+      const unsent = await sql<{ id: string }>(
+        "select id from outbox where id = any($1) and sent_at is null",
+        [ids],
+      );
+      expect(unsent.map((r) => r.id)).toEqual([bad]);
+      expect(await jobCount(ids)).toBe(2);
+      expect(errors).toContain("outbox event could not be sent");
+      expect(await relayOnce(pool, boss, log)).toBe(1); // the next pass sends it
+      expect(await jobCount(ids)).toBe(3);
     });
 
     it("AC-8: the relay login reads nothing outside the outbox", async () => {

@@ -83,8 +83,12 @@ export async function startWorker(options: StartWorkerOptions): Promise<RunningW
     await boss.stop({ graceful: false });
     throw new Error("DATABASE_RELAY_URL is required where the worker consumes (spec 0006)");
   }
-  const reporter: ErrorReporter = options.reporter ?? {
-    report: (message, context) => logger.error(message, context),
+  // The log line is always written; a reporter (Sentry, feature 3) is in addition.
+  const reporter: ErrorReporter = {
+    report: (message, context) => {
+      logger.error(message, context);
+      options.reporter?.report(message, context);
+    },
   };
   let db: Database | undefined;
   let relay: RunningRelay | undefined;

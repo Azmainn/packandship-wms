@@ -17,6 +17,20 @@ export function jobIdFor(eventId: string, queue: string): string {
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-${v}-${variant}-${h.slice(20, 32)}`;
 }
 
+// A stuck row is retried every pass; log it once per process, not once a second.
+const warned = new Set<string>();
+function warnOnce(
+  logger: WorkerLogger,
+  eventId: string,
+  message: string,
+  meta: Record<string, unknown>,
+): void {
+  if (warned.has(eventId)) return;
+  if (warned.size > 10_000) warned.clear();
+  warned.add(eventId);
+  logger.error(message, { eventId, ...meta });
+}
+
 interface OutboxRow {
   id: string;
   org_id: string;
@@ -29,7 +43,8 @@ interface OutboxRow {
  * One relay pass as `pns_relay`: take up to `RELAY_BATCH` unsent rows (SKIP LOCKED, so
  * two relays never take the same row), send each routed job in the same transaction,
  * mark the rows sent and commit. A crash before commit leaves them for the next pass.
- * Returns how many rows it marked sent.
+ * Rows of an unknown type, or whose send fails, stay unsent. Returns how many rows it
+ * marked sent.
  */
 export async function relayOnce(pool: Pool, boss: PgBoss, logger: WorkerLogger): Promise<number> {
   const client: PoolClient = await pool.connect();
@@ -42,30 +57,44 @@ export async function relayOnce(pool: Pool, boss: PgBoss, logger: WorkerLogger):
       [RELAY_BATCH],
     );
     const db = { executeSql: (text: string, values?: unknown[]) => client.query(text, values) };
+    const sent: string[] = [];
     for (const row of rows) {
+      // Unknown type (say, a newer API than this worker): leave it unsent for a
+      // worker that knows it, never drop it.
       if (!isEventType(row.type)) {
-        logger.error("outbox event type not in the registry", { eventId: row.id, type: row.type });
+        warnOnce(logger, row.id, "outbox event type not in the registry", { type: row.type });
         continue;
       }
-      for (const queue of events[row.type].routes) {
-        const data: EventJob = {
-          eventId: row.id,
-          queue,
-          orgId: row.org_id,
-          clientId: row.client_id,
+      // One savepoint per row: a row that fails to send stays unsent and the rest
+      // of the batch still goes out.
+      await client.query("SAVEPOINT relay_row");
+      try {
+        for (const queue of events[row.type].routes) {
+          const data: EventJob = {
+            eventId: row.id,
+            queue,
+            orgId: row.org_id,
+            clientId: row.client_id,
+            type: row.type,
+            payload: row.payload,
+          };
+          await boss.send(queue, data, { id: jobIdFor(row.id, queue), db });
+        }
+        await client.query("RELEASE SAVEPOINT relay_row");
+        sent.push(row.id);
+      } catch (error) {
+        await client.query("ROLLBACK TO SAVEPOINT relay_row");
+        warnOnce(logger, row.id, "outbox event could not be sent", {
           type: row.type,
-          payload: row.payload,
-        };
-        await boss.send(queue, data, { id: jobIdFor(row.id, queue), db });
+          error: error instanceof Error ? error.name : "unknown",
+        });
       }
     }
-    if (rows.length > 0) {
-      await client.query("UPDATE outbox SET sent_at = now() WHERE id = ANY($1::uuid[])", [
-        rows.map((r) => r.id),
-      ]);
+    if (sent.length > 0) {
+      await client.query("UPDATE outbox SET sent_at = now() WHERE id = ANY($1::uuid[])", [sent]);
     }
     await client.query("COMMIT");
-    return rows.length;
+    return sent.length;
   } catch (error) {
     await client.query("ROLLBACK").catch(() => undefined);
     throw error;

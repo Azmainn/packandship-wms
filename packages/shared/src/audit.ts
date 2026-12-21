@@ -10,11 +10,16 @@ const none = z.strictObject({});
 const role = z.enum(ROLES);
 const count = z.number().int().min(0).max(10_000);
 
-/** `METHOD /api/...` with path parameters as `:name`, never the URL's own ids. */
+/**
+ * `METHOD /api/...` with path parameters as `:name`, never the URL's own ids, or
+ * `METHOD (unknown)` when no route matched.
+ */
 const routePattern = z
   .string()
   .max(200)
-  .regex(/^(GET|POST|PUT|PATCH|DELETE) \/api(\/[a-z][a-z0-9_-]*|\/:[a-zA-Z]+)*$/)
+  .regex(
+    /^(GET|HEAD|OPTIONS|POST|PUT|PATCH|DELETE) (\/api(\/[a-z][a-z0-9_-]*|\/:[a-zA-Z]+)*|\(unknown\))$/,
+  )
   // No ids: a run of 8 hex characters is a UUID (or part of one), not a route segment.
   .refine((r) => !/[0-9a-f]{8}/.test(r), "route holds an id");
 

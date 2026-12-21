@@ -28,6 +28,20 @@ function routeOf(req: AuthedRequest): string {
 @Injectable()
 export class PolicyGuard implements CanActivate {
   readonly #log = new Logger("Authz");
+  // Repeats of the same refusal by the same user within a minute write one row, so a
+  // client looping on a refused route can't flood the permanent log (spec 0006).
+  readonly #recent = new Map<string, number>();
+
+  #firstInWindow(key: string, now = Date.now()): boolean {
+    const last = this.#recent.get(key);
+    if (last !== undefined && now - last < 60_000) return false;
+    if (this.#recent.size > 10_000) {
+      for (const [k, at] of this.#recent) if (now - at >= 60_000) this.#recent.delete(k);
+      if (this.#recent.size > 10_000) this.#recent.clear();
+    }
+    this.#recent.set(key, now);
+    return true;
+  }
 
   constructor(
     @Inject(Reflector) private readonly reflector: Reflector,
@@ -53,7 +67,7 @@ export class PolicyGuard implements CanActivate {
     // Spec 0006 AC-5: a refusal is a security event. It is written in its own
     // transaction (nothing else happens on this request) and a failed write never
     // turns the 403 into something else.
-    if (auth && action) {
+    if (auth && action && this.#firstInWindow(`${auth.userId} ${action} ${route}`)) {
       await this.db
         .withScope(auth.scope, (tx) =>
           recordAudit(tx, {
