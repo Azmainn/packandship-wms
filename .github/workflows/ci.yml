@@ -133,7 +133,7 @@ jobs:
         run: |
           docker run -d --name api --network host $API_ENV pns-api:ci
           for i in $(seq 1 40); do
-            if curl -fsS localhost:10000/api/health | tee /tmp/health.json; then break; fi
+            if curl -fsS -o /tmp/health.json localhost:10000/api/health; then cat /tmp/health.json; break; fi
             sleep 1
           done
           grep -q '"status":"ok"' /tmp/health.json || { docker logs api; exit 1; }
