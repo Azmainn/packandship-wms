@@ -9,7 +9,8 @@ import {
   randomBytes,
   type KeyObject,
 } from "node:crypto";
-import { open } from "node:fs/promises";
+import { open, rm, type FileHandle } from "node:fs/promises";
+import { resolve } from "node:path";
 import { Transform, type TransformCallback } from "node:stream";
 
 /**
@@ -75,16 +76,26 @@ export function encryptStream(publicKey: KeyObject): Transform {
 
 /**
  * Decrypts a backup file written by `encryptStream` into `outPath`. The tag is
- * checked at the end; on a wrong key or a changed file it throws and the
- * partial output is removed by the caller.
+ * checked at the end; on a wrong key or a changed file it throws and removes the
+ * partial output it created. An existing `outPath` is never touched (`wx`).
  */
 export async function decryptFile(
   inPath: string,
   outPath: string,
   privateKeyPem: string,
 ): Promise<void> {
+  if (resolve(inPath) === resolve(outPath)) {
+    throw new Error("the output file must differ from the backup file");
+  }
   const input = await open(inPath, "r");
-  const output = await open(outPath, "wx", 0o600);
+  let output: FileHandle;
+  try {
+    output = await open(outPath, "wx", 0o600);
+  } catch (error) {
+    await input.close();
+    throw error;
+  }
+  let done = false;
   try {
     const { size } = await input.stat();
     const head = Buffer.alloc(BACKUP_MAGIC.length + 2);
@@ -120,8 +131,11 @@ export async function decryptFile(
       await output.write(decipher.update(chunk.subarray(0, bytesRead)));
     }
     await output.write(decipher.final());
+    done = true;
   } finally {
     await input.close();
     await output.close();
+    // Only this call created outPath, so only a failed call removes it.
+    if (!done) await rm(outPath, { force: true });
   }
 }

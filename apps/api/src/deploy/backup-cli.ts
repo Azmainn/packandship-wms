@@ -1,4 +1,4 @@
-import { readFile, rm, writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { decryptFile, generateBackupKeyPair } from "./backup-crypto";
 
 const USAGE = `Usage:
@@ -17,12 +17,8 @@ export async function backupCli(argv: string[], out = process.stdout): Promise<n
   }
   if (command === "decrypt" && args.length === 3) {
     const [input, keyFile, output] = args as [string, string, string];
-    try {
-      await decryptFile(input, output, await readFile(keyFile, "utf8"));
-    } catch (error) {
-      await rm(output, { force: true });
-      throw error;
-    }
+    // decryptFile removes a partial output itself and never touches an existing file.
+    await decryptFile(input, output, await readFile(keyFile, "utf8"));
     out.write(`decrypted to ${output}; check it with: pg_restore --list ${output}\n`);
     return 0;
   }

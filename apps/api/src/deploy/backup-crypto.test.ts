@@ -70,6 +70,26 @@ describe("backup encryption", () => {
     ).rejects.toThrow(/bad header/);
   });
 
+  it("a failed decrypt removes only its own partial output", async () => {
+    const other = generateBackupKeyPair();
+    const file = await encrypt(Buffer.from("y".repeat(1000)), "d.enc");
+    await expect(decryptFile(file, join(dir, "d.out"), other.privatePem)).rejects.toThrow();
+    await expect(readFile(join(dir, "d.out"))).rejects.toThrow(/ENOENT/);
+  });
+
+  it("never touches an existing output, nor the backup itself", async () => {
+    const file = await encrypt(Buffer.from("z".repeat(1000)), "e.enc");
+    await writeFile(join(dir, "e.out"), "keep me");
+    await expect(decryptFile(file, join(dir, "e.out"), pair.privatePem)).rejects.toThrow(/EEXIST/);
+    expect(await readFile(join(dir, "e.out"), "utf8")).toBe("keep me");
+    const before = await readFile(file);
+    await expect(decryptFile(file, file, pair.privatePem)).rejects.toThrow(/must differ/);
+    await expect(decryptFile(file, join(dir, ".", "e.enc"), pair.privatePem)).rejects.toThrow(
+      /must differ/,
+    );
+    expect((await readFile(file)).equals(before)).toBe(true);
+  });
+
   it("accepts a PEM or one line base64, and refuses small or non RSA keys", () => {
     const pem = Buffer.from(pair.publicKeyEnv, "base64").toString("utf8");
     expect(parsePublicKey(pem).asymmetricKeyType).toBe("rsa");

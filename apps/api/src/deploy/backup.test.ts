@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { createReadStream } from "node:fs";
 import { copyFile, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
+import { createServer, type AddressInfo, type Socket } from "node:net";
 import { join } from "node:path";
 import { Readable } from "node:stream";
 import { Client } from "pg";
@@ -174,6 +175,34 @@ describe.skipIf(!baseUrl && !process.env.CI)("runBackup", () => {
     );
     expect(error.message).toMatch(/pg_dump exited 1: pg_dump: error: connection to server failed/);
     expect(error.message).not.toContain(new URL(tdb.url).password);
+  });
+
+  it("a database that never answers cannot outlive the deadline", async () => {
+    // Takes the TCP connection, then says nothing.
+    const sockets: Socket[] = [];
+    const server = createServer((socket) => sockets.push(socket));
+    await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+    const { port } = server.address() as AddressInfo;
+    const fake = join(dir, "pg_dump_ok");
+    await writeFile(fake, '#!/bin/sh\necho "pg_dump (PostgreSQL) 16.9"\n', { mode: 0o755 });
+    const started = Date.now();
+    try {
+      await expect(
+        runBackup({
+          migratorUrl: `postgres://u:p@127.0.0.1:${port}/db`,
+          publicKey: parsePublicKey(pair.publicKeyEnv),
+          store: new MemoryStore(dir),
+          deployEnv: "staging",
+          commit: null,
+          pgDump: fake,
+          timeoutMs: 500,
+        }),
+      ).rejects.toThrow(/deadline passed while checking the database/);
+      expect(Date.now() - started).toBeLessThan(5_000);
+    } finally {
+      for (const s of sockets) s.destroy();
+      await new Promise((done) => server.close(done));
+    }
   });
 
   it("refuses a wrong password before dumping, without printing it", async () => {

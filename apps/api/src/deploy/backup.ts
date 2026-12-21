@@ -34,6 +34,8 @@ export interface BackupOptions {
   timeoutMs?: number;
 }
 
+const CHECK_TIMEOUT_MS = 30_000;
+const DEADLINE_MESSAGE = "backup deadline passed while checking the database";
 const DEFAULT_TIMEOUT_MS = 20 * 60_000;
 
 /** Major version of a `pg_dump --version` line, e.g. "pg_dump (PostgreSQL) 16.15 (...)" → 16. */
@@ -52,22 +54,46 @@ async function assertMatchingPgDump(
   signal: AbortSignal,
 ): Promise<void> {
   const { stdout } = await execFileP(pgDump, ["--version"], { signal });
-  const client = new Client({ connectionString: url, application_name: "pns-backup-check" });
-  await client.connect();
+  const dump = pgDumpMajor(stdout);
+  const server = await withDeadline(serverMajor(url), signal);
+  if (dump !== server) {
+    throw new Error(
+      `pg_dump ${dump ?? "unknown"} does not match the database's PostgreSQL ${server}`,
+    );
+  }
+}
+
+/** The server's major version, with pg's own connect and query timeouts. */
+async function serverMajor(url: string): Promise<number> {
+  const client = new Client({
+    connectionString: url,
+    application_name: "pns-backup-check",
+    connectionTimeoutMillis: CHECK_TIMEOUT_MS,
+    query_timeout: CHECK_TIMEOUT_MS,
+  });
   try {
+    await client.connect();
     const { rows } = await client.query<{ v: string }>(
       "select current_setting('server_version_num') as v",
     );
-    const server = Math.floor(Number(rows[0]?.v ?? 0) / 10_000);
-    const dump = pgDumpMajor(stdout);
-    if (dump !== server) {
-      throw new Error(
-        `pg_dump ${dump ?? "unknown"} does not match the database's PostgreSQL ${server}`,
-      );
-    }
+    return Math.floor(Number(rows[0]?.v ?? 0) / 10_000);
   } finally {
-    await client.end();
+    await client.end().catch(() => undefined);
   }
+}
+
+/**
+ * Rejects as soon as `signal` aborts. A database that takes the TCP connection but
+ * never answers must not outlive the backup deadline (pg's `end()` waits on a pending
+ * connect, so the deadline cannot simply close the client).
+ */
+function withDeadline<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
+  if (signal.aborted) return Promise.reject(new Error(DEADLINE_MESSAGE));
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(new Error(DEADLINE_MESSAGE));
+    signal.addEventListener("abort", onAbort, { once: true });
+    work.then(resolve, reject).finally(() => signal.removeEventListener("abort", onAbort));
+  });
 }
 
 /** `<env>/<UTC time>-<commit>.dump.enc`, sortable by time (spec 0007, AC-6). */

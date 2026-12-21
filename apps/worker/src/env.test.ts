@@ -1,0 +1,30 @@
+import { describe, expect, it } from "vitest";
+import { workerEnvSchema } from "./env";
+
+// Spec 0007, AC-11: a deployed worker must run as NODE_ENV=production.
+describe("worker env", () => {
+  const base = { DATABASE_URL: "postgres://u:p@localhost:5432/db" };
+
+  it.each(["staging", "production"])("refuses %s with NODE_ENV=development", (deployEnv) => {
+    const result = workerEnvSchema.safeParse({
+      ...base,
+      NODE_ENV: "development",
+      DEPLOY_ENV: deployEnv,
+    });
+    expect(result.success).toBe(false);
+    expect(result.error?.issues[0]?.path).toEqual(["NODE_ENV"]);
+  });
+
+  it.each(["staging", "production"])("accepts %s with NODE_ENV=production", (deployEnv) => {
+    const result = workerEnvSchema.safeParse({
+      ...base,
+      NODE_ENV: "production",
+      DEPLOY_ENV: deployEnv,
+    });
+    expect(result.success).toBe(true);
+  });
+
+  it("accepts local development", () => {
+    expect(workerEnvSchema.safeParse({ ...base, NODE_ENV: "development" }).success).toBe(true);
+  });
+});
