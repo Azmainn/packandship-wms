@@ -20,6 +20,7 @@ describe("permission table (spec 0005 AC-1)", () => {
     );
     expect(matrix).toMatchInlineSnapshot(`
       {
+        "audit.read": "admin - - - - -",
         "batches.manage": "admin - supervisor - - -",
         "billing.manage": "admin finance - - - -",
         "billing.read": "admin finance - - client_admin client_viewer",

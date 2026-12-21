@@ -49,6 +49,7 @@ const GRANTS: Record<string, { app: Priv[]; relay: Priv[] }> = {
   outbox: { app: ["SELECT", "INSERT"], relay: ["SELECT"] },
   processed_events: { app: ["SELECT", "INSERT"], relay: [] },
   invites: { app: SIU, relay: [] },
+  audit_log: { app: ["SELECT", "INSERT"], relay: [] },
 };
 
 const dp = createDataProtection({ encryptionKeys: `k1:${testKey()}`, indexKey: testKey() });

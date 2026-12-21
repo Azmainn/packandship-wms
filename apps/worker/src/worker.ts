@@ -1,6 +1,8 @@
 import { PgBoss } from "pg-boss";
-import { jobs, type JobQueue } from "@pns/shared";
-import { PGBOSS_SCHEMA, queueDefinitions } from "./queues";
+import { Database, handleEventOnce } from "@pns/db";
+import { jobs, type ErrorReporter, type JobQueue } from "@pns/shared";
+import { DEAD_LETTER_QUEUE, PGBOSS_SCHEMA, queueDefinitions } from "./queues";
+import { startRelay, type RunningRelay } from "./relay";
 import { allQueueNames } from "./setup";
 import { runAuthCleanup } from "./auth-cleanup";
 
@@ -18,6 +20,13 @@ export interface StartWorkerOptions {
    * client, for an API process when the worker runs as its own service.
    */
   consume?: boolean;
+  /**
+   * The `pns_relay` login (spec 0006). Required when consuming: the relay runs in
+   * the same process as the handlers.
+   */
+  relayConnectionString?: string | undefined;
+  /** Where dead letters are reported; defaults to an error log line. */
+  reporter?: ErrorReporter;
 }
 
 /** Thrown at start when a queue the app uses doesn't exist yet. */
@@ -69,7 +78,56 @@ export async function startWorker(options: StartWorkerOptions): Promise<RunningW
     throw error;
   }
 
-  if (options.consume ?? true) {
+  const consume = options.consume ?? true;
+  if (consume && !options.relayConnectionString) {
+    await boss.stop({ graceful: false });
+    throw new Error("DATABASE_RELAY_URL is required where the worker consumes (spec 0006)");
+  }
+  // The log line is always written; a reporter (Sentry, feature 3) is in addition.
+  const reporter: ErrorReporter = {
+    report: (message, context) => {
+      logger.error(message, context);
+      options.reporter?.report(message, context);
+    },
+  };
+  let db: Database | undefined;
+  let relay: RunningRelay | undefined;
+
+  if (consume) {
+    db = new Database({
+      connectionString: options.connectionString,
+      poolMax: 2,
+      applicationName: "pns-worker-consumers",
+    });
+    const consumers = db;
+    await boss.work(jobs.eventProbe.name, async (batch) => {
+      for (const job of batch) {
+        const ev = jobs.eventProbe.payload.parse(job.data);
+        const scope = {
+          orgId: ev.orgId,
+          clientIds: ev.clientId ? [ev.clientId] : ("all" as const),
+          userId: null,
+        };
+        const first = await consumers.withScope(scope, (tx) =>
+          handleEventOnce(tx, jobs.eventProbe.name, ev, () => Promise.resolve()),
+        );
+        logger.info("event probe handled", { eventId: ev.eventId, first });
+      }
+    });
+    // Spec 0006 AC-10: a job out of retries lands here; say so loudly, without payload values.
+    // pg-boss keeps the source queue and original job id on the dead letter copy
+    // (metadata), so every queue reports its name, even jobs with no data.
+    await boss.work(DEAD_LETTER_QUEUE, { includeMetadata: true }, (batch) => {
+      for (const job of batch) {
+        const data = (job.data ?? {}) as { eventId?: unknown; queue?: unknown };
+        reporter.report("job dead lettered", {
+          jobId: job.sourceId ?? job.id,
+          queue: job.sourceName ?? (typeof data.queue === "string" ? data.queue : null),
+          eventId: typeof data.eventId === "string" ? data.eventId : null,
+        });
+      }
+      return Promise.resolve();
+    });
     await boss.work(jobs.noop.name, (batch) => {
       for (const job of batch) {
         const payload = jobs.noop.payload.parse(job.data);
@@ -81,6 +139,7 @@ export async function startWorker(options: StartWorkerOptions): Promise<RunningW
       const [sessions, verifications, lockouts, rateLimits] = await runAuthCleanup(boss.getDb());
       logger.info("auth cleanup done", { sessions, verifications, lockouts, rateLimits });
     });
+    relay = startRelay(options.relayConnectionString!, boss, logger);
     logger.info("worker started", { queues: queueDefinitions.map((q) => q.name) });
   }
 
@@ -103,7 +162,9 @@ export async function startWorker(options: StartWorkerOptions): Promise<RunningW
     queue,
     async stop() {
       started = false;
+      await relay?.stop();
       await boss.stop({ graceful: true, timeout: 10_000 });
+      await db?.close();
     },
   };
 }

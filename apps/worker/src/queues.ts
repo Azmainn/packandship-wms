@@ -23,6 +23,16 @@ export const queueDefinitions = [
     },
   },
   {
+    name: jobs.eventProbe.name,
+    options: {
+      retryLimit: 3,
+      retryDelay: 5,
+      retryBackoff: true,
+      deadLetter: DEAD_LETTER_QUEUE,
+      deleteAfterSeconds: 7 * 24 * 3600,
+    },
+  },
+  {
     name: jobs.authCleanup.name,
     options: {
       retryLimit: 2,

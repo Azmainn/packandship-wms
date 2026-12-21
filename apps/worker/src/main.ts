@@ -26,6 +26,7 @@ async function main() {
   const worker = await startWorker({
     connectionString: env.DATABASE_URL,
     poolMax: env.DATABASE_POOL_MAX,
+    relayConnectionString: env.DATABASE_RELAY_URL,
     logger: { info: log("info"), error: log("error") },
   });
   const shutdown = async () => {

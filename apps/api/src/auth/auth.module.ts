@@ -13,6 +13,7 @@ import { CsrfGuard } from "./csrf.guard";
 import { Lockout } from "./lockout";
 import { MeController } from "./me.controller";
 import { PasswordPolicy } from "./password-policy";
+import { AuditController } from "../audit/audit.controller";
 import { PolicyGuard } from "./policy.guard";
 import { RoutePolicyCheck } from "./route-policy.check";
 import { SessionGuard } from "./session.guard";
@@ -24,7 +25,7 @@ type Config = ConfigService<ApiEnv, true>;
 @Global()
 @Module({
   imports: [DiscoveryModule],
-  controllers: [MeController, InvitesController, UsersController],
+  controllers: [MeController, InvitesController, UsersController, AuditController],
   providers: [
     {
       provide: MAILER,

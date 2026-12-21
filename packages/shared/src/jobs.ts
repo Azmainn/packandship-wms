@@ -10,6 +10,21 @@ export const jobs = {
     name: "system.noop",
     payload: z.object({ note: z.string().max(200) }),
   },
+  /**
+   * Outbox probe consumer (spec 0006): handles `system.noop` events once each. The
+   * payload is the relay's event job (`eventJobSchema` in events.ts).
+   */
+  eventProbe: {
+    name: "system.event-probe",
+    payload: z.object({
+      eventId: z.uuid(),
+      queue: z.string(),
+      orgId: z.uuid(),
+      clientId: z.uuid().nullable(),
+      type: z.string(),
+      payload: z.record(z.string(), z.unknown()),
+    }),
+  },
   /** Daily sweep of expired sessions, verifications, lockouts and rate limit rows (spec 0004). */
   authCleanup: {
     name: "auth.cleanup",

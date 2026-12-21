@@ -24,6 +24,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("startWorker", () => {
     worker = await startWorker({
       connectionString: tdb.appUrl,
       poolMax: 3,
+      relayConnectionString: tdb.relayUrl,
       logger: {
         info: (message, meta) => message === "noop job handled" && handled.push(meta?.note),
         error: () => undefined,
@@ -85,7 +86,12 @@ describe.skipIf(!baseUrl && !process.env.CI)("startWorker", () => {
     await owner.deleteQueue(missing);
     await owner.stop({ graceful: false });
 
-    const err = await startWorker({ connectionString: tdb.appUrl, poolMax: 1, logger: quiet }).then(
+    const err = await startWorker({
+      connectionString: tdb.appUrl,
+      poolMax: 1,
+      relayConnectionString: tdb.relayUrl,
+      logger: quiet,
+    }).then(
       () => null,
       (e: unknown) => e,
     );
@@ -93,4 +99,19 @@ describe.skipIf(!baseUrl && !process.env.CI)("startWorker", () => {
     expect((err as Error).message).toContain(missing);
     await setupQueues(tdb.url); // put it back
   });
+});
+
+describe("startWorker without a relay login", () => {
+  it("refuses to consume", async () => {
+    if (!baseUrl && !process.env.CI) return;
+    const tdb = await createTestDatabase(baseUrl ?? "");
+    try {
+      await setupQueues(tdb.url);
+      await expect(
+        startWorker({ connectionString: tdb.appUrl, poolMax: 1, logger: quiet }),
+      ).rejects.toThrow(/DATABASE_RELAY_URL/);
+    } finally {
+      await tdb.drop();
+    }
+  }, 30_000);
 });

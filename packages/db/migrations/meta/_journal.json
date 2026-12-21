@@ -36,6 +36,13 @@
       "when": 1797834919690,
       "tag": "0004_policy_hardening",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797839342790,
+      "tag": "0005_audit_log",
+      "breakpoints": true
     }
   ]
 }

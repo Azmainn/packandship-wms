@@ -51,6 +51,7 @@ export async function assertRestrictedLogin(db: Database): Promise<void> {
           poolMax: config.get("DATABASE_POOL_MAX"),
           // The API only sends; apps/worker consumes, unless WORKER_IN_PROCESS is on.
           consume: config.get("WORKER_IN_PROCESS"),
+          relayConnectionString: config.get("DATABASE_RELAY_URL"),
           logger: {
             info: (message, meta) => logger.log({ message, ...meta }),
             error: (message, meta) => logger.error({ message, ...meta }),

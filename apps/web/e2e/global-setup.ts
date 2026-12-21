@@ -54,6 +54,7 @@ export default async function globalSetup(): Promise<void> {
       PORT: String(E2E_API_PORT),
       TRUST_PROXY: "1",
       DATABASE_URL: tdb.appUrl,
+      DATABASE_RELAY_URL: tdb.relayUrl,
       DATABASE_MIGRATOR_URL: tdb.url,
       WEB_ORIGIN: webOrigin,
       BETTER_AUTH_URL: webOrigin,

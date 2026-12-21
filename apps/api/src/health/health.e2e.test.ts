@@ -19,6 +19,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("GET /api/health", () => {
     tdb = await createTestDatabase(baseUrl ?? "");
     await setupQueues(tdb.url);
     process.env.DATABASE_URL = tdb.appUrl;
+    process.env.DATABASE_RELAY_URL = tdb.relayUrl;
     // Imported here, not at the top: loading AppModule validates env, which must not
     // run when the suite is skipped (no DATABASE_URL).
     const { AppModule } = await import("../app.module.js");
