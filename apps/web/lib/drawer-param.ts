@@ -1,31 +1,33 @@
 "use client";
 
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useCallback, useEffect } from "react";
+import { usePathname, useSearchParams } from "next/navigation";
+import { useCallback } from "react";
 
-/**
- * Which drawer params were opened by a push in this tab. Module level, not a ref,
- * because a page often calls the hook twice (the list opens, the drawer closes) and
- * both must agree whether closing should go back over the pushed entry.
- */
-const pushed = new Set<string>();
+/** The mark this hook leaves in the state of a history entry it pushed. */
+const MARK = "pnsDrawer";
+
+function markedFor(name: string): boolean {
+  const state: unknown = window.history.state;
+  return (
+    typeof state === "object" && state !== null && (state as Record<string, unknown>)[MARK] === name
+  );
+}
 
 /**
  * The detail drawer's open state lives in one search param (spec 0008, AC-8), so a
  * link opens it and Back closes it. Opening pushes one history entry; closing goes
  * back over that entry, or replaces the URL when the drawer came from a link. Moving
  * from one open row to another replaces, so Back still closes the drawer.
+ *
+ * Whether this hook pushed the current entry is written into that entry's own state
+ * (Next.js keeps native `pushState` and `replaceState` in step with its router and
+ * `useSearchParams`). So every call of the hook agrees, and the mark comes back with
+ * the entry on Back and Forward: open, Back, Forward, close still goes back.
  */
 export function useDrawerParam(name: string) {
-  const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
   const value = params.get(name);
-
-  // Back (or any navigation) closed it: the pushed entry is gone.
-  useEffect(() => {
-    if (value === null) pushed.delete(name);
-  }, [name, value]);
 
   const href = useCallback(
     (next: string | null) => {
@@ -41,23 +43,19 @@ export function useDrawerParam(name: string) {
   const open = useCallback(
     (id: string) => {
       if (value !== null) {
-        router.replace(href(id), { scroll: false });
+        // Keep whatever mark the open entry has.
+        window.history.replaceState(markedFor(name) ? { [MARK]: name } : null, "", href(id));
         return;
       }
-      pushed.add(name);
-      router.push(href(id), { scroll: false });
+      window.history.pushState({ [MARK]: name }, "", href(id));
     },
-    [href, name, router, value],
+    [href, name, value],
   );
 
   const close = useCallback(() => {
-    if (pushed.has(name)) {
-      pushed.delete(name);
-      router.back();
-    } else {
-      router.replace(href(null), { scroll: false });
-    }
-  }, [href, name, router]);
+    if (markedFor(name)) window.history.back();
+    else window.history.replaceState(null, "", href(null));
+  }, [href, name]);
 
   return { value, open, close, href };
 }

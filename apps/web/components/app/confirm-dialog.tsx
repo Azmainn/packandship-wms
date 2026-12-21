@@ -1,7 +1,7 @@
 "use client";
 
 import { AlertDialog as AlertDialogPrimitive } from "radix-ui";
-import { type ReactNode, useRef, useState } from "react";
+import { type ReactNode, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { FormError } from "@/components/ui/field";
 import { messageOf } from "@/lib/api";
@@ -42,25 +42,32 @@ function ConfirmDialog({
   const [inner, setInner] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
-  const key = useRef<string | null>(null);
+  // One key per opening. Kept in state, not a ref, so it can be reset during render.
+  const [key, setKey] = useState<string | null>(null);
   const isOpen = open ?? inner;
+  // However it closed (Cancel, Esc, success, or the parent setting `open` to false),
+  // the next opening starts clean: no old error, and a new key.
+  const [wasOpen, setWasOpen] = useState(isOpen);
+  if (wasOpen !== isOpen) {
+    setWasOpen(isOpen);
+    if (!isOpen) {
+      setError(null);
+      setKey(null);
+    }
+  }
   const setOpen = (next: boolean) => {
     if (busy) return;
-    if (!next) {
-      setError(null);
-      key.current = null;
-    }
     setInner(next);
     onOpenChange?.(next);
   };
 
   async function run() {
+    const k = key ?? crypto.randomUUID();
+    setKey(k);
     setBusy(true);
     setError(null);
-    key.current ??= crypto.randomUUID();
     try {
-      await onConfirm(key.current);
-      key.current = null;
+      await onConfirm(k);
       setBusy(false);
       setInner(false);
       onOpenChange?.(false);

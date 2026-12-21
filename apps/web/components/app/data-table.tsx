@@ -200,7 +200,7 @@ function DataTable<T extends RowData>({
           <tbody>
             {state === "loading"
               ? Array.from({ length: loadingRows }, (_, i) => (
-                  <tr key={i} className="border-b border-border">
+                  <tr key={i} className="h-(--row-h) border-b border-border">
                     {Array.from({ length: colCount }, (_, j) => (
                       <td key={j} className="px-3 py-3">
                         <Skeleton className="h-4 w-full" />
@@ -253,7 +253,7 @@ function DataTable<T extends RowData>({
                       : undefined
                   }
                   className={cn(
-                    "border-b border-border transition-colors data-selected:bg-selected",
+                    "h-(--row-h) border-b border-border transition-colors data-selected:bg-selected",
                     onRowClick &&
                       "cursor-pointer hover:bg-accent focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring data-selected:hover:bg-selected",
                   )}

@@ -236,6 +236,29 @@ test.describe("DetailDrawer (AC-8)", () => {
     await expect(page).not.toHaveURL(/design-system/);
   });
 
+  test("Back then Forward brings the drawer back, and closing it still goes back", async ({
+    page,
+  }) => {
+    await page.goto("/");
+    await openShowcase(page);
+    const row = orderRow(page, 1023);
+    const drawer = page.getByRole("dialog", { name: "Order #1023" });
+    await row.click();
+    await expect(drawer).toBeVisible();
+    const length = await page.evaluate(() => history.length);
+    await page.goBack();
+    await expect(drawer).toHaveCount(0);
+    await page.goForward();
+    await expect(drawer).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(drawer).toHaveCount(0);
+    await expect(page).not.toHaveURL(/order=/);
+    expect(await page.evaluate(() => history.length)).toBe(length);
+    // One Back leaves the page: no second list entry was left behind.
+    await page.goBack();
+    await expect(page).not.toHaveURL(/design-system/);
+  });
+
   test("is 480 px, 640 px when wide, and full width below 768 px", async ({ page }) => {
     const width = async (query: string, name: string) => {
       await page.goto(`/design-system${query}`);
@@ -346,6 +369,11 @@ test.describe("ConfirmDialog (AC-10)", () => {
     );
     await failing.getByRole("button", { name: "Cancel" }).click();
     await expect(failing).toHaveCount(0);
+
+    // The next opening starts clean (Greptile, PR 91): the reset runs on any close.
+    await section.getByRole("button", { name: "Void, with an error" }).click();
+    await expect(failing).toBeVisible();
+    await expect(failing.getByRole("alert")).toHaveCount(0);
   });
 });
 
@@ -419,6 +447,12 @@ test.describe("sizes (AC-11)", () => {
     expect(await h(page.getByLabel("Client", { exact: true }).first())).toBe(36);
     expect(await h(page.getByRole("radio", { name: "Week" }))).toBe(36);
     expect(await h(page.getByRole("button", { name: "Confirm scan" }))).toBe(44);
+    // Table rows are at least 40 px (Greptile, PR 91).
+    const rows = await orders(page)
+      .locator("tbody tr")
+      .evaluateAll((trs) => trs.map((tr) => tr.getBoundingClientRect().height));
+    expect(rows.length).toBeGreaterThan(0);
+    expect(Math.min(...rows)).toBeGreaterThanOrEqual(40);
   });
 
   test("controls are 44 px below 768 px", async ({ page }) => {
@@ -427,6 +461,11 @@ test.describe("sizes (AC-11)", () => {
     const h = async (l: Locator) => (await l.boundingBox())?.height;
     expect(await h(page.getByRole("region", { name: "Choices" }).getByLabel("Carrier"))).toBe(44);
     expect(await h(page.getByRole("button", { name: "Print", exact: true }))).toBe(44);
+    await expect(orderRow(page, 1023)).toBeVisible();
+    const rows = await orders(page)
+      .locator("tbody tr")
+      .evaluateAll((trs) => trs.map((tr) => tr.getBoundingClientRect().height));
+    expect(Math.min(...rows)).toBeGreaterThanOrEqual(44);
     await page.getByRole("region", { name: "Choices" }).getByLabel("Carrier").click();
     const option = page.getByRole("option").first();
     await expect(option).toBeVisible();
