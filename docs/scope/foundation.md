@@ -60,10 +60,21 @@ spec [0004](../specs/0004-authentication-mfa/index.md) · code in `apps/api/src/
 - [ ] Two key review: Ayaz
 - [x] Document it: `/document pr` (PR 80 body, README)
 
-### 7. Roles & authorization policy · planned · needs a decision · two key
+### 7. Roles & authorization policy · in-progress · two key
 The six roles (`admin`, `finance`, `supervisor`, `operator`, `client_admin`, `client_viewer`), warehouse and client scopes, and one central deny by default policy checked on the server, including the visibility rules for carrier cost, markup and margin.
 **Done when:** every endpoint goes through the policy, an unlisted action is denied, and a test shows warehouse roles never receive cost, markup or margin fields.
-- [ ] Design it (spec): `/architect roles & authorization policy`
+spec [0005](../specs/0005-roles-authorization-policy/index.md) · code in `packages/domain/src/policy`, `apps/api/src/auth` (policy guard), `packages/db` (`0004_policy_hardening`), `apps/web`
+- [x] Design it (spec): `/architect roles & authorization policy` (owner answers recorded 21 Dec 2026)
+- [ ] Build it: `/develop roles & authorization policy`
+  - [ ] Policy module and table snapshot (AC-1, AC-5, AC-6, AC-12)
+  - [ ] Guard, `@Can`, boot check, `/me` permissions (AC-2, AC-3, AC-8, AC-11)
+  - [ ] Users and invites on the policy (AC-4, AC-7)
+  - [ ] RLS and grant hardening migration (AC-9, AC-10)
+  - [ ] Web hides what the role can't use (AC-8)
+- [ ] Verify it: `/check verify roles & authorization policy`
+- [ ] Test it: `/test roles & authorization policy`
+- [ ] Review it (fresh model): `/check review roles & authorization policy`
+- [ ] Two key review: Ayaz
 
 ### 8. Audit log, outbox & job queue · planned · needs a decision · Ayaz · two key
 An append only audit log (no update or delete grant for the app role), a Postgres outbox committed in the same transaction as state, and a background queue with retries, a dead letter queue and progress, with a relay from outbox to queue.
