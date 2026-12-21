@@ -87,6 +87,7 @@ test("the admin invites an operator, who accepts and lands in the app", async ({
   await expect(page.getByText(OPERATOR)).toBeVisible();
   // An operator sees no admin pages.
   await expect(page.getByRole("link", { name: "Invites" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Users" })).toHaveCount(0);
   expect((await page.goto("/settings/users"))?.status()).toBe(404);
 });
 

@@ -1,3 +1,4 @@
+import type { Action } from "@pns/domain";
 import { z } from "zod";
 
 /** Every API error body, ours and Better Auth's: `{ code, message }`. */
@@ -71,7 +72,7 @@ export const meSchema = z.object({
 export type Me = z.infer<typeof meSchema>;
 
 /** True when the signed in role holds `action`. Only hides UI: the server checks again. */
-export const meCan = (me: Pick<Me, "permissions">, action: string): boolean =>
+export const meCan = (me: Pick<Me, "permissions">, action: Action): boolean =>
   me.permissions.includes(action);
 
 export const okSchema = z.unknown();

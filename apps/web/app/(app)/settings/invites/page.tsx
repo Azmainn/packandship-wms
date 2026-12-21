@@ -10,7 +10,10 @@ export default async function InvitesPage() {
   return (
     <Sheet label="Settings" title="Invites" wide>
       {/* Staff roles only for an all clients caller who may invite (the API checks again). */}
-      <InvitesManager canInviteStaff={meCan(me, "invites.manage") && me.clientIds === "all"} />
+      <InvitesManager
+        canManage={meCan(me, "invites.manage")}
+        canInviteStaff={meCan(me, "invites.manage") && me.clientIds === "all"}
+      />
     </Sheet>
   );
 }

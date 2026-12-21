@@ -65,4 +65,15 @@ describe("route policy boot check (spec 0005 AC-2)", () => {
     ]);
     expect(() => check.onApplicationBootstrap()).toThrow(/Bad\.none: no @Can or @Public/);
   });
+
+  it("refuses a second @Can on the same route instead of replacing the first", () => {
+    expect(() => {
+      class Twice {
+        @Can("orders.read")
+        @Can("orders.create")
+        list() {}
+      }
+      return Twice;
+    }).toThrow(/@Can used twice on list/);
+  });
 });

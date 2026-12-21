@@ -21,3 +21,22 @@
 | 6 | Gap | AC-12 422 code not asserted in API tests | Fixed: `auth-rules.e2e.test.ts` now checks `INVITE_SCOPE_INVALID` |
 | 7 | Gap | Resend of a stored invite with a wrong shape has no API test | Open (minor): such a row can only come from a direct database write; the check is unit level |
 | - | Nits | import order in `me.controller.ts`, nested ternary in `assertScopesFit`, `(unknown)` route fallback | Left as is |
+
+## Second review: Claude Opus 5.5, independent (owner's request)
+A fresh Opus subagent with no build context. From now on the independent reviewer is always a fresh Opus subagent, never Sonnet (owner, 21 Dec 2026).
+
+**Verdict**: Approve. No blockers, no majors. It compared all 25 table rows against the spec with a script, ran db, api and domain suites, and probed a staff invitee takeover on the live harness (blocked by the new policy).
+
+| # | Severity | Finding | Outcome |
+| --- | --- | --- | --- |
+| 1 | Minor | A second `@Can` silently replaced the first | Fixed: `@Can` throws when used twice on one target; unit test |
+| 2 | Minor | AC-2 test only re-ran the boot check | Fixed: test counts the routes Express actually serves against the scan |
+| 3 | Minor | AC-7 not tested against a user holding both clients; page 2 never fetched | Fixed: viewer with c1 and c2 stays hidden; paging followed to the end |
+| 4 | Minor | Send, Resend, Revoke not gated on `invites.manage` | Fixed: hidden without it |
+| 5 | Minor | Operator Users link not checked in Playwright | Fixed |
+| 6 | Minor | No test that 401 and MFA setup answers log nothing | Fixed |
+| 7 | Minor | The staff invitee takeover block had no test | Fixed: role stays `operator` |
+| - | Nit | `meCan` took any string | Fixed: typed as `Action` |
+| - | Nit | ZIP+4 mask showed its length | Fixed: always first 3 plus `**`; test |
+| - | Nit | `project()` trusts the caller's schema to strip keys | Recorded: revisit with the first money endpoint (feature 11) |
+| - | Nit | Two client admins could both grant a brand new scopeless user at once | Recorded: no code path writes `user_scopes` outside the bootstrap scope today |

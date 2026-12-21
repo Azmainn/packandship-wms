@@ -11,6 +11,7 @@
     "e2e": "playwright test"
   },
   "dependencies": {
+    "@pns/domain": "workspace:*",
     "@pns/shared": "workspace:*",
     "next": "^16.5.3",
     "qrcode": "1.5.4",

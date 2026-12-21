@@ -37,7 +37,7 @@ export function maskShipTo(shipTo: ShipTo): ShipTo {
     address2: null,
     city: blank(shipTo.city) ? null : shipTo.city!,
     region: blank(shipTo.region) ? null : shipTo.region!,
-    postalCode: postal === null ? null : postal.slice(0, 3).padEnd(postal.length, "*"),
+    postalCode: postal === null ? null : postal.length > 3 ? `${postal.slice(0, 3)}**` : postal,
     country: shipTo.country,
     email: null,
     phone: null,

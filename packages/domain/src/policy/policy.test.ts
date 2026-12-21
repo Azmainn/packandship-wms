@@ -125,6 +125,12 @@ describe("maskShipTo (AC-6)", () => {
     });
   });
 
+  it("masks a ZIP+4 the same as a 5 digit ZIP", () => {
+    expect(maskShipTo({ name: "A B", postalCode: "78701-1234", country: "US" }).postalCode).toBe(
+      "787**",
+    );
+  });
+
   it("handles one word names, blanks and short postal codes", () => {
     const m = maskShipTo({ name: " cher ", postalCode: "12", city: " ", country: "US" });
     expect(m).toMatchObject({ name: "C***", postalCode: "12", city: null, region: null });

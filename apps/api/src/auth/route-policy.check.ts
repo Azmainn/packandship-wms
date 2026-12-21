@@ -26,8 +26,28 @@ export class RoutePolicyCheck implements OnApplicationBootstrap {
     @Inject(Reflector) private readonly reflector: Reflector,
   ) {}
 
+  /** How many route handlers the scan looked at (a test compares it with Express). */
+  scannedCount(): number {
+    let n = 0;
+    this.#walk(() => n++);
+    return n;
+  }
+
   problems(): RouteProblem[] {
     const out: RouteProblem[] = [];
+    this.#walk((route, isPublic, action) => {
+      if (isPublic && action !== undefined) out.push({ route, problem: "both @Can and @Public" });
+      else if (!isPublic && action === undefined)
+        out.push({ route, problem: "no @Can or @Public" });
+      else if (!isPublic && !isAction(action)) out.push({ route, problem: "unknown action" });
+    }, out);
+    return out;
+  }
+
+  #walk(
+    visit: (route: string, isPublic: boolean, action: unknown) => void,
+    out: RouteProblem[] = [],
+  ): void {
     for (const wrapper of this.discovery.getControllers()) {
       // The class, not the instance: request scoped controllers have no instance at boot.
       const type = wrapper.metatype as (new (...args: never[]) => unknown) | undefined;
@@ -42,14 +62,9 @@ export class RoutePolicyCheck implements OnApplicationBootstrap {
         const targets = [handler, type];
         const isPublic = this.reflector.getAllAndOverride<boolean>(IS_PUBLIC, targets) === true;
         const action = this.reflector.getAllAndOverride<unknown>(CAN, targets);
-        const route = `${type.name}.${name}`;
-        if (isPublic && action !== undefined) out.push({ route, problem: "both @Can and @Public" });
-        else if (!isPublic && action === undefined)
-          out.push({ route, problem: "no @Can or @Public" });
-        else if (!isPublic && !isAction(action)) out.push({ route, problem: "unknown action" });
+        visit(`${type.name}.${name}`, isPublic, action);
       }
     }
-    return out;
   }
 
   onApplicationBootstrap(): void {

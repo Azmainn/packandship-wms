@@ -17,7 +17,7 @@ The owner does not type skill commands. After building any feature or fix, the a
 1. `/develop` builds to the spec (spec decisions are the only thing that waits for the owner).
 2. `/check verify`: drive the running app (`pnpm e2e` with `E2E_KEEP=1`, curl, live SQL), keep an evidence ledger per acceptance criterion, write `docs/reviews/<date>-<feature>-verify.md`, tick `Verify it`.
 3. `/test`: add the missing tests the verify and review found; `pnpm run ci` and `pnpm e2e` green.
-4. `/check review` on a fresh model (a subagent on a different model family from the author), findings in `docs/reviews/<date>-<feature>.md`; fix every blocker and major, fix or record each minor; tick `Review it`.
+4. `/check review` by an independent reviewer: a fresh Opus subagent with no build context (never Sonnet or a smaller model; owner, 21 Dec 2026), findings in `docs/reviews/<date>-<feature>.md`; fix every blocker and major, fix or record each minor; tick `Review it`.
 5. `/document` (PR body, CHANGELOG) then `/sync` (AGENTS.md, scope, stale specs).
 6. Open the PR, watch it, answer every Greptile and CI finding. Merge when Greptile scores 5/5 and CI is green (owner's rule, 21 Dec 2026).
 7. Report to the owner: what shipped, the verify and review verdicts, what is still open.

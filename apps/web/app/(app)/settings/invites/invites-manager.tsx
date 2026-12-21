@@ -30,7 +30,13 @@ const WAREHOUSE_ROLES = new Set(["supervisor", "operator"]);
 const label = (role: string) => role.replace("_", " ");
 
 /** Invite form plus the list with resend and revoke (AC-12). */
-export function InvitesManager({ canInviteStaff }: { canInviteStaff: boolean }) {
+export function InvitesManager({
+  canManage,
+  canInviteStaff,
+}: {
+  canManage: boolean;
+  canInviteStaff: boolean;
+}) {
   const roles = canInviteStaff ? [...STAFF_ROLES, ...CLIENT_ROLES] : [...CLIENT_ROLES];
   const [role, setRole] = useState<string>(roles.at(-1)!);
   const [options, setOptions] = useState<Options>({ clients: [], warehouses: [] });
@@ -113,39 +119,41 @@ export function InvitesManager({ canInviteStaff }: { canInviteStaff: boolean }) 
   const choices = needsClients ? options.clients : needsWarehouses ? options.warehouses : [];
   return (
     <>
-      <form method="post" onSubmit={(e) => void onSubmit(e)}>
-        <ErrorText>{error}</ErrorText>
-        <Field label="Email" name="email" type="email" required />
-        <Field label="Name" name="name" required maxLength={120} />
-        <label className="field">
-          <span>Role</span>
-          <select value={role} onChange={(e) => setRole(e.target.value)} name="role">
-            {roles.map((r) => (
-              <option key={r} value={r}>
-                {label(r)}
-              </option>
-            ))}
-          </select>
-        </label>
-        {choices.length > 0 && (
-          <fieldset className="checks" style={{ border: 0, padding: 0 }}>
-            <span className="muted">{needsClients ? "Clients" : "Warehouses"}</span>
-            {choices.map((c) => (
-              <label key={c.id}>
-                <input
-                  type="checkbox"
-                  name={needsClients ? "clientIds" : "warehouseIds"}
-                  value={c.id}
-                />
-                {c.code} · {c.name}
-              </label>
-            ))}
-          </fieldset>
-        )}
-        <button className="primary" type="submit" disabled={busy || !hydrated}>
-          Send invite
-        </button>
-      </form>
+      {canManage && (
+        <form method="post" onSubmit={(e) => void onSubmit(e)}>
+          <ErrorText>{error}</ErrorText>
+          <Field label="Email" name="email" type="email" required />
+          <Field label="Name" name="name" required maxLength={120} />
+          <label className="field">
+            <span>Role</span>
+            <select value={role} onChange={(e) => setRole(e.target.value)} name="role">
+              {roles.map((r) => (
+                <option key={r} value={r}>
+                  {label(r)}
+                </option>
+              ))}
+            </select>
+          </label>
+          {choices.length > 0 && (
+            <fieldset className="checks" style={{ border: 0, padding: 0 }}>
+              <span className="muted">{needsClients ? "Clients" : "Warehouses"}</span>
+              {choices.map((c) => (
+                <label key={c.id}>
+                  <input
+                    type="checkbox"
+                    name={needsClients ? "clientIds" : "warehouseIds"}
+                    value={c.id}
+                  />
+                  {c.code} · {c.name}
+                </label>
+              ))}
+            </fieldset>
+          )}
+          <button className="primary" type="submit" disabled={busy || !hydrated}>
+            Send invite
+          </button>
+        </form>
+      )}
 
       <h2>Sent</h2>
       {items.length === 0 ? (
@@ -178,7 +186,7 @@ export function InvitesManager({ canInviteStaff }: { canInviteStaff: boolean }) 
                     <span className="pill">{i.status}</span>
                   </td>
                   <td>
-                    {open && (
+                    {canManage && open && (
                       <div className="row">
                         <button type="button" onClick={() => void act(i.id, "resend")}>
                           Resend

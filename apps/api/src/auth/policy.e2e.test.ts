@@ -1,6 +1,7 @@
 import { Logger } from "@nestjs/common";
 import { ACTIONS, can, permissionsFor, ROLES, type Action, type Role } from "@pns/domain";
 import { schema as s } from "@pns/db";
+import { eq } from "drizzle-orm";
 import { testBaseUrl } from "@pns/db/testing";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
@@ -29,6 +30,8 @@ describe.skipIf(!baseUrl && !process.env.CI)("central policy (spec 0005)", () =>
   const cookies = {} as Record<Role, string>;
   const ids = {} as Record<Role, string>;
   let otherClientAdmin: string;
+  let bothClientsViewerId: string;
+  let unenrolledAdmin: string;
   let n = 0;
 
   beforeAll(async () => {
@@ -61,6 +64,11 @@ describe.skipIf(!baseUrl && !process.env.CI)("central policy (spec 0005)", () =>
     }
     const other = await invite({ role: "client_admin", clientIds: [o.c2.id] });
     otherClientAdmin = (await enrollTwoFactor(h, other.cookie)).cookie;
+    // Holds c1 and c2: partly inside the c1 admin's clients, so hidden from them.
+    bothClientsViewerId = (await invite({ role: "client_viewer", clientIds: [o.c1.id, o.c2.id] }))
+      .body.userId;
+    // An admin who hasn't set up two factor yet.
+    unenrolledAdmin = (await invite({ role: "admin" })).cookie;
   }, 120_000);
 
   afterAll(async () => {
@@ -69,6 +77,31 @@ describe.skipIf(!baseUrl && !process.env.CI)("central policy (spec 0005)", () =>
 
   it("AC-2: every Nest route has exactly one of @Can or @Public", () => {
     expect(h.app.get(RoutePolicyCheck).problems()).toEqual([]);
+  });
+
+  it("AC-2: Express serves exactly the routes the check scanned (outside /api/auth)", () => {
+    // Walk what is actually registered, not what the scanner found.
+    type Layer = { route?: { path: string; methods: Record<string, boolean> } };
+    const express = h.app.getHttpAdapter().getInstance() as unknown as {
+      router?: { stack: Layer[] };
+      _router?: { stack: Layer[] };
+    };
+    const stack = (express.router ?? express._router)!.stack;
+    const served = stack.filter((l) => l.route && !l.route.path.startsWith("/api/auth"));
+    expect(served.length).toBeGreaterThan(5);
+    expect(served.length).toBe(h.app.get(RoutePolicyCheck).scannedCount());
+  });
+
+  it("AC-11: a 401 or a missing two factor setup logs no authz.denied", async () => {
+    const warn = vi.spyOn(Logger.prototype, "warn").mockImplementation(() => undefined);
+    await api(h).get("/api/v1/users").expect(401);
+    const mfa = await api(h, unenrolledAdmin).get("/api/v1/users").expect(403);
+    expect(mfa.body.code).toBe("MFA_ENROLLMENT_REQUIRED");
+    const denied = warn.mock.calls.filter(
+      (c) => (c[0] as { event?: string } | undefined)?.event === "authz.denied",
+    );
+    expect(denied).toHaveLength(0);
+    warn.mockRestore();
   });
 
   it("AC-8: /me lists the role's permissions and visibility", async () => {
@@ -142,10 +175,43 @@ describe.skipIf(!baseUrl && !process.env.CI)("central policy (spec 0005)", () =>
     const mine = await api(h, cookies.client_admin).get("/api/v1/users?limit=100").expect(200);
     const seen = (mine.body.items as { id: string }[]).map((u) => u.id).sort();
     expect(seen).toEqual([ids.client_admin, ids.client_viewer].sort());
-    // Paging is done after the filter: one per page still reaches both.
+    expect(seen).not.toContain(bothClientsViewerId);
+    // Paging is done after the filter: one per page still reaches both, then ends.
     const p1 = await api(h, cookies.client_admin).get("/api/v1/users?limit=1").expect(200);
     expect(p1.body.items).toHaveLength(1);
     expect(p1.body.nextCursor).not.toBeNull();
+    const p2 = await api(h, cookies.client_admin)
+      .get(`/api/v1/users?limit=1&cursor=${encodeURIComponent(p1.body.nextCursor as string)}`)
+      .expect(200);
+    const both = [...p1.body.items, ...p2.body.items] as { id: string }[];
+    expect(both.map((u) => u.id).sort()).toEqual(seen);
+    if (p2.body.nextCursor) {
+      const p3 = await api(h, cookies.client_admin)
+        .get(`/api/v1/users?limit=1&cursor=${encodeURIComponent(p2.body.nextCursor as string)}`)
+        .expect(200);
+      expect(p3.body.items).toHaveLength(0);
+    }
+  });
+
+  it("AC-9: a client admin can't take over a revoked staff invitee", async () => {
+    const email = `staff-${++n}@policy.test`;
+    await api(h, cookies.admin)
+      .post("/api/v1/invites", { email, name: "Staff", role: "operator", warehouseIds: [o.w1.id] })
+      .expect(201);
+    const list = (await api(h, cookies.admin).get("/api/v1/invites?limit=100").expect(200)).body
+      .items as { id: string; email: string }[];
+    const staffInvite = list.find((i) => i.email === email)!;
+    await api(h, cookies.admin).post(`/api/v1/invites/${staffInvite.id}/revoke`, {}).expect(200);
+    await api(h, cookies.client_admin).post("/api/v1/invites", {
+      email,
+      name: "Mine now",
+      role: "client_viewer",
+      clientIds: [o.c1.id],
+    });
+    const rows = await h.owner.transaction((tx) =>
+      tx.select({ role: s.users.role }).from(s.users).where(eq(s.users.email, email)),
+    );
+    expect(rows.map((r) => r.role)).toEqual(["operator"]);
   });
 
   it("AC-4: another client's invite answers 404, not 403", async () => {

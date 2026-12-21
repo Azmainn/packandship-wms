@@ -76,7 +76,7 @@ Each feature runs these eight steps. Steps 2–6 happen in one cloud session, so
 | 1 | Decide | `/architect <feature>` | Cloud session; answer its questions from your phone | `docs/specs/NNNN-<feature>.md` (Proposed) with numbered acceptance criteria | You've read the criteria and said go |
 | 2 | Build | The `/goal` prompt from the kit (it runs `/develop`) | New cloud session | Code, migrations, `design.md`; spec moves to In Progress | The spec's gate and `pnpm run ci` pass in the transcript |
 | 3 | Prove | `/check verify` | Same session | Check steps (`verify.md`) | Every criterion walked in the running app |
-| 4 | Lock in | `/test`, then `/check review` on a different model family | Same session | Tests; `docs/reviews/<date>-<feature>.md`; spec moves to Accepted | Tests pass; every blocker and major fixed |
+| 4 | Lock in | `/test`, then `/check review` by a fresh Opus subagent (independent, never Sonnet) | Same session | Tests; `docs/reviews/<date>-<feature>.md`; spec moves to Accepted | Tests pass; every blocker and major fixed |
 | 5 | Write up | `/document`, then `/sync` | Same session | PR body, CHANGELOG, scope and AGENTS.md fixes | Edits ride in the same PR |
 | 6 | Open PR | "Open a PR and turn on auto-fix" | Same session | PR, watched by auto-fix | CI green |
 | 7 | Review | `/code-review <PR#> --comment`, plus the PR-review scheduled task | Laptop; cloud | Inline PR comments, which auto-fix answers | No open findings |
@@ -104,7 +104,7 @@ Each feature runs these eight steps. Steps 2–6 happen in one cloud session, so
 
 - **What `/ship` does.** Commits and pushes your branch, opens the PR as you, reviews it with `/code-review`, then watches it: fixes failing checks, merge conflicts, review comments and its own findings. You merge. `/steward` starts the watch without the review.
 - **Its limits.** Terminal only, session open, computer awake, branch checked out. A `Bash(git push *)` deny rule stops the watch from starting. Its pushes skip your git hooks, so branch protection is the real guard. Keep auto-merge off, or a watch can end in a merge.
-- **`/check review` runs every time** (since 21 Dec 2026), as a subagent on a different model family from the one that wrote the code, before the PR opens. Claude Code Review and PR Steward: Team and Enterprise plans only.
+- **`/check review` runs every time** (since 21 Dec 2026), as a fresh Opus subagent that starts with no build context (owner, 21 Dec 2026: Opus is the independent reviewer, never Sonnet), before the PR opens. Claude Code Review and PR Steward: Team and Enterprise plans only.
 
 ## Chores on autopilot
 
@@ -160,7 +160,7 @@ Each file has one owner, which is what keeps them trustworthy. A spec moves Prop
 
 Run one pipeline: JS Mastery's nine skills. Keep your own skills only where they add expertise the nine lack, because two skills for the same stage make Claude load the wrong one.
 
-**Worth taking from JS Mastery:** state lives in files, not chat, which is exactly what fresh cloud sessions need. Numbered acceptance criteria run from decision to test. Built is not done until verify and tests pass. `/develop` stops instead of guessing, and records any guess as an Assumed spec. **Skip:** nested AGENTS.md files (cloud threads ignore them). `/check review` is kept (since 21 Dec 2026) and always runs on a different model family from the author.
+**Worth taking from JS Mastery:** state lives in files, not chat, which is exactly what fresh cloud sessions need. Numbered acceptance criteria run from decision to test. Built is not done until verify and tests pass. `/develop` stops instead of guessing, and records any guess as an Assumed spec. **Skip:** nested AGENTS.md files (cloud threads ignore them). `/check review` is kept (since 21 Dec 2026) and always runs as a fresh Opus subagent with no build context.
 
 | Skills | Decision | Why |
 | --- | --- | --- |
@@ -291,7 +291,7 @@ Decide:
 Build, in a new session:
 
 ```
-/goal Spec docs/specs/<NNNN>-<feature>.md is built with /develop, proven with /check verify, covered by /test and reviewed by /check review on a different model family with every blocker and major fixed; /document and /sync have run; and a PR is open with auto-fix on. The transcript must show every acceptance criterion passing, `pnpm run gate <id>` exiting 0 and `pnpm run ci` exiting 0. Change no files outside the spec's build plan. Stop after 40 turns.
+/goal Spec docs/specs/<NNNN>-<feature>.md is built with /develop, proven with /check verify, covered by /test and reviewed by /check review on a fresh Opus subagent with every blocker and major fixed; /document and /sync have run; and a PR is open with auto-fix on. The transcript must show every acceptance criterion passing, `pnpm run gate <id>` exiting 0 and `pnpm run ci` exiting 0. Change no files outside the spec's build plan. Stop after 40 turns.
 ```
 
 Push a number up:
