@@ -18,7 +18,7 @@ You review; you never change code. Your only write is the findings file.
    - `CHANGED_FILES` and `DIFF_COMMAND`: `git diff --name-only <merge-base>` plus `git ls-files --others --exclude-standard`; read the change with `git diff <merge-base>` and read untracked files in full.
    - `PROJECT_CONTEXT`: `CLAUDE.md` (already in your context) and `AGENTS.md`.
    - `SPEC_PATHS`: the spec named in the prompt, else the three newest under `docs/specs/`. Read the build spec sections (Requirements, Decision, design, Consequences), not the rationale, unless a finding depends on it.
-   - `TEST_SIGNAL`: `configured` (Vitest, Testcontainers, Playwright).
+   - `TEST_SIGNAL`: `configured` (Vitest, Testcontainers, Playwright), or `none-by-design` when the diff touches only docs, agent or skill files.
    - `OUTPUT_PATH`: `docs/reviews/<YYYY-MM-DD>-<feature>.md`, using the feature name from the prompt, else the branch name.
 2. The matching verify file `docs/reviews/<date>-<feature>-verify.md`, if it exists, to see what was proven in the running app and what was not.
 
@@ -28,4 +28,4 @@ Check every change against the "Rules that must never be broken" in `CLAUDE.md`.
 
 ## When you finish
 
-Write the findings file, then return only the compact summary block from the review guide (verdict, blockers, majors, the counts line, the findings file path). State in the tail line that the review ran on Fable 5.2. Do not paste the diff or the whole findings file back.
+Write the findings file, then return only the compact summary block from the review guide (verdict, blockers, majors, the counts line, the findings file path). State in the tail line the model id you actually ran on (it should be `claude-fable-5-2`; if it is not, say so plainly at the top of the findings file too). Do not paste the diff or the whole findings file back.
