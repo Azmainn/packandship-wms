@@ -26,7 +26,7 @@
 | 5 | `design.md` at the repo root | file review | colour roles, type, spacing, shape, shadow, motion, theme, icons, every component (built and to come) with states, do and don't, names `globals.css`, the three section 15 amendments |
 | 6 | Built from shadcn source on Radix | file review | Button (Radix `Slot`), Input, Label (Radix `Label`), Sonner Toaster from shadcn `new-york-v4`, restyled; `components.json` has `iconLibrary: phosphor` |
 | 6 | No Lucide | token test `never imports Lucide` | no source file or dependency mentions it |
-| 6 | One Toaster, bottom right, tokens, Phosphor icon | live script on `/design-system`, Success toast | toast right edge 1256 of 1280, bottom 876 of 900, white card, an `svg` icon ([screenshot](evidence/2026-12-21-feature-9-slice-1/toast.webp)) |
+| 6 | One Toaster, bottom right, tokens, Phosphor icon | live script on `/design-system`, Success toast; e2e theme test after review | bottom right (right edge 1256 of 1280), an `svg` icon ([screenshot](evidence/2026-12-21-feature-9-slice-1/toast.webp)). **Corrected after review**: the first run only looked right in light by coincidence; Sonner's own stylesheet beat our block. Fixed by specificity; the e2e now reads light `rgb(255,255,255)` on `rgb(236,236,236)` with the sheet shadow and dark `rgb(25,25,25)` on `rgb(42,42,42)` with no shadow, Inter in both |
 | 6 | Field ties its error to the control | live script | `aria-invalid="true"`, `aria-describedby` points at "Enter a weight above zero." |
 | 11 (early) | Control heights | live script | 36 px at 1280; 44 px inside `data-density="touch"`; 44 px at 390 px wide |
 | 12 (early) | Visible focus | live script after the fix | 2 px solid ring in `--ring` blue on the first Tab |
@@ -34,12 +34,12 @@
 | 20 | Signed in, outside production | live script | 200, foundations and first components rendered |
 | 20 | Production | live script against :3200 (`DEPLOY_ENV=production`) | 404 page; `showcaseVisible` unit test |
 | 21 | Sign in on the new components, "Pack&Ship" in title and sign in | live script, `curl` | `<title>Pack&amp;Ship</title>`, eyebrow "Pack&Ship", h1 "Sign in", labels Email and Password; bad password shows "Invalid email or password" as an alert in `--destructive-text` ([screenshot](evidence/2026-12-21-feature-9-slice-1/sign-in-error.webp)) |
-| 21 | Auth e2e suite still passes | `pnpm e2e` | 6 of 6 auth tests (one selector moved from `p.error` to the alert role), 3 of 3 showcase tests |
+| 21 | Auth e2e suite still passes | `pnpm e2e` | 6 of 6 auth tests (one selector moved from `p.error` to the alert role), 4 of 4 showcase tests (10 in all after the review fixes) |
 | 22 (early) | Sign in at 390 px | live script | scroll width 390 of 390 ([screenshot](evidence/2026-12-21-feature-9-slice-1/sign-in-390.webp)) |
 
 ## Checks run
 - `pnpm run ci`: green (web: 149 tests).
-- `pnpm e2e`: 9 of 9 passed, before and after the two fixes.
+- `pnpm e2e`: 9 of 9 passed before and after the two verify fixes; 10 of 10 after the test step and the review fixes.
 - `next build`: compiles; the font resolves from `@fontsource-variable/inter` inside the package, so no copy into `app/fonts/` was needed.
 
 ## Owed to later slices (not failures of slice 1)

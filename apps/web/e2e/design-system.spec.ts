@@ -14,6 +14,31 @@ async function signIn(page: Page) {
   await expect(page).toHaveURL(/\/$/);
 }
 
+/** Every row of the live contrast table shows a number and none says it fails (AC-3). */
+async function expectAllPairsMeasured(page: Page) {
+  const measured = page.getByTestId("contrast-ratio");
+  await expect(measured.first()).not.toHaveText("…");
+  const values = await measured.allTextContents();
+  expect(values.length).toBeGreaterThan(20);
+  for (const v of values) expect(v).toMatch(/^\d+\.\d\d$/);
+  await expect(page.getByText("(fails)")).toHaveCount(0);
+}
+
+/** The toast's look, read from the page, for the AC-6 token check. */
+async function toastLook(page: Page) {
+  const toast = page.locator("[data-sonner-toast]").first();
+  await expect(toast).toBeVisible();
+  return toast.evaluate((e) => {
+    const s = getComputedStyle(e);
+    return {
+      bg: s.backgroundColor,
+      border: s.borderTopColor,
+      font: s.fontFamily,
+      shadow: s.boxShadow,
+    };
+  });
+}
+
 const isDark = (page: Page) =>
   page.evaluate(() => document.documentElement.classList.contains("dark"));
 
@@ -45,8 +70,7 @@ test("the showcase loads with no request to another origin, and Inter from our o
   expect(foreign).toEqual([]);
   expect(fonts.length).toBeGreaterThan(0);
   expect(await page.evaluate(() => getComputedStyle(document.body).fontFamily)).toMatch(/Inter/i);
-  // Every measured pair passes in the light theme.
-  await expect(page.getByText("(fails)")).toHaveCount(0);
+  await expectAllPairsMeasured(page);
 });
 
 test("fields show the focus ring, a loading button keeps its name, errors are tied to fields", async ({
@@ -67,10 +91,27 @@ test("fields show the focus ring, a loading button keeps its name, errors are ti
     )
     .toBe("2px solid rgb(31, 94, 255)");
 
+  // Links are near black and underlined, on new pages and on pages not yet moved.
+  const underline = (name: string) =>
+    page.getByRole("link", { name }).evaluate((e) => getComputedStyle(e).textDecorationLine);
+  expect(await underline("Forgot password?")).toBe("underline");
+
+  // A loading button keeps keyboard focus through a failed sign in.
+  await email.fill(OPERATOR);
+  await page.getByLabel("Password").fill("not the right passphrase");
+  const submit = page.getByRole("button", { name: "Sign in" });
+  await submit.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("alert").filter({ hasText: /invalid/i })).toBeVisible();
+  await expect(submit).toBeFocused();
+
+  await page.goto("/reset-password");
+  expect(await underline("Send a new link")).toBe("underline");
+
   await signIn(page);
   await page.goto("/design-system");
   const loading = page.getByRole("button", { name: "Loading keeps width" });
-  await expect(loading).toBeDisabled();
+  await expect(loading).toHaveAttribute("aria-disabled", "true");
   await expect(loading).toHaveAttribute("aria-busy", "true");
   const weight = page.getByLabel("Package weight in ounces");
   await expect(weight).toHaveAttribute("aria-invalid", "true");
@@ -101,6 +142,19 @@ test.describe("theme", () => {
     mkdirSync(shots, { recursive: true });
     await page.screenshot({ path: join(shots, "design-system-light.png"), fullPage: true });
 
+    await page.getByRole("button", { name: "Success toast" }).click();
+    expect(await toastLook(page)).toMatchObject({
+      bg: "rgb(255, 255, 255)",
+      border: "rgb(236, 236, 236)",
+      font: expect.stringMatching(/^inter/i),
+      shadow: expect.stringContaining("rgba(0, 0, 0, 0.06) 0px 8px 24px"),
+    });
+    // The checked pill is marked by a blue edge, not by the faint fill alone.
+    const lightPill = page.locator("label", { has: page.getByRole("radio", { name: "Light" }) });
+    expect(await lightPill.evaluate((e) => getComputedStyle(e).borderTopColor)).toBe(
+      "rgb(31, 94, 255)",
+    );
+
     await page.getByText("Dark", { exact: true }).click();
     expect(await isDark(page)).toBe(true);
 
@@ -116,8 +170,15 @@ test.describe("theme", () => {
       await page.evaluate(() => (window as unknown as { firstPaintDark: boolean }).firstPaintDark),
     ).toBe(true);
     await expect(page.getByRole("radio", { name: "Dark" })).toBeChecked();
-    await expect(page.getByText("(fails)")).toHaveCount(0);
+    await expectAllPairsMeasured(page);
     await page.screenshot({ path: join(shots, "design-system-dark.png"), fullPage: true });
+    await page.getByRole("button", { name: "Success toast" }).click();
+    expect(await toastLook(page)).toMatchObject({
+      bg: "rgb(25, 25, 25)",
+      border: "rgb(42, 42, 42)",
+      font: expect.stringMatching(/^inter/i),
+      shadow: "none",
+    });
 
     // Match device follows the (dark) device preference.
     await page.getByText("Match device", { exact: true }).click();

@@ -9,10 +9,7 @@ function Label({ className, ...props }: ComponentProps<typeof LabelPrimitive.Roo
   return (
     <LabelPrimitive.Root
       data-slot="label"
-      className={cn(
-        "text-xs text-muted-foreground select-none peer-disabled:cursor-not-allowed peer-disabled:opacity-50",
-        className,
-      )}
+      className={cn("text-xs text-muted-foreground select-none", className)}
       {...props}
     />
   );

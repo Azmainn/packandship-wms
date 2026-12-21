@@ -28,7 +28,7 @@ Do:
 
 Don't:
 
-- No raw colours (`#333`, `rgb(...)`), arbitrary class values (`w-[13px]`, `text-[#333]`) or inline `style` outside `globals.css`. A test fails on them. The only way out is a `token-exempt: <reason>` comment on the line, for a real reason.
+- No raw colours (`#333`, `rgb(...)`, a named colour passed as `color="red"`), arbitrary class values (`w-[13px]`, `hover:[color:red]`, `bg-primary/[0.37]`, `min-[900px]:`), bare durations (`duration-200`), 1 px or fractional spacing (`p-px`, `p-1.5`), the missing breakpoints `sm:` and `2xl:`, or inline styles (`style={...}`, a `style` object, `el.style`) outside `globals.css`. Other CSS files may hold no raw length or time. A test fails on all of them. Selector and state brackets are fine (`data-[state=open]:`, `group-data-[state=open]/collapsible:`, `[&_svg]:`). The only way out is a `token-exempt: <reason>` comment on the line, for a real reason; it silences every rule on that line, so keep such a line short.
 - No gradients, glows or coloured shadows, anywhere.
 - No Lucide icons (a test fails on any import). No blue links: links are near black and underlined.
 - No toast to confirm money or a destructive change.
@@ -92,6 +92,7 @@ Tailwind's stock size scale is removed; only these exist.
 
 - Sheet corners 4 px (`rounded-sheet`). Controls and nav items 8 px (`rounded-control`). Buttons, tabs and tags are pills (`rounded-full`).
 - One shadow, `shadow-raised`, for sheets and overlays in light; none in dark (a thin `--sheet-line` instead).
+- Trap: in dark `--shadow-sheet` is `none`, which makes Tailwind's composed `box-shadow` invalid, so the element ends up with no shadow at all. That is the intent, but it also drops any `ring-*` or `inset-shadow-*` on the same element in dark. Never pair `shadow-raised` with a ring; put the ring on a child, or use a border. Used alone (`box-shadow: var(--shadow-sheet)`, as the toast does) `none` is valid.
 - Motion: 150 ms ease out (the Tailwind default transition). None when the device asks for reduced motion.
 
 ## Theme
@@ -100,7 +101,7 @@ Tailwind's stock size scale is removed; only these exist.
 
 ## Icons
 
-Phosphor (`@phosphor-icons/react`), Light weight everywhere (set once through `IconContext` in `app/providers.tsx`; server components import from `@phosphor-icons/react/ssr` and pass `weight="light"`). Regular only on the active sidebar item. Inside a Button, mark an icon `data-icon="inline-start"` or `"inline-end"` and give it no size class. Nav icons: House, Receipt, Truck, Stack, Warehouse, Package, ArrowUUpLeft, Storefront, Users, Wallet, ChartBar, GearSix.
+Phosphor (`@phosphor-icons/react`), Light weight everywhere (set once through `IconContext` in `app/providers.tsx`; server components import from `@phosphor-icons/react/ssr` and pass `weight="light"`). Regular only on the active sidebar item. Inside a Button, put the icon before or after the label and give it no size class: the Button sizes it to 16 px. (`data-icon="inline-start"` is shadcn's marker and harmless, but nothing reads it yet.) Nav icons: House, Receipt, Truck, Stack, Warehouse, Package, ArrowUUpLeft, Storefront, Users, Wallet, ChartBar, GearSix.
 
 ## Components
 

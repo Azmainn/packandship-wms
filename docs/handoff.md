@@ -2,7 +2,7 @@
 
 Read this first in every new session, then `CLAUDE.md` (Autopilot loop), `AGENTS.md`, `docs/workflow.md`, `docs/scope/foundation.md`. Keep this file short and current: update it in place before a session ends and commit it with the work.
 
-Last updated: 21 Dec 2026, Max account session 1 (Opus 5.5). Session 1's docs merged as PR 88.
+Last updated: 21 Dec 2026, Max account session 2 (Opus 5.5): feature 9 slice 1.
 
 ## Models and memory
 - Main session: Opus 5.5 builds, tests and fixes. Specs: `spec-writer` agent. Reviews: `reviewer` agent. Both pin Fable 5.2 in `.claude/agents/`; pass no `model` override. Never Sonnet or smaller. If Fable can't run, say so in the file and the report and fall back to a fresh Opus subagent given the same agent file.
@@ -22,7 +22,7 @@ Last updated: 21 Dec 2026, Max account session 1 (Opus 5.5). Session 1's docs me
 | 6 | Sign in + 2FA (PR 80, 81, spec 0004) | Merged. Two key review pending. |
 | 7 | Roles and permissions (PR 82, 83, spec 0005) | Merged. Two key review pending. |
 | 8 | Audit, outbox relay, job queue (PR 84, spec 0006) | Merged. Two key review pending (not in Alif's brief yet). |
-| 9 | Design system and app shell | Spec 0008 approved by the owner (status Proposed until built; fresh Opus cross check folded in). Next: build slice 1. |
+| 9 | Design system and app shell | Spec 0008 In Progress. Slice 1 (tokens, theme, base components, `design.md`, sign in) built, verified, Fable reviewed: PR for branch `claude/brave-tesla-kkynf2`. Next: slice 2. |
 | 10 | Walking skeleton on staging | Not started. Needs 3 (staging live) and 9. Phase 0 ends when it works. |
 
 Two key review packet: `docs/reviews/2026-12-21-two-key-review-4-8.md` (open findings per feature and the three owner calls).
@@ -54,6 +54,8 @@ Two key review packet: `docs/reviews/2026-12-21-two-key-review-4-8.md` (open fin
 - Credit PRs to Alif. Merge on Greptile 5/5 plus green CI.
 
 ## Version pins and gotchas
+- Cloud container: use Node 24 (`export PATH=/opt/node24/bin:$PATH`). If turbo says `Exec format error`, the pnpm 12 shim at `~/.local/share/pnpm/.tools/pnpm/12.30.1/bin/pnpm` is a placeholder: replace it with a script that runs `node .../node_modules/pnpm/bin/pnpm.mjs "$@"`. Unset `NODE_ENV` before `pnpm e2e` or `next build`. Chromium for e2e: `PW_CHROMIUM_PATH=/opt/pw-browsers/chromium-1243/chrome-linux64/chrome`.
+- ui.shadcn.com is not reachable from cloud sessions; take shadcn sources from `raw.githubusercontent.com/shadcn-ui/ui/main/apps/v4/registry/new-york-v4/ui/`.
 - Node 24, pnpm 12, Turborepo 2, TypeScript 6.0.3, NestJS 11, Next 16, pg-boss 12, Drizzle 0.45, Zod 4, Vitest 5, Better Auth 1.7.x.
 - pnpm 12 blocks packages under a day old; pick the previous version.
 - Nest uses explicit `@Inject` everywhere.
@@ -75,5 +77,5 @@ Two key review packet: `docs/reviews/2026-12-21-two-key-review-4-8.md` (open fin
 
 ## Next step
 - Owner: sign off features 4 to 8 in the two key packet; create staging on Render (`docs/runbooks/deploy.md` section 1).
-- Next session: build feature 9 slice 1 from spec 0008 (Autopilot steps 1 to 7). Slice 3 touches `apps/api/src/auth/me.controller.ts`, a two key path.
+- Next session: build feature 9 slice 2 from spec 0008 (Autopilot steps 1 to 7): the rest of the components, the full `/design-system`, axe and size tests. Slice 3 touches `apps/api/src/auth/me.controller.ts`, a two key path.
 - Also owed: ADR for the Better Auth DB login (call 2), fold the three section 15 amendments into `ARCHITECTURE.md` at the next `/sync`, fix issue #33's text ("soft blue glow", `.png`). Links are near-black and underlined, not blue (no amendment).

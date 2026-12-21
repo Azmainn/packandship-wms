@@ -3,43 +3,140 @@
  * colour, font size, radius, shadow and duration comes from a token in
  * app/globals.css; spacing is a whole 4 px step (or the 2 px `0.5` half step). A line
  * opts out only with a `token-exempt: <reason>` comment on it.
+ *
+ * Classes are judged one by one: each string literal is split into class names, each
+ * class into its variant chain and its utility (on top level `:`, minding nested
+ * brackets and `/name` modifiers). A bracket in the utility is an arbitrary value; a
+ * bracket in a variant is fine when it holds a selector or a state, and refused when
+ * it holds a bare number, length or colour (`min-[900px]:`).
  */
 
 export type TokenViolation = { line: number; rule: string; text: string };
 
 const EXEMPT = /token-exempt:\s*[a-z]{2,}/i;
 
-/** `#fff`, `#ffff`, `#ffffff`, `#ffffffff`, or a colour function. */
-const RAW_COLOUR =
-  /#(?:[0-9a-f]{8}|[0-9a-f]{6}|[0-9a-f]{3,4})(?![0-9a-z_-])|\b(?:rgba?|hsla?|hwb|oklch|oklab|lab|lch|color-mix)\(/i;
-
 /**
- * An arbitrary value in a class: `w-[13px]`, `text-[#333]`. A bracket that holds a
- * selector or a state is a variant and ends with `:` (`data-[state=open]:`), so it is
- * allowed.
+ * `#fff`, `#ffff`, `#ffffff`, `#ffffffff`, or a colour function. Not a numeric HTML
+ * entity (`&#160;`) and not a fragment link (`href="#add"`).
  */
-const ARBITRARY_VALUE = /[a-z0-9]-\[[^\]\s]+\](?!:)/i;
+const RAW_COLOUR =
+  /(?<![&\w])(?<!href=["'])#(?:[0-9a-f]{8}|[0-9a-f]{6}|[0-9a-f]{3,4})(?![0-9a-z_-])|\b(?:rgba?|hsla?|hwb|oklch|oklab|lab|lch|color-mix)\(/i;
 
-/** An arbitrary property: `[mask-type:alpha]` standing alone as a class. */
-const ARBITRARY_PROPERTY = /(?:^|[\s"'`])!?\[[a-z-]+:[^\]\s]+\](?!:)/i;
+/** A named colour passed as a prop (`<HouseIcon color="red" />`). */
+const COLOUR_PROP = /\b(?:color|fill|stroke)=["'](?!currentColor|none|inherit)[a-z]+["']/i;
 
-/** A value in the paren form that is not a token variable: `w-(length:13px)`. */
-const PAREN_VALUE = /[a-z0-9]-\((?!--)[^)\s]*\)/i;
+/** An inline style in JSX, a style object, or a style written from script. */
+const INLINE_STYLE =
+  /\bstyle=\{|\bstyle\s*:\s*\{|\.style\s*(?:\.[a-z]|\[)|setAttribute\(\s*["']style["']|\.cssText\b/i;
 
-/** Spacing with a fraction other than the 2 px half step: `p-1.5`, `gap-2.5`. */
-const SPACING_KEYS =
-  "p|px|py|pt|pr|pb|pl|ps|pe|m|mx|my|mt|mr|mb|ml|ms|me|gap|gap-x|gap-y|space-x|space-y|inset|inset-x|inset-y|top|right|bottom|left|start|end|w|h|size|min-w|min-h|max-w|max-h|basis|translate-x|translate-y|indent|scroll-m|scroll-p";
-const FRACTION_SPACING = new RegExp(
-  `(?<![\\w-])-?(?:${SPACING_KEYS})-(\\d+\\.\\d+)(?![\\w.])`,
-  "g",
-);
+const SPACING_KEYS = [
+  "p", "px", "py", "pt", "pr", "pb", "pl", "ps", "pe",
+  "m", "mx", "my", "mt", "mr", "mb", "ml", "ms", "me",
+  "gap", "gap-x", "gap-y", "space-x", "space-y",
+  "inset", "inset-x", "inset-y", "top", "right", "bottom", "left", "start", "end",
+  "w", "h", "size", "min-w", "min-h", "max-w", "max-h", "basis",
+  "translate", "translate-x", "translate-y", "indent", "leading",
+  "border-spacing", "border-spacing-x", "border-spacing-y",
+  "scroll-m", "scroll-mx", "scroll-my", "scroll-mt", "scroll-mr", "scroll-mb", "scroll-ml",
+  "scroll-p", "scroll-px", "scroll-py", "scroll-pt", "scroll-pr", "scroll-pb", "scroll-pl",
+].join("|"); // prettier-ignore
+const SPACING_FRACTION = new RegExp(`^(?:${SPACING_KEYS})-(\\d+\\.\\d+)$`);
+const SPACING_PX = new RegExp(`^(?:${SPACING_KEYS})-px$`);
 
-/** An inline style in JSX, or a style written from script. */
-const INLINE_STYLE = /\bstyle=\{|\.style\.[a-z]/i;
+/** Durations come from the motion token, never a bare number (`duration-200`). */
+const RAW_DURATION = /^(?:duration|delay)-\d/;
 
-/** CSS declarations that must use a token variable outside globals.css. */
-const CSS_TOKEN_PROPS =
-  /(?:^|[{;\s])(font-size|border-radius|box-shadow|transition|transition-duration|animation-duration)\s*:(?![^;]*var\()/i;
+/** Only the three breakpoints in globals.css exist; stock ones compile to nothing. */
+const MISSING_BREAKPOINT = /^(?:max-)?(?:sm|2xl)$/;
+
+/** A variant bracket holding a raw value rather than a selector or a state. */
+const RAW_IN_BRACKET = /^-?\d*\.?\d+(?:px|rem|em|%|vh|vw|dvh|svh|ch|ms|s)?$|^#[0-9a-f]{3,8}$/i;
+
+/** The contents of every string literal on a line ("…", '…' and `…`), as one string each. */
+function literals(line: string): string[] {
+  const out: string[] = [];
+  let quote = "";
+  let buf = "";
+  for (let i = 0; i < line.length; i++) {
+    const c = line[i]!;
+    if (!quote) {
+      if (c === '"' || c === "'" || c === "`") {
+        quote = c;
+        buf = "";
+      }
+      continue;
+    }
+    if (c === "\\") {
+      buf += line[i + 1] ?? "";
+      i++;
+    } else if (c === quote) {
+      out.push(buf);
+      quote = "";
+    } else {
+      buf += c;
+    }
+  }
+  if (quote) out.push(buf); // a template literal that runs onto the next line
+  return out;
+}
+
+/** Splits a class on top level `:`, so `md:hover:p-4` gives `md`, `hover`, `p-4`. */
+function splitClass(cls: string): string[] {
+  const parts: string[] = [];
+  let depth = 0;
+  let paren = 0;
+  let cur = "";
+  for (const c of cls) {
+    if (c === "[") depth++;
+    else if (c === "]") depth--;
+    else if (c === "(") paren++;
+    else if (c === ")") paren--;
+    if (c === ":" && depth === 0 && paren === 0) {
+      parts.push(cur);
+      cur = "";
+    } else cur += c;
+  }
+  parts.push(cur);
+  return parts;
+}
+
+/** Text between the outermost brackets of a variant (`data-[state=open]/x` gives `state=open`). */
+function bracketContent(variant: string): string | null {
+  const start = variant.indexOf("[");
+  const end = variant.lastIndexOf("]");
+  return start >= 0 && end > start ? variant.slice(start + 1, end) : null;
+}
+
+function classViolations(cls: string): string[] {
+  const out: string[] = [];
+  const parts = splitClass(cls);
+  const utility = parts.pop() ?? "";
+  for (const variant of parts) {
+    const content = bracketContent(variant);
+    if (content !== null && RAW_IN_BRACKET.test(content)) out.push(`raw value in a variant ${cls}`);
+    if (MISSING_BREAKPOINT.test(variant)) out.push(`breakpoint that does not exist ${cls}`);
+  }
+  const bare = utility.replace(/^!/, "").replace(/^-/, "");
+  if (bare.includes("[")) out.push(`arbitrary value in a class ${cls}`);
+  if (/-\((?!--)/.test(bare)) out.push(`arbitrary value in a class ${cls}`);
+  const frac = SPACING_FRACTION.exec(bare);
+  if (frac && frac[1] !== "0.5") out.push(`fractional spacing ${cls}`);
+  if (SPACING_PX.test(bare)) out.push(`1 px spacing ${cls}`);
+  if (RAW_DURATION.test(bare)) out.push(`raw duration ${cls}`);
+  return out;
+}
+
+/** Looks like a Tailwind class: letters, digits and Tailwind punctuation, no spaces. */
+const CLASS_LIKE = /^[!-]?[a-z0-9@[&*]/i;
+
+/** CSS outside globals.css: any raw length or time in a declaration. */
+const CSS_RAW_SIZE = /:\s*[^;{]*(?<![\w-])(?!0(?:px|ms|s)?\b)\d*\.?\d+(?:px|rem|em|ms|s)\b/i;
+
+/** The line without its comments (line, block, or a doc comment line), which hold no values. */
+function withoutComments(line: string): string {
+  if (/^\s*\*/.test(line)) return "";
+  return line.replace(/\/\*.*?\*\//g, "").replace(/(^|\s)\/\/.*$/, "$1");
+}
 
 export function findTokenViolations(source: string, kind: "tsx" | "ts" | "css"): TokenViolation[] {
   const out: TokenViolation[] = [];
@@ -47,18 +144,19 @@ export function findTokenViolations(source: string, kind: "tsx" | "ts" | "css"):
     if (EXEMPT.test(text)) return;
     const line = i + 1;
     const add = (rule: string) => out.push({ line, rule, text: text.trim() });
-    if (RAW_COLOUR.test(text)) add("raw colour");
+    if (RAW_COLOUR.test(withoutComments(text))) add("raw colour");
     if (kind === "css") {
-      if (CSS_TOKEN_PROPS.test(text)) add("raw value where a token belongs");
+      if (CSS_RAW_SIZE.test(text)) add("raw value where a token belongs");
       return;
     }
-    if (ARBITRARY_VALUE.test(text) || ARBITRARY_PROPERTY.test(text) || PAREN_VALUE.test(text))
-      add("arbitrary value in a class");
-    for (const m of text.matchAll(FRACTION_SPACING)) {
-      if (m[1] !== "0.5") add(`fractional spacing ${m[0].trim()}`);
+    if (INLINE_STYLE.test(text)) add("inline style");
+    if (kind === "tsx" && COLOUR_PROP.test(text)) add("named colour");
+    for (const lit of literals(text)) {
+      for (const cls of lit.split(/\s+/)) {
+        if (!cls || !CLASS_LIKE.test(cls)) continue;
+        for (const rule of classViolations(cls)) add(rule);
+      }
     }
-    if (kind === "tsx" && INLINE_STYLE.test(text)) add("inline style");
-    if (kind === "ts" && /\.style\.[a-z]/i.test(text)) add("inline style");
   });
   return out;
 }

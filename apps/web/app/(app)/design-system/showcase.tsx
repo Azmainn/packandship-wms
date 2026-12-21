@@ -15,7 +15,7 @@ import {
   WarehouseIcon,
 } from "@phosphor-icons/react";
 import { useTheme } from "next-themes";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useId, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { Sheet, SheetTitle } from "@/components/app/sheet";
 import { ThemeChoice } from "@/components/app/theme-choice";
@@ -107,9 +107,10 @@ function useTokenValues(): Map<string, string> {
 }
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
+  const id = useId();
   return (
-    <Sheet aria-labelledby={`ds-${title}`}>
-      <h2 id={`ds-${title}`} className="mb-4 text-base font-semibold">
+    <Sheet aria-labelledby={id}>
+      <h2 id={id} className="mb-4 text-base font-semibold">
         {title}
       </h2>
       {children}
@@ -148,7 +149,10 @@ function ContrastTable({ values }: { values: Map<string, string> }) {
                 <td className="py-2 pr-4 font-mono text-xs">{p.bg}</td>
                 <td className="py-2 pr-4 text-right tabular-nums">{p.min}</td>
                 <td className="py-2 text-right font-medium tabular-nums">
-                  {ratio === null ? "…" : `${ratio.toFixed(2)}${ratio >= p.min ? "" : " (fails)"}`}
+                  <span data-testid="contrast-ratio">
+                    {ratio === null ? "…" : ratio.toFixed(2)}
+                  </span>
+                  {ratio !== null && ratio < p.min ? " (fails)" : null}
                 </td>
               </tr>
             );

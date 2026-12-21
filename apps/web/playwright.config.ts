@@ -12,7 +12,13 @@ export default defineConfig({
   // The auth story runs first and creates the users the later projects sign in as.
   projects: [
     { name: "auth", testMatch: "auth.spec.ts" },
-    { name: "design-system", testMatch: "design-system.spec.ts", dependencies: ["auth"] },
+    {
+      // Every other spec file lands here by default, after the auth story.
+      name: "app",
+      testMatch: "*.spec.ts",
+      testIgnore: "auth.spec.ts",
+      dependencies: ["auth"],
+    },
   ],
   fullyParallel: false,
   workers: 1,

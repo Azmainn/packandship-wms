@@ -37,7 +37,9 @@ function SheetTitle({ eyebrow, children }: { eyebrow?: ReactNode; children: Reac
       {eyebrow ? (
         <p className="text-xs tracking-wide text-muted-foreground uppercase">{eyebrow}</p>
       ) : null}
-      <h1 className="text-xl font-semibold">{children}</h1>
+      <h1 data-slot="sheet-title" className="text-xl font-semibold">
+        {children}
+      </h1>
     </header>
   );
 }
