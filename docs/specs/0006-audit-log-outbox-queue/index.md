@@ -146,7 +146,7 @@ Tracer bullet: one audited, evented change goes all the way through first.
 
 ## Follow-up
 
-- [ ] Feature 3: plug Sentry into `ErrorReporter`; alert on dead letter count.
+- [x] Feature 3: plug Sentry into `ErrorReporter` (spec 0007). Alert on dead letter count: feature 60.
 - [ ] Feature 10: create client and invite steps write audit rows (uses this feature).
 - [ ] An admin audit screen and a dead letter screen, later.
 - [ ] Each later feature adds its audit actions and event types to the registries.
