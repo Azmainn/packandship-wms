@@ -1,6 +1,6 @@
 import { schema as s } from "@pns/db";
 import { testBaseUrl } from "@pns/db/testing";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   acceptLink,
@@ -131,6 +131,49 @@ describe.skipIf(!baseUrl && !process.env.CI)("authentication and two factor (spe
           .where(eq(s.users.email, "race@example.com")),
       );
       expect(rows).toHaveLength(1);
+    });
+
+    it("an accept and a replacing invite at once never leave the user changed after joining", async () => {
+      for (let i = 0; i < 5; i++) {
+        const e = `swap${i}@example.com`;
+        await api(h, admin.cookie)
+          .post("/api/v1/invites", { email: e, name: "Swap", role: "finance" })
+          .expect(201);
+        const token = lastLink(h, e).split("#t=")[1];
+        const [accept, replace] = await Promise.all([
+          api(h).post("/api/v1/invites/accept", { token, password: GOOD_PASSWORD }),
+          api(h, admin.cookie).post("/api/v1/invites", {
+            email: e,
+            name: "Swapped",
+            role: "admin",
+          }),
+        ]);
+        expect(replace.status).toBe(201); // the same answer either way
+        const [u] = await h.owner.transaction((tx) =>
+          tx.select().from(s.users).where(eq(s.users.email, e)),
+        );
+        if (accept.status === 200) {
+          // The accept won: the replacement must not touch the now active user.
+          expect(u).toMatchObject({ status: "active", role: "finance", name: "Swap" });
+        } else {
+          // The replacement won: the old link is dead and the user is still invited.
+          expect(accept.status).toBe(410);
+          expect(u).toMatchObject({ status: "invited", role: "admin", name: "Swapped" });
+        }
+        const open = await h.owner.transaction((tx) =>
+          tx
+            .select({ id: s.invites.id })
+            .from(s.invites)
+            .where(
+              and(
+                eq(s.invites.userId, u!.id),
+                isNull(s.invites.acceptedAt),
+                isNull(s.invites.revokedAt),
+              ),
+            ),
+        );
+        expect(open).toHaveLength(accept.status === 200 ? 0 : 1);
+      }
     });
 
     it("preview shows the email and org, and sends no referrer", async () => {

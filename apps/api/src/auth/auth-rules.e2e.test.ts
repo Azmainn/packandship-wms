@@ -210,6 +210,20 @@ describe.skipIf(!baseUrl && !process.env.CI)("sign in rules (spec 0004)", () => 
       await api(h, cookie).get("/api/v1/me").expect(401); // deleted, not just refused
     });
 
+    it("staff: Better Auth's own signed in routes refuse an over limit session too", async () => {
+      const e = email("late-shift");
+      const { cookie } = await invite({ email: e, role: "operator", warehouseIds: [o.w1.id] });
+      await ageSession(cookie, "12 hours 1 minute");
+      const res = await api(h, cookie).post("/api/auth/change-password", {
+        currentPassword: GOOD_PASSWORD,
+        newPassword: "a fresh long passphrase 44",
+      });
+      expect(res.status).toBe(401);
+      expect(res.body.code).toBe("SESSION_EXPIRED");
+      const after = await api(h, cookie).get("/api/auth/get-session").expect(200);
+      expect(after.body).toBeNull(); // the session is gone
+    });
+
     it("client: lives on past 12 hours, renews, and stops at 30 days; a role change applies at once", async () => {
       const e = email("viewer");
       const { cookie, body } = await invite({
@@ -390,6 +404,41 @@ describe.skipIf(!baseUrl && !process.env.CI)("sign in rules (spec 0004)", () => 
     );
     expect(left).toEqual([]);
     expect((await signIn(h, e)).res.status).toBe(401); // and can't sign in again
+  });
+
+  it("AC-11: a disabled user can't use an old session on Better Auth's routes either", async () => {
+    const e = email("gone-auth");
+    const { cookie, body } = await invite({ email: e, role: "operator", warehouseIds: [o.w1.id] });
+    await h.owner.transaction((tx) =>
+      tx.update(s.users).set({ status: "disabled" }).where(eq(s.users.id, body.userId)),
+    );
+    const res = await api(h, cookie).post("/api/auth/change-password", {
+      currentPassword: GOOD_PASSWORD,
+      newPassword: "a fresh long passphrase 55",
+    });
+    expect(res.status).toBe(401);
+    const left = await h.owner.transaction((tx) =>
+      tx.select().from(s.authSession).where(eq(s.authSession.userId, body.userId)),
+    );
+    expect(left).toEqual([]);
+  });
+
+  it("AC-5: before two factor setup a required role can't change password or make backup codes", async () => {
+    const { cookie } = await invite({ email: email("fin-early"), role: "finance" });
+    for (const path of [
+      "/api/auth/change-password",
+      "/api/auth/two-factor/generate-backup-codes",
+    ]) {
+      const res = await api(h, cookie).post(path, {
+        password: GOOD_PASSWORD,
+        currentPassword: GOOD_PASSWORD,
+        newPassword: "a fresh long passphrase 66",
+      });
+      expect(res.status, path).toBe(403);
+      expect(res.body.code, path).toBe("MFA_ENROLLMENT_REQUIRED");
+    }
+    await api(h, cookie).get("/api/auth/get-session").expect(200);
+    await enrollTwoFactor(h, cookie); // setup itself still works
   });
 
   describe("AC-12: who may invite whom", () => {

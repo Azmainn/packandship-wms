@@ -8,7 +8,12 @@ import { twoFactor } from "better-auth/plugins/two-factor";
 import { and, eq } from "drizzle-orm";
 import type { Lockout } from "./lockout";
 import type { PasswordPolicy } from "./password-policy";
-import { CLIENT_SESSION_SECONDS, mfaRequired, SESSION_UPDATE_AGE_SECONDS } from "./session-policy";
+import {
+  CLIENT_SESSION_SECONDS,
+  mfaRequired,
+  SESSION_UPDATE_AGE_SECONDS,
+  sessionOverLimit,
+} from "./session-policy";
 
 /** The session cookie (AC-14). Set by name, so Better Auth adds no prefix of its own. */
 export const SESSION_COOKIE = "__Host-pns.session_token";
@@ -114,6 +119,57 @@ function authOptions(deps: AuthDeps, disabledPaths: string[]): BetterAuthOptions
   }
 
   const TWO_FACTOR_STEP = new Set(["/two-factor/verify-totp", "/two-factor/verify-backup-code"]);
+  // Routes that work without a session (or end one). Every other allowed route acts
+  // on an existing session, so it gets the session guard's checks too.
+  const NO_SESSION_PATHS = new Set([
+    "/sign-in/email",
+    "/sign-out",
+    "/request-password-reset",
+    "/reset-password",
+  ]);
+  // What a role that needs two factor may do before setting it up (AC-5).
+  const BEFORE_MFA_PATHS = new Set([
+    "/get-session",
+    "/two-factor/enable",
+    "/two-factor/verify-totp",
+  ]);
+
+  /**
+   * The session guard's rules for Better Auth's own signed in routes: an inactive
+   * user's sessions all end, a session past its role's limit ends, and a required
+   * role without two factor may only set it up.
+   */
+  async function checkExistingSession(
+    ctx: Parameters<Parameters<typeof createAuthMiddleware>[0]>[0],
+  ) {
+    const found = await getSessionFromCtx(ctx);
+    if (!found) return; // signed out, or the two factor sign in step: nothing to check
+    const user = found.user as typeof found.user & {
+      orgId: string;
+      twoFactorEnabled?: boolean | null;
+    };
+    const row = await loadUser(db, user.id, user.orgId);
+    if (!row || row.orgId !== user.orgId || row.status !== "active") {
+      await db.authDb.delete(s.authSession).where(eq(s.authSession.userId, user.id));
+      throw new APIError("UNAUTHORIZED", {
+        code: "UNAUTHENTICATED",
+        message: "Sign in to continue",
+      });
+    }
+    if (sessionOverLimit(row.role, new Date(found.session.createdAt))) {
+      await db.authDb.delete(s.authSession).where(eq(s.authSession.id, found.session.id));
+      throw new APIError("UNAUTHORIZED", {
+        code: "SESSION_EXPIRED",
+        message: "Your session has ended. Sign in again.",
+      });
+    }
+    if (mfaRequired(row.role) && !user.twoFactorEnabled && !BEFORE_MFA_PATHS.has(ctx.path)) {
+      throw new APIError("FORBIDDEN", {
+        code: "MFA_ENROLLMENT_REQUIRED",
+        message: "Set up two factor sign in first",
+      });
+    }
+  }
 
   return {
     appName: "Pack and Ship",
@@ -215,6 +271,9 @@ function authOptions(deps: AuthDeps, disabledPaths: string[]): BetterAuthOptions
     },
     hooks: {
       before: createAuthMiddleware(async (ctx) => {
+        // Browser requests only: the session guard calls getSession itself, server side,
+        // and makes the same checks with its own error codes.
+        if (ctx.request && !NO_SESSION_PATHS.has(ctx.path)) await checkExistingSession(ctx);
         const body = (ctx.body ?? {}) as Record<string, unknown>;
         if (ctx.path === "/sign-in/email") {
           if (typeof body.email === "string" && (await lockout.isLocked(body.email))) {

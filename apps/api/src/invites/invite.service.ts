@@ -270,10 +270,13 @@ export class InviteService {
     inviter: Inviter,
   ): Promise<boolean> {
     if (orgId !== inviter.scope.orgId) return false;
+    // Lock the user first, as accept does, so a replace and an accept run one after
+    // the other: if the accept wins, this sees `active` and changes nothing.
     const [u] = await tx
       .select({ status: s.users.status })
       .from(s.users)
-      .where(eq(s.users.id, userId));
+      .where(eq(s.users.id, userId))
+      .for("update");
     if (u?.status !== "invited") return false;
     const open = await tx.execute<{ visible: boolean }>(sql`
       select app.clients_visible(client_ids) as visible from invites
@@ -449,6 +452,19 @@ export class InviteService {
     const passwordHash = await ctx.password.hash(password);
 
     const claimed = await withBootstrapScope(this.db, orgId, async (tx) => {
+      // The user's row is locked before the invite, the same order a replacing
+      // invite uses, so the two never interleave (or deadlock).
+      const [user] = await tx
+        .select({ role: s.users.role, status: s.users.status })
+        .from(s.users)
+        .where(
+          eq(
+            s.users.id,
+            sql`(select user_id from ${s.invites} where ${s.invites.id} = ${inviteId})`,
+          ),
+        )
+        .for("update");
+      if (!user || user.status === "disabled" || user.status === "archived") return null;
       const [invite] = await tx
         .update(s.invites)
         .set({ acceptedAt: new Date() })
@@ -468,11 +484,6 @@ export class InviteService {
         });
       if (!invite) return null;
       const userId = invite.userId;
-      const [user] = await tx
-        .select({ role: s.users.role, status: s.users.status })
-        .from(s.users)
-        .where(eq(s.users.id, userId));
-      if (!user || user.status === "disabled" || user.status === "archived") return null;
       await tx
         .delete(s.authAccount)
         .where(and(eq(s.authAccount.userId, userId), eq(s.authAccount.providerId, "credential")));
