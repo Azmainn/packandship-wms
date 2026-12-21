@@ -35,8 +35,7 @@ Two key review packet: `docs/reviews/2026-12-21-two-key-review-4-8.md` (open fin
 - Feature 9 round 1: ARCHITECTURE v3 nav list (Reports and Settings separate); nav per role as derived from spec 0005, no new permission; every allowed item shown from day one, unbuilt pages are placeholders naming their phase; tablet (768 px) and up fully designed, phones get a working shell; small labels `#6b6b6b` (amends section 15), `#8a8a8a` for icons, placeholders, large text; brand mark is the text "Pack&Ship" in Inter.
 
 ## Missing inputs
-- `design-refs/invoice-reference.png` and the sidebar inspiration image are not in the repo.
-- `prototypes/oms-app/` HTML prototypes are not in the repo. Feature 9 needs both.
+- None for feature 9: `design-refs/invoice-reference.webp` and `design-refs/sidebar-inspiration.png` are committed. The owner waived the HTML prototypes; approve the look on the showcase page.
 
 ## Decisions already made (don't reopen)
 - Hosting: Render paid (web service, private API pserv, Render Postgres), about $20.30/month. Worker in process in the API. Not Neon, not Cloudflare Containers.
