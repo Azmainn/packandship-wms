@@ -1,0 +1,8 @@
+# Design references (feature 9, spec 0008)
+
+Uploaded by the owner on 21 Dec 2026.
+
+- `invoice-reference.webp`: the look. White sheet on a light grey ground, grey labels over dark values, pill tags ("From", "To", "Payment"), thin row lines, right-aligned money, no colour except content.
+- `sidebar-inspiration.png`: the sidebar layout only. Brand mark top left with a collapse button, a client switcher under it, then a flat list of icon and label items with the active item filled. Its dark theme and pink glow are NOT the look: `ARCHITECTURE.md` section 15 and ADR 0001 decide that (light, flat faint `#1F5EFF` fill on the active item, no glows).
+
+The HTML prototypes (`prototypes/oms-app/`) are still to come.
