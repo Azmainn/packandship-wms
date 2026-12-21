@@ -87,6 +87,7 @@ test("the admin invites an operator, who accepts and lands in the app", async ({
   await expect(page.getByText(OPERATOR)).toBeVisible();
   // An operator sees no admin pages.
   await expect(page.getByRole("link", { name: "Invites" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Users" })).toHaveCount(0);
   expect((await page.goto("/settings/users"))?.status()).toBe(404);
 });
 
@@ -130,4 +131,51 @@ test("forgot password: the emailed link sets a new password that then signs in",
   await page.getByLabel("Password").fill("operator new passphrase 333");
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page.getByText(OPERATOR)).toBeVisible();
+});
+
+test("a client admin sees only their own team and no staff tools (spec 0005)", async ({ page }) => {
+  const CLIENT_ADMIN = "client.admin.e2e@example.com";
+  const CLIENT_PASSWORD = "client admin long passphrase 4";
+  await page.goto("/sign-in");
+  await page.getByLabel("Email").fill(readState().firstAdminEmail);
+  await page.getByLabel("Password").fill(ADMIN_PASSWORD);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await page.getByLabel(/Six digit code/).fill(totp(secret));
+  await page.getByRole("button", { name: "Continue" }).click();
+  await expect(page.getByRole("heading", { name: "Pack and Ship" })).toBeVisible();
+  await page.getByRole("link", { name: "Invites" }).click();
+  await expect(page.getByRole("heading", { name: "Invites" })).toBeVisible();
+  await page.getByLabel("Email").fill(CLIENT_ADMIN);
+  await page.getByLabel("Name").fill("Client Admin E2E");
+  await page.getByLabel("Role").selectOption("client_admin");
+  await page.getByRole("checkbox", { name: /ACME/ }).check();
+  await page.getByRole("button", { name: "Send invite" }).click();
+  await expect(page.getByText("Invite sent")).toBeVisible();
+  await signOut(page);
+
+  await page.goto(lastMailLink(CLIENT_ADMIN));
+  await setPassword(page, CLIENT_PASSWORD);
+  await page.getByRole("button", { name: "Create account" }).click();
+  await expect(page).toHaveURL(/\/account\/security$/); // client admins need two factor
+  await page.getByLabel("Password", { exact: true }).fill(CLIENT_PASSWORD);
+  await page.getByRole("button", { name: "Set up two factor" }).click();
+  const clientSecret = (await page.getByTestId("totp-secret").textContent()) ?? "";
+  await page.getByLabel("Six digit code").fill(totp(clientSecret));
+  await page.getByRole("button", { name: "Turn on two factor" }).click();
+  await expect(page.getByText("Two factor is on")).toBeVisible();
+  await page.getByRole("link", { name: "Back to the app" }).click();
+  await expect(page.getByRole("heading", { name: "Pack and Ship" })).toBeVisible();
+
+  await page.getByRole("link", { name: "Users" }).click();
+  await expect(page.getByRole("heading", { name: "Users" })).toBeVisible();
+  await expect(page.getByRole("cell", { name: new RegExp(CLIENT_ADMIN) })).toBeVisible();
+  // No staff in the list, and no admin only reset.
+  await expect(page.getByText(readState().firstAdminEmail)).toHaveCount(0);
+  await expect(page.getByText(OPERATOR)).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Reset two factor" })).toHaveCount(0);
+
+  await page.getByRole("link", { name: "Invites" }).click();
+  await expect(page.getByRole("heading", { name: "Invites" })).toBeVisible();
+  const roles = await page.getByLabel("Role").locator("option").allTextContents();
+  expect(roles.sort()).toEqual(["client admin", "client viewer"]);
 });

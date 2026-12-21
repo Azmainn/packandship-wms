@@ -65,15 +65,15 @@ The six roles (`admin`, `finance`, `supervisor`, `operator`, `client_admin`, `cl
 **Done when:** every endpoint goes through the policy, an unlisted action is denied, and a test shows warehouse roles never receive cost, markup or margin fields.
 spec [0005](../specs/0005-roles-authorization-policy/index.md) · code in `packages/domain/src/policy`, `apps/api/src/auth` (policy guard), `packages/db` (`0004_policy_hardening`), `apps/web`
 - [x] Design it (spec): `/architect roles & authorization policy` (owner answers recorded 21 Dec 2026)
-- [ ] Build it: `/develop roles & authorization policy`
-  - [ ] Policy module and table snapshot (AC-1, AC-5, AC-6, AC-12)
-  - [ ] Guard, `@Can`, boot check, `/me` permissions (AC-2, AC-3, AC-8, AC-11)
-  - [ ] Users and invites on the policy (AC-4, AC-7)
-  - [ ] RLS and grant hardening migration (AC-9, AC-10)
-  - [ ] Web hides what the role can't use (AC-8)
-- [ ] Verify it: `/check verify roles & authorization policy`
-- [ ] Test it: `/test roles & authorization policy`
-- [ ] Review it (fresh model): `/check review roles & authorization policy`
+- [x] Build it: `/develop roles & authorization policy`
+  - [x] Policy module and table snapshot (AC-1, AC-5, AC-6, AC-12)
+  - [x] Guard, `@Can`, boot check, `/me` permissions (AC-2, AC-3, AC-8, AC-11)
+  - [x] Users and invites on the policy (AC-4, AC-7)
+  - [x] RLS and grant hardening migration (AC-9, AC-10)
+  - [x] Web hides what the role can't use (AC-8)
+- [x] Verify it: `/check verify roles & authorization policy` ([ledger](../reviews/2026-12-21-feature-7-verify.md))
+- [x] Test it: `/test roles & authorization policy`
+- [x] Review it (fresh model): `/check review roles & authorization policy` ([review](../reviews/2026-12-21-feature-7-roles.md))
 - [ ] Two key review: Ayaz
 
 ### 8. Audit log, outbox & job queue · planned · needs a decision · Ayaz · two key

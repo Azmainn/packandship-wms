@@ -1,0 +1,161 @@
+import { describe, expect, it } from "vitest";
+import {
+  ACTIONS,
+  can,
+  CLIENT_ROLES,
+  maskShipTo,
+  mfaRequired,
+  PERMISSIONS,
+  permissionsFor,
+  project,
+  ROLES,
+  scopesFitRole,
+  visibilityFor,
+} from ".";
+
+describe("permission table (spec 0005 AC-1)", () => {
+  it("pins every role against every action", () => {
+    const matrix = Object.fromEntries(
+      ACTIONS.map((a) => [a, ROLES.map((r) => (can(r, a) ? r : "-")).join(" ")]),
+    );
+    expect(matrix).toMatchInlineSnapshot(`
+      {
+        "batches.manage": "admin - supervisor - - -",
+        "billing.manage": "admin finance - - - -",
+        "billing.read": "admin finance - - client_admin client_viewer",
+        "clients.manage": "admin - - - - -",
+        "clients.read": "admin finance supervisor operator client_admin client_viewer",
+        "dispatch.work": "admin - supervisor operator - -",
+        "invites.manage": "admin - - - client_admin -",
+        "invites.read": "admin - - - client_admin -",
+        "labels.buy": "admin - supervisor operator - -",
+        "labels.void": "admin - supervisor - - -",
+        "markup.manage": "admin finance - - - -",
+        "me.read": "admin finance supervisor operator client_admin client_viewer",
+        "orders.create": "admin - supervisor - client_admin -",
+        "orders.hold": "admin - supervisor - client_admin -",
+        "orders.notes": "admin finance supervisor operator client_admin -",
+        "orders.read": "admin finance supervisor operator client_admin client_viewer",
+        "reports.read": "admin finance supervisor - client_admin client_viewer",
+        "returns.request": "admin - supervisor - client_admin -",
+        "returns.work": "admin - supervisor operator - -",
+        "stock.approve": "admin - supervisor - - -",
+        "stock.read": "admin finance supervisor operator client_admin client_viewer",
+        "stock.work": "admin - supervisor operator - -",
+        "users.read": "admin - - - client_admin -",
+        "users.reset_two_factor": "admin - - - - -",
+        "wallet.top_up": "admin finance - - client_admin -",
+      }
+    `);
+  });
+
+  it("denies by default", () => {
+    expect(can("admin", "orders.delete")).toBe(false);
+    expect(can("root", "me.read")).toBe(false);
+    expect(can(undefined, "me.read")).toBe(false);
+    expect(can("admin", "toString")).toBe(false);
+    expect(can("admin", "__proto__")).toBe(false);
+  });
+
+  it("client viewers can't change anything; admins can do everything", () => {
+    expect(permissionsFor("client_viewer").every((a) => a.endsWith(".read"))).toBe(true);
+    expect(permissionsFor("admin")).toEqual(ACTIONS);
+    expect(Object.values(PERMISSIONS).every((roles) => roles.length > 0)).toBe(true);
+  });
+
+  it("two factor and client roles match spec 0004", () => {
+    expect(ROLES.filter(mfaRequired)).toEqual(["admin", "finance", "client_admin"]);
+    expect(CLIENT_ROLES).toEqual(["client_admin", "client_viewer"]);
+  });
+});
+
+describe("visibility (AC-5)", () => {
+  const value = { id: "1", clientPriceCents: 900, costCents: 700, marginCents: 200 };
+  const strip = <K extends keyof typeof value>(...keys: K[]) => ({
+    parse: (v: unknown) =>
+      Object.fromEntries(keys.map((k) => [k, (v as typeof value)[k]])) as Pick<typeof value, K>,
+  });
+  const schemas = {
+    full: strip("id", "clientPriceCents", "costCents", "marginCents"),
+    client_price: strip("id", "clientPriceCents"),
+    none: strip("id"),
+  };
+
+  it("sends cost and margin to admin and finance only, no money to warehouse roles", () => {
+    const keys = (r: (typeof ROLES)[number]) => Object.keys(project(r, value, schemas)).sort();
+    expect(keys("admin")).toEqual(["clientPriceCents", "costCents", "id", "marginCents"]);
+    expect(keys("finance")).toEqual(keys("admin"));
+    expect(keys("client_admin")).toEqual(["clientPriceCents", "id"]);
+    expect(keys("client_viewer")).toEqual(["clientPriceCents", "id"]);
+    expect(keys("supervisor")).toEqual(["id"]);
+    expect(keys("operator")).toEqual(["id"]);
+  });
+
+  it("masks customer details for finance only", () => {
+    expect(ROLES.filter((r) => visibilityFor(r).customer === "masked")).toEqual(["finance"]);
+  });
+});
+
+describe("maskShipTo (AC-6)", () => {
+  it("keeps city, region, country and 3 postal characters", () => {
+    expect(
+      maskShipTo({
+        name: "Jane Mary Doe",
+        company: "Acme",
+        address1: "1 Main St",
+        address2: "Unit 4",
+        city: "Austin",
+        region: "TX",
+        postalCode: "78701",
+        country: "US",
+        email: "jane@example.com",
+        phone: "5125550100",
+      }),
+    ).toEqual({
+      name: "J. D***",
+      company: null,
+      address1: null,
+      address2: null,
+      city: "Austin",
+      region: "TX",
+      postalCode: "787**",
+      country: "US",
+      email: null,
+      phone: null,
+    });
+  });
+
+  it("masks a ZIP+4 the same as a 5 digit ZIP", () => {
+    expect(maskShipTo({ name: "A B", postalCode: "78701-1234", country: "US" }).postalCode).toBe(
+      "787**",
+    );
+  });
+
+  it("handles one word names, blanks and short postal codes", () => {
+    const m = maskShipTo({ name: " cher ", postalCode: "12", city: " ", country: "US" });
+    expect(m).toMatchObject({ name: "C***", postalCode: "12", city: null, region: null });
+    expect(maskShipTo({ name: null, country: "US" }).name).toBeNull();
+    expect(maskShipTo({ name: "", postalCode: "", country: "US" })).toMatchObject({
+      name: null,
+      postalCode: null,
+    });
+  });
+});
+
+describe("scopesFitRole (AC-12)", () => {
+  const w = ["w"];
+  const c = ["c"];
+  it.each([
+    ["admin", [], [], true],
+    ["finance", c, [], false],
+    ["admin", [], w, false],
+    ["supervisor", [], w, true],
+    ["operator", [], [], false],
+    ["operator", c, w, false],
+    ["client_admin", c, [], true],
+    ["client_viewer", [], [], false],
+    ["client_viewer", c, w, false],
+  ] as const)("%s clients=%j warehouses=%j -> %s", (role, clientIds, warehouseIds, ok) => {
+    expect(scopesFitRole(role, { clientIds, warehouseIds })).toBe(ok);
+  });
+});

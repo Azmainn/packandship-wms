@@ -19,8 +19,8 @@ const listSchema = z.object({ items: z.array(userSchema), nextCursor: z.string()
 type User = z.infer<typeof userSchema>;
 const PAGE_SIZE = 50;
 
-/** Users in the org, with the admin's two factor reset (AC-13). */
-export function UsersList({ myId }: { myId: string }) {
+/** Users the caller may see, with the admin's two factor reset (spec 0004 AC-13). */
+export function UsersList({ myId, canReset }: { myId: string; canReset: boolean }) {
   const [items, setItems] = useState<User[]>([]);
   const [error, setError] = useState("");
 
@@ -84,7 +84,7 @@ export function UsersList({ myId }: { myId: string }) {
               </td>
               <td>{u.mfaEnabled ? "On" : "Off"}</td>
               <td>
-                {u.mfaEnabled && u.id !== myId && (
+                {canReset && u.mfaEnabled && u.id !== myId && (
                   <button type="button" onClick={() => void reset(u)}>
                     Reset two factor
                   </button>

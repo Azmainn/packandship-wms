@@ -15,7 +15,7 @@ import { schema as s, type Database } from "@pns/db";
 import { asc } from "drizzle-orm";
 import type { Request, Response } from "express";
 import { z } from "zod";
-import { Public } from "../auth/decorators";
+import { Can, Public } from "../auth/decorators";
 import { takeRateLimit } from "../auth/ip-limit";
 import { CurrentAuth, type RequestAuth } from "../auth/request-auth";
 import { PUBLIC_LIMIT } from "../auth/tokens";
@@ -37,10 +37,8 @@ export class InvitesController {
   ) {}
 
   @Get()
+  @Can("invites.read")
   list(@CurrentAuth() auth: RequestAuth, @Query() query: unknown) {
-    if (auth.role !== "admin" && auth.role !== "client_admin") {
-      throw new ApiError(403, "FORBIDDEN", "Not allowed");
-    }
     const { cursor, limit } = parseInput(pageQuerySchema, query);
     return this.invites.list(auth, cursor, limit);
   }
@@ -51,10 +49,8 @@ export class InvitesController {
    * admin sees only their own clients and no warehouses.
    */
   @Get("options")
+  @Can("invites.read")
   options(@CurrentAuth() auth: RequestAuth) {
-    if (auth.role !== "admin" && auth.role !== "client_admin") {
-      throw new ApiError(403, "FORBIDDEN", "Not allowed");
-    }
     return this.db.withScope(auth.scope, async (tx) => {
       const clients = await tx
         .select({ id: s.clients.id, code: s.clients.code, name: s.clients.name })
@@ -62,7 +58,7 @@ export class InvitesController {
         .orderBy(asc(s.clients.code))
         .limit(500);
       const warehouses =
-        auth.role === "admin"
+        auth.scope.clientIds === "all"
           ? await tx
               .select({ id: s.warehouses.id, code: s.warehouses.code, name: s.warehouses.name })
               .from(s.warehouses)
@@ -74,18 +70,21 @@ export class InvitesController {
   }
 
   @Post()
+  @Can("invites.manage")
   @HttpCode(201)
   create(@CurrentAuth() auth: RequestAuth, @Body() body: unknown) {
     return this.invites.create(auth, parseInput(inviteInputSchema, body));
   }
 
   @Post(":id/resend")
+  @Can("invites.manage")
   @HttpCode(200)
   resend(@CurrentAuth() auth: RequestAuth, @Param("id", ParseUUIDPipe) id: string) {
     return this.invites.resend(auth, id);
   }
 
   @Post(":id/revoke")
+  @Can("invites.manage")
   @HttpCode(200)
   revoke(@CurrentAuth() auth: RequestAuth, @Param("id", ParseUUIDPipe) id: string) {
     return this.invites.revoke(auth, id);

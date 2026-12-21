@@ -8,6 +8,7 @@ import { z } from "zod";
 import { type Auth } from "../auth/auth";
 import type { PasswordPolicy } from "../auth/password-policy";
 import type { RequestAuth } from "../auth/request-auth";
+import { can, roleKind, scopesFitRole, type ScopeGrant } from "@pns/domain";
 import { mfaRequired, type Role } from "../auth/session-policy";
 import { AUTH, MAILER, PASSWORDS } from "../auth/tokens";
 import { afterCursor, encodeCursor, exactTime } from "../common/cursor";
@@ -25,8 +26,24 @@ export const inviteInputSchema = z.object({
 });
 export type InviteInput = z.infer<typeof inviteInputSchema>;
 
-const STAFF_WAREHOUSE: ReadonlySet<Role> = new Set(["supervisor", "operator"]);
-const CLIENT_ROLES: ReadonlySet<Role> = new Set(["client_admin", "client_viewer"]);
+/** Role and scopes agree (spec 0005 AC-12), or 422 naming the field to fix. */
+function assertScopesFit(role: Role, grant: ScopeGrant): void {
+  if (scopesFitRole(role, grant)) return;
+  const kind = roleKind(role);
+  const field =
+    kind === "warehouse"
+      ? grant.clientIds.length > 0
+        ? "clientIds"
+        : "warehouseIds"
+      : kind === "client"
+        ? grant.warehouseIds.length > 0
+          ? "warehouseIds"
+          : "clientIds"
+        : grant.clientIds.length > 0
+          ? "clientIds"
+          : "warehouseIds";
+  throw new ApiError(422, "INVITE_SCOPE_INVALID", "This role needs different scopes", { field });
+}
 
 const notAllowed = () => new ApiError(403, "INVITE_NOT_ALLOWED", "You can't send this invite");
 const invalidInvite = () => new ApiError(410, "INVITE_INVALID", "This invite is no longer valid");
@@ -76,28 +93,15 @@ export class InviteService {
   authorize(actor: { role: Role; scope: TenantScope }, input: InviteInput): void {
     const clientIds = input.clientIds ?? [];
     const warehouseIds = input.warehouseIds ?? [];
-    const shapeError = (field: string) =>
-      new ApiError(422, "INVITE_SCOPE_INVALID", "This role needs different scopes", { field });
-
-    if (actor.role === "admin") {
-      // any role
-    } else if (actor.role === "client_admin") {
-      if (!CLIENT_ROLES.has(input.role)) throw notAllowed();
+    // The route's @Can already checked the role (spec 0005); this guards direct callers.
+    if (!can(actor.role, "invites.manage")) throw new ApiError(403, "FORBIDDEN", "Not allowed");
+    // Only staff with every client may invite staff; a client admin only into their clients.
+    if (actor.scope.clientIds !== "all") {
+      if (roleKind(input.role) !== "client") throw notAllowed();
       const mine = actor.scope.clientIds;
-      if (mine !== "all" && !clientIds.every((id) => mine.includes(id))) throw notAllowed();
-    } else {
-      throw notAllowed();
+      if (!clientIds.every((id) => mine.includes(id))) throw notAllowed();
     }
-
-    if (STAFF_WAREHOUSE.has(input.role)) {
-      if (warehouseIds.length === 0) throw shapeError("warehouseIds");
-      if (clientIds.length > 0) throw shapeError("clientIds");
-    } else if (CLIENT_ROLES.has(input.role)) {
-      if (clientIds.length === 0) throw shapeError("clientIds");
-      if (warehouseIds.length > 0) throw shapeError("warehouseIds");
-    } else if (clientIds.length > 0 || warehouseIds.length > 0) {
-      throw shapeError(clientIds.length > 0 ? "clientIds" : "warehouseIds");
-    }
+    assertScopesFit(input.role, { clientIds, warehouseIds });
   }
 
   /** `POST /invites`. The answer is the same when the email already has an account. */
@@ -363,7 +367,7 @@ export class InviteService {
   }
 
   #assertManager(actor: RequestAuth): void {
-    if (actor.role !== "admin" && actor.role !== "client_admin") throw notAllowed();
+    if (!can(actor.role, "invites.manage")) throw new ApiError(403, "FORBIDDEN", "Not allowed");
   }
 
   /** `POST /invites/:id/revoke`. Works on an expired invite too. */
@@ -389,6 +393,7 @@ export class InviteService {
     if (row.kind === "recovery") {
       await this.#sendRecovery({ userId: actor.userId, scope: actor.scope }, row.userId);
     } else {
+      assertScopesFit(row.role, { clientIds: row.clientIds, warehouseIds: row.warehouseIds });
       await this.#send(
         { userId: actor.userId, scope: actor.scope },
         {

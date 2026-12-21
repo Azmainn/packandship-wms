@@ -1,7 +1,7 @@
 # 0005. Roles and authorization policy
 
 **Date**: 2026-12-21
-**Status**: Proposed
+**Status**: In Progress
 
 ## Summary
 

@@ -2,6 +2,7 @@ import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { openSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { Client } from "pg";
 import { runSeed } from "@pns/db";
 import { createTestDatabase } from "@pns/db/testing";
 import { setupQueues } from "@pns/worker";
@@ -32,7 +33,19 @@ export default async function globalSetup(): Promise<void> {
   const children: ChildProcess[] = [];
   try {
     await setupQueues(tdb.url);
-    await runSeed(tdb.url);
+    const { orgId } = await runSeed(tdb.url);
+    // One client on the default warehouse, for the client admin story (spec 0005).
+    const db = new Client({ connectionString: tdb.url });
+    await db.connect();
+    try {
+      await db.query(
+        `insert into clients (org_id, warehouse_id, code, name)
+         select $1, id, 'ACME', 'Acme Tees' from warehouses where org_id = $1 and is_default`,
+        [orgId],
+      );
+    } finally {
+      await db.end();
+    }
 
     const webOrigin = `http://localhost:${E2E_WEB_PORT}`;
     const apiEnv: NodeJS.ProcessEnv = {

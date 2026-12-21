@@ -1,6 +1,6 @@
 import { Global, Logger, Module } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
-import { APP_GUARD } from "@nestjs/core";
+import { APP_GUARD, DiscoveryModule } from "@nestjs/core";
 import type { Database } from "@pns/db";
 import { LogMailer, MemoryMailer, ResendMailer, type Mailer } from "@pns/integrations-email";
 import type { ApiEnv } from "../config/env";
@@ -13,6 +13,8 @@ import { CsrfGuard } from "./csrf.guard";
 import { Lockout } from "./lockout";
 import { MeController } from "./me.controller";
 import { PasswordPolicy } from "./password-policy";
+import { PolicyGuard } from "./policy.guard";
+import { RoutePolicyCheck } from "./route-policy.check";
 import { SessionGuard } from "./session.guard";
 import { AUTH, LOCKOUT, MAILER, PASSWORDS, PUBLIC_LIMIT } from "./tokens";
 
@@ -21,6 +23,7 @@ type Config = ConfigService<ApiEnv, true>;
 /** Sign in, sessions, two factor and invites (spec 0004). */
 @Global()
 @Module({
+  imports: [DiscoveryModule],
   controllers: [MeController, InvitesController, UsersController],
   providers: [
     {
@@ -95,6 +98,9 @@ type Config = ConfigService<ApiEnv, true>;
     // Order matters: the origin check runs before the session is read.
     { provide: APP_GUARD, useClass: CsrfGuard },
     { provide: APP_GUARD, useClass: SessionGuard },
+    // Then the central policy (spec 0005): the route's action must list the role.
+    { provide: APP_GUARD, useClass: PolicyGuard },
+    RoutePolicyCheck,
   ],
   exports: [AUTH, MAILER, PASSWORDS, LOCKOUT, InviteService],
 })

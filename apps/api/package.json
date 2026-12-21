@@ -19,6 +19,7 @@
     "@nestjs/terminus": "^11.1.1",
     "@node-rs/argon2": "^2.2.2",
     "@pns/db": "workspace:*",
+    "@pns/domain": "workspace:*",
     "@pns/integrations-email": "workspace:*",
     "@pns/shared": "workspace:*",
     "@pns/worker": "workspace:*",
