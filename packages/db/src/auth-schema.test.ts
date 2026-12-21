@@ -133,7 +133,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("auth schema and invites", () => {
     }
   }
 
-  it("grants: pns_app may use every auth table, pns_relay none, PUBLIC nothing", async () => {
+  it("grants: pns_app may use every auth table (no DELETE on users), pns_relay none, PUBLIC nothing", async () => {
     await asOwner(async (c) => {
       const { rows } = await c.query<{ table: string; rls: boolean }>(
         `select c.relname as table, c.relrowsecurity as rls from pg_class c
@@ -151,9 +151,10 @@ describe.skipIf(!baseUrl && !process.env.CI)("auth schema and invites", () => {
             ["SELECT", "INSERT", "UPDATE", "DELETE", "TRUNCATE", "REFERENCES", "TRIGGER"],
           ],
         );
-        expect(privs, t).toEqual(
-          ["DELETE", "INSERT", "SELECT", "UPDATE"].map((p) => ({ role: APP_ROLE, p })),
-        );
+        // Spec 0005 AC-10: users are archived, never deleted, by the app login.
+        const expected =
+          t === "user" ? ["INSERT", "SELECT", "UPDATE"] : ["DELETE", "INSERT", "SELECT", "UPDATE"];
+        expect(privs, t).toEqual(expected.map((p) => ({ role: APP_ROLE, p })));
       }
       const { rows: schema } = await c.query<{ relay: boolean; pub: boolean }>(
         `select has_schema_privilege($1, 'auth', 'USAGE') as relay,
@@ -164,43 +165,46 @@ describe.skipIf(!baseUrl && !process.env.CI)("auth schema and invites", () => {
     });
   });
 
-  it("app.open_invite is owned by the migrator, SECURITY DEFINER, pinned search_path, pns_app only", async () => {
-    await asOwner(async (c) => {
-      const { rows } = await c.query<{
-        owner: string;
-        secdef: boolean;
-        config: string[] | null;
-        app: boolean;
-        relay: boolean;
-        pub: boolean;
-      }>(
-        `select pg_get_userbyid(p.proowner) as owner, p.prosecdef as secdef, p.proconfig as config,
+  it.each(["open_invite", "user_in_scope"])(
+    "app.%s is owned by the migrator, SECURITY DEFINER, pinned search_path, pns_app only",
+    async (fn) => {
+      await asOwner(async (c) => {
+        const { rows } = await c.query<{
+          owner: string;
+          secdef: boolean;
+          config: string[] | null;
+          app: boolean;
+          relay: boolean;
+          pub: boolean;
+        }>(
+          `select pg_get_userbyid(p.proowner) as owner, p.prosecdef as secdef, p.proconfig as config,
                 has_function_privilege($1, p.oid, 'EXECUTE') as app,
                 has_function_privilege($2, p.oid, 'EXECUTE') as relay,
                 exists (select 1 from aclexplode(p.proacl) a where a.grantee = 0) as pub
            from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-          where n.nspname = 'app' and p.proname = 'open_invite'`,
-        [APP_ROLE, RELAY_ROLE],
-      );
-      const { rows: me } = await c.query<{ u: string }>("select current_user as u");
-      expect(rows).toHaveLength(1);
-      expect(rows[0]).toEqual({
-        owner: me[0]!.u,
-        secdef: true,
-        config: ["search_path=pg_catalog, pg_temp"],
-        app: true,
-        relay: false,
-        pub: false,
-      });
-      // The only SECURITY DEFINER function in our schemas.
-      const { rows: all } = await c.query<{ name: string }>(
-        `select n.nspname || '.' || p.proname as name from pg_proc p
+          where n.nspname = 'app' and p.proname = $3`,
+          [APP_ROLE, RELAY_ROLE, fn],
+        );
+        const { rows: me } = await c.query<{ u: string }>("select current_user as u");
+        expect(rows).toHaveLength(1);
+        expect(rows[0]).toEqual({
+          owner: me[0]!.u,
+          secdef: true,
+          config: ["search_path=pg_catalog, pg_temp"],
+          app: true,
+          relay: false,
+          pub: false,
+        });
+        // The only SECURITY DEFINER functions in our schemas.
+        const { rows: all } = await c.query<{ name: string }>(
+          `select n.nspname || '.' || p.proname as name from pg_proc p
            join pg_namespace n on n.oid = p.pronamespace
-          where p.prosecdef and n.nspname in ('app', 'public', 'auth')`,
-      );
-      expect(all.map((r) => r.name)).toEqual(["app.open_invite"]);
-    });
-  });
+          where p.prosecdef and n.nspname in ('app', 'public', 'auth') order by 1`,
+        );
+        expect(all.map((r) => r.name)).toEqual(["app.open_invite", "app.user_in_scope"]);
+      });
+    },
+  );
 
   it("open_invite finds an open invite by token hash with no scope, and nothing else", async () => {
     const lookup = (hash: string) =>

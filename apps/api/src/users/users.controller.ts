@@ -9,19 +9,27 @@ import {
   Query,
 } from "@nestjs/common";
 import { schema as s, type Database } from "@pns/db";
-import { desc, eq } from "drizzle-orm";
+import { and, desc, eq, type SQL, sql } from "drizzle-orm";
+import { Can } from "../auth/decorators";
 import { CurrentAuth, type RequestAuth } from "../auth/request-auth";
 import { afterCursor, encodeCursor, exactTime, pageQuerySchema } from "../common/cursor";
-import { ApiError, parseInput } from "../common/errors";
+import { parseInput } from "../common/errors";
 import { DATABASE } from "../infra.module";
 import { InviteService } from "../invites/invite.service";
 
-const adminOnly = (auth: RequestAuth) => {
-  // Feature 7 moves this into the central policy.
-  if (auth.role !== "admin") throw new ApiError(403, "FORBIDDEN", "Not allowed");
-};
+/**
+ * For a caller limited to some clients: users with at least one client scope, all of
+ * them inside the caller's clients, and no warehouse scope (spec 0005 AC-7). Applied
+ * in SQL before paging, so pages are never short.
+ */
+function withinClients(clientIds: readonly string[]): SQL {
+  const mine = sql`${`{${clientIds.join(",")}}`}::uuid[]`;
+  return sql`exists (select 1 from ${s.userScopes} us where us.user_id = ${s.users.id} and us.client_id is not null)
+    and not exists (select 1 from ${s.userScopes} us where us.user_id = ${s.users.id}
+                    and (us.client_id is null or not (us.client_id = any(${mine}))))`;
+}
 
-/** Users of the org (admin only, spec 0004) and the two factor reset (AC-13). */
+/** Users of the org (spec 0005: admins all, client admins their clients' users) and the two factor reset (spec 0004 AC-13). */
 @Controller("v1/users")
 export class UsersController {
   constructor(
@@ -30,8 +38,8 @@ export class UsersController {
   ) {}
 
   @Get()
+  @Can("users.read")
   async list(@CurrentAuth() auth: RequestAuth, @Query() query: unknown) {
-    adminOnly(auth);
     const { cursor, limit } = parseInput(pageQuerySchema, query);
     return this.db.withScope(auth.scope, async (tx) => {
       const rows = await tx
@@ -46,7 +54,12 @@ export class UsersController {
         })
         .from(s.users)
         .leftJoin(s.authUser, eq(s.authUser.id, s.users.id))
-        .where(afterCursor(s.users.createdAt, s.users.id, cursor))
+        .where(
+          and(
+            afterCursor(s.users.createdAt, s.users.id, cursor),
+            auth.scope.clientIds === "all" ? undefined : withinClients(auth.scope.clientIds),
+          ),
+        )
         .orderBy(desc(s.users.createdAt), desc(s.users.id))
         .limit(limit + 1);
       const page = rows.slice(0, limit);
@@ -61,9 +74,9 @@ export class UsersController {
   }
 
   @Post(":id/two-factor/reset")
+  @Can("users.reset_two_factor")
   @HttpCode(200)
   async resetTwoFactor(@CurrentAuth() auth: RequestAuth, @Param("id", ParseUUIDPipe) id: string) {
-    adminOnly(auth);
     await this.invites.resetTwoFactor({ userId: auth.userId, scope: auth.scope }, id);
     return { reset: true };
   }

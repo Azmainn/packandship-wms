@@ -1,0 +1,57 @@
+import { Inject, Injectable, type OnApplicationBootstrap } from "@nestjs/common";
+import { DiscoveryService, MetadataScanner, Reflector } from "@nestjs/core";
+import { PATH_METADATA } from "@nestjs/common/constants";
+import { isAction } from "@pns/domain";
+import { CAN, IS_PUBLIC } from "./decorators";
+
+export interface RouteProblem {
+  route: string;
+  problem: "no @Can or @Public" | "both @Can and @Public" | "unknown action";
+}
+
+/**
+ * Deny by default at boot (spec 0005 AC-2): every Nest route (everything under /api,
+ * health included) declares exactly one `@Can(action)` or `@Public()`. Better Auth's
+ * handler is mounted outside Nest and isn't scanned.
+ */
+@Injectable()
+export class RoutePolicyCheck implements OnApplicationBootstrap {
+  constructor(
+    @Inject(DiscoveryService) private readonly discovery: DiscoveryService,
+    @Inject(MetadataScanner) private readonly scanner: MetadataScanner,
+    @Inject(Reflector) private readonly reflector: Reflector,
+  ) {}
+
+  problems(): RouteProblem[] {
+    const out: RouteProblem[] = [];
+    for (const wrapper of this.discovery.getControllers()) {
+      const instance = wrapper.instance as object | undefined;
+      const type = wrapper.metatype as (new (...args: never[]) => unknown) | undefined;
+      if (!instance || !type) continue;
+      const proto = Object.getPrototypeOf(instance) as Record<string, unknown>;
+      for (const name of this.scanner.getAllMethodNames(proto)) {
+        const handler = proto[name] as (...args: unknown[]) => unknown;
+        if (Reflect.getMetadata(PATH_METADATA, handler) === undefined) continue; // not a route
+        const targets = [handler, type];
+        const isPublic = this.reflector.getAllAndOverride<boolean>(IS_PUBLIC, targets) === true;
+        const action = this.reflector.getAllAndOverride<unknown>(CAN, targets);
+        const route = `${type.name}.${name}`;
+        if (isPublic && action !== undefined) out.push({ route, problem: "both @Can and @Public" });
+        else if (!isPublic && action === undefined)
+          out.push({ route, problem: "no @Can or @Public" });
+        else if (!isPublic && !isAction(action)) out.push({ route, problem: "unknown action" });
+      }
+    }
+    return out;
+  }
+
+  onApplicationBootstrap(): void {
+    const problems = this.problems();
+    if (problems.length > 0) {
+      throw new Error(
+        "Routes without a policy (spec 0005): " +
+          problems.map((p) => `${p.route}: ${p.problem}`).join("; "),
+      );
+    }
+  }
+}

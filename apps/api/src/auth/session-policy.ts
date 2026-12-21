@@ -1,9 +1,7 @@
-import type { schema } from "@pns/db";
+import { isStaff, mfaRequired, type Role } from "@pns/domain";
 
-export type Role = (typeof schema.USER_ROLES)[number];
-
-const STAFF: ReadonlySet<Role> = new Set(["admin", "finance", "supervisor", "operator"]);
-const MFA_REQUIRED: ReadonlySet<Role> = new Set(["admin", "finance", "client_admin"]);
+// Roles, their kind and the two factor rule live in the policy module (spec 0005).
+export { isStaff, mfaRequired, type Role };
 
 const HOUR = 3_600_000;
 /** Staff sessions end this long after sign in, whatever the activity (AC-7). */
@@ -13,11 +11,6 @@ export const MAX_SESSION_MS = 30 * 24 * HOUR;
 /** Client sessions: Better Auth's sliding expiry (`session.expiresIn`). */
 export const CLIENT_SESSION_SECONDS = 7 * 24 * 3600;
 export const SESSION_UPDATE_AGE_SECONDS = 24 * 3600;
-
-export const isStaff = (role: Role): boolean => STAFF.has(role);
-
-/** Two factor is required for anyone with money, margin or user powers (AC-4). Never stored. */
-export const mfaRequired = (role: Role): boolean => MFA_REQUIRED.has(role);
 
 /**
  * Whether a session is past its role's limit, measured from sign in (`created_at`),

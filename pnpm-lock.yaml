@@ -248,6 +248,9 @@ importers:
       '@pns/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@pns/domain':
+        specifier: workspace:*
+        version: link:../../packages/domain
       '@pns/integrations-email':
         specifier: workspace:*
         version: link:../../packages/integrations/email

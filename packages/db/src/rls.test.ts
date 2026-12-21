@@ -615,6 +615,128 @@ describe.skipIf(!baseUrl && !process.env.CI)("tenancy and row level security", (
     }
   });
 
+  // Spec 0005 AC-9: a client only scope (a client admin) writes only its own client users.
+  describe("spec 0005: org tables under a client only scope", () => {
+    class Rollback extends Error {}
+    /** Runs `fn` in a scope and rolls back, so the fixtures stay as they were. */
+    async function tryIn<T>(scope: TenantScope, fn: (tx: Tx) => Promise<T>): Promise<T> {
+      let out: T | undefined;
+      await app
+        .withScope(scope, async (tx) => {
+          out = await fn(tx);
+          throw new Rollback();
+        })
+        .catch((e: unknown) => {
+          if (!(e instanceof Rollback)) throw e;
+        });
+      return out as T;
+    }
+    const newUser = (role: (typeof s.USER_ROLES)[number]) => ({
+      orgId: f.orgA.id,
+      email: `${randomUUID()}@example.com`,
+      name: "new",
+      role,
+    });
+    const rename = (tx: Tx, id: string) =>
+      tx.update(s.users).set({ name: "renamed" }).where(eq(s.users.id, id)).returning();
+
+    it("can't create a staff user, but can create a client user and scope it to its client", async () => {
+      for (const role of ["admin", "finance", "supervisor", "operator"] as const) {
+        const err = await failure(
+          app.withScope(scopeA1(), (tx) => tx.insert(s.users).values(newUser(role))),
+        );
+        expect(err.message, role).toMatch(RLS_VIOLATION);
+      }
+      const scoped = await tryIn(scopeA1(), async (tx) => {
+        const [u] = await tx.insert(s.users).values(newUser("client_viewer")).returning();
+        return tx
+          .insert(s.userScopes)
+          .values({ orgId: f.orgA.id, userId: u!.id, clientId: f.a1.client.id })
+          .returning();
+      });
+      expect(scoped).toHaveLength(1);
+    });
+
+    it("can't scope a user to another client or to a warehouse", async () => {
+      for (const target of [{ clientId: f.a2.client.id }, { warehouseId: f.w1.id }]) {
+        const err = await failure(
+          app.withScope(scopeA1(), async (tx) => {
+            const [u] = await tx.insert(s.users).values(newUser("client_viewer")).returning();
+            await tx.insert(s.userScopes).values({ orgId: f.orgA.id, userId: u!.id, ...target });
+          }),
+        );
+        expect(err.message, JSON.stringify(target)).toMatch(RLS_VIOLATION);
+      }
+    });
+
+    it("changes only users whose every scope is inside its clients", async () => {
+      const { users } = f;
+      // Staff, a user who also sees A2, and an unscoped staff user: nothing changes.
+      for (const u of [users.operator, users.supervisor, users.admin, users.clientViewer]) {
+        expect(await tryIn(scopeA1(), (tx) => rename(tx, u.id)), u.role).toHaveLength(0);
+      }
+      expect(await tryIn(scopeA1(), (tx) => rename(tx, users.clientAdmin.id))).toHaveLength(1);
+      // Their scope rows for A2 can't be touched either.
+      const moved = await tryIn(scopeA1(), (tx) =>
+        tx
+          .update(s.userScopes)
+          .set({ clientId: f.a1.client.id })
+          .where(eq(s.userScopes.userId, users.clientViewer.id))
+          .returning(),
+      );
+      expect(moved).toHaveLength(0);
+      // Nor can a client user be promoted to staff.
+      const err = await failure(
+        app.withScope(scopeA1(), (tx) =>
+          tx.update(s.users).set({ role: "admin" }).where(eq(s.users.id, users.clientAdmin.id)),
+        ),
+      );
+      expect(err.message).toMatch(RLS_VIOLATION);
+    });
+
+    it("can't write warehouses or org settings, but still reads them", async () => {
+      const ins = await failure(
+        app.withScope(scopeA1(), (tx) =>
+          tx.insert(s.warehouses).values({ orgId: f.orgA.id, code: "W9", name: "W9" }),
+        ),
+      );
+      expect(ins.message).toMatch(RLS_VIOLATION);
+      const set = await failure(
+        app.withScope(scopeA1(), (tx) =>
+          tx.insert(s.orgSettings).values({ orgId: f.orgA.id, key: "x", value: 1 }),
+        ),
+      );
+      expect(set.message).toMatch(RLS_VIOLATION);
+      const upd = await tryIn(scopeA1(), (tx) =>
+        tx.update(s.warehouses).set({ name: "x" }).where(eq(s.warehouses.id, f.w1.id)).returning(),
+      );
+      expect(upd).toHaveLength(0);
+      const read = await app.withScope(scopeA1(), (tx) => tx.select().from(s.warehouses));
+      expect(read.map((w) => w.code).sort()).toEqual(["W1", "W2"]);
+    });
+
+    it("an all clients scope still writes all of them", async () => {
+      const all: TenantScope = { orgId: f.orgA.id, clientIds: "all", userId: null };
+      const out = await tryIn(all, async (tx) => ({
+        staff: await tx.insert(s.users).values(newUser("operator")).returning(),
+        renamed: await rename(tx, f.users.operator.id),
+        warehouse: await tx
+          .update(s.warehouses)
+          .set({ name: "x" })
+          .where(eq(s.warehouses.id, f.w1.id))
+          .returning(),
+        setting: await tx
+          .insert(s.orgSettings)
+          .values({ orgId: f.orgA.id, key: "x", value: 1 })
+          .returning(),
+      }));
+      expect(out.staff).toHaveLength(1);
+      expect(out.renamed).toHaveLength(1);
+      expect(out.warehouse).toHaveLength(1);
+      expect(out.setting).toHaveLength(1);
+    });
+  });
+
   it("AC-10: migrate, seed and roles still run as the migrator, again and again", async () => {
     await runMigrations(tdb.url);
     const first = await runSeed(tdb.url, { orgSlug: "seed-org" });
