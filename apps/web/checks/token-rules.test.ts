@@ -74,6 +74,19 @@ describe("findTokenViolations (spec 0008 AC-1)", () => {
     ]);
   });
 
+  it("does not take a regular expression for a comment or a string", () => {
+    const src = [
+      "const separator = /[/*]/;",
+      "const quote = /[\"']/;",
+      'const classes = "w-[13px] p-1.5 duration-200";',
+    ].join("\n");
+    expect(findTokenViolations(src, "ts").map((v) => [v.line, v.rule])).toEqual([
+      [3, "arbitrary value in a class w-[13px]"],
+      [3, "fractional spacing p-1.5"],
+      [3, "raw duration duration-200"],
+    ]);
+  });
+
   it("rejects inline styles in every form", () => {
     expect(rules(`<p style={{ color: "red" }} />`)).toEqual(["inline style"]);
     expect(rules(`el.style.color = x;`, "ts")).toEqual(["inline style"]);

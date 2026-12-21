@@ -11,6 +11,8 @@
  * it holds a bare number, length or colour (`min-[900px]:`).
  */
 
+import ts from "typescript";
+
 export type TokenViolation = { line: number; rule: string; text: string };
 
 const EXEMPT = /token-exempt:\s*[a-z]{2,}/i;
@@ -53,58 +55,34 @@ const MISSING_BREAKPOINT = /^(?:max-)?(?:sm|2xl)$/;
 const RAW_IN_BRACKET = /^-?\d*\.?\d+(?:px|rem|em|%|vh|vw|dvh|svh|ch|ms|s)?$|^#[0-9a-f]{3,8}$/i;
 
 /**
- * The contents of every string literal in a file ("…", '…' and `…`), grouped by the
- * line each piece sits on. A template literal carries on across lines, so the middle
- * lines of a multi line class list are checked too; a quote or apostrophe never
- * does. Comments are skipped, so a backtick or apostrophe in one opens nothing.
+ * The contents of every string and template literal in a file, grouped by the line
+ * each piece sits on. The TypeScript parser finds them, so comments, regular
+ * expressions and JSX text are never mistaken for strings, and every line of a multi
+ * line template literal is checked.
  */
-function literalsByLine(source: string): string[][] {
-  const lines: string[][] = [[]];
-  let quote = "";
-  let buf = "";
-  let comment: "" | "line" | "block" = "";
-  for (let i = 0; i < source.length; i++) {
-    const c = source[i]!;
-    const next = source[i + 1] ?? "";
-    if (c === "\n") {
-      if (quote === "`") lines[lines.length - 1]!.push(buf);
-      else if (quote) {
-        lines[lines.length - 1]!.push(buf);
-        quote = ""; // an unclosed quote or apostrophe (text like "don't") ends here
-      }
-      buf = "";
-      if (comment === "line") comment = "";
-      lines.push([]);
-      continue;
+function literalsByLine(source: string, kind: "tsx" | "ts"): string[][] {
+  const file = ts.createSourceFile(
+    kind === "tsx" ? "x.tsx" : "x.ts",
+    source,
+    ts.ScriptTarget.Latest,
+    false,
+    kind === "tsx" ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
+  );
+  const lines: string[][] = source.split("\n").map(() => []);
+  const visit = (node: ts.Node) => {
+    if (
+      ts.isStringLiteral(node) ||
+      ts.isNoSubstitutionTemplateLiteral(node) ||
+      ts.isTemplateHead(node) ||
+      ts.isTemplateMiddle(node) ||
+      ts.isTemplateTail(node)
+    ) {
+      const first = file.getLineAndCharacterOfPosition(node.getStart(file)).line;
+      node.text.split("\n").forEach((piece, k) => lines[first + k]?.push(piece));
     }
-    if (comment) {
-      if (comment === "block" && c === "*" && next === "/") {
-        comment = "";
-        i++;
-      }
-      continue;
-    }
-    if (!quote) {
-      if (c === "/" && next === "/") comment = "line";
-      else if (c === "/" && next === "*") comment = "block";
-      else if (c === '"' || c === "'" || c === "`") {
-        quote = c;
-        buf = "";
-      }
-      continue;
-    }
-    if (c === "\\") {
-      buf += next;
-      i++;
-    } else if (c === quote) {
-      lines[lines.length - 1]!.push(buf);
-      quote = "";
-      buf = "";
-    } else {
-      buf += c;
-    }
-  }
-  if (quote) lines[lines.length - 1]!.push(buf);
+    ts.forEachChild(node, visit);
+  };
+  visit(file);
   return lines;
 }
 
@@ -168,7 +146,7 @@ function withoutComments(line: string): string {
 
 export function findTokenViolations(source: string, kind: "tsx" | "ts" | "css"): TokenViolation[] {
   const out: TokenViolation[] = [];
-  const byLine = kind === "css" ? [] : literalsByLine(source);
+  const byLine = kind === "css" ? [] : literalsByLine(source, kind);
   source.split("\n").forEach((text, i) => {
     if (EXEMPT.test(text)) return;
     const line = i + 1;
