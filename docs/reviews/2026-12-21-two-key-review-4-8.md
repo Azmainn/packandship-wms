@@ -42,6 +42,8 @@ Checked against the migrations on main (0000 to 0005).
 - `system.noop.note` is a test probe only; the uuid rule is revisited with the first real event.
 
 ## Three calls for the owners
+Owner answers (21 Dec 2026, Max account session 1): all three as recommended. 1 yes, built with orders core (#4) before real data. 2 yes, ADR now, built with feature 10. 3 accepted for now.
+
 1. **Bind encrypted customer details to their order (AAD) before real data.** Recommended: yes. Cheap now (no rows to re-encrypt), costly after go live. Build it with orders core (issue #4).
 2. **Move the Better Auth tables onto their own DB login.** Recommended: yes. Write an ADR now, build with feature 10. `pns_app` then has no grant on `auth.*`; the auth module connects as a separate `pns_auth` login.
 3. **Accept that `pns_app` can access the pg-boss tables for now.** Recommended: yes. Rows hold ids only, no PII or money. Revisit if a job payload ever carries more than ids.

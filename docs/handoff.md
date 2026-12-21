@@ -25,10 +25,14 @@ Last updated: 21 Dec 2026, Max account session 1 (Opus 5.5), branch `claude/brav
 Two key review packet: `docs/reviews/2026-12-21-two-key-review-4-8.md` (open findings per feature and the three owner calls).
 
 ## Owner decisions pending
-1. AAD: bind each order's encrypted customer details to its row before real data. Recommended yes.
-2. Move Better Auth tables to their own DB login (ADR, built with feature 10). Recommended yes.
-3. Accept `pns_app` access to pg-boss tables for now (rows hold ids only). Recommended yes.
-4. Feature 9 spec questions (see the spec-writer's return when it lands).
+- Two key sign off of features 4 to 8 by Azman and Alif (table in the packet).
+- Feature 9 spec round 1 questions (nav list, nav per role, unbuilt pages, smallest screen, label grey, brand mark).
+
+## Owner decisions made this session (21 Dec 2026)
+- AAD: yes, bind encrypted customer details to their order row, built with orders core (#4) before real data.
+- Better Auth tables on their own DB login: yes. ADR to write, built with feature 10.
+- `pns_app` access to pg-boss tables: accepted for now (ids only); revisit if payloads carry more.
+- Design references: owner will upload them to the chat; commit them under `design-refs/` and `prototypes/oms-app/`.
 
 ## Missing inputs
 - `design-refs/invoice-reference.png` and the sidebar inspiration image are not in the repo.
