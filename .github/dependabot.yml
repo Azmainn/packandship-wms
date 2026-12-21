@@ -36,3 +36,12 @@ updates:
     directory: /
     schedule:
       interval: weekly
+  # Base images of the API and web Dockerfiles (spec 0007), pinned by digest.
+  - package-ecosystem: docker
+    directories: ["/apps/api", "/apps/web"]
+    schedule:
+      interval: weekly
+    ignore:
+      # Node stays on 24 (.nvmrc, engines).
+      - dependency-name: "node"
+        update-types: ["version-update:semver-major"]

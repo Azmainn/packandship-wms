@@ -1,0 +1,133 @@
+# Render Blueprint (spec 0007). Stage 0: staging only, about $20 a month
+# ($7 API + $7 web + $6 Postgres + storage). Production is added at the switch
+# (docs/runbooks/deploy.md). No secret values here: Render generates them
+# (generateValue) or asks for them in the dashboard (sync: false).
+# Fields checked against https://render.com/docs/blueprint-spec and its JSON schema.
+
+databases:
+  - name: pns-staging-db
+    region: virginia
+    plan: 0.1c-256mb
+    postgresMajorVersion: "16"
+    databaseName: pns
+    user: pns_owner
+    # Private network only: nothing on the internet can connect (spec 0007).
+    ipAllowList: []
+
+envVarGroups:
+  # Plain settings both services read.
+  - name: pns-staging-shared
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DEPLOY_ENV
+        value: staging
+      - key: LOG_LEVEL
+        value: info
+  # API only. Generated once by Render, never typed or shown in the repo.
+  - name: pns-staging-api-secrets
+    envVars:
+      - key: BETTER_AUTH_SECRET
+        generateValue: true
+      - key: DATABASE_APP_PASSWORD
+        generateValue: true
+      - key: DATABASE_RELAY_PASSWORD
+        generateValue: true
+
+services:
+  # API with the worker inside (ADR 0003). A private service: no public address;
+  # browsers and later webhooks reach it through the web app's /api proxy.
+  - type: pserv
+    name: pns-staging-api
+    runtime: docker
+    region: virginia
+    plan: 0.5c-512mb
+    branch: main
+    dockerfilePath: ./apps/api/Dockerfile
+    dockerContext: .
+    # Before the new version starts, on its own instance: backup (when on),
+    # migrations as the migrator, queue setup, app and relay logins, seed. A failure
+    # keeps the old version running.
+    preDeployCommand: node dist/deploy/predeploy.js
+    autoDeployTrigger: checksPass
+    maxShutdownDelaySeconds: 60
+    buildFilter:
+      paths:
+        - apps/api/**
+        - apps/worker/**
+        - packages/**
+        - package.json
+        - pnpm-lock.yaml
+        - pnpm-workspace.yaml
+        - turbo.json
+        - tsconfig.base.json
+        - .dockerignore
+      ignoredPaths:
+        - "**/*.test.ts"
+        - "**/*.md"
+    envVars:
+      - fromGroup: pns-staging-shared
+      - fromGroup: pns-staging-api-secrets
+      # The database owner's login. Used only by the pre deploy step; the launcher
+      # removes it before the app loads and connects as pns_app (spec 0007, AC-5).
+      - key: DATABASE_MIGRATOR_URL
+        fromDatabase:
+          name: pns-staging-db
+          property: connectionString
+      - key: PORT
+        value: "10000"
+      # One proxy hop: the web service.
+      - key: TRUST_PROXY
+        value: "1"
+      - key: WORKER_IN_PROCESS
+        value: "true"
+      # 100 connections on this database plan; see docs/runbooks/connection-budget.md.
+      - key: DATABASE_POOL_MAX
+        value: "8"
+      # No domain yet: mail is written to the log (fake data only on staging).
+      - key: MAIL_TRANSPORT
+        value: log
+      # The web service's public URL, e.g. https://pns-staging-web.onrender.com
+      - key: WEB_ORIGIN
+        sync: false
+      - key: BETTER_AUTH_URL
+        sync: false
+      # Optional: without it errors are only logged.
+      - key: SENTRY_DSN
+        sync: false
+
+  - type: web
+    name: pns-staging-web
+    runtime: docker
+    region: virginia
+    plan: 0.5c-512mb
+    branch: main
+    dockerfilePath: ./apps/web/Dockerfile
+    dockerContext: .
+    healthCheckPath: /healthz
+    autoDeployTrigger: checksPass
+    buildFilter:
+      paths:
+        - apps/web/**
+        - packages/shared/**
+        - packages/domain/**
+        - package.json
+        - pnpm-lock.yaml
+        - pnpm-workspace.yaml
+        - turbo.json
+        - tsconfig.base.json
+        - .dockerignore
+      ignoredPaths:
+        - "**/*.test.ts"
+        - "**/*.md"
+        - apps/web/e2e/**
+    envVars:
+      - fromGroup: pns-staging-shared
+      - key: PORT
+        value: "10000"
+      # The API's private host:port; the image builds http://<it> into the /api rewrite.
+      - key: API_INTERNAL_HOSTPORT
+        fromService:
+          type: pserv
+          name: pns-staging-api
+          property: hostport

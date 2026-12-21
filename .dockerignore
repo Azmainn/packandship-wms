@@ -1,0 +1,17 @@
+# Docker build context for apps/api and apps/web (spec 0007). Never send secrets,
+# local builds or git history to the image build.
+.git
+.env
+.env.*
+!.env.example
+**/node_modules
+**/dist
+**/.next
+**/.turbo
+**/coverage
+**/playwright-report
+**/test-results
+*.tsbuildinfo
+.agents
+.claude
+docs

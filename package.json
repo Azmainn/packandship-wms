@@ -25,19 +25,22 @@
     "e2e": "API_INTERNAL_URL=http://localhost:4100 turbo run build --filter=@pns/api... --filter=@pns/web... --output-logs=errors-only && pnpm --filter @pns/web e2e"
   },
   "devDependencies": {
-    "turbo": "^2.11.17",
     "@eslint/js": "^10.0.1",
+    "@next/eslint-plugin-next": "^16.5.3",
+    "ajv": "^8.20.0",
+    "ajv-formats": "^3.0.1",
     "eslint": "^10.17.0",
     "eslint-config-prettier": "^10.2.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
     "globals": "^17.15.0",
     "husky": "^9.1.7",
+    "jiti": "^2.7.0",
     "lint-staged": "^17.0.0",
     "prettier": "^3.10.3",
+    "turbo": "^2.11.17",
     "typescript": "~6.0.3",
     "typescript-eslint": "^8.76.0",
-    "eslint-plugin-react-hooks": "^7.1.1",
-    "@next/eslint-plugin-next": "^16.5.3",
-    "jiti": "^2.7.0"
+    "yaml": "^2.9.1"
   },
   "lint-staged": {
     "*.{ts,tsx,js,mjs,cjs}": [

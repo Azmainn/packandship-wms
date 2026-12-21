@@ -5,7 +5,7 @@ export default defineConfig({
     // ConfigModule validates env when AppModule is imported, before any hook runs.
     env: {
       WEB_ORIGIN: "http://localhost:3000",
-      LOG_LEVEL: "warn",
+      LOG_LEVEL: "error",
       BETTER_AUTH_SECRET: "test-only-secret-0123456789abcdef-0123456789",
       MAIL_TRANSPORT: "memory",
       NODE_ENV: "test",

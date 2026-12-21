@@ -45,4 +45,40 @@ describe("validateApiEnv", () => {
       /BETTER_AUTH_SECRET: must be at least 32/,
     );
   });
+
+  it("deploy env: staging and production run as NODE_ENV=production (spec 0007, AC-11)", () => {
+    const prod = { ...ok, NODE_ENV: "production", TRUST_PROXY: "1" };
+    expect(validateApiEnv(ok).DEPLOY_ENV).toBe("development");
+    expect(() => validateApiEnv({ ...ok, DEPLOY_ENV: "staging" })).toThrow(/NODE_ENV/);
+    expect(validateApiEnv({ ...prod, DEPLOY_ENV: "staging" }).DEPLOY_ENV).toBe("staging");
+    expect(() => validateApiEnv({ ...prod, DEPLOY_ENV: "qa" })).toThrow(
+      /DEPLOY_ENV: must be one of/,
+    );
+  });
+
+  it("staging refuses real customer data; production refuses log mail (AC-11)", () => {
+    const prod = { ...ok, NODE_ENV: "production", TRUST_PROXY: "1" };
+    const resend = {
+      MAIL_TRANSPORT: "resend",
+      EMAIL_FROM: "Pack and Ship <no-reply@mail.example.com>",
+      RESEND_API_KEY: "re_x",
+    };
+    expect(() =>
+      validateApiEnv({ ...prod, ...resend, DEPLOY_ENV: "staging", REAL_CUSTOMER_DATA: "true" }),
+    ).toThrow(/REAL_CUSTOMER_DATA: invalid value/);
+    expect(() => validateApiEnv({ ...prod, DEPLOY_ENV: "production" })).toThrow(/MAIL_TRANSPORT/);
+    expect(validateApiEnv({ ...prod, ...resend, DEPLOY_ENV: "production" }).DEPLOY_ENV).toBe(
+      "production",
+    );
+  });
+
+  it("commit must look like a git sha; a DSN must be a URL", () => {
+    expect(validateApiEnv({ ...ok, RENDER_GIT_COMMIT: "abc1234" }).RENDER_GIT_COMMIT).toBe(
+      "abc1234",
+    );
+    expect(() => validateApiEnv({ ...ok, RENDER_GIT_COMMIT: "main; rm" })).toThrow(
+      /RENDER_GIT_COMMIT/,
+    );
+    expect(() => validateApiEnv({ ...ok, SENTRY_DSN: "not a url" })).toThrow(/SENTRY_DSN/);
+  });
 });

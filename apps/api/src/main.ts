@@ -1,13 +1,21 @@
 import "reflect-metadata";
 import { NestFactory } from "@nestjs/core";
+import { Logger } from "nestjs-pino";
 import { ConfigService } from "@nestjs/config";
 import type { NestExpressApplication } from "@nestjs/platform-express";
 import { AppModule } from "./app.module";
 import { configureApp } from "./bootstrap";
-import type { ApiEnv } from "./config/env";
+import { validateApiEnv, type ApiEnv } from "./config/env";
+import { initSentry } from "./observability/sentry";
 
 async function main() {
-  const app = await NestFactory.create<NestExpressApplication>(AppModule, { rawBody: true });
+  // Sentry starts before the app so boot errors are caught too (spec 0007, AC-9).
+  initSentry(validateApiEnv(process.env));
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, {
+    rawBody: true,
+    bufferLogs: true,
+  });
+  app.useLogger(app.get(Logger));
   configureApp(app);
   const config: ConfigService<ApiEnv, true> = app.get(ConfigService);
   await app.listen(config.get("PORT", { infer: true }));

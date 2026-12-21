@@ -1,0 +1,103 @@
+import { Writable } from "node:stream";
+import express from "express";
+import pino from "pino";
+import pinoHttp from "pino-http";
+import request from "supertest";
+import { describe, expect, it } from "vitest";
+import { loggerParams, pinoHttpOptions } from "./logging";
+
+// Spec 0007, AC-8: JSON lines with request facts, and no secret or customer detail.
+function capture() {
+  const lines: string[] = [];
+  const stream = new Writable({
+    write(chunk: Buffer, _enc, done) {
+      lines.push(...chunk.toString("utf8").split("\n").filter(Boolean));
+      done();
+    },
+  });
+  return { lines, stream };
+}
+
+describe("request and app logs", () => {
+  const secrets = {
+    cookie: "better-auth.session_token=SESSION-SECRET-123",
+    authorization: "Bearer BEARER-SECRET-456",
+    password: "PASSWORD-SECRET-789",
+    email: "buyer@example.com",
+    token: "QUERY-TOKEN-000",
+  };
+
+  it("logs id, method, path, status and time; never headers, bodies, query or secrets", async () => {
+    const { lines, stream } = capture();
+    const options = pinoHttpOptions("info", { deployEnv: "staging", commit: "abc1234" });
+    const logger = pino(options, stream);
+    const app = express();
+    app.use(pinoHttp({ ...options, logger }));
+    app.use(express.json());
+    app.post("/api/thing", (req, res) => {
+      // App code logging an object it shouldn't: redaction is the second line.
+      req.log.info(
+        { password: req.body?.password, user: { email: secrets.email, token: "T-1" } },
+        "handled",
+      );
+      res.setHeader("set-cookie", "sid=SET-COOKIE-SECRET");
+      res.status(201).json({ ok: true });
+    });
+
+    const res = await request(app)
+      .post(`/api/thing?token=${secrets.token}`)
+      .set("cookie", secrets.cookie)
+      .set("authorization", secrets.authorization)
+      .send({ password: secrets.password, email: secrets.email })
+      .expect(201);
+
+    const all = lines.join("\n");
+    for (const value of [...Object.values(secrets), "SET-COOKIE-SECRET", "T-1"]) {
+      expect(all).not.toContain(value);
+    }
+    const done = lines.map((l) => JSON.parse(l) as Record<string, unknown>).find((l) => l.res);
+    expect(done).toMatchObject({
+      level: 30,
+      env: "staging",
+      commit: "abc1234",
+      req: { method: "POST", path: "/api/thing" },
+      res: { status: 201 },
+    });
+    expect(typeof done?.responseTime).toBe("number");
+    expect((done?.req as { id: string }).id).toBe(res.headers["x-request-id"]);
+    expect(all).toContain("[redacted]");
+  });
+
+  it("keeps a sane incoming request id and replaces a hostile one", async () => {
+    const { stream } = capture();
+    const options = pinoHttpOptions("info", { deployEnv: "staging", commit: null });
+    const app = express();
+    app.use(pinoHttp({ ...options, logger: pino(options, stream) }));
+    app.get("/x", (_req, res) => res.send("ok"));
+    const kept = await request(app).get("/x").set("x-request-id", "req-12345678");
+    expect(kept.headers["x-request-id"]).toBe("req-12345678");
+    const replaced = await request(app).get("/x").set("x-request-id", "bad id; with spaces");
+    expect(replaced.headers["x-request-id"]).toMatch(/^[0-9a-f-]{36}$/);
+  });
+
+  it("5xx logs at error, 4xx at warn", async () => {
+    const { lines, stream } = capture();
+    const options = pinoHttpOptions("info", { deployEnv: "staging", commit: null });
+    const app = express();
+    app.use(pinoHttp({ ...options, logger: pino(options, stream) }));
+    app.get("/a", (_req, res) => res.status(404).end());
+    app.get("/b", (_req, res) => res.status(503).end());
+    await request(app).get("/a");
+    await request(app).get("/b");
+    const levels = lines.map((l) => (JSON.parse(l) as { level: number }).level);
+    expect(levels).toEqual([40, 50]);
+  });
+
+  it("tests are silent unless LOG_LEVEL is set", () => {
+    const base = { NODE_ENV: "test", LOG_LEVEL: "info", deployEnv: "development", commit: null };
+    const level = (explicitLevel: boolean) =>
+      (loggerParams({ ...base, explicitLevel }).pinoHttp as { level: string }).level;
+    expect(level(false)).toBe("silent");
+    expect(level(true)).toBe("info");
+  });
+});

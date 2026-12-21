@@ -3,6 +3,7 @@ import { ConfigService } from "@nestjs/config";
 import { Database } from "@pns/db";
 import { startWorker, type RunningWorker } from "@pns/worker";
 import type { ApiEnv } from "./config/env";
+import { reportToSentry } from "./observability/sentry";
 
 export const DATABASE = Symbol("DATABASE");
 export const WORKER = Symbol("WORKER");
@@ -52,6 +53,8 @@ export async function assertRestrictedLogin(db: Database): Promise<void> {
           // The API only sends; apps/worker consumes, unless WORKER_IN_PROCESS is on.
           consume: config.get("WORKER_IN_PROCESS"),
           relayConnectionString: config.get("DATABASE_RELAY_URL"),
+          // Dead letters go to Sentry as well as the log (spec 0006 AC-10, spec 0007 AC-9).
+          reporter: { report: reportToSentry },
           logger: {
             info: (message, meta) => logger.log({ message, ...meta }),
             error: (message, meta) => logger.error({ message, ...meta }),

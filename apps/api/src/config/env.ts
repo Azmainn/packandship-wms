@@ -1,8 +1,16 @@
-import { baseEnvSchema, databaseEnvSchema, envFlag, parseEnv } from "@pns/shared";
+import {
+  baseEnvSchema,
+  databaseEnvSchema,
+  deployEnvIssues,
+  deployEnvSchema,
+  envFlag,
+  parseEnv,
+} from "@pns/shared";
 import { z } from "zod";
 
 export const apiEnvSchema = baseEnvSchema
   .extend(databaseEnvSchema.shape)
+  .extend(deployEnvSchema.shape)
   .extend({
     PORT: z.coerce.number().int().min(1).max(65535).default(4000),
     /** Express `trust proxy` hop count; 1 behind one reverse proxy, 0 locally. */
@@ -36,6 +44,16 @@ export const apiEnvSchema = baseEnvSchema
     REAL_CUSTOMER_DATA: envFlag.default(false),
   })
   .superRefine((env, ctx) => {
+    for (const issue of deployEnvIssues(env)) {
+      ctx.addIssue({ code: "custom", path: [issue.path], message: issue.message });
+    }
+    // Staging holds fake data only (spec 0001, Stage 0); production never logs mail.
+    if (env.DEPLOY_ENV === "staging" && env.REAL_CUSTOMER_DATA) {
+      ctx.addIssue({ code: "custom", path: ["REAL_CUSTOMER_DATA"], message: "not on staging" });
+    }
+    if (env.DEPLOY_ENV === "production" && env.MAIL_TRANSPORT !== "resend") {
+      ctx.addIssue({ code: "custom", path: ["MAIL_TRANSPORT"], message: "must be resend" });
+    }
     if (env.NODE_ENV === "production" && env.TRUST_PROXY === 0) {
       // Behind the web app's proxy every request would share one IP bucket.
       ctx.addIssue({

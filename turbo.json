@@ -6,7 +6,7 @@
     "build": {
       "dependsOn": ["^build"],
       "outputs": ["dist/**", ".next/**", "!.next/cache/**"],
-      "env": ["API_INTERNAL_URL"]
+      "env": ["API_INTERNAL_URL", "API_INTERNAL_HOSTPORT", "DEPLOY_ENV"]
     },
     "typecheck": {
       "dependsOn": ["^build"]

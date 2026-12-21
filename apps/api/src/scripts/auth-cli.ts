@@ -1,4 +1,6 @@
 import "reflect-metadata";
+// First: a Render shell has only the migrator URL; derive DATABASE_URL before AppModule loads.
+import "../deploy/tool-env";
 import { parseArgs } from "node:util";
 import { NestFactory } from "@nestjs/core";
 import { MigratorDatabase, schema as s, withBootstrapScope, type Database } from "@pns/db";

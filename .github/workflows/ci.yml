@@ -66,6 +66,41 @@ jobs:
       - name: Browser tests (sign in flows, spec 0004)
         run: pnpm e2e
 
+  images:
+    # Spec 0007, AC-1 and AC-3: the Render Blueprint matches Render's schema and both
+    # Dockerfiles build, so a broken deploy file fails here, before merge.
+    name: Docker images and Render Blueprint
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - name: render.yaml matches Render's Blueprint schema
+        run: node scripts/check-render-yaml.mjs render.yaml
+      - name: Build the API image
+        run: docker build --file apps/api/Dockerfile --tag pns-api:ci .
+      - name: API image has pg_dump 16 and runs as a non root user
+        run: |
+          docker run --rm pns-api:ci pg_dump --version | grep -E "\(PostgreSQL\) 16\."
+          test "$(docker run --rm pns-api:ci id -u)" != "0"
+          docker run --rm pns-api:ci sh -c 'test ! -e .env && test ! -d src'
+      - name: Build the web image
+        run: >-
+          docker build --file apps/web/Dockerfile --tag pns-web:ci
+          --build-arg API_INTERNAL_HOSTPORT=pns-staging-api:10000 .
+      - name: Web image answers /healthz
+        run: |
+          docker run -d --name web -p 10000:10000 -e PORT=10000 -e DEPLOY_ENV=staging \
+            -e API_INTERNAL_HOSTPORT=pns-staging-api:10000 pns-web:ci
+          for i in $(seq 1 30); do curl -fsS localhost:10000/healthz && exit 0; sleep 1; done
+          docker logs web; exit 1
+
   secrets:
     name: Secret scan
     runs-on: ubuntu-latest
