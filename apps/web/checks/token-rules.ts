@@ -18,11 +18,16 @@ export type TokenViolation = { line: number; rule: string; text: string };
 const EXEMPT = /token-exempt:\s*[a-z]{2,}/i;
 
 /**
- * `#fff`, `#ffff`, `#ffffff`, `#ffffffff`, or a colour function. Not a numeric HTML
- * entity (`&#160;`) and not a fragment link (`href="#add"`).
+ * `#fff`, `#ffff`, `#ffffff` or `#ffffffff`. Not a numeric HTML entity (`&#160;`) and
+ * not a fragment link (`href="#add"`). In TS and TSX it is checked inside string and
+ * template literals only, where a style value would sit: JSX text such as
+ * "Order #1001" is content, not a colour.
  */
-const RAW_COLOUR =
-  /(?<![&\w])(?<!href=["'])#(?:[0-9a-f]{8}|[0-9a-f]{6}|[0-9a-f]{3,4})(?![0-9a-z_-])|\b(?:rgba?|hsla?|hwb|oklch|oklab|lab|lch|color-mix)\(/i;
+const RAW_HEX =
+  /(?<![&\w])(?<!href=["'])#(?:[0-9a-f]{8}|[0-9a-f]{6}|[0-9a-f]{3,4})(?![0-9a-z_-])/gi;
+
+/** A colour function, checked on the whole line (comments left out). */
+const RAW_COLOUR_FN = /\b(?:rgba?|hsla?|hwb|oklch|oklab|lab|lch|color-mix)\(/i;
 
 /** A named colour passed as a prop (`<HouseIcon color="red" />`). */
 const COLOUR_PROP = /\b(?:color|fill|stroke)=["'](?!currentColor|none|inherit)[a-z]+["']/i;
@@ -60,7 +65,10 @@ const RAW_IN_BRACKET = /^-?\d*\.?\d+(?:px|rem|em|%|vh|vw|dvh|svh|ch|ms|s)?$|^#[0
  * expressions and JSX text are never mistaken for strings, and every line of a multi
  * line template literal is checked.
  */
-function literalsByLine(source: string, kind: "tsx" | "ts"): string[][] {
+function literalsByLine(
+  source: string,
+  kind: "tsx" | "ts",
+): { lines: string[][]; raw: string[][] } {
   const file = ts.createSourceFile(
     kind === "tsx" ? "x.tsx" : "x.ts",
     source,
@@ -69,6 +77,7 @@ function literalsByLine(source: string, kind: "tsx" | "ts"): string[][] {
     kind === "tsx" ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
   );
   const lines: string[][] = source.split("\n").map(() => []);
+  const raw: string[][] = source.split("\n").map(() => []);
   const visit = (node: ts.Node) => {
     if (
       ts.isStringLiteral(node) ||
@@ -79,11 +88,18 @@ function literalsByLine(source: string, kind: "tsx" | "ts"): string[][] {
     ) {
       const first = file.getLineAndCharacterOfPosition(node.getStart(file)).line;
       node.text.split("\n").forEach((piece, k) => lines[first + k]?.push(piece));
+      // The raw source as well, for the hex check only: an escaped newline
+      // (`"a\\n.b{color:#fff}"`) decodes into two pieces, which would move the hex
+      // onto the next line and out of reach.
+      node
+        .getText(file)
+        .split("\n")
+        .forEach((piece, k) => raw[first + k]?.push(piece));
     }
     ts.forEachChild(node, visit);
   };
   visit(file);
-  return lines;
+  return { lines, raw };
 }
 
 /** Splits a class on top level `:`, so `md:hover:p-4` gives `md`, `hover`, `p-4`. */
@@ -146,19 +162,30 @@ function withoutComments(line: string): string {
 
 export function findTokenViolations(source: string, kind: "tsx" | "ts" | "css"): TokenViolation[] {
   const out: TokenViolation[] = [];
-  const byLine = kind === "css" ? [] : literalsByLine(source, kind);
+  const { lines: byLine, raw: rawByLine } =
+    kind === "css" ? { lines: [], raw: [] } : literalsByLine(source, kind);
   source.split("\n").forEach((text, i) => {
     if (EXEMPT.test(text)) return;
     const line = i + 1;
     const add = (rule: string) => out.push({ line, rule, text: text.trim() });
-    if (RAW_COLOUR.test(withoutComments(text))) add("raw colour");
+    const code = withoutComments(text);
+    const literals = byLine[i] ?? [];
+    const rawLiterals = [...literals, ...(rawByLine[i] ?? [])];
+    if (
+      RAW_COLOUR_FN.test(code) ||
+      [...code.matchAll(RAW_HEX)].some(
+        ([hex]) => kind === "css" || rawLiterals.some((lit) => lit.includes(hex)),
+      )
+    ) {
+      add("raw colour");
+    }
     if (kind === "css") {
       if (CSS_RAW_SIZE.test(text)) add("raw value where a token belongs");
       return;
     }
     if (INLINE_STYLE.test(text)) add("inline style");
     if (kind === "tsx" && COLOUR_PROP.test(text)) add("named colour");
-    for (const lit of byLine[i] ?? []) {
+    for (const lit of literals) {
       for (const cls of lit.split(/\s+/)) {
         if (!cls || !CLASS_LIKE.test(cls)) continue;
         for (const rule of classViolations(cls)) add(rule);

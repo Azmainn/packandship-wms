@@ -1,18 +1,11 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { OPERATOR, OPERATOR_FINAL_PASSWORD } from "./users";
+import { signIn } from "./session";
+import { OPERATOR } from "./users";
 
 // Spec 0008 slice 1: the showcase page (AC-20), no third party requests (AC-2), and the
 // theme choice (AC-4). Signs in as the operator the auth story created.
-
-async function signIn(page: Page) {
-  await page.goto("/sign-in");
-  await page.getByLabel("Email").fill(OPERATOR);
-  await page.getByLabel("Password").fill(OPERATOR_FINAL_PASSWORD);
-  await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page).toHaveURL(/\/$/);
-}
 
 /** Every row of the live contrast table shows a number and none says it fails (AC-3). */
 async function expectAllPairsMeasured(page: Page) {
@@ -122,7 +115,9 @@ test("fields show the focus ring, a loading button keeps its name, errors are ti
 
   // Controls: 36 px, 44 px under touch density.
   const height = (name: string) =>
-    page.getByRole("button", { name }).evaluate((e) => e.getBoundingClientRect().height);
+    page
+      .getByRole("button", { name, exact: true })
+      .evaluate((e) => e.getBoundingClientRect().height);
   expect(await height("Print")).toBe(36);
   expect(await height("Confirm scan")).toBe(44);
 });

@@ -5,13 +5,14 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ThemeProvider } from "next-themes";
 import { useState, type ReactNode } from "react";
 import { Toaster } from "@/components/ui/sonner";
+import { TooltipProvider } from "@/components/ui/tooltip";
 
 const ICONS = { weight: "light" } as const;
 
 /**
  * Browser side providers for every page: theme (light unless the user picks
- * otherwise, AC-4), one TanStack Query client, Phosphor Light icons, and the one
- * Toaster.
+ * otherwise, AC-4), one TanStack Query client, Phosphor Light icons, one tooltip
+ * provider and the one Toaster.
  */
 export function Providers({ children }: { children: ReactNode }) {
   const [queryClient] = useState(
@@ -24,8 +25,10 @@ export function Providers({ children }: { children: ReactNode }) {
     <ThemeProvider attribute="class" defaultTheme="light" enableSystem disableTransitionOnChange>
       <QueryClientProvider client={queryClient}>
         <IconContext.Provider value={ICONS}>
-          {children}
-          <Toaster />
+          <TooltipProvider>
+            {children}
+            <Toaster />
+          </TooltipProvider>
         </IconContext.Provider>
       </QueryClientProvider>
     </ThemeProvider>

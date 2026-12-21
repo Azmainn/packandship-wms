@@ -1,0 +1,310 @@
+"use client";
+
+import { createColumnHelper, type RowData, tableFeatures, useTable } from "@tanstack/react-table";
+import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Skeleton } from "@/components/ui/skeleton";
+import { headerState, rowLocked, toggleHeader, toggleRow } from "@/lib/selection";
+import { cn } from "@/lib/utils";
+import { BulkBar } from "./bulk-bar";
+import { Pager, type PagerProps } from "./pager";
+import { EmptyState, ErrorState } from "./states";
+
+export type DataTableColumn<T extends RowData> = {
+  id: string;
+  header: ReactNode;
+  cell: (row: T) => ReactNode;
+  /** Money and counts are right aligned ("end"). */
+  align?: "start" | "end";
+};
+
+export type DataTableState = "loading" | "ready" | "empty" | "error";
+
+export type DataTableSelection = {
+  selectedIds: ReadonlySet<string>;
+  onChange: (next: ReadonlySet<string>) => void;
+  /** The cap the page gives (a batch holds 100 orders, say). */
+  max: number;
+  /** What a row is, for the bulk bar and the cap notice: ["order", "orders"]. */
+  noun?: readonly [string, string];
+};
+
+const features = tableFeatures({});
+
+/**
+ * True while the box is wider inside than out. A box that scrolls sideways must be
+ * reachable with the keyboard (WCAG 2.1.1), so it then takes focus.
+ */
+function useScrollsX() {
+  const ref = useRef<HTMLDivElement>(null);
+  const [scrolls, setScrolls] = useState(false);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const check = () => setScrolls(el.scrollWidth > el.clientWidth + 1);
+    check();
+    const ro = new ResizeObserver(check);
+    ro.observe(el);
+    if (el.firstElementChild) ro.observe(el.firstElementChild);
+    return () => ro.disconnect();
+  }, []);
+  return { ref, scrolls };
+}
+const NO_ROWS: never[] = [];
+
+/**
+ * The list table (spec 0008, AC-7), built on TanStack Table in server paged mode:
+ * the page fetches one page at a time and passes it in; Previous and Next run over
+ * the cursor (`lib/cursor-pages.ts`). Four states: loading, ready, empty, error.
+ * Selection is by row id, so it survives paging; the header checkbox acts on this
+ * page only. No sorting control (lists are newest first).
+ */
+function DataTable<T extends RowData>({
+  label,
+  columns,
+  rows,
+  rowId,
+  state,
+  error,
+  onRetry,
+  empty,
+  selection,
+  pager,
+  onRowClick,
+  rowLabel,
+  bulkActions,
+  loadingRows = 5,
+}: {
+  /** Names the table for screen readers ("Orders"). */
+  label: string;
+  columns: readonly DataTableColumn<T>[];
+  rows: readonly T[] | undefined;
+  rowId: (row: T) => string;
+  state: DataTableState;
+  error?: unknown;
+  onRetry?: () => void;
+  empty: { title: ReactNode; description?: ReactNode; action?: ReactNode };
+  selection?: DataTableSelection;
+  pager?: PagerProps;
+  /** Opens the row (a drawer, say); the row is then reachable with Tab and Enter. */
+  onRowClick?: (row: T) => void;
+  /** Names a row for its checkbox ("Order #1001"). */
+  rowLabel?: (row: T) => string;
+  bulkActions?: ReactNode;
+  loadingRows?: number;
+}) {
+  const capId = useId();
+  const { ref: boxRef, scrolls } = useScrollsX();
+  const headerBox = useRef<HTMLButtonElement>(null);
+  const data = state === "ready" && rows ? (rows as T[]) : (NO_ROWS as T[]);
+
+  const tableColumns = useMemo(() => {
+    const helper = createColumnHelper<typeof features, T>();
+    return helper.columns(
+      columns.map((c) =>
+        helper.display({
+          id: c.id,
+          header: () => c.header,
+          cell: (info) => c.cell(info.row.original),
+        }),
+      ),
+    );
+  }, [columns]);
+
+  const table = useTable({
+    features,
+    columns: tableColumns,
+    data,
+    getRowId: (row: T) => rowId(row),
+  });
+
+  const pageRows = table.getRowModel().rows;
+  const pageIds = pageRows.map((r) => r.id);
+  const align = new Map(columns.map((c) => [c.id, c.align ?? "start"]));
+  const colCount = columns.length + (selection ? 1 : 0);
+
+  const sel = selection?.selectedIds;
+  const atCap = selection ? selection.selectedIds.size >= selection.max : false;
+  const noun = selection?.noun ?? ["row", "rows"];
+  const head = sel ? headerState(sel, pageIds) : "none";
+
+  // When the selection empties (Clear, or a bulk action that finished), the bulk bar
+  // and its buttons go away; focus would drop to the page, so it moves to the header
+  // checkbox, the nearest control that acts on the selection.
+  const count = sel?.size ?? 0;
+  const lastCount = useRef(count);
+  useEffect(() => {
+    const was = lastCount.current;
+    lastCount.current = count;
+    if (was === 0 || count > 0) return;
+    const frame = requestAnimationFrame(() => {
+      const active = document.activeElement;
+      if (active && active !== document.body && active.isConnected) return;
+      headerBox.current?.focus();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [count]);
+
+  return (
+    <div data-slot="data-table" data-state={state} className="grid gap-3">
+      {selection && atCap ? (
+        <p id={capId} role="status" className="text-sm text-muted-foreground">
+          You can select up to {selection.max} {selection.max === 1 ? noun[0] : noun[1]} at a time.
+        </p>
+      ) : null}
+      {/* A wide table scrolls sideways inside its own box; the page does not (AC-22). */}
+      <div
+        ref={boxRef}
+        className="overflow-x-auto focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+        {...(scrolls
+          ? { tabIndex: 0, role: "region", "aria-label": `${label}, scrolls sideways` }
+          : {})}
+      >
+        <table
+          aria-label={label}
+          aria-busy={state === "loading" || undefined}
+          className="w-full border-collapse text-grid"
+        >
+          <thead>
+            {table.getHeaderGroups().map((group) => (
+              <tr key={group.id} className="border-b border-border">
+                {selection ? (
+                  <th scope="col" className="w-10 px-2 py-2 text-left">
+                    <Checkbox
+                      ref={headerBox}
+                      aria-label={`Select all ${noun[1]} on this page`}
+                      disabled={state !== "ready" || pageIds.length === 0}
+                      checked={head === "all" ? true : head === "some" ? "indeterminate" : false}
+                      onCheckedChange={() => {
+                        const r = toggleHeader(selection.selectedIds, pageIds, selection.max);
+                        selection.onChange(r.next);
+                      }}
+                    />
+                  </th>
+                ) : null}
+                {group.headers.map((h) => (
+                  <th
+                    key={h.id}
+                    scope="col"
+                    className={cn(
+                      "px-3 py-2 text-xs font-normal whitespace-nowrap text-muted-foreground",
+                      align.get(h.column.id) === "end" ? "text-right" : "text-left",
+                    )}
+                  >
+                    {h.isPlaceholder ? null : <table.FlexRender header={h} />}
+                  </th>
+                ))}
+              </tr>
+            ))}
+          </thead>
+          <tbody>
+            {state === "loading"
+              ? Array.from({ length: loadingRows }, (_, i) => (
+                  <tr key={i} className="h-(--row-h) border-b border-border">
+                    {Array.from({ length: colCount }, (_, j) => (
+                      <td key={j} className="px-3 py-3">
+                        <Skeleton className="h-4 w-full" />
+                      </td>
+                    ))}
+                  </tr>
+                ))
+              : null}
+            {state === "empty" ? (
+              <tr>
+                <td colSpan={colCount}>
+                  <EmptyState
+                    title={empty.title}
+                    description={empty.description}
+                    action={empty.action}
+                  />
+                </td>
+              </tr>
+            ) : null}
+            {state === "error" ? (
+              <tr>
+                <td colSpan={colCount}>
+                  <ErrorState error={error} {...(onRetry ? { onRetry } : {})} />
+                </td>
+              </tr>
+            ) : null}
+            {pageRows.map((row) => {
+              const picked = sel?.has(row.id) ?? false;
+              const locked = selection
+                ? rowLocked(selection.selectedIds, row.id, selection.max)
+                : false;
+              return (
+                <tr
+                  key={row.id}
+                  data-row-id={row.id}
+                  data-selected={picked || undefined}
+                  tabIndex={onRowClick ? 0 : undefined}
+                  onClick={onRowClick ? () => onRowClick(row.original) : undefined}
+                  onKeyDown={
+                    onRowClick
+                      ? (e) => {
+                          if (
+                            e.target === e.currentTarget &&
+                            (e.key === "Enter" || e.key === " ")
+                          ) {
+                            e.preventDefault();
+                            onRowClick(row.original);
+                          }
+                        }
+                      : undefined
+                  }
+                  className={cn(
+                    "h-(--row-h) border-b border-border transition-colors data-selected:bg-selected",
+                    onRowClick &&
+                      "cursor-pointer hover:bg-accent focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring data-selected:hover:bg-selected",
+                  )}
+                >
+                  {selection ? (
+                    <td className="w-10 px-2 py-1" onClick={(e) => e.stopPropagation()}>
+                      <Checkbox
+                        aria-label={`Select ${rowLabel ? rowLabel(row.original) : row.id}`}
+                        checked={picked}
+                        disabled={locked}
+                        aria-describedby={locked ? capId : undefined}
+                        title={locked ? `Up to ${selection.max} ${noun[1]} at a time` : undefined}
+                        onCheckedChange={() => {
+                          const r = toggleRow(selection.selectedIds, row.id, selection.max);
+                          selection.onChange(r.next);
+                        }}
+                      />
+                    </td>
+                  ) : null}
+                  {row.getAllCells().map((cell) => (
+                    <td
+                      key={cell.id}
+                      className={cn(
+                        "px-3 py-2 align-middle",
+                        align.get(cell.column.id) === "end"
+                          ? "text-right tabular-nums"
+                          : "text-left",
+                      )}
+                    >
+                      <table.FlexRender cell={cell} />
+                    </td>
+                  ))}
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      {/* An empty later page keeps Previous, so the user is never stranded. */}
+      {pager && (state !== "empty" || pager.hasPrevious) ? <Pager {...pager} /> : null}
+      {selection ? (
+        <BulkBar
+          count={selection.selectedIds.size}
+          noun={noun}
+          onClear={() => selection.onChange(new Set())}
+        >
+          {bulkActions}
+        </BulkBar>
+      ) : null}
+    </div>
+  );
+}
+
+export { DataTable };

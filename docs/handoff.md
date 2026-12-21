@@ -22,8 +22,8 @@ Last updated: 21 Dec 2026, Max account session 2 (Opus 5.5): feature 9 slice 1.
 | 6 | Sign in + 2FA (PR 80, 81, spec 0004) | Merged. Two key review pending. |
 | 7 | Roles and permissions (PR 82, 83, spec 0005) | Merged. Two key review pending. |
 | 8 | Audit, outbox relay, job queue (PR 84, spec 0006) | Merged. Two key review pending (not in Alif's brief yet). |
-| 9 | Design system and app shell | Spec 0008 In Progress. Slice 1 (tokens, theme, base components, `design.md`, sign in) built, verified, Fable reviewed: PR for branch `claude/brave-tesla-kkynf2`. Next: slice 2. |
-| 10 | Walking skeleton on staging | Not started. Needs 3 (staging live) and 9. Phase 0 ends when it works. |
+| 9 | Design system and app shell | Spec 0008 In Progress. Slice 1 merged (PR 90). Slice 2 (component set, full `/design-system`, axe and size e2e) built, verified, Fable reviewed (2 majors, 11 minors resolved): PR from `claude/brave-tesla-kkynf2`. Next: slice 3 (`/me/context`, shell, pages moved). |
+| 10 | Walking skeleton on staging | Spec 0009 Proposed (written on the owner's "go with recommended"; owner approval owed, one open call on migration 0006 rollback). Needs 3 (staging live) and 9. Phase 0 ends when it works. |
 
 Two key review packet: `docs/reviews/2026-12-21-two-key-review-4-8.md` (open findings per feature and the three owner calls).
 
@@ -77,5 +77,7 @@ Two key review packet: `docs/reviews/2026-12-21-two-key-review-4-8.md` (open fin
 
 ## Next step
 - Owner: sign off features 4 to 8 in the two key packet; create staging on Render (`docs/runbooks/deploy.md` section 1).
-- Next session: build feature 9 slice 2 from spec 0008 (Autopilot steps 1 to 7): the rest of the components, the full `/design-system`, axe and size tests. Slice 3 touches `apps/api/src/auth/me.controller.ts`, a two key path.
-- Also owed: ADR for the Better Auth DB login (call 2), fold the three section 15 amendments into `ARCHITECTURE.md` at the next `/sync`, fix issue #33's text ("soft blue glow", `.png`). Links are near-black and underlined, not blue (no amendment).
+- Owner: approve spec 0009 (or overrule any recommended answer); approve the look on `/design-system`.
+- Next session: build feature 9 slice 3 from spec 0008 (Autopilot steps 1 to 7). It touches `apps/api/src/auth/me.controller.ts`, a two key path.
+- Also owed: fold the three section 15 amendments into `ARCHITECTURE.md` at feature 9's `/sync`. ADR 0005 (Better Auth DB login) is written; issue #33's text is fixed.
+- e2e: app specs share one signed in session (`apps/web/e2e/session.ts`); signing in per test passes the real limit of 30 sign ins in 15 minutes. Only root `pnpm e2e` rebuilds the web app; `npx playwright test` reuses the last build.

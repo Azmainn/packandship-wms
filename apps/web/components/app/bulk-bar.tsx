@@ -1,0 +1,54 @@
+"use client";
+
+import { type ReactNode, useEffect } from "react";
+import { Button } from "@/components/ui/button";
+
+/**
+ * The bulk bar (spec 0008, AC-7): only when at least one row is picked, fixed to the
+ * bottom of the window, with the count across every page and Clear. While it shows,
+ * the page reserves its height (`data-bulk-bar` on <html> sets scroll padding and a
+ * bottom margin in globals.css), so it never covers the focused row.
+ */
+function BulkBar({
+  count,
+  noun = ["row", "rows"],
+  onClear,
+  children,
+}: {
+  count: number;
+  noun?: readonly [string, string];
+  onClear: () => void;
+  /** The bulk actions. */
+  children?: ReactNode;
+}) {
+  const shown = count > 0;
+  useEffect(() => {
+    if (!shown) return;
+    const root = document.documentElement;
+    root.dataset.bulkBar = "";
+    return () => {
+      delete root.dataset.bulkBar;
+    };
+  }, [shown]);
+  if (!shown) return null;
+  return (
+    <div
+      data-slot="bulk-bar"
+      role="region"
+      aria-label="Selection"
+      className="fixed inset-x-0 bottom-0 z-40 border-t border-sheet-line bg-card shadow-raised"
+    >
+      <div className="mx-auto flex h-(--bulk-bar-h) max-w-screen-xl items-center gap-3 px-4 md:px-6">
+        <p aria-live="polite" className="text-sm font-medium tabular-nums">
+          {count} {count === 1 ? noun[0] : noun[1]} selected
+        </p>
+        <Button variant="ghost" size="sm" onClick={onClear}>
+          Clear
+        </Button>
+        <div className="ml-auto flex flex-wrap items-center gap-2">{children}</div>
+      </div>
+    </div>
+  );
+}
+
+export { BulkBar };
