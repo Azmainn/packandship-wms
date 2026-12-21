@@ -159,7 +159,7 @@ function ChoiceControls() {
         )}
       </Field>
 
-      <fieldset className="grid gap-3">
+      <fieldset className="grid content-start gap-3">
         <legend className="mb-2 text-xs text-muted-foreground">Checkboxes</legend>
         <CheckRow id="cb-on" label="Checked" checked={picked} onChange={setPicked} />
         <CheckRow id="cb-off" label="Not checked" checked={false} onChange={() => undefined} />
@@ -178,7 +178,7 @@ function ChoiceControls() {
         />
       </fieldset>
 
-      <fieldset className="grid gap-3">
+      <fieldset className="grid content-start gap-3">
         <legend className="mb-2 text-xs text-muted-foreground">Switches</legend>
         <div className="flex items-center gap-3">
           <Switch id="sw-notify" checked={notify} onCheckedChange={setNotify} />
@@ -463,7 +463,7 @@ function DialogsDemo() {
         }
       />
       <ConfirmDialog
-        trigger={<Button>Void (fails)</Button>}
+        trigger={<Button>Void, with an error</Button>}
         variant="danger"
         title="Void this label?"
         description="Shows how an error stays inside the dialog."

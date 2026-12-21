@@ -1,7 +1,7 @@
 "use client";
 
 import { Dialog as DialogPrimitive } from "radix-ui";
-import type { ReactNode } from "react";
+import { type ReactNode, useRef } from "react";
 import { DialogCloseButton } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
@@ -38,6 +38,9 @@ function DetailDrawer({
   footer?: ReactNode;
   children?: ReactNode;
 }) {
+  // Radix returns focus to a dialog trigger, and a drawer opened from a row or a link
+  // has none, so the drawer remembers what had focus when it opened and returns there.
+  const opener = useRef<HTMLElement | null>(null);
   return (
     <DialogPrimitive.Root
       open={open}
@@ -55,6 +58,19 @@ function DetailDrawer({
             wide ? "max-w-(--drawer-wide-width)" : "max-w-(--drawer-width)",
           )}
           {...(description ? {} : { "aria-describedby": undefined })}
+          onOpenAutoFocus={() => {
+            const active = document.activeElement;
+            opener.current =
+              active instanceof HTMLElement && active !== document.body ? active : null;
+          }}
+          onCloseAutoFocus={(e) => {
+            const el = opener.current;
+            opener.current = null;
+            if (el?.isConnected) {
+              e.preventDefault();
+              el.focus();
+            }
+          }}
         >
           <header className="flex items-start gap-3 border-b border-border px-6 py-4">
             <div className="grid min-w-0 flex-1 gap-1">

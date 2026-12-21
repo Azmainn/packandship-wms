@@ -1,7 +1,7 @@
 "use client";
 
 import { createColumnHelper, type RowData, tableFeatures, useTable } from "@tanstack/react-table";
-import { type ReactNode, useId, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Skeleton } from "@/components/ui/skeleton";
 import { headerState, rowLocked, toggleHeader, toggleRow } from "@/lib/selection";
@@ -32,6 +32,26 @@ export type DataTableSelection = {
 };
 
 const features = tableFeatures({});
+
+/**
+ * True while the box is wider inside than out. A box that scrolls sideways must be
+ * reachable with the keyboard (WCAG 2.1.1), so it then takes focus.
+ */
+function useScrollsX() {
+  const ref = useRef<HTMLDivElement>(null);
+  const [scrolls, setScrolls] = useState(false);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const check = () => setScrolls(el.scrollWidth > el.clientWidth + 1);
+    check();
+    const ro = new ResizeObserver(check);
+    ro.observe(el);
+    if (el.firstElementChild) ro.observe(el.firstElementChild);
+    return () => ro.disconnect();
+  }, []);
+  return { ref, scrolls };
+}
 const NO_ROWS: never[] = [];
 
 /**
@@ -76,6 +96,7 @@ function DataTable<T extends RowData>({
   loadingRows?: number;
 }) {
   const capId = useId();
+  const { ref: boxRef, scrolls } = useScrollsX();
   const [capHit, setCapHit] = useState(false);
   const data = state === "ready" && rows ? (rows as T[]) : (NO_ROWS as T[]);
 
@@ -117,7 +138,13 @@ function DataTable<T extends RowData>({
         </p>
       ) : null}
       {/* A wide table scrolls sideways inside its own box; the page does not (AC-22). */}
-      <div className="overflow-x-auto">
+      <div
+        ref={boxRef}
+        className="overflow-x-auto focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+        {...(scrolls
+          ? { tabIndex: 0, role: "region", "aria-label": `${label}, scrolls sideways` }
+          : {})}
+      >
         <table
           aria-label={label}
           aria-busy={state === "loading" || undefined}

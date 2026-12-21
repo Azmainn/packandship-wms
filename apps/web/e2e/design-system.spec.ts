@@ -122,7 +122,9 @@ test("fields show the focus ring, a loading button keeps its name, errors are ti
 
   // Controls: 36 px, 44 px under touch density.
   const height = (name: string) =>
-    page.getByRole("button", { name }).evaluate((e) => e.getBoundingClientRect().height);
+    page
+      .getByRole("button", { name, exact: true })
+      .evaluate((e) => e.getBoundingClientRect().height);
   expect(await height("Print")).toBe(36);
   expect(await height("Confirm scan")).toBe(44);
 });

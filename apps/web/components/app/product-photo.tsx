@@ -42,6 +42,11 @@ function ProductPhoto({
       data-slot="product-photo"
       src={src}
       alt={alt}
+      // An image that failed before hydration fired its error with no handler yet,
+      // so the mount checks for it too.
+      ref={(img) => {
+        if (img && img.complete && img.naturalWidth === 0) setFailed(src);
+      }}
       onError={() => setFailed(src)}
       className={cn(box, "bg-secondary object-cover")}
     />
