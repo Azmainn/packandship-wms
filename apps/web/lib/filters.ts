@@ -16,9 +16,11 @@ export type FilterDef = {
 
 function same(a: FilterValue, b: FilterValue): boolean {
   if (typeof a === "string" || typeof b === "string") return a === b;
+  // Order does not matter, repeats do: compare sorted copies.
   if (a.length !== b.length) return false;
-  const sb = new Set(b);
-  return a.every((v) => sb.has(v));
+  const sa = [...a].sort();
+  const sb = [...b].sort();
+  return sa.every((v, i) => v === sb[i]);
 }
 
 export function isActive(filter: FilterDef): boolean {

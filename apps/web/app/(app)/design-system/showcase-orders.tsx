@@ -34,6 +34,7 @@ import {
   clientName,
   FAILING_ORDER,
   MISSING_ORDER,
+  WIDE_ORDER,
   PAGE_SIZE,
   SHOWCASE_CLIENTS,
   SHOWCASE_ORDERS,
@@ -166,6 +167,7 @@ function OrdersList({
             description="The orders move to Cancelled and their stock reservations are released."
             actionLabel={selected.size === 1 ? "Cancel order" : "Cancel orders"}
             onConfirm={async () => {
+              // A real page sends the dialog's idempotency key with the command.
               await wait(DELAY);
               setSelected(new Set());
             }}
@@ -205,6 +207,7 @@ function OrderDrawer() {
     <DetailDrawer
       open={value !== null}
       onClose={close}
+      wide={value === WIDE_ORDER}
       title={order ? `Order ${order.number}` : "Order"}
       state={state}
       error={q.error}
@@ -388,6 +391,7 @@ export function ShowcaseOrders() {
       <FilterBar
         filters={items}
         timeRange={<TimeRange value={range} onChange={setRange} />}
+        timeRangeActive={range !== "week"}
         onClearAll={() => {
           setFilters(DEFAULTS);
           setRange("week");

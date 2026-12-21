@@ -28,6 +28,7 @@ describe("filters (AC-9)", () => {
     expect(isActive(f("a", true, ["b", "a"], ["a", "b"]))).toBe(false);
     expect(isActive(f("a", true, ["a"], ["a", "b"]))).toBe(true);
     expect(isActive(f("a", true, ["a", "c"], ["a", "b"]))).toBe(true);
+    expect(isActive(f("a", true, ["x", "x"], ["x", "y"]))).toBe(true);
   });
 
   it("counts only the active filters behind More filters", () => {

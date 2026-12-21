@@ -9,7 +9,8 @@ const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" 
 /** `123456` → `$1,234.56`; `-500` → `-$5.00`. */
 export function formatMoney(cents: number): string {
   if (!Number.isInteger(cents)) throw new RangeError(`money must be integer cents, got ${cents}`);
-  return usd.format(cents / 100);
+  // `-0` would read `-$0.00`.
+  return usd.format(cents === 0 ? 0 : cents / 100);
 }
 
 /**

@@ -375,6 +375,11 @@ export function Showcase() {
       </Section>
 
       <ShowcaseSection title="A made up Orders screen">
+        <p className="mb-4 text-sm text-muted-foreground">
+          Every state in one sitting: order 1013 fails to load the first time (Retry loads it),
+          order 1009 is not available, and order 1020 opens the wide drawer. The table modes below
+          show loading, empty and error.
+        </p>
         <ShowcaseOrders />
       </ShowcaseSection>
     </main>

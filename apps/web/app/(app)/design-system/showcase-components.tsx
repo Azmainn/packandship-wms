@@ -441,10 +441,10 @@ function DialogsDemo() {
   return (
     <div className="flex flex-wrap items-center gap-3">
       <ConfirmDialog
-        trigger={<Button>Add funds</Button>}
-        title="Add $50.00 to the wallet?"
-        description="This charges the saved card $50.00 and adds it to the wallet balance."
-        actionLabel="Add $50.00"
+        trigger={<Button>Release hold</Button>}
+        title="Release the $50.00 hold?"
+        description="The $50.00 held for a label that was never bought goes back to the available balance."
+        actionLabel="Release $50.00"
         onConfirm={() => new Promise((r) => setTimeout(r, 600))}
       />
       <ConfirmDialog

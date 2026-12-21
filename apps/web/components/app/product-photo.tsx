@@ -28,8 +28,8 @@ function ProductPhoto({
     return (
       <span
         data-slot="product-photo"
-        role="img"
-        aria-label={alt}
+        // A decorative photo (empty alt) stays out of the accessibility tree.
+        {...(alt ? { role: "img", "aria-label": alt } : { "aria-hidden": true })}
         className={cn(box, "flex items-center justify-center bg-secondary text-subtle")}
       >
         <ImageIcon aria-hidden className={size === 64 ? "size-6" : "size-4"} />

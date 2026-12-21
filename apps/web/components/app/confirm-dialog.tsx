@@ -1,7 +1,7 @@
 "use client";
 
 import { AlertDialog as AlertDialogPrimitive } from "radix-ui";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { FormError } from "@/components/ui/field";
 import { messageOf } from "@/lib/api";
@@ -10,7 +10,13 @@ import { messageOf } from "@/lib/api";
  * Confirms a change to money or a destructive change, never a toast (spec 0008,
  * AC-10). One sentence says what will happen, the button names the action ("Void
  * label"), and first focus is on Cancel. While `onConfirm` runs the action button
- * shows loading; a thrown error stays in the dialog.
+ * shows loading; a thrown error stays in the dialog and the button can be pressed
+ * again.
+ *
+ * Retry contract (CLAUDE.md: commands that change money or stock take an idempotency
+ * key): `onConfirm` gets one key per opening of the dialog, the same on every retry,
+ * and must send it with the command, so a retry after a timeout never runs the
+ * change twice. The next opening gets a new key.
  */
 function ConfirmDialog({
   open,
@@ -30,16 +36,20 @@ function ConfirmDialog({
   /** Names the action, e.g. "Void label". Never "OK" or "Yes". */
   actionLabel: string;
   variant?: "normal" | "danger";
-  onConfirm: () => void | Promise<void>;
+  onConfirm: (idempotencyKey: string) => void | Promise<void>;
   trigger?: ReactNode;
 }) {
   const [inner, setInner] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
+  const key = useRef<string | null>(null);
   const isOpen = open ?? inner;
   const setOpen = (next: boolean) => {
     if (busy) return;
-    if (!next) setError(null);
+    if (!next) {
+      setError(null);
+      key.current = null;
+    }
     setInner(next);
     onOpenChange?.(next);
   };
@@ -47,8 +57,10 @@ function ConfirmDialog({
   async function run() {
     setBusy(true);
     setError(null);
+    key.current ??= crypto.randomUUID();
     try {
-      await onConfirm();
+      await onConfirm(key.current);
+      key.current = null;
       setBusy(false);
       setInner(false);
       onOpenChange?.(false);

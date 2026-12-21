@@ -75,8 +75,10 @@ function Combobox({
               {options.map((o) => (
                 <CommandItem
                   key={o.value}
-                  value={o.label}
-                  keywords={[o.value]}
+                  // cmdk keys items on `value`, so it must be unique; the label is
+                  // what the search matches.
+                  value={o.value}
+                  keywords={[o.label]}
                   onSelect={() => {
                     onChange(o.value === value ? null : o.value);
                     setOpen(false);

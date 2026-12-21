@@ -16,8 +16,6 @@ export type DataTableColumn<T extends RowData> = {
   cell: (row: T) => ReactNode;
   /** Money and counts are right aligned ("end"). */
   align?: "start" | "end";
-  /** Header text for screen readers when `header` is not plain text. */
-  className?: string;
 };
 
 export type DataTableState = "loading" | "ready" | "empty" | "error";
@@ -97,7 +95,7 @@ function DataTable<T extends RowData>({
 }) {
   const capId = useId();
   const { ref: boxRef, scrolls } = useScrollsX();
-  const [capHit, setCapHit] = useState(false);
+  const headerBox = useRef<HTMLButtonElement>(null);
   const data = state === "ready" && rows ? (rows as T[]) : (NO_ROWS as T[]);
 
   const tableColumns = useMemo(() => {
@@ -130,9 +128,26 @@ function DataTable<T extends RowData>({
   const noun = selection?.noun ?? ["row", "rows"];
   const head = sel ? headerState(sel, pageIds) : "none";
 
+  // When the selection empties (Clear, or a bulk action that finished), the bulk bar
+  // and its buttons go away; focus would drop to the page, so it moves to the header
+  // checkbox, the nearest control that acts on the selection.
+  const count = sel?.size ?? 0;
+  const lastCount = useRef(count);
+  useEffect(() => {
+    const was = lastCount.current;
+    lastCount.current = count;
+    if (was === 0 || count > 0) return;
+    const frame = requestAnimationFrame(() => {
+      const active = document.activeElement;
+      if (active && active !== document.body && active.isConnected) return;
+      headerBox.current?.focus();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [count]);
+
   return (
     <div data-slot="data-table" data-state={state} className="grid gap-3">
-      {selection && (atCap || capHit) ? (
+      {selection && atCap ? (
         <p id={capId} role="status" className="text-sm text-muted-foreground">
           You can select up to {selection.max} {selection.max === 1 ? noun[0] : noun[1]} at a time.
         </p>
@@ -156,12 +171,12 @@ function DataTable<T extends RowData>({
                 {selection ? (
                   <th scope="col" className="w-10 px-2 py-2 text-left">
                     <Checkbox
+                      ref={headerBox}
                       aria-label={`Select all ${noun[1]} on this page`}
                       disabled={state !== "ready" || pageIds.length === 0}
                       checked={head === "all" ? true : head === "some" ? "indeterminate" : false}
                       onCheckedChange={() => {
                         const r = toggleHeader(selection.selectedIds, pageIds, selection.max);
-                        setCapHit(r.capped);
                         selection.onChange(r.next);
                       }}
                     />
@@ -253,7 +268,6 @@ function DataTable<T extends RowData>({
                         title={locked ? `Up to ${selection.max} ${noun[1]} at a time` : undefined}
                         onCheckedChange={() => {
                           const r = toggleRow(selection.selectedIds, row.id, selection.max);
-                          setCapHit(r.capped);
                           selection.onChange(r.next);
                         }}
                       />
@@ -278,15 +292,13 @@ function DataTable<T extends RowData>({
           </tbody>
         </table>
       </div>
-      {pager && state !== "empty" ? <Pager {...pager} /> : null}
+      {/* An empty later page keeps Previous, so the user is never stranded. */}
+      {pager && (state !== "empty" || pager.hasPrevious) ? <Pager {...pager} /> : null}
       {selection ? (
         <BulkBar
           count={selection.selectedIds.size}
           noun={noun}
-          onClear={() => {
-            setCapHit(false);
-            selection.onChange(new Set());
-          }}
+          onClear={() => selection.onChange(new Set())}
         >
           {bulkActions}
         </BulkBar>

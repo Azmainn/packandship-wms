@@ -2,7 +2,7 @@
 
 import { FunnelSimpleIcon } from "@phosphor-icons/react";
 import { ToggleGroup as ToggleGroupPrimitive } from "radix-ui";
-import { type ReactNode, useId } from "react";
+import { type ReactNode, useId, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -39,19 +39,24 @@ function FilterBar({
   filters,
   onClearAll,
   timeRange,
+  timeRangeActive = false,
   className,
 }: {
   filters: readonly FilterBarItem[];
   onClearAll: () => void;
   /** An optional time range control at the start of the bar. */
   timeRange?: ReactNode;
+  /** True when the range differs from the page's default, so Clear all is offered. */
+  timeRangeActive?: boolean;
   className?: string;
 }) {
+  const root = useRef<HTMLDivElement>(null);
   const primary = filters.filter((f) => f.primary);
   const more = filters.filter((f) => !f.primary);
   const moreCount = moreActiveCount(filters);
   return (
     <div
+      ref={root}
       data-slot="filter-bar"
       role="group"
       aria-label="Filters"
@@ -76,15 +81,28 @@ function FilterBar({
               ) : null}
             </Button>
           </PopoverTrigger>
-          <PopoverContent className="grid w-80 gap-4">
+          <PopoverContent aria-label="More filters" className="grid w-80 gap-4">
             {more.map((f) => (
               <FilterSlot key={f.id} item={f} />
             ))}
           </PopoverContent>
         </Popover>
       ) : null}
-      {anyActive(filters) ? (
-        <Button variant="ghost" onClick={onClearAll}>
+      {timeRangeActive || anyActive(filters) ? (
+        <Button
+          variant="ghost"
+          onClick={() => {
+            onClearAll();
+            // The button goes away with nothing active; keep focus in the bar.
+            requestAnimationFrame(() => {
+              const buttons = [...(root.current?.querySelectorAll("button") ?? [])];
+              const target =
+                buttons.find((b) => b.getAttribute("aria-checked") === "true") ??
+                buttons.find((b) => !b.disabled);
+              target?.focus();
+            });
+          }}
+        >
           Clear all
         </Button>
       ) : null}

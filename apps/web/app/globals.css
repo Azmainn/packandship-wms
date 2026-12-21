@@ -139,6 +139,8 @@
 
   /* Sizes that are not colours. */
   --control-h: 36px;
+  --control-sm-h: 28px;
+  --option-h: 32px;
   --scan-h: 48px;
   --sidebar-width: 240px;
   --sidebar-rail-width: 56px;
@@ -192,10 +194,16 @@
 @media (pointer: coarse), (width < 768px) {
   :root {
     --control-h: 44px;
+    --control-sm-h: 44px;
+    --option-h: 44px;
   }
 }
+/* Menus, lists and popovers are portalled to <body>, so a touch container does
+   not reach them; the media rule above covers them on touch devices and phones. */
 [data-density="touch"] {
   --control-h: 44px;
+  --control-sm-h: 44px;
+  --option-h: 44px;
 }
 
 /* While the bulk bar shows, the page reserves its height so it never covers the

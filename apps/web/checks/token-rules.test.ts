@@ -26,7 +26,15 @@ describe("findTokenViolations (spec 0008 AC-1)", () => {
   it("does not take an order number in JSX text for a colour", () => {
     expect(rules(`<p>Order #1001 and #abc123</p>`)).toEqual([]);
     expect(rules(`<p>{"Order #1001"}</p>`)).toEqual(["raw colour"]);
+  });
+
+  it("allows currentColor", () => {
     expect(rules(`<HouseIcon color="currentColor" />`)).toEqual([]);
+  });
+
+  it("finds a hex after an escaped newline in one literal", () => {
+    expect(rules(String.raw`const css = "a{}\n.b{color:#fff}";`, "ts")).toEqual(["raw colour"]);
+    expect(rules(String.raw`const css = "\n";`, "ts")).toEqual([]);
   });
 
   it("rejects an arbitrary value in a class, with or without variants", () => {

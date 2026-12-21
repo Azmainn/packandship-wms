@@ -1,6 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
-import { OPERATOR, OPERATOR_FINAL_PASSWORD } from "./users";
+import { signIn } from "./session";
 
 // Spec 0008 AC-12: an axe scan (WCAG 2.2 A and AA rules) of the showcase, Overview and
 // sign in pages finds no serious or critical issue, in light and dark, at 1280 and
@@ -17,14 +17,6 @@ async function serious(page: Page) {
       impact: v.impact,
       nodes: v.nodes.slice(0, 5).map((n) => n.target.join(" ")),
     }));
-}
-
-async function signIn(page: Page) {
-  await page.goto("/sign-in");
-  await page.getByLabel("Email").fill(OPERATOR);
-  await page.getByLabel("Password").fill(OPERATOR_FINAL_PASSWORD);
-  await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page).toHaveURL(/\/$/);
 }
 
 for (const theme of ["light", "dark"] as const) {
@@ -55,7 +47,57 @@ for (const theme of ["light", "dark"] as const) {
         ).toBeVisible();
         await expect(page.getByTestId("contrast-ratio").first()).not.toHaveText("…");
         expect(await serious(page)).toEqual([]);
+
+        // With the detail drawer open (review minor 2).
+        await page.goto("/design-system?order=o-1023");
+        await expect(page.getByRole("dialog", { name: "Order #1023" })).toBeVisible();
+        expect(await serious(page)).toEqual([]);
       });
     });
   }
 }
+
+// Review minor 2: the overlays, scanned while open (light, 1280 px). Radix menus and
+// Selects set aria-hidden on the rest of the page without making it inert, which axe
+// reports as aria-hidden-focus; dialogs are let off that rule, menus are not. The
+// page behind cannot be reached while the menu is open (focus is trapped in it and an
+// outside click closes it), so that one rule is set aside for menus and Selects only.
+test.describe("open overlays", () => {
+  test.beforeEach(async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await signIn(page);
+    await page.goto("/design-system");
+    await expect(page.getByRole("table", { name: "Orders" }).getByRole("row").nth(1)).toBeVisible();
+  });
+
+  async function seriousExcept(page: Page, rule: string) {
+    return (await serious(page)).filter((v) => v.id !== rule);
+  }
+
+  test("a menu and a Select", async ({ page }) => {
+    await page.getByRole("button", { name: "Actions", exact: true }).first().click();
+    await expect(page.getByRole("menu")).toBeVisible();
+    expect(await seriousExcept(page, "aria-hidden-focus")).toEqual([]);
+    await page.keyboard.press("Escape");
+
+    await page.getByRole("region", { name: "Choices" }).getByLabel("Carrier").click();
+    await expect(page.getByRole("listbox")).toBeVisible();
+    expect(await seriousExcept(page, "aria-hidden-focus")).toEqual([]);
+  });
+
+  test("the combobox, More filters and a confirm dialog", async ({ page }) => {
+    await page.getByLabel("Client", { exact: true }).first().click();
+    await expect(page.getByRole("listbox")).toBeVisible();
+    expect(await serious(page)).toEqual([]);
+    await page.keyboard.press("Escape");
+
+    await page.getByRole("button", { name: "More filters" }).click();
+    await expect(page.getByRole("dialog", { name: "More filters" })).toBeVisible();
+    expect(await serious(page)).toEqual([]);
+    await page.keyboard.press("Escape");
+
+    await page.getByRole("button", { name: "Release hold" }).click();
+    await expect(page.getByRole("alertdialog")).toBeVisible();
+    expect(await serious(page)).toEqual([]);
+  });
+});

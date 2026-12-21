@@ -105,7 +105,7 @@ spec [0008](../specs/0008-design-system-app-shell/index.md) · references in `de
 - [x] Design it (spec): `/architect design system & app shell` (owner answers and approval 21 Dec 2026; Fable 5.2 spec writer, fresh Opus cross check)
 - [ ] Build it: `/develop design system & app shell`
   - [x] Slice 1: tokens, theme, `design.md`, sign in page restyled (AC-1 to AC-6, AC-20, AC-21); code in `apps/web/app/globals.css`, `apps/web/components/`, `design.md`
-  - [ ] Slice 2: component set and full `/design-system` showcase (AC-6 to AC-12, AC-20, AC-24, AC-25)
+  - [x] Slice 2: component set and full `/design-system` showcase (AC-6 to AC-12, AC-20, AC-24, AC-25); code in `apps/web/components/ui/`, `apps/web/components/app/`, `apps/web/lib/`; [verify ledger](../reviews/2026-12-21-feature-9-slice-2-verify.md) PASS, [Fable review](../reviews/2026-12-21-feature-9-slice-2.md) 2 majors and 11 minors resolved
   - [ ] Slice 3: `/me/context`, role aware shell, placeholders, existing pages moved (AC-12 to AC-19, AC-21 to AC-23)
 - [ ] Verify it: `/check verify design system & app shell`
 - [ ] Test it: `/test design system & app shell`
@@ -115,4 +115,10 @@ spec [0008](../specs/0008-design-system-app-shell/index.md) · references in `de
 ### 10. Tenant isolation thread (walking skeleton) · planned
 The first real thread through every layer, on staging: an admin signs in with MFA, creates a client, invites a client user; that user signs in and sees only their own client. Every step writes an audit row.
 **Done when:** the flow works on staging end to end (DB, API, UI), the cross client read is denied in both the API and the UI, and the isolation test runs in CI.
+spec [0009](../specs/0009-tenant-isolation-thread/index.md) (Proposed: written on the owner's "go with the recommended answers", 21 Dec 2026; waits for the owner's approval) · [ADR 0005](../adr/0005-better-auth-own-db-login.md)
+- [ ] Design it (spec): `/architect tenant isolation thread` (owner approval of spec 0009 owed)
 - [ ] Build it: `/develop tenant isolation thread`
+  - [ ] Slice 1: auth login split, ADR 0005 (AC-14 to AC-18)
+  - [ ] Slice 2: clients API and API isolation test (AC-1 to AC-7, AC-11, AC-12)
+  - [ ] Slice 3: client screens and the browser thread (AC-8 to AC-10, AC-13); needs feature 9 slice 3
+  - [ ] Slice 4: isolation runbook walked on staging by a person (AC-19); needs staging

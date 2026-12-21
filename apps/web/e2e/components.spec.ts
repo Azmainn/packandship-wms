@@ -1,17 +1,9 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { OPERATOR, OPERATOR_FINAL_PASSWORD } from "./users";
+import { signIn } from "./session";
 
 // Spec 0008 slice 2: the component set on /design-system, driven like a user would.
 // The made up Orders screen has 23 orders (8 "Ready to ship", 2 "Shipped"), 8 a
 // page, and a selection cap of 5. Made up data only.
-
-async function signIn(page: Page) {
-  await page.goto("/sign-in");
-  await page.getByLabel("Email").fill(OPERATOR);
-  await page.getByLabel("Password").fill(OPERATOR_FINAL_PASSWORD);
-  await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page).toHaveURL(/\/$/);
-}
 
 const orders = (page: Page) => page.getByRole("table", { name: "Orders" });
 const orderRow = (page: Page, n: number) =>
@@ -82,6 +74,21 @@ test.describe("DataTable (AC-7)", () => {
     await expect(orderRow(page, 1015)).toBeVisible();
   });
 
+  test("Next keeps keyboard focus while the page loads and after", async ({ page }) => {
+    await openShowcase(page, "?view=all");
+    const next = page.getByRole("navigation", { name: "Pages" }).getByRole("button", {
+      name: "Next",
+    });
+    await next.focus();
+    await page.keyboard.press("Enter");
+    await expect(next).toBeFocused();
+    await expect(orderRow(page, 1015)).toBeVisible();
+    await expect(next).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(orderRow(page, 1007)).toBeVisible();
+    await expect(next).toBeFocused();
+  });
+
   test("keeps picks by id across pages, caps them, and the bulk bar counts every page", async ({
     page,
   }) => {
@@ -121,8 +128,8 @@ test.describe("DataTable (AC-7)", () => {
     await expect(rowBox(page, 1022)).toBeChecked();
     await expect(rowBox(page, 1021)).toBeDisabled();
 
-    // Back on page 2, a mixed header picks the rest (none fit), then a full page clears
-    // only that page's rows.
+    // Back on page 2: free one place, pick another row up to the cap again, then Clear
+    // empties the whole selection.
     await page.getByRole("button", { name: "Next" }).click();
     await rowBox(page, 1015).uncheck();
     await expect(bar).toContainText("4 orders selected");
@@ -166,7 +173,9 @@ test.describe("DataTable (AC-7)", () => {
       const focused = page.locator(":focus");
       const f = await focused.boundingBox();
       const b = await bar.boundingBox();
-      if (f && b) expect(f.y + f.height, `tab ${i}`).toBeLessThanOrEqual(b.y + 1);
+      expect(f, `tab ${i}: something has focus`).not.toBeNull();
+      expect(b, "the bulk bar is on screen").not.toBeNull();
+      expect(f!.y + f!.height, `tab ${i}`).toBeLessThanOrEqual(b!.y + 1);
     }
   });
 });
@@ -203,6 +212,42 @@ test.describe("DetailDrawer (AC-8)", () => {
     await drawer.getByRole("button", { name: "Close" }).click();
     await expect(drawer).toHaveCount(0);
     await expect(page).not.toHaveURL(/order=/);
+  });
+
+  test("opening and closing again and again adds no history; one Back leaves the page", async ({
+    page,
+  }) => {
+    await page.goto("/");
+    await openShowcase(page);
+    const row = orderRow(page, 1023);
+    const drawer = page.getByRole("dialog", { name: "Order #1023" });
+    const lengths: number[] = [];
+    for (let i = 0; i < 3; i++) {
+      await row.focus();
+      await page.keyboard.press("Enter");
+      await expect(drawer).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(drawer).toHaveCount(0);
+      await expect(page).not.toHaveURL(/order=/);
+      lengths.push(await page.evaluate(() => history.length));
+    }
+    expect(new Set(lengths).size).toBe(1);
+    await page.goBack();
+    await expect(page).not.toHaveURL(/design-system/);
+  });
+
+  test("is 480 px, 640 px when wide, and full width below 768 px", async ({ page }) => {
+    const width = async (query: string, name: string) => {
+      await page.goto(`/design-system${query}`);
+      const drawer = page.getByRole("dialog", { name });
+      await expect(drawer).toBeVisible();
+      return Math.round((await drawer.boundingBox())!.width);
+    };
+    await page.setViewportSize({ width: 1280, height: 900 });
+    expect(await width("?order=o-1023", "Order #1023")).toBe(480);
+    expect(await width("?order=o-1020", "Order #1020")).toBe(640);
+    await page.setViewportSize({ width: 700, height: 900 });
+    expect(await width("?order=o-1023", "Order #1023")).toBe(700);
   });
 
   test("a link opens it, a failed load offers Retry, and a missing item says not available", async ({
@@ -260,6 +305,19 @@ test.describe("FilterBar and TimeRange (AC-9)", () => {
     await expect(filters.getByLabel("Status")).toHaveText("All statuses");
     await expect(orderRow(page, 1023)).toBeVisible();
     await expect(filters.getByRole("button", { name: "Clear all" })).toHaveCount(0);
+    // Focus does not drop to the page when the button it was on goes away.
+    await expect(range.getByRole("radio", { name: "Week" })).toBeFocused();
+  });
+
+  test("a changed time range alone offers Clear all", async ({ page }) => {
+    await openShowcase(page, "?view=all");
+    const filters = page.getByRole("group", { name: "Filters" });
+    await filters.getByRole("radio", { name: "Month" }).click();
+    await filters.getByRole("button", { name: "Clear all" }).click();
+    await expect(filters.getByRole("radio", { name: "Week" })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
   });
 });
 
@@ -369,5 +427,41 @@ test.describe("sizes (AC-11)", () => {
     const h = async (l: Locator) => (await l.boundingBox())?.height;
     expect(await h(page.getByRole("region", { name: "Choices" }).getByLabel("Carrier"))).toBe(44);
     expect(await h(page.getByRole("button", { name: "Print", exact: true }))).toBe(44);
+    await page.getByRole("region", { name: "Choices" }).getByLabel("Carrier").click();
+    const option = page.getByRole("option").first();
+    await expect(option).toBeVisible();
+    expect(await h(option)).toBeGreaterThanOrEqual(44);
+  });
+});
+
+test.describe("options (review major 2)", () => {
+  test("the keyboard-highlighted option shows the 2 px accent ring", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await openShowcase(page);
+    const ring = (l: Locator) =>
+      l.evaluate((e) => {
+        const s = getComputedStyle(e);
+        return { style: s.outlineStyle, width: s.outlineWidth, color: s.outlineColor };
+      });
+    const expected = { style: "solid", width: "2px", color: "rgb(31, 94, 255)" };
+
+    // Keep the pointer off the lists, so only the keyboard moves the highlight.
+    await page.mouse.move(0, 0);
+    const carrier = page.getByRole("region", { name: "Choices" }).getByLabel("Carrier");
+    await carrier.focus();
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("ArrowDown");
+    const highlighted = page.locator("[role=option][data-highlighted]");
+    await expect(highlighted).toHaveCount(1);
+    await expect.poll(() => ring(highlighted)).toEqual(expected);
+    await page.keyboard.press("Escape");
+
+    const client = page.getByLabel("Client", { exact: true }).first();
+    await client.focus();
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("ArrowDown");
+    const picked = page.locator("[cmdk-item][data-selected=true]");
+    await expect(picked).toHaveCount(1);
+    await expect.poll(() => ring(picked)).toEqual(expected);
   });
 });

@@ -59,6 +59,9 @@ export function clientName(id: string): string {
 
 /** The drawer's made up failures: one order fails to load once, one is gone. */
 export const FAILING_ORDER = "o-1013";
+/** The order whose drawer uses the wide variant (640 px). */
+export const WIDE_ORDER = "o-1020";
+
 export const MISSING_ORDER = "o-1009";
 
 export const PAGE_SIZE = 8;

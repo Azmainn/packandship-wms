@@ -1,19 +1,31 @@
 "use client";
 
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useCallback, useRef } from "react";
+import { useCallback, useEffect } from "react";
+
+/**
+ * Which drawer params were opened by a push in this tab. Module level, not a ref,
+ * because a page often calls the hook twice (the list opens, the drawer closes) and
+ * both must agree whether closing should go back over the pushed entry.
+ */
+const pushed = new Set<string>();
 
 /**
  * The detail drawer's open state lives in one search param (spec 0008, AC-8), so a
- * link opens it and Back closes it. Opening pushes a history entry; closing goes back
- * over the entry it pushed, or replaces the URL when the drawer came from a link.
+ * link opens it and Back closes it. Opening pushes one history entry; closing goes
+ * back over that entry, or replaces the URL when the drawer came from a link. Moving
+ * from one open row to another replaces, so Back still closes the drawer.
  */
 export function useDrawerParam(name: string) {
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
-  const pushed = useRef(false);
   const value = params.get(name);
+
+  // Back (or any navigation) closed it: the pushed entry is gone.
+  useEffect(() => {
+    if (value === null) pushed.delete(name);
+  }, [name, value]);
 
   const href = useCallback(
     (next: string | null) => {
@@ -28,25 +40,24 @@ export function useDrawerParam(name: string) {
 
   const open = useCallback(
     (id: string) => {
-      // Moving from one open row to another replaces, so Back still closes the drawer.
       if (value !== null) {
         router.replace(href(id), { scroll: false });
         return;
       }
-      pushed.current = true;
+      pushed.add(name);
       router.push(href(id), { scroll: false });
     },
-    [href, router, value],
+    [href, name, router, value],
   );
 
   const close = useCallback(() => {
-    if (pushed.current) {
-      pushed.current = false;
+    if (pushed.has(name)) {
+      pushed.delete(name);
       router.back();
     } else {
       router.replace(href(null), { scroll: false });
     }
-  }, [href, router]);
+  }, [href, name, router]);
 
   return { value, open, close, href };
 }

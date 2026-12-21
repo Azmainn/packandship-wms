@@ -1,11 +1,12 @@
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
-import { openSync, writeFileSync } from "node:fs";
+import { openSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { Client } from "pg";
 import { runSeed } from "@pns/db";
 import { createTestDatabase } from "@pns/db/testing";
 import { setupQueues } from "@pns/worker";
+import { SESSION_FILE } from "./session";
 import { E2E_API_PORT, E2E_WEB_PORT, STATE_FILE, type StackState } from "./stack";
 
 const root = resolve(__dirname, "../../..");
@@ -27,6 +28,8 @@ async function waitFor(url: string, timeoutMs = 60_000): Promise<void> {
 
 /** Fresh database, first admin link, then the built API and web app on e2e ports. */
 export default async function globalSetup(): Promise<void> {
+  // A session saved by an earlier run belongs to a database that is gone.
+  rmSync(SESSION_FILE, { force: true });
   const baseUrl = process.env.DATABASE_MIGRATOR_URL;
   if (!baseUrl) throw new Error("Set DATABASE_MIGRATOR_URL (see README) to run the e2e tests.");
   const tdb = await createTestDatabase(baseUrl);

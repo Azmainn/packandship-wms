@@ -65,7 +65,10 @@ const RAW_IN_BRACKET = /^-?\d*\.?\d+(?:px|rem|em|%|vh|vw|dvh|svh|ch|ms|s)?$|^#[0
  * expressions and JSX text are never mistaken for strings, and every line of a multi
  * line template literal is checked.
  */
-function literalsByLine(source: string, kind: "tsx" | "ts"): string[][] {
+function literalsByLine(
+  source: string,
+  kind: "tsx" | "ts",
+): { lines: string[][]; raw: string[][] } {
   const file = ts.createSourceFile(
     kind === "tsx" ? "x.tsx" : "x.ts",
     source,
@@ -74,6 +77,7 @@ function literalsByLine(source: string, kind: "tsx" | "ts"): string[][] {
     kind === "tsx" ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
   );
   const lines: string[][] = source.split("\n").map(() => []);
+  const raw: string[][] = source.split("\n").map(() => []);
   const visit = (node: ts.Node) => {
     if (
       ts.isStringLiteral(node) ||
@@ -84,11 +88,18 @@ function literalsByLine(source: string, kind: "tsx" | "ts"): string[][] {
     ) {
       const first = file.getLineAndCharacterOfPosition(node.getStart(file)).line;
       node.text.split("\n").forEach((piece, k) => lines[first + k]?.push(piece));
+      // The raw source as well, for the hex check only: an escaped newline
+      // (`"a\\n.b{color:#fff}"`) decodes into two pieces, which would move the hex
+      // onto the next line and out of reach.
+      node
+        .getText(file)
+        .split("\n")
+        .forEach((piece, k) => raw[first + k]?.push(piece));
     }
     ts.forEachChild(node, visit);
   };
   visit(file);
-  return lines;
+  return { lines, raw };
 }
 
 /** Splits a class on top level `:`, so `md:hover:p-4` gives `md`, `hover`, `p-4`. */
@@ -151,17 +162,19 @@ function withoutComments(line: string): string {
 
 export function findTokenViolations(source: string, kind: "tsx" | "ts" | "css"): TokenViolation[] {
   const out: TokenViolation[] = [];
-  const byLine = kind === "css" ? [] : literalsByLine(source, kind);
+  const { lines: byLine, raw: rawByLine } =
+    kind === "css" ? { lines: [], raw: [] } : literalsByLine(source, kind);
   source.split("\n").forEach((text, i) => {
     if (EXEMPT.test(text)) return;
     const line = i + 1;
     const add = (rule: string) => out.push({ line, rule, text: text.trim() });
     const code = withoutComments(text);
     const literals = byLine[i] ?? [];
+    const rawLiterals = [...literals, ...(rawByLine[i] ?? [])];
     if (
       RAW_COLOUR_FN.test(code) ||
       [...code.matchAll(RAW_HEX)].some(
-        ([hex]) => kind === "css" || literals.some((lit) => lit.includes(hex)),
+        ([hex]) => kind === "css" || rawLiterals.some((lit) => lit.includes(hex)),
       )
     ) {
       add("raw colour");

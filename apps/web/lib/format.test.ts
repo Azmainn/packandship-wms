@@ -7,6 +7,7 @@ describe("formatMoney (AC-24)", () => {
     [0, "$0.00"],
     [5, "$0.05"],
     [-500, "-$5.00"],
+    [-0, "$0.00"],
     [100000000, "$1,000,000.00"],
   ])("%i cents shows %s", (cents, text) => {
     expect(formatMoney(cents)).toBe(text);

@@ -55,7 +55,8 @@ function DetailDrawer({
           aria-busy={state === "loading" || undefined}
           className={cn(
             "fixed inset-y-0 right-0 z-50 flex w-full flex-col border-l border-sheet-line bg-card text-card-foreground shadow-raised motion-safe:animate-drawer-in",
-            wide ? "max-w-(--drawer-wide-width)" : "max-w-(--drawer-width)",
+            // Full width below 768 px; 480 (or 640) px from there up.
+            wide ? "md:max-w-(--drawer-wide-width)" : "md:max-w-(--drawer-width)",
           )}
           {...(description ? {} : { "aria-describedby": undefined })}
           onOpenAutoFocus={() => {
