@@ -8,7 +8,7 @@ function Input({ className, type, ...props }: ComponentProps<"input">) {
       type={type}
       data-slot="input"
       className={cn(
-        "h-(--control-h) w-full min-w-0 rounded-control border border-input bg-card px-3 text-sm text-foreground transition-colors outline-none placeholder:text-subtle",
+        "h-(--control-h) w-full min-w-0 rounded-control border border-input bg-card px-3 text-sm text-foreground transition-colors placeholder:text-subtle",
         "focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring",
         "disabled:cursor-not-allowed disabled:opacity-50",
         "aria-invalid:border-destructive-text",

@@ -49,6 +49,43 @@ test("the showcase loads with no request to another origin, and Inter from our o
   await expect(page.getByText("(fails)")).toHaveCount(0);
 });
 
+test("fields show the focus ring, a loading button keeps its name, errors are tied to fields", async ({
+  page,
+}) => {
+  await page.goto("/sign-in");
+  await expect(page.getByRole("button", { name: "Sign in" })).toBeEnabled(); // hydrated
+  await page.keyboard.press("Tab");
+  const email = page.getByLabel("Email");
+  await expect(email).toBeFocused();
+  // 2 px solid ring in the --ring token (after the 150 ms colour transition).
+  await expect
+    .poll(() =>
+      email.evaluate((e) => {
+        const s = getComputedStyle(e);
+        return [s.outlineWidth, s.outlineStyle, s.outlineColor].join(" ");
+      }),
+    )
+    .toBe("2px solid rgb(31, 94, 255)");
+
+  await signIn(page);
+  await page.goto("/design-system");
+  const loading = page.getByRole("button", { name: "Loading keeps width" });
+  await expect(loading).toBeDisabled();
+  await expect(loading).toHaveAttribute("aria-busy", "true");
+  const weight = page.getByLabel("Package weight in ounces");
+  await expect(weight).toHaveAttribute("aria-invalid", "true");
+  await expect(weight).toHaveAccessibleDescription("Enter a weight above zero.");
+  await expect(page.getByLabel("Order number")).toHaveAccessibleDescription(
+    "The store's own number, for example 1001.",
+  );
+
+  // Controls: 36 px, 44 px under touch density.
+  const height = (name: string) =>
+    page.getByRole("button", { name }).evaluate((e) => e.getBoundingClientRect().height);
+  expect(await height("Print")).toBe(36);
+  expect(await height("Confirm scan")).toBe(44);
+});
+
 test.describe("theme", () => {
   // A device that prefers dark still starts Light when nothing is stored (AC-4).
   test.use({ colorScheme: "dark" });

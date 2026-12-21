@@ -58,7 +58,8 @@ function Button({
     >
       {loading && !asChild ? (
         <>
-          <span className="invisible inline-flex items-center gap-2">{children}</span>
+          {/* Hidden by opacity, not visibility, so the label stays the accessible name. */}
+          <span className="inline-flex items-center gap-2 opacity-0">{children}</span>
           <span className="absolute inset-0 inline-flex items-center justify-center">
             <CircleNotchIcon weight="light" className="animate-spin" aria-hidden />
           </span>
