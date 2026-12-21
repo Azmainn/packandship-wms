@@ -53,6 +53,11 @@ jobs:
           node-version-file: .nvmrc
       - name: PostgreSQL 16 client tools
         run: |
+          # Ubuntu's own archive has no client 16, so add the PostgreSQL apt repo
+          # (steps from postgresql.org/download/linux/ubuntu).
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl -fsSo /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list > /dev/null
           sudo apt-get update -qq
           sudo apt-get install -y -qq postgresql-client-16
           "$PG_BIN/pg_dump" --version
