@@ -43,7 +43,7 @@ export default function ForgotPasswordPage() {
   }
   return (
     <Sheet label="Password" title="Reset your password">
-      <form onSubmit={(e) => void onSubmit(e)}>
+      <form method="post" onSubmit={(e) => void onSubmit(e)}>
         <ErrorText>{error}</ErrorText>
         <Field label="Email" name="email" type="email" autoComplete="username" required />
         <button className="primary" type="submit" disabled={busy || !hydrated}>

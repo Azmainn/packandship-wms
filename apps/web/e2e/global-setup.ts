@@ -29,57 +29,67 @@ export default async function globalSetup(): Promise<void> {
   const baseUrl = process.env.DATABASE_MIGRATOR_URL;
   if (!baseUrl) throw new Error("Set DATABASE_MIGRATOR_URL (see README) to run the e2e tests.");
   const tdb = await createTestDatabase(baseUrl);
-  await setupQueues(tdb.url);
-  await runSeed(tdb.url);
+  const children: ChildProcess[] = [];
+  try {
+    await setupQueues(tdb.url);
+    await runSeed(tdb.url);
 
-  const webOrigin = `http://localhost:${E2E_WEB_PORT}`;
-  const apiEnv: NodeJS.ProcessEnv = {
-    ...process.env,
-    NODE_ENV: "production",
-    PORT: String(E2E_API_PORT),
-    TRUST_PROXY: "1",
-    DATABASE_URL: tdb.appUrl,
-    DATABASE_MIGRATOR_URL: tdb.url,
-    WEB_ORIGIN: webOrigin,
-    BETTER_AUTH_URL: webOrigin,
-    BETTER_AUTH_SECRET: "e2e-only-secret-0123456789abcdef-0123456789",
-    MAIL_TRANSPORT: "log",
-    REAL_CUSTOMER_DATA: "false",
-    LOG_LEVEL: "info",
-  };
-  const out = execFileSync(
-    process.execPath,
-    ["dist/scripts/auth-cli.js", "invite-admin", "--email", FIRST_ADMIN, "--name", "Owner"],
-    { cwd: join(root, "apps/api"), env: apiEnv, encoding: "utf8" },
-  );
-  const firstAdminLink = out.match(/https?:\/\/\S+#t=\S+/)?.[0];
-  if (!firstAdminLink) throw new Error("auth:invite-admin printed no link");
+    const webOrigin = `http://localhost:${E2E_WEB_PORT}`;
+    const apiEnv: NodeJS.ProcessEnv = {
+      ...process.env,
+      NODE_ENV: "production",
+      PORT: String(E2E_API_PORT),
+      TRUST_PROXY: "1",
+      DATABASE_URL: tdb.appUrl,
+      DATABASE_MIGRATOR_URL: tdb.url,
+      WEB_ORIGIN: webOrigin,
+      BETTER_AUTH_URL: webOrigin,
+      BETTER_AUTH_SECRET: "e2e-only-secret-0123456789abcdef-0123456789",
+      MAIL_TRANSPORT: "log",
+      REAL_CUSTOMER_DATA: "false",
+      LOG_LEVEL: "info",
+    };
+    const out = execFileSync(
+      process.execPath,
+      ["dist/scripts/auth-cli.js", "invite-admin", "--email", FIRST_ADMIN, "--name", "Owner"],
+      { cwd: join(root, "apps/api"), env: apiEnv, encoding: "utf8" },
+    );
+    const firstAdminLink = out.match(/https?:\/\/\S+#t=\S+/)?.[0];
+    if (!firstAdminLink) throw new Error("auth:invite-admin printed no link");
 
-  const apiLog = join(tmpdir(), `pns-e2e-api-${Date.now()}.log`);
-  const logFd = openSync(apiLog, "a");
-  const api: ChildProcess = spawn(process.execPath, ["dist/main.js"], {
-    cwd: join(root, "apps/api"),
-    env: apiEnv,
-    stdio: ["ignore", logFd, logFd],
-  });
-  const web: ChildProcess = spawn(
-    process.execPath,
-    [require.resolve("next/dist/bin/next"), "start", "--port", String(E2E_WEB_PORT)],
-    {
-      cwd: join(root, "apps/web"),
-      env: { ...process.env, API_INTERNAL_URL: `http://localhost:${E2E_API_PORT}` },
-      stdio: "ignore",
-    },
-  );
-  const state: StackState = {
-    dbName: new URL(tdb.url).pathname.slice(1),
-    baseUrl,
-    apiLog,
-    firstAdminLink,
-    firstAdminEmail: FIRST_ADMIN,
-    pids: [api.pid!, web.pid!],
-  };
-  writeFileSync(STATE_FILE, JSON.stringify(state));
-  await waitFor(`http://localhost:${E2E_API_PORT}/api/health`);
-  await waitFor(`${webOrigin}/sign-in`);
+    const apiLog = join(tmpdir(), `pns-e2e-api-${Date.now()}.log`);
+    const logFd = openSync(apiLog, "a");
+    const api: ChildProcess = spawn(process.execPath, ["dist/main.js"], {
+      cwd: join(root, "apps/api"),
+      env: apiEnv,
+      stdio: ["ignore", logFd, logFd],
+    });
+    children.push(api);
+    const web: ChildProcess = spawn(
+      process.execPath,
+      [require.resolve("next/dist/bin/next"), "start", "--port", String(E2E_WEB_PORT)],
+      {
+        cwd: join(root, "apps/web"),
+        env: { ...process.env, API_INTERNAL_URL: `http://localhost:${E2E_API_PORT}` },
+        stdio: "ignore",
+      },
+    );
+    children.push(web);
+    const state: StackState = {
+      dbName: new URL(tdb.url).pathname.slice(1),
+      baseUrl,
+      apiLog,
+      firstAdminLink,
+      firstAdminEmail: FIRST_ADMIN,
+      pids: [api.pid!, web.pid!],
+    };
+    writeFileSync(STATE_FILE, JSON.stringify(state));
+    await waitFor(`http://localhost:${E2E_API_PORT}/api/health`);
+    await waitFor(`${webOrigin}/sign-in`);
+  } catch (error) {
+    // Playwright skips teardown when setup fails, so clean up here.
+    for (const child of children) child.kill("SIGTERM");
+    await tdb.drop();
+    throw error;
+  }
 }

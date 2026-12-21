@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { z } from "zod";
 import { api, messageOf } from "../../../../lib/api";
-import { ErrorText } from "../../../ui";
+import { ErrorText, Pager } from "../../../ui";
 
 const userSchema = z.object({
   id: z.string(),
@@ -16,6 +16,7 @@ const userSchema = z.object({
 });
 const listSchema = z.object({ items: z.array(userSchema), nextCursor: z.string().nullable() });
 type User = z.infer<typeof userSchema>;
+const PAGE_SIZE = 50;
 
 /** Users in the org, with the admin's two factor reset (AC-13). */
 export function UsersList({ myId }: { myId: string }) {
@@ -23,16 +24,25 @@ export function UsersList({ myId }: { myId: string }) {
   const [error, setError] = useState("");
 
   const [version, setVersion] = useState(0);
+  // Server side pages (CLAUDE.md): the cursor of the page being shown, and the next one.
+  const [cursor, setCursor] = useState<string | null>(null);
+  const [next, setNext] = useState<string | null>(null);
+  const [previous, setPrevious] = useState<(string | null)[]>([]);
 
   useEffect(() => {
     let live = true;
-    api("/api/v1/users?limit=100", { schema: listSchema })
-      .then((l) => live && setItems(l.items))
+    const query = cursor ? `&cursor=${encodeURIComponent(cursor)}` : "";
+    api(`/api/v1/users?limit=${PAGE_SIZE}${query}`, { schema: listSchema })
+      .then((l) => {
+        if (!live) return;
+        setItems(l.items);
+        setNext(l.nextCursor);
+      })
       .catch((err: unknown) => live && setError(messageOf(err)));
     return () => {
       live = false;
     };
-  }, [version]);
+  }, [version, cursor]);
 
   async function reset(u: User) {
     try {
@@ -81,6 +91,18 @@ export function UsersList({ myId }: { myId: string }) {
           ))}
         </tbody>
       </table>
+      <Pager
+        hasPrevious={previous.length > 0}
+        hasNext={next !== null}
+        onPrevious={() => {
+          setCursor(previous.at(-1) ?? null);
+          setPrevious(previous.slice(0, -1));
+        }}
+        onNext={() => {
+          setPrevious([...previous, cursor]);
+          setCursor(next);
+        }}
+      />
     </>
   );
 }

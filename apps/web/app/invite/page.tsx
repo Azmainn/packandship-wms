@@ -72,7 +72,7 @@ export default function InvitePage() {
       title={recovery ? "Set up your account again" : "Join Pack and Ship"}
     >
       <p className="muted">{state.preview.email}</p>
-      <form onSubmit={(e) => void onSubmit(e)}>
+      <form method="post" onSubmit={(e) => void onSubmit(e)}>
         <ErrorText>{error}</ErrorText>
         <NewPasswordFields />
         <button className="primary" type="submit" disabled={busy || !hydrated}>

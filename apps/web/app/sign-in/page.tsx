@@ -36,7 +36,7 @@ export default function SignInPage() {
 
   return (
     <Sheet label="Pack and Ship" title="Sign in">
-      <form onSubmit={(e) => void onSubmit(e)}>
+      <form method="post" onSubmit={(e) => void onSubmit(e)}>
         <ErrorText>{error}</ErrorText>
         <Field label="Email" name="email" type="email" autoComplete="username" required />
         <Field

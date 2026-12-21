@@ -38,7 +38,7 @@ export default function SignInCodePage() {
 
   return (
     <Sheet label="Two factor" title={backup ? "Enter a backup code" : "Enter your code"}>
-      <form onSubmit={(e) => void onSubmit(e)}>
+      <form method="post" onSubmit={(e) => void onSubmit(e)}>
         <ErrorText>{error}</ErrorText>
         <Field
           key={backup ? "backup" : "totp"}

@@ -54,7 +54,7 @@ export default function ResetPasswordPage() {
   }
   return (
     <Sheet label="Password" title="Set a new password">
-      <form onSubmit={(e) => void onSubmit(e)}>
+      <form method="post" onSubmit={(e) => void onSubmit(e)}>
         <ErrorText>{error}</ErrorText>
         <NewPasswordFields />
         <button className="primary" type="submit" disabled={busy || !hydrated}>

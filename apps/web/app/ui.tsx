@@ -34,3 +34,23 @@ export function ErrorText({ children }: { children: ReactNode }) {
     </p>
   );
 }
+
+/** Previous and next page buttons for a cursor paged list; hidden when there is one page. */
+export function Pager(props: {
+  hasPrevious: boolean;
+  hasNext: boolean;
+  onPrevious: () => void;
+  onNext: () => void;
+}) {
+  if (!props.hasPrevious && !props.hasNext) return null;
+  return (
+    <div className="row" style={{ marginTop: 16 }}>
+      <button type="button" disabled={!props.hasPrevious} onClick={props.onPrevious}>
+        Previous
+      </button>
+      <button type="button" disabled={!props.hasNext} onClick={props.onNext}>
+        Next
+      </button>
+    </div>
+  );
+}

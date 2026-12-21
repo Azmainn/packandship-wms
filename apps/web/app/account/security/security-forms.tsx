@@ -1,5 +1,6 @@
 "use client";
 
+import { useHydrated } from "../../../lib/hydrated";
 import { useRouter } from "next/navigation";
 import QRCode from "qrcode";
 import { useState, type FormEvent } from "react";
@@ -34,6 +35,7 @@ export function TwoFactor({ enabled, required }: { enabled: boolean; required: b
   const [codes, setCodes] = useState<string[] | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const hydrated = useHydrated();
 
   async function run(work: () => Promise<void>) {
     setBusy(true);
@@ -109,7 +111,7 @@ export function TwoFactor({ enabled, required }: { enabled: boolean; required: b
         </p>
         <ErrorText>{error}</ErrorText>
         {codes && <BackupCodes codes={codes} />}
-        <form onSubmit={newCodes}>
+        <form method="post" onSubmit={newCodes}>
           <Field
             label="Password, to make new backup codes"
             name="password"
@@ -117,12 +119,12 @@ export function TwoFactor({ enabled, required }: { enabled: boolean; required: b
             autoComplete="current-password"
             required
           />
-          <button type="submit" disabled={busy}>
+          <button type="submit" disabled={busy || !hydrated}>
             New backup codes
           </button>
         </form>
         {!required && (
-          <form onSubmit={turnOff} style={{ marginTop: 16 }}>
+          <form method="post" onSubmit={turnOff} style={{ marginTop: 16 }}>
             <Field
               label="Password, to turn two factor off"
               name="password"
@@ -130,7 +132,7 @@ export function TwoFactor({ enabled, required }: { enabled: boolean; required: b
               autoComplete="current-password"
               required
             />
-            <button type="submit" disabled={busy}>
+            <button type="submit" disabled={busy || !hydrated}>
               Turn off
             </button>
           </form>
@@ -150,7 +152,7 @@ export function TwoFactor({ enabled, required }: { enabled: boolean; required: b
           Can&apos;t scan? Enter this key: <code data-testid="totp-secret">{setup.secret}</code>
         </p>
         <BackupCodes codes={setup.backupCodes} />
-        <form onSubmit={confirm} style={{ marginTop: 16 }}>
+        <form method="post" onSubmit={confirm} style={{ marginTop: 16 }}>
           <ErrorText>{error}</ErrorText>
           <Field
             label="Six digit code"
@@ -159,7 +161,7 @@ export function TwoFactor({ enabled, required }: { enabled: boolean; required: b
             autoComplete="one-time-code"
             required
           />
-          <button className="primary" type="submit" disabled={busy}>
+          <button className="primary" type="submit" disabled={busy || !hydrated}>
             Turn on two factor
           </button>
         </form>
@@ -173,7 +175,7 @@ export function TwoFactor({ enabled, required }: { enabled: boolean; required: b
       <p>
         <span className="pill">Off</span> {required ? "Required for your role." : "Recommended."}
       </p>
-      <form onSubmit={start}>
+      <form method="post" onSubmit={start}>
         <ErrorText>{error}</ErrorText>
         <Field
           label="Password"
@@ -182,7 +184,7 @@ export function TwoFactor({ enabled, required }: { enabled: boolean; required: b
           autoComplete="current-password"
           required
         />
-        <button className="primary" type="submit" disabled={busy}>
+        <button className="primary" type="submit" disabled={busy || !hydrated}>
           Set up two factor
         </button>
       </form>
@@ -194,6 +196,7 @@ export function TwoFactor({ enabled, required }: { enabled: boolean; required: b
 export function ChangePassword() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const hydrated = useHydrated();
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -220,7 +223,7 @@ export function ChangePassword() {
   return (
     <section>
       <h2>Password</h2>
-      <form onSubmit={(e) => void onSubmit(e)}>
+      <form method="post" onSubmit={(e) => void onSubmit(e)}>
         <ErrorText>{error}</ErrorText>
         <Field
           label="Current password"
@@ -230,7 +233,7 @@ export function ChangePassword() {
           required
         />
         <NewPasswordFields />
-        <button type="submit" disabled={busy}>
+        <button type="submit" disabled={busy || !hydrated}>
           Change password
         </button>
       </form>

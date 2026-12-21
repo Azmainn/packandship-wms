@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { requireMe } from "../../../lib/server-api";
+import { SessionRefresh } from "../../session-refresh";
 import { SignOutButton } from "../../sign-out-button";
 import { Sheet } from "../../ui";
 import { ChangePassword, TwoFactor } from "./security-forms";
@@ -25,6 +26,7 @@ export default async function SecurityPage() {
       <ChangePassword />
       <h2>Sign out</h2>
       <SignOutButton />
+      <SessionRefresh />
     </Sheet>
   );
 }

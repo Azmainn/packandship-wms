@@ -1,10 +1,11 @@
 "use client";
 
+import { useHydrated } from "../../../../lib/hydrated";
 import { useEffect, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 import { z } from "zod";
 import { api, messageOf } from "../../../../lib/api";
-import { ErrorText, Field } from "../../../ui";
+import { ErrorText, Field, Pager } from "../../../ui";
 
 const option = z.object({ id: z.string(), code: z.string(), name: z.string() });
 const optionsSchema = z.object({ clients: z.array(option), warehouses: z.array(option) });
@@ -20,6 +21,7 @@ const inviteSchema = z.object({
 const listSchema = z.object({ items: z.array(inviteSchema), nextCursor: z.string().nullable() });
 type Options = z.infer<typeof optionsSchema>;
 type Invite = z.infer<typeof inviteSchema>;
+const PAGE_SIZE = 50;
 
 const STAFF_ROLES = ["admin", "finance", "supervisor", "operator"] as const;
 const CLIENT_ROLES = ["client_admin", "client_viewer"] as const;
@@ -34,26 +36,33 @@ export function InvitesManager({ isAdmin }: { isAdmin: boolean }) {
   const [items, setItems] = useState<Invite[]>([]);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const hydrated = useHydrated();
 
   const [version, setVersion] = useState(0);
   const reload = () => setVersion((v) => v + 1);
+  // Server side pages (CLAUDE.md): the cursor of the page being shown, and the next one.
+  const [cursor, setCursor] = useState<string | null>(null);
+  const [next, setNext] = useState<string | null>(null);
+  const [previous, setPrevious] = useState<(string | null)[]>([]);
 
   useEffect(() => {
     let live = true;
+    const query = cursor ? `&cursor=${encodeURIComponent(cursor)}` : "";
     Promise.all([
       api("/api/v1/invites/options", { schema: optionsSchema }),
-      api("/api/v1/invites?limit=100", { schema: listSchema }),
+      api(`/api/v1/invites?limit=${PAGE_SIZE}${query}`, { schema: listSchema }),
     ])
       .then(([o, l]) => {
         if (!live) return;
         setOptions(o);
         setItems(l.items);
+        setNext(l.nextCursor);
       })
       .catch((err: unknown) => live && setError(messageOf(err)));
     return () => {
       live = false;
     };
-  }, [version]);
+  }, [version, cursor]);
 
   const needsClients = (CLIENT_ROLES as readonly string[]).includes(role);
   const needsWarehouses = WAREHOUSE_ROLES.has(role);
@@ -101,7 +110,7 @@ export function InvitesManager({ isAdmin }: { isAdmin: boolean }) {
   const choices = needsClients ? options.clients : needsWarehouses ? options.warehouses : [];
   return (
     <>
-      <form onSubmit={(e) => void onSubmit(e)}>
+      <form method="post" onSubmit={(e) => void onSubmit(e)}>
         <ErrorText>{error}</ErrorText>
         <Field label="Email" name="email" type="email" required />
         <Field label="Name" name="name" required maxLength={120} />
@@ -130,7 +139,7 @@ export function InvitesManager({ isAdmin }: { isAdmin: boolean }) {
             ))}
           </fieldset>
         )}
-        <button className="primary" type="submit" disabled={busy}>
+        <button className="primary" type="submit" disabled={busy || !hydrated}>
           Send invite
         </button>
       </form>
@@ -183,6 +192,18 @@ export function InvitesManager({ isAdmin }: { isAdmin: boolean }) {
           </tbody>
         </table>
       )}
+      <Pager
+        hasPrevious={previous.length > 0}
+        hasNext={next !== null}
+        onPrevious={() => {
+          setCursor(previous.at(-1) ?? null);
+          setPrevious(previous.slice(0, -1));
+        }}
+        onNext={() => {
+          setPrevious([...previous, cursor]);
+          setCursor(next);
+        }}
+      />
     </>
   );
 }

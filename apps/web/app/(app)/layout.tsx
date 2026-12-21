@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { requireReadyMe } from "../../lib/server-api";
+import { SessionRefresh } from "../session-refresh";
 import { SignOutButton } from "../sign-out-button";
 
 /** Every page behind sign in. Signed out goes to /sign-in; missing two factor to setup. */
@@ -25,6 +26,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
         </div>
       </nav>
       <div>{children}</div>
+      <SessionRefresh />
     </div>
   );
 }
