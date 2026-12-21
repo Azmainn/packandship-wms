@@ -6,7 +6,11 @@ import { CAN, IS_PUBLIC } from "./decorators";
 
 export interface RouteProblem {
   route: string;
-  problem: "no @Can or @Public" | "both @Can and @Public" | "unknown action";
+  problem:
+    | "no @Can or @Public"
+    | "both @Can and @Public"
+    | "unknown action"
+    | "controller can't be inspected";
 }
 
 /**
@@ -25,10 +29,13 @@ export class RoutePolicyCheck implements OnApplicationBootstrap {
   problems(): RouteProblem[] {
     const out: RouteProblem[] = [];
     for (const wrapper of this.discovery.getControllers()) {
-      const instance = wrapper.instance as object | undefined;
+      // The class, not the instance: request scoped controllers have no instance at boot.
       const type = wrapper.metatype as (new (...args: never[]) => unknown) | undefined;
-      if (!instance || !type) continue;
-      const proto = Object.getPrototypeOf(instance) as Record<string, unknown>;
+      if (typeof type !== "function") {
+        out.push({ route: String(wrapper.name), problem: "controller can't be inspected" });
+        continue;
+      }
+      const proto = type.prototype as Record<string, unknown>;
       for (const name of this.scanner.getAllMethodNames(proto)) {
         const handler = proto[name] as (...args: unknown[]) => unknown;
         if (Reflect.getMetadata(PATH_METADATA, handler) === undefined) continue; // not a route

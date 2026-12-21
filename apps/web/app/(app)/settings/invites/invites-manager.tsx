@@ -30,8 +30,8 @@ const WAREHOUSE_ROLES = new Set(["supervisor", "operator"]);
 const label = (role: string) => role.replace("_", " ");
 
 /** Invite form plus the list with resend and revoke (AC-12). */
-export function InvitesManager({ isAdmin }: { isAdmin: boolean }) {
-  const roles = isAdmin ? [...STAFF_ROLES, ...CLIENT_ROLES] : [...CLIENT_ROLES];
+export function InvitesManager({ canInviteStaff }: { canInviteStaff: boolean }) {
+  const roles = canInviteStaff ? [...STAFF_ROLES, ...CLIENT_ROLES] : [...CLIENT_ROLES];
   const [role, setRole] = useState<string>(roles.at(-1)!);
   const [options, setOptions] = useState<Options>({ clients: [], warehouses: [] });
   const [items, setItems] = useState<Invite[]>([]);

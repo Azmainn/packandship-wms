@@ -12,6 +12,8 @@ GRANT EXECUTE ON FUNCTION app.all_clients() TO pns_app;--> statement-breakpoint
 -- True when the target is a client user of this org whose existing scopes are all
 -- inside the current scope's clients (a new user with no scopes counts). Runs as the
 -- owner so it can read users and user_scopes without recursing into their policies.
+-- This relies on users and user_scopes NOT using FORCE ROW LEVEL SECURITY (rls.test.ts
+-- checks it). A client user with no scopes left counts as in scope: accepted in spec 0005.
 CREATE FUNCTION app.user_in_scope(target uuid) RETURNS boolean
   LANGUAGE sql STABLE SECURITY DEFINER
   SET search_path = pg_catalog, pg_temp

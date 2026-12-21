@@ -561,10 +561,11 @@ describe.skipIf(!baseUrl && !process.env.CI)("sign in rules (spec 0004)", () => 
         expect(res.body.code, JSON.stringify(body)).toBe("INVITE_NOT_ALLOWED");
       }
       // Wrong shape for the role: 422.
-      await api(h, adminCookie)
+      const noWarehouse = await api(h, adminCookie)
         .post("/api/v1/invites", { email: email("shape"), name: "S", role: "operator" })
         .expect(422);
-      await api(h, adminCookie)
+      expect(noWarehouse.body.code).toBe("INVITE_SCOPE_INVALID");
+      const financeWithClient = await api(h, adminCookie)
         .post("/api/v1/invites", {
           email: email("shape"),
           name: "S",
@@ -572,6 +573,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("sign in rules (spec 0004)", () => 
           clientIds: [o.c1.id],
         })
         .expect(422);
+      expect(financeWithClient.body.code).toBe("INVITE_SCOPE_INVALID");
     });
 
     it("the invite form options show only what the caller may grant", async () => {

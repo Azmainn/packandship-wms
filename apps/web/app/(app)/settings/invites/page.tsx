@@ -9,7 +9,8 @@ export default async function InvitesPage() {
   if (!meCan(me, "invites.read")) notFound();
   return (
     <Sheet label="Settings" title="Invites" wide>
-      <InvitesManager isAdmin={me.role === "admin"} />
+      {/* Staff roles only for an all clients caller who may invite (the API checks again). */}
+      <InvitesManager canInviteStaff={meCan(me, "invites.manage") && me.clientIds === "all"} />
     </Sheet>
   );
 }

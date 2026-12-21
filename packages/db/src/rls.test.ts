@@ -719,6 +719,29 @@ describe.skipIf(!baseUrl && !process.env.CI)("tenancy and row level security", (
       expect(err.message).toMatch(RLS_VIOLATION);
     });
 
+    it("may switch its own user between client roles", async () => {
+      const out = await tryIn(scopeA1(), (tx) =>
+        tx
+          .update(s.users)
+          .set({ role: "client_viewer" })
+          .where(eq(s.users.id, f.users.clientAdmin.id))
+          .returning(),
+      );
+      expect(out.map((u) => u.role)).toEqual(["client_viewer"]);
+    });
+
+    it("the definer check relies on these tables not forcing row level security", async () => {
+      // app.user_in_scope reads users and user_scopes as their owner. FORCE would make
+      // it see nothing and silently refuse every client admin write.
+      const { rows } = await asLogin(tdb.url, (c) =>
+        c.query<{ t: string }>(
+          `select relname as t from pg_class where relforcerowsecurity
+              and relname in ('users', 'user_scopes')`,
+        ),
+      );
+      expect(rows).toEqual([]);
+    });
+
     it("can't write warehouses or org settings, but still reads them", async () => {
       const ins = await failure(
         app.withScope(scopeA1(), (tx) =>
