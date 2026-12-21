@@ -35,6 +35,11 @@ describe("validateApiEnv", () => {
     ).toBe("resend");
   });
 
+  it("production needs TRUST_PROXY, or every request shares one rate limit bucket", () => {
+    expect(() => validateApiEnv({ ...ok, NODE_ENV: "production" })).toThrow(/TRUST_PROXY/);
+    expect(validateApiEnv({ ...ok, NODE_ENV: "production", TRUST_PROXY: "1" }).TRUST_PROXY).toBe(1);
+  });
+
   it("needs a 32 character auth secret", () => {
     expect(() => validateApiEnv({ ...ok, BETTER_AUTH_SECRET: "short" })).toThrow(
       /BETTER_AUTH_SECRET: must be at least 32/,

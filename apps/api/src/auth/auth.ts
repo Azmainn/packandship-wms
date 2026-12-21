@@ -6,6 +6,7 @@ import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { APIError, createAuthMiddleware, getSessionFromCtx } from "better-auth/api";
 import { twoFactor } from "better-auth/plugins/two-factor";
 import { and, eq } from "drizzle-orm";
+import { takeRateLimit } from "./ip-limit";
 import type { Lockout } from "./lockout";
 import type { PasswordPolicy } from "./password-policy";
 import {
@@ -19,6 +20,8 @@ import {
 export const SESSION_COOKIE = "__Host-pns.session_token";
 /** Express sets this from `req.ip` (trusting `TRUST_PROXY` hops) and drops any client value. */
 export const CLIENT_IP_HEADER = "x-pns-client-ip";
+/** Reset mails one account can receive per hour (spec 0004 review, 21 Dec 2026). */
+export const RESET_MAILS_PER_HOUR = 3;
 
 /**
  * The only Better Auth routes left open (spec 0004, API surface). Everything else,
@@ -118,6 +121,19 @@ function authOptions(deps: AuthDeps, disabledPaths: string[]): BetterAuthOptions
     return user?.email ?? null;
   }
 
+  /** A signed in caller (change) or a live reset token (reset). */
+  async function mayChangePassword(
+    ctx: Parameters<Parameters<typeof createAuthMiddleware>[0]>[0],
+    body: Record<string, unknown>,
+  ): Promise<boolean> {
+    if (ctx.path === "/change-password") return Boolean(await getSessionFromCtx(ctx));
+    const query = (ctx.query ?? {}) as Record<string, unknown>;
+    const token = typeof body.token === "string" ? body.token : query.token;
+    if (typeof token !== "string" || !token) return false;
+    const row = await ctx.context.internalAdapter.findVerificationValue(`reset-password:${token}`);
+    return Boolean(row && new Date(row.expiresAt).getTime() > Date.now());
+  }
+
   const TWO_FACTOR_STEP = new Set(["/two-factor/verify-totp", "/two-factor/verify-backup-code"]);
   // Routes that work without a session (or end one). Every other allowed route acts
   // on an existing session, so it gets the session guard's checks too.
@@ -214,6 +230,13 @@ function authOptions(deps: AuthDeps, disabledPaths: string[]): BetterAuthOptions
             and(eq(s.authAccount.userId, user.id), eq(s.authAccount.providerId, "credential")),
           );
         if (!credential) return;
+        // Per account, on top of Better Auth's per IP limit: at most 3 reset mails an
+        // hour, so many IPs can't flood one inbox. Keyed by the lockout HMAC, no plain email.
+        const key = `pns-reset-mail:${lockout.keyFor(row.email)}`;
+        if (!(await takeRateLimit(db.authDb, key, RESET_MAILS_PER_HOUR, 3_600_000))) {
+          log("auth.reset_email_throttled", { userId: user.id });
+          return;
+        }
         mailer
           .send({
             kind: "reset_password",
@@ -288,6 +311,10 @@ function authOptions(deps: AuthDeps, disabledPaths: string[]): BetterAuthOptions
           return;
         }
         if (ctx.path === "/reset-password" || ctx.path === "/change-password") {
+          // Only a caller who could change the password gets the breach check, so the
+          // route can't be used as a free Pwned Passwords oracle. Better Auth answers
+          // the others with its own error.
+          if (!(await mayChangePassword(ctx, body))) return;
           const pw = body.newPassword;
           if (typeof pw === "string") {
             const problem = await passwords.check(pw);
@@ -343,17 +370,21 @@ function authOptions(deps: AuthDeps, disabledPaths: string[]): BetterAuthOptions
           return;
         }
         if (TWO_FACTOR_STEP.has(ctx.path)) {
-          const email = await pendingTwoFactorEmail(ctx);
-          if (!email) return;
           if (isApiError(returned)) {
-            if (returned.statusCode === 401) {
+            // A wrong code leaves the pending row in place, so the cookie still names the user.
+            const email = await pendingTwoFactorEmail(ctx);
+            if (email && returned.statusCode === 401) {
               const { locked } = await lockout.recordFailure(email);
               log(locked ? "auth.locked" : "auth.sign_in_failed", { step: "two_factor" });
             }
             return;
           }
-          await lockout.clear(email);
-          log("auth.sign_in", { step: "two_factor" });
+          // On success Better Auth has already consumed the pending row, so take the
+          // user from the response instead (AC-8: a good sign in clears the count).
+          const user = (returned as { user?: { id: string; email?: string } } | undefined)?.user;
+          if (!user?.email) return;
+          await lockout.clear(user.email);
+          log("auth.sign_in", { step: "two_factor", userId: user.id });
         }
       }),
     },

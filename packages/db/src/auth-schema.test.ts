@@ -187,7 +187,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("auth schema and invites", () => {
       expect(rows[0]).toEqual({
         owner: me[0]!.u,
         secdef: true,
-        config: ["search_path=pg_catalog, public"],
+        config: ["search_path=pg_catalog, pg_temp"],
         app: true,
         relay: false,
         pub: false,

@@ -284,6 +284,22 @@ describe.skipIf(!baseUrl && !process.env.CI)("data model v0", () => {
         placedAt: new Date(),
       }),
     );
+    // Our own numbers are unique per org even under a new source id.
+    const [taken] = await db.transaction((tx) =>
+      tx.select({ number: s.orders.number }).from(s.orders).where(eq(s.orders.sourceId, sourceId)),
+    );
+    await expectPgError("23505", (tx) =>
+      tx.insert(s.orders).values({
+        orgId: a.org.id,
+        clientId: a.client.id,
+        storeId: a.store.id,
+        warehouseId: a.wh.id,
+        source: "csv",
+        sourceId: `csv:${randomUUID()}`,
+        number: taken!.number,
+        placedAt: new Date(),
+      }),
+    );
     await expectPgError("23505", (tx) =>
       tx
         .insert(s.skus)

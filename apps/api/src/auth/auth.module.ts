@@ -83,7 +83,9 @@ type Config = ConfigService<ApiEnv, true>;
               timeCost: config.get("ARGON2_ITERATIONS", { infer: true }),
               parallelism: config.get("ARGON2_PARALLELISM", { infer: true }),
             },
-            rateLimit: config.get("NODE_ENV", { infer: true }) !== "test",
+            rateLimit:
+              config.get("AUTH_RATE_LIMIT", { infer: true }) ??
+              config.get("NODE_ENV", { infer: true }) !== "test",
           },
         });
       },

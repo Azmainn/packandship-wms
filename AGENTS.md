@@ -31,7 +31,9 @@ Local services: `docker compose up -d` (Postgres 16, MinIO; bound to 127.0.0.1).
 - Zod at every boundary, including API responses the web app reads (see `apps/web/app/health-schema.ts`).
 - Errors: `{ code, message, details? }`. Money as integer cents, weights in ounces, percentages in basis points.
 - Tests sit next to the code as `*.test.ts` (Vitest). Integration tests start from `DATABASE_MIGRATOR_URL` (else `DATABASE_URL`) and make their own database with `createTestDatabase` from `@pns/db/testing`, which also returns `pns_app` and `pns_relay` URLs (it needs `DATABASE_APP_PASSWORD` and `DATABASE_RELAY_PASSWORD`, and never invents passwords for these cluster wide roles); they skip locally without it and fail in CI (`CI` set) rather than skip.
-- An e2e test imports `AppModule` inside `beforeAll`, because importing it validates env.
+- An e2e test imports `AppModule` inside `beforeAll`, because importing it validates env. Better Auth's rate limits are off under `NODE_ENV=test`; a file that tests them sets `AUTH_RATE_LIMIT=true` before `startHarness` (see `rate-limits.e2e.test.ts`).
+- List endpoints page newest first with the opaque keyset cursor in `apps/api/src/common/cursor.ts` (`created_at` at full precision plus `id`), never a timestamp alone.
+- Production refuses `TRUST_PROXY=0` (API) and a missing `API_INTERNAL_URL` (web build).
 - Tool telemetry off: set `TURBO_TELEMETRY_DISABLED=1`, `NEXT_TELEMETRY_DISABLED=1`, `DO_NOT_TRACK=1` (CI does).
 - New install scripts must be added to `allowBuilds` in `pnpm-workspace.yaml`. pnpm refuses packages published in the last day, so don't add exclusions to get around that; pick the previous version.
 

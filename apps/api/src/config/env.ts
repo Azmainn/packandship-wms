@@ -24,6 +24,8 @@ export const apiEnvSchema = baseEnvSchema
     ARGON2_MEMORY_KIB: z.coerce.number().int().min(19_456).default(19_456),
     ARGON2_ITERATIONS: z.coerce.number().int().min(2).default(2),
     ARGON2_PARALLELISM: z.coerce.number().int().min(1).max(8).default(1),
+    /** Better Auth's own rate limits. On everywhere except tests, which turn it on per file. */
+    AUTH_RATE_LIMIT: envFlag.optional(),
 
     // Email (spec 0004). `log` until the `mail.` domain is bought and verified in Resend.
     MAIL_TRANSPORT: z.enum(["resend", "log", "memory"]).default("log"),
@@ -34,6 +36,14 @@ export const apiEnvSchema = baseEnvSchema
     REAL_CUSTOMER_DATA: envFlag.default(false),
   })
   .superRefine((env, ctx) => {
+    if (env.NODE_ENV === "production" && env.TRUST_PROXY === 0) {
+      // Behind the web app's proxy every request would share one IP bucket.
+      ctx.addIssue({
+        code: "custom",
+        path: ["TRUST_PROXY"],
+        message: "must be 1 or more in production",
+      });
+    }
     if (env.MAIL_TRANSPORT === "log" && env.REAL_CUSTOMER_DATA) {
       ctx.addIssue({ code: "custom", path: ["MAIL_TRANSPORT"], message: "log with real data" });
     }

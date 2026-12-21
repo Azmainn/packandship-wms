@@ -247,6 +247,34 @@ describe.skipIf(!baseUrl && !process.env.CI)("sign in rules (spec 0004)", () => 
     });
   });
 
+  it("users and invites lists page through rows that share a created_at, none skipped or repeated", async () => {
+    for (let i = 0; i < 3; i++) {
+      await invite({ email: email("page"), role: "operator", warehouseIds: [o.w1.id] });
+    }
+    await h.owner.transaction(async (tx) => {
+      await tx.execute(sql`update public.users set created_at = '2026-01-01T00:00:00.123456Z'`);
+      await tx.execute(sql`update public.invites set created_at = '2026-01-01T00:00:00.123456Z'`);
+    });
+    for (const path of ["/api/v1/users", "/api/v1/invites"]) {
+      const seen: string[] = [];
+      let cursor: string | null = null;
+      do {
+        const q: string = cursor ? `&cursor=${encodeURIComponent(cursor)}` : "";
+        const res = await api(h, adminCookie).get(`${path}?limit=1${q}`).expect(200);
+        const body = res.body as { items: { id: string }[]; nextCursor: string | null };
+        seen.push(...body.items.map((r) => r.id));
+        cursor = body.nextCursor;
+      } while (cursor && seen.length < 500);
+      const all = (await api(h, adminCookie).get(`${path}?limit=100`).expect(200)).body as {
+        items: { id: string }[];
+      };
+      expect(seen.length, path).toBeGreaterThanOrEqual(4);
+      expect(new Set(seen).size, path).toBe(seen.length);
+      expect([...seen].sort(), path).toEqual(all.items.map((r) => r.id).sort());
+    }
+    await api(h, adminCookie).get("/api/v1/users?cursor=bad").expect(422);
+  });
+
   describe("AC-8: lockout", () => {
     it("five wrong passwords lock the email; the right one then gets 429; unknown emails answer the same", async () => {
       const e = email("lock");
@@ -294,6 +322,34 @@ describe.skipIf(!baseUrl && !process.env.CI)("sign in rules (spec 0004)", () => 
       });
       expect(step.status).toBe(429); // locked: even the right code is refused
       expect(step.body.code).toBe("TOO_MANY_ATTEMPTS");
+    });
+
+    it("a completed two factor sign in clears the count", async () => {
+      const e = email("clear2fa");
+      const { cookie } = await invite({ email: e, role: "operator", warehouseIds: [o.w1.id] });
+      const { totpURI } = await enrollTwoFactor(h, cookie);
+      const failures = () =>
+        h.owner.transaction(async (tx) => {
+          const { rows } = await tx.execute<{ n: number }>(
+            sql`select count(*)::int as n from auth.sign_in_lockouts where email_key = ${h.lockout.keyFor(e)}`,
+          );
+          return rows[0]!.n;
+        });
+      for (let i = 0; i < 4; i++) {
+        expect((await signIn(h, e, "wrong password here")).res.status).toBe(401);
+      }
+      expect(await failures()).toBe(1);
+      const { cookie: pending } = await signIn(h, e);
+      const ok = await api(h, pending).post("/api/auth/two-factor/verify-totp", {
+        code: totpCode(totpURI),
+      });
+      expect(ok.status).toBe(200);
+      expect(await failures()).toBe(0);
+      // Four more failures don't lock: the earlier four were cleared.
+      for (let i = 0; i < 4; i++) {
+        expect((await signIn(h, e, "wrong password here")).res.status).toBe(401);
+      }
+      expect((await signIn(h, e)).res.status).toBe(200);
     });
   });
 
@@ -366,6 +422,39 @@ describe.skipIf(!baseUrl && !process.env.CI)("sign in rules (spec 0004)", () => 
         ).status,
       ).toBe(400);
       expect((await signIn(h, active, "the second long passphrase")).res.status).toBe(200);
+    });
+
+    it("the breach check runs only for a caller who could change the password", async () => {
+      const before = h.breach.calls;
+      expect(
+        (
+          await api(h).post("/api/auth/change-password", {
+            currentPassword: "x",
+            newPassword: "some new long passphrase",
+          })
+        ).status,
+      ).toBe(401);
+      expect(
+        (
+          await api(h).post("/api/auth/reset-password", {
+            token: "not-a-live-token",
+            newPassword: "some new long passphrase",
+          })
+        ).status,
+      ).toBe(400);
+      expect(h.breach.calls).toBe(before);
+    });
+
+    it("an account gets at most 3 reset mails an hour, whatever the IP", async () => {
+      const e = email("flood");
+      await invite({ email: e, role: "operator", warehouseIds: [o.w1.id] });
+      const before = h.mailer.sent.length;
+      for (let i = 0; i < 5; i++) {
+        await api(h).post("/api/auth/request-password-reset", { email: e }).expect(200);
+      }
+      await new Promise((r) => setTimeout(r, 300));
+      const mails = h.mailer.sent.slice(before).filter((m) => m.kind === "reset_password");
+      expect(mails).toHaveLength(3);
     });
 
     it("a password change refuses breached passwords and ends the other sessions", async () => {

@@ -3,13 +3,14 @@ import { ConfigService } from "@nestjs/config";
 import { schema as s, type Database, type TenantScope, type Tx, withBootstrapScope } from "@pns/db";
 import { EmailSendError, type Mailer } from "@pns/integrations-email";
 import { serializeSignedCookie } from "better-call";
-import { and, desc, eq, gt, inArray, isNull, lt, sql } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { type Auth } from "../auth/auth";
 import type { PasswordPolicy } from "../auth/password-policy";
 import type { RequestAuth } from "../auth/request-auth";
 import { mfaRequired, type Role } from "../auth/session-policy";
 import { AUTH, MAILER, PASSWORDS } from "../auth/tokens";
+import { afterCursor, encodeCursor, exactTime } from "../common/cursor";
 import { ApiError } from "../common/errors";
 import type { ApiEnv } from "../config/env";
 import { DATABASE } from "../infra.module";
@@ -301,7 +302,6 @@ export class InviteService {
   /** `GET /invites`: open and recent invites the caller can see (RLS filtered). */
   async list(actor: RequestAuth, cursor: string | undefined, limit: number) {
     return this.db.withScope(actor.scope, async (tx) => {
-      const before = cursor ? new Date(cursor) : undefined;
       const rows = await tx
         .select({
           id: s.invites.id,
@@ -314,12 +314,12 @@ export class InviteService {
           sentAt: s.invites.sentAt,
           acceptedAt: s.invites.acceptedAt,
           revokedAt: s.invites.revokedAt,
-          createdAt: s.invites.createdAt,
+          at: exactTime(s.invites.createdAt),
         })
         .from(s.invites)
         .innerJoin(s.users, eq(s.users.id, s.invites.userId))
-        .where(before ? lt(s.invites.createdAt, before) : undefined)
-        .orderBy(desc(s.invites.createdAt))
+        .where(afterCursor(s.invites.createdAt, s.invites.id, cursor))
+        .orderBy(desc(s.invites.createdAt), desc(s.invites.id))
         .limit(limit + 1);
       const page = rows.slice(0, limit);
       return {
@@ -334,7 +334,7 @@ export class InviteService {
           expiresAt: r.expiresAt.toISOString(),
           sentAt: r.sentAt?.toISOString() ?? null,
         })),
-        nextCursor: rows.length > limit ? page.at(-1)!.createdAt.toISOString() : null,
+        nextCursor: rows.length > limit ? encodeCursor(page.at(-1)!.at, page.at(-1)!.id) : null,
       };
     });
   }
