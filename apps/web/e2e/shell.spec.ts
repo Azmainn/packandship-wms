@@ -459,4 +459,23 @@ test.describe("the shell", () => {
       [],
     );
   });
+
+  test("the invite form waits for its client choices and offers Retry when they fail", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    let fail = true;
+    await page.route("**/api/v1/invites/options", (route) =>
+      fail ? route.fulfill({ status: 500, body: "{}" }) : route.continue(),
+    );
+    await signInAdmin(page);
+    await page.goto("/users/invites");
+    // The default role is Client viewer, which needs a client.
+    await expect(page.getByText("The clients could not be loaded.")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Send invite" })).toBeDisabled();
+    fail = false;
+    await page.getByRole("button", { name: "Retry" }).click();
+    await expect(page.getByRole("group", { name: "Clients" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Send invite" })).toBeEnabled();
+  });
 });

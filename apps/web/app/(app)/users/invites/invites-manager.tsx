@@ -63,6 +63,7 @@ export function InvitesManager({
     queryKey: ["invite-options"],
     queryFn: () => api("/api/v1/invites/options", { schema: optionsSchema }),
     enabled: canManage,
+    retry: false,
   });
   const { cursor, loaded, failed, pager } = useCursorPages();
   const list = useQuery({
@@ -85,6 +86,10 @@ export function InvitesManager({
     : needsWarehouses
       ? (options.data?.warehouses ?? [])
       : [];
+  // Roles that are scoped to clients or warehouses cannot be invited until the
+  // choices have loaded: an empty pick would only be refused by the API.
+  const needsChoices = needsClients || needsWarehouses;
+  const choicesReady = !needsChoices || options.isSuccess;
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -215,6 +220,22 @@ export function InvitesManager({
               </SelectContent>
             </Select>
           </div>
+          {needsChoices && options.isPending ? (
+            <p className="text-sm text-muted-foreground" role="status">
+              Loading {needsClients ? "clients" : "warehouses"}…
+            </p>
+          ) : null}
+          {needsChoices && options.isError ? (
+            <div className="grid justify-items-start gap-2">
+              <FormError>
+                The {needsClients ? "clients" : "warehouses"} could not be loaded.{" "}
+                {messageOf(options.error)}
+              </FormError>
+              <Button size="sm" onClick={() => void options.refetch()}>
+                Retry
+              </Button>
+            </div>
+          ) : null}
           {choices.length > 0 && (
             <fieldset className="grid gap-2">
               <legend className="mb-2 text-xs text-muted-foreground">
@@ -237,7 +258,12 @@ export function InvitesManager({
             </fieldset>
           )}
           <div>
-            <Button variant="primary" type="submit" loading={busy} disabled={!hydrated}>
+            <Button
+              variant="primary"
+              type="submit"
+              loading={busy}
+              disabled={!hydrated || !choicesReady}
+            >
               Send invite
             </Button>
           </div>
