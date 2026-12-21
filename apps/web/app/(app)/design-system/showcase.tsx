@@ -25,6 +25,7 @@ import { Input } from "@/components/ui/input";
 import { CONTRAST_PAIRS, contrastRatio, resolvePairColour } from "@/lib/contrast";
 import { ComponentSections, ShowcaseSection } from "./showcase-components";
 import { ShowcaseOrders } from "./showcase-orders";
+import { ShellMenuButton } from "@/components/shell/shell-context";
 
 /** Colour roles with the class that paints each swatch (classes must be literal). */
 const COLOURS: { token: string; role: string; swatch: string }[] = [
@@ -170,7 +171,10 @@ export function Showcase() {
   const [loading, setLoading] = useState(false);
 
   return (
-    <main id="content" className="mx-auto grid w-full max-w-300 gap-6 p-4 md:p-8">
+    <div className="mx-auto grid w-full max-w-300 gap-6">
+      <div className="md:hidden">
+        <ShellMenuButton />
+      </div>
       <Sheet>
         <SheetTitle eyebrow="Pack&Ship">Design system</SheetTitle>
         <p className="mb-6 max-w-160 text-muted-foreground">
@@ -382,6 +386,6 @@ export function Showcase() {
         </p>
         <ShowcaseOrders />
       </ShowcaseSection>
-    </main>
+    </div>
   );
 }

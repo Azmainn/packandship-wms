@@ -40,6 +40,16 @@ describe("validateApiEnv", () => {
     expect(validateApiEnv({ ...ok, NODE_ENV: "production", TRUST_PROXY: "1" }).TRUST_PROXY).toBe(1);
   });
 
+  it("lets only a test stack raise the public rate limit", () => {
+    expect(validateApiEnv({ ...ok, PUBLIC_RATE_LIMIT_MAX: "100" }).PUBLIC_RATE_LIMIT_MAX).toBe(100);
+    expect(validateApiEnv(ok).PUBLIC_RATE_LIMIT_MAX).toBeUndefined();
+    for (const DEPLOY_ENV of ["staging", "production"]) {
+      expect(() => validateApiEnv({ ...ok, DEPLOY_ENV, PUBLIC_RATE_LIMIT_MAX: "100" })).toThrow(
+        /PUBLIC_RATE_LIMIT_MAX: tests only/,
+      );
+    }
+  });
+
   it("needs a 32 character auth secret", () => {
     expect(() => validateApiEnv({ ...ok, BETTER_AUTH_SECRET: "short" })).toThrow(
       /BETTER_AUTH_SECRET: must be at least 32/,

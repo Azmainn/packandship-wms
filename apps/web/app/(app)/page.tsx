@@ -1,11 +1,10 @@
+import { AppPage } from "@/components/app/app-page";
 import { HealthStatus } from "./health-status";
 
 export default function Home() {
   return (
-    <main className="sheet wide">
-      <p className="label">Overview</p>
-      <h1>Pack and Ship</h1>
+    <AppPage title="Overview">
       <HealthStatus />
-    </main>
+    </AppPage>
   );
 }

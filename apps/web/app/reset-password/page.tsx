@@ -1,13 +1,15 @@
 "use client";
 
 import Link from "next/link";
-import { useHydrated } from "../../lib/hydrated";
 import { useState, type FormEvent } from "react";
 import { z } from "zod";
-import { api, messageOf } from "../../lib/api";
-import { useFragmentToken } from "../../lib/fragment-token";
+import { Sheet, SheetTitle } from "@/components/app/sheet";
+import { Button } from "@/components/ui/button";
+import { FormError } from "@/components/ui/field";
+import { api, messageOf } from "@/lib/api";
+import { useFragmentToken } from "@/lib/fragment-token";
+import { useHydrated } from "@/lib/hydrated";
 import { NewPasswordFields, readNewPassword } from "../new-password";
-import { ErrorText, Sheet } from "../ui";
 
 export default function ResetPasswordPage() {
   const token = useFragmentToken();
@@ -38,29 +40,48 @@ export default function ResetPasswordPage() {
   if (token === undefined) return null;
   if (token === null) {
     return (
-      <Sheet label="Password" title="This link doesn't work">
-        <p>Ask for a new link and use the newest email.</p>
-        <Link href="/forgot-password">Send a new link</Link>
-      </Sheet>
+      <main className="px-4 py-16">
+        <Sheet size="narrow">
+          <SheetTitle eyebrow="Password">This link doesn&apos;t work</SheetTitle>
+          <div className="grid gap-4 text-sm">
+            <p>Ask for a new link and use the newest email.</p>
+            <Link href="/forgot-password" className="w-fit underline underline-offset-4">
+              Send a new link
+            </Link>
+          </div>
+        </Sheet>
+      </main>
     );
   }
   if (done) {
     return (
-      <Sheet label="Password" title="Password changed">
-        <p>You were signed out everywhere. Sign in with your new password.</p>
-        <Link href="/sign-in">Sign in</Link>
-      </Sheet>
+      <main className="px-4 py-16">
+        <Sheet size="narrow">
+          <SheetTitle eyebrow="Password">Password changed</SheetTitle>
+          <div className="grid gap-4 text-sm">
+            <p>You were signed out everywhere. Sign in with your new password.</p>
+            <Link href="/sign-in" className="w-fit underline underline-offset-4">
+              Sign in
+            </Link>
+          </div>
+        </Sheet>
+      </main>
     );
   }
   return (
-    <Sheet label="Password" title="Set a new password">
-      <form method="post" onSubmit={(e) => void onSubmit(e)}>
-        <ErrorText>{error}</ErrorText>
-        <NewPasswordFields />
-        <button className="primary" type="submit" disabled={busy || !hydrated}>
-          Save password
-        </button>
-      </form>
-    </Sheet>
+    <main className="px-4 py-16">
+      <Sheet size="narrow">
+        <SheetTitle eyebrow="Password">Set a new password</SheetTitle>
+        <form method="post" className="grid gap-4" onSubmit={(e) => void onSubmit(e)}>
+          <FormError>{error}</FormError>
+          <NewPasswordFields />
+          <div className="mt-2 flex flex-wrap items-center gap-4">
+            <Button variant="primary" type="submit" loading={busy} disabled={!hydrated}>
+              Save password
+            </Button>
+          </div>
+        </form>
+      </Sheet>
+    </main>
   );
 }

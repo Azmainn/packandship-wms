@@ -1,28 +1,26 @@
-import Link from "next/link";
+import { cookies } from "next/headers";
 import type { ReactNode } from "react";
-import { meCan } from "../../lib/api";
-import { requireReadyMe } from "../../lib/server-api";
+import { AppShell } from "@/components/shell/app-shell";
+import { SIDEBAR_COOKIE } from "@/lib/shell";
+import { requireReadyMe } from "@/lib/server-api";
 import { SessionRefresh } from "../session-refresh";
-import { SignOutButton } from "../sign-out-button";
 
-/** Every page behind sign in. Signed out goes to /sign-in; missing two factor to setup. */
+/**
+ * Every page behind sign in, inside the shell. Signed out goes to /sign-in; missing
+ * two factor to setup. The rail state comes from a cookie so the first paint is right
+ * (AC-14). Only what the shell shows leaves the server: name, email, role, permissions.
+ */
 export default async function AppLayout({ children }: { children: ReactNode }) {
   const me = await requireReadyMe();
+  const rail = (await cookies()).get(SIDEBAR_COOKIE)?.value === "rail";
   return (
-    <div className="shell">
-      <nav className="nav" aria-label="Main">
-        <p className="label px-3 pb-3">Pack and Ship</p>
-        <Link href="/">Overview</Link>
-        {meCan(me, "invites.read") && <Link href="/settings/invites">Invites</Link>}
-        {meCan(me, "users.read") && <Link href="/settings/users">Users</Link>}
-        <Link href="/account/security">Account</Link>
-        <div className="mt-6 px-3">
-          <p className="muted mb-2 break-all">{me.email}</p>
-          <SignOutButton />
-        </div>
-      </nav>
-      <div>{children}</div>
+    <AppShell
+      user={{ name: me.name, email: me.email, role: me.role }}
+      permissions={me.permissions}
+      initialRail={rail}
+    >
+      {children}
       <SessionRefresh />
-    </div>
+    </AppShell>
   );
 }

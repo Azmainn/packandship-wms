@@ -1,11 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { useHydrated } from "../../lib/hydrated";
 import { useState, type FormEvent } from "react";
 import { z } from "zod";
-import { api, messageOf } from "../../lib/api";
-import { ErrorText, Field, Sheet } from "../ui";
+import { Sheet, SheetTitle } from "@/components/app/sheet";
+import { Button } from "@/components/ui/button";
+import { Field, FormError } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import { api, messageOf } from "@/lib/api";
+import { useHydrated } from "@/lib/hydrated";
 
 export default function ForgotPasswordPage() {
   const [sent, setSent] = useState(false);
@@ -32,24 +35,40 @@ export default function ForgotPasswordPage() {
 
   if (sent) {
     return (
-      <Sheet label="Password" title="Check your email">
-        <p>
-          If an account uses that address, we sent it a link to set a new password. The link works
-          for 30 minutes.
-        </p>
-        <Link href="/sign-in">Back to sign in</Link>
-      </Sheet>
+      <main className="px-4 py-16">
+        <Sheet size="narrow">
+          <SheetTitle eyebrow="Password">Check your email</SheetTitle>
+          <div className="grid gap-4 text-sm">
+            <p>
+              If an account uses that address, we sent it a link to set a new password. The link
+              works for 30 minutes.
+            </p>
+            <Link href="/sign-in" className="w-fit underline underline-offset-4">
+              Back to sign in
+            </Link>
+          </div>
+        </Sheet>
+      </main>
     );
   }
   return (
-    <Sheet label="Password" title="Reset your password">
-      <form method="post" onSubmit={(e) => void onSubmit(e)}>
-        <ErrorText>{error}</ErrorText>
-        <Field label="Email" name="email" type="email" autoComplete="username" required />
-        <button className="primary" type="submit" disabled={busy || !hydrated}>
-          Send reset link
-        </button>
-      </form>
-    </Sheet>
+    <main className="px-4 py-16">
+      <Sheet size="narrow">
+        <SheetTitle eyebrow="Password">Reset your password</SheetTitle>
+        <form method="post" className="grid gap-4" onSubmit={(e) => void onSubmit(e)}>
+          <FormError>{error}</FormError>
+          <Field label="Email">
+            {(control) => (
+              <Input {...control} name="email" type="email" autoComplete="username" required />
+            )}
+          </Field>
+          <div className="mt-2 flex flex-wrap items-center gap-4">
+            <Button variant="primary" type="submit" loading={busy} disabled={!hydrated}>
+              Send reset link
+            </Button>
+          </div>
+        </form>
+      </Sheet>
+    </main>
   );
 }

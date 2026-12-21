@@ -1,30 +1,64 @@
 "use client";
 
-import { useHydrated } from "../../../lib/hydrated";
 import { useRouter } from "next/navigation";
 import QRCode from "qrcode";
-import { useState, type FormEvent } from "react";
+import { useState, type FormEvent, type ReactNode } from "react";
 import { toast } from "sonner";
 import { z } from "zod";
-import { api, messageOf, formText } from "../../../lib/api";
+import { Button } from "@/components/ui/button";
+import { Field, FormError } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import { Tag } from "@/components/ui/tag";
+import { api, messageOf, formText } from "@/lib/api";
+import { useHydrated } from "@/lib/hydrated";
 import { NewPasswordFields, readNewPassword } from "../../new-password";
-import { ErrorText, Field } from "../../ui";
 
 const enableSchema = z.object({ totpURI: z.string(), backupCodes: z.array(z.string()) });
 const codesSchema = z.object({ backupCodes: z.array(z.string()) });
 
 type Setup = { qr: string; secret: string; backupCodes: string[] };
 
+/** One titled part of the security sheet, set off from the one before by a thin line. */
+export function SecuritySection({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className="grid gap-4 border-t border-border pt-6 text-sm">
+      <h2 className="text-base font-semibold">{title}</h2>
+      {children}
+    </section>
+  );
+}
+
+/** A password field for a form that confirms a change with the current password. */
+function PasswordField({ label, name = "password" }: { label: string; name?: string }) {
+  return (
+    <Field label={label}>
+      {(control) => (
+        <Input {...control} name={name} type="password" autoComplete="current-password" required />
+      )}
+    </Field>
+  );
+}
+
+/** A form's actions, under its fields. */
+function Actions({ children }: { children: ReactNode }) {
+  return <div className="mt-2 flex flex-wrap items-center gap-4">{children}</div>;
+}
+
+const formClass = "grid max-w-105 gap-4";
+
 function BackupCodes({ codes }: { codes: string[] }) {
   return (
-    <>
+    <div className="grid gap-3">
       <p>Keep these backup codes somewhere safe. Each one works once, if you lose your phone.</p>
-      <div className="codes" data-testid="backup-codes">
+      <div
+        className="grid w-fit grid-cols-2 gap-x-6 gap-y-2 rounded-control bg-secondary px-4 py-3 font-mono text-sm"
+        data-testid="backup-codes"
+      >
         {codes.map((c) => (
           <span key={c}>{c}</span>
         ))}
       </div>
-    </>
+    </div>
   );
 }
 
@@ -103,92 +137,85 @@ export function TwoFactor({ enabled, required }: { enabled: boolean; required: b
 
   if (enabled) {
     return (
-      <section>
-        <h2>Two factor</h2>
-        <p>
-          <span className="pill">On</span> You enter a code from your authenticator app at every
-          sign in.
+      <SecuritySection title="Two factor">
+        <p className="flex flex-wrap items-center gap-2">
+          <Tag>On</Tag> You enter a code from your authenticator app at every sign in.
         </p>
-        <ErrorText>{error}</ErrorText>
+        <FormError>{error}</FormError>
         {codes && <BackupCodes codes={codes} />}
-        <form method="post" onSubmit={newCodes}>
-          <Field
-            label="Password, to make new backup codes"
-            name="password"
-            type="password"
-            autoComplete="current-password"
-            required
-          />
-          <button type="submit" disabled={busy || !hydrated}>
-            New backup codes
-          </button>
+        <form method="post" className={formClass} onSubmit={newCodes}>
+          <PasswordField label="Password, to make new backup codes" />
+          <Actions>
+            <Button type="submit" loading={busy} disabled={!hydrated}>
+              New backup codes
+            </Button>
+          </Actions>
         </form>
         {!required && (
-          <form method="post" onSubmit={turnOff} className="mt-4">
-            <Field
-              label="Password, to turn two factor off"
-              name="password"
-              type="password"
-              autoComplete="current-password"
-              required
-            />
-            <button type="submit" disabled={busy || !hydrated}>
-              Turn off
-            </button>
+          <form method="post" className={`${formClass} mt-4`} onSubmit={turnOff}>
+            <PasswordField label="Password, to turn two factor off" />
+            <Actions>
+              <Button type="submit" loading={busy} disabled={!hydrated}>
+                Turn off
+              </Button>
+            </Actions>
           </form>
         )}
-      </section>
+      </SecuritySection>
     );
   }
 
   if (setup) {
     return (
-      <section>
-        <h2>Two factor</h2>
+      <SecuritySection title="Two factor">
         <p>Scan this with your authenticator app, then type the six digit code it shows.</p>
         {/* eslint-disable-next-line @next/next/no-img-element -- a data URL drawn in the browser */}
         <img src={setup.qr} alt="QR code for your authenticator app" width={192} height={192} />
-        <p className="muted">
-          Can&apos;t scan? Enter this key: <code data-testid="totp-secret">{setup.secret}</code>
+        <p className="text-muted-foreground">
+          Can&apos;t scan? Enter this key:{" "}
+          <code className="font-mono text-foreground" data-testid="totp-secret">
+            {setup.secret}
+          </code>
         </p>
         <BackupCodes codes={setup.backupCodes} />
-        <form method="post" onSubmit={confirm} className="mt-4">
-          <ErrorText>{error}</ErrorText>
-          <Field
-            label="Six digit code"
-            name="code"
-            inputMode="numeric"
-            autoComplete="one-time-code"
-            required
-          />
-          <button className="primary" type="submit" disabled={busy || !hydrated}>
-            Turn on two factor
-          </button>
+        <form method="post" className={`${formClass} mt-4`} onSubmit={confirm}>
+          <FormError>{error}</FormError>
+          <Field label="Six digit code">
+            {(control) => (
+              <Input
+                {...control}
+                name="code"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                required
+              />
+            )}
+          </Field>
+          <Actions>
+            <Button variant="primary" type="submit" loading={busy} disabled={!hydrated}>
+              Turn on two factor
+            </Button>
+          </Actions>
         </form>
-      </section>
+      </SecuritySection>
     );
   }
 
   return (
-    <section>
-      <h2>Two factor</h2>
-      <p>
-        <span className="pill">Off</span> {required ? "Required for your role." : "Recommended."}
+    <SecuritySection title="Two factor">
+      <p className="flex flex-wrap items-center gap-2">
+        <Tag>Off</Tag> {required ? "Required for your role." : "Recommended."}
       </p>
-      <form method="post" onSubmit={start}>
-        <ErrorText>{error}</ErrorText>
-        <Field
-          label="Password"
-          name="password"
-          type="password"
-          autoComplete="current-password"
-          required
-        />
-        <button className="primary" type="submit" disabled={busy || !hydrated}>
-          Set up two factor
-        </button>
+      <form method="post" className={formClass} onSubmit={start}>
+        <FormError>{error}</FormError>
+        <PasswordField label="Password" />
+        <Actions>
+          <Button variant="primary" type="submit" loading={busy} disabled={!hydrated}>
+            Set up two factor
+          </Button>
+        </Actions>
       </form>
-    </section>
+    </SecuritySection>
   );
 }
 
@@ -221,22 +248,17 @@ export function ChangePassword() {
   }
 
   return (
-    <section>
-      <h2>Password</h2>
-      <form method="post" onSubmit={(e) => void onSubmit(e)}>
-        <ErrorText>{error}</ErrorText>
-        <Field
-          label="Current password"
-          name="current"
-          type="password"
-          autoComplete="current-password"
-          required
-        />
+    <SecuritySection title="Password">
+      <form method="post" className={formClass} onSubmit={(e) => void onSubmit(e)}>
+        <FormError>{error}</FormError>
+        <PasswordField label="Current password" name="current" />
         <NewPasswordFields />
-        <button type="submit" disabled={busy || !hydrated}>
-          Change password
-        </button>
+        <Actions>
+          <Button type="submit" loading={busy} disabled={!hydrated}>
+            Change password
+          </Button>
+        </Actions>
       </form>
-    </section>
+    </SecuritySection>
   );
 }

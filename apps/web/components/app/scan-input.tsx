@@ -12,6 +12,22 @@ import { cn } from "@/lib/utils";
  * "Keeps it": a click on empty space (focus going nowhere) puts focus back; tabbing
  * to a real control is allowed, so the keyboard still works.
  */
+const CONTROLS = new Set(["INPUT", "SELECT", "TEXTAREA", "BUTTON"]);
+
+/**
+ * Focus that went "nowhere": the page itself, or a container that only takes focus
+ * from code or a click (the shell's `<main tabIndex={-1}>`, the skip link's target).
+ */
+function isPassive(el: Element | null): boolean {
+  if (!el || el === document.body) return true;
+  if (!(el instanceof HTMLElement) || el.tabIndex >= 0) return false;
+  const control =
+    CONTROLS.has(el.tagName) ||
+    el.isContentEditable ||
+    (el instanceof HTMLAnchorElement && !!el.href);
+  return !control;
+}
+
 function ScanInput({
   label,
   onScan,
@@ -50,10 +66,10 @@ function ScanInput({
           aria-describedby={`${id}-result`}
           className="h-(--scan-h) w-full rounded-control border border-input bg-card pr-4 pl-12 text-base text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring"
           onBlur={(e) => {
-            if (e.relatedTarget === null) {
+            if (e.relatedTarget === null || isPassive(e.relatedTarget)) {
               const el = e.currentTarget;
               requestAnimationFrame(() => {
-                if (document.activeElement === document.body) el.focus();
+                if (isPassive(document.activeElement)) el.focus();
               });
             }
           }}

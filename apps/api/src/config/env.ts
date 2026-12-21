@@ -34,6 +34,13 @@ export const apiEnvSchema = baseEnvSchema
     ARGON2_PARALLELISM: z.coerce.number().int().min(1).max(8).default(1),
     /** Better Auth's own rate limits. On everywhere except tests, which turn it on per file. */
     AUTH_RATE_LIMIT: envFlag.optional(),
+    /**
+     * Requests per 15 minutes per address on the public invite and reset endpoints
+     * (default 10). Only the browser test stack raises it, because one run signs up
+     * more people from one address than a real person would; refused on staging and
+     * production.
+     */
+    PUBLIC_RATE_LIMIT_MAX: z.coerce.number().int().min(1).max(1000).optional(),
 
     // Email (spec 0004). `log` until the `mail.` domain is bought and verified in Resend.
     MAIL_TRANSPORT: z.enum(["resend", "log", "memory"]).default("log"),
@@ -50,6 +57,12 @@ export const apiEnvSchema = baseEnvSchema
     // Staging holds fake data only (spec 0001, Stage 0); production never logs mail.
     if (env.DEPLOY_ENV === "staging" && env.REAL_CUSTOMER_DATA) {
       ctx.addIssue({ code: "custom", path: ["REAL_CUSTOMER_DATA"], message: "not on staging" });
+    }
+    if (
+      env.PUBLIC_RATE_LIMIT_MAX !== undefined &&
+      (env.DEPLOY_ENV === "staging" || env.DEPLOY_ENV === "production")
+    ) {
+      ctx.addIssue({ code: "custom", path: ["PUBLIC_RATE_LIMIT_MAX"], message: "tests only" });
     }
     if (env.DEPLOY_ENV === "production" && env.MAIL_TRANSPORT !== "resend") {
       ctx.addIssue({ code: "custom", path: ["MAIL_TRANSPORT"], message: "must be resend" });
