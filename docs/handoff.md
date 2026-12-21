@@ -1,0 +1,71 @@
+# Handoff notes
+
+Read this first in every new session, then `CLAUDE.md` (Autopilot loop), `AGENTS.md`, `docs/workflow.md`, `docs/scope/foundation.md`. Keep this file short and current: update it in place before a session ends and commit it with the work.
+
+Last updated: 21 Dec 2026, Max account session 1 (Opus 5.5), branch `claude/brave-tesla-kkynf2`.
+
+## Models and memory
+- Main session: Opus 5.5 builds, tests and fixes. Specs: `spec-writer` agent. Reviews: `reviewer` agent. Both pin Fable 5.2 in `.claude/agents/`; pass no `model` override. Never Sonnet or smaller. If Fable can't run, say so in the file and the report and fall back to a fresh Opus subagent given the same agent file.
+- No project memory on this account. This file is the memory. One fresh session per feature.
+
+## Where things stand (main after PR 87)
+| # | Feature | State |
+|---|---|---|
+| 1 | Monorepo scaffold | Done |
+| 2 | Lint, CI, Dependabot, CODEOWNERS | Done. Branch protection is off on purpose; don't add it. |
+| 3 | Environments and deploy (PR 85, spec 0007) | Merged. Staging not created on Render yet (owner task, `docs/runbooks/deploy.md` section 1). `render.yaml` already sets `TRUST_PROXY=1`. |
+| 4 | Data model (PR 76, spec 0002) | Merged. Two key review pending. |
+| 5 | RLS (PR 77/78, spec 0003) | Merged. Two key review pending. |
+| 6 | Sign in + 2FA (PR 80, 81, spec 0004) | Merged. Two key review pending. |
+| 7 | Roles and permissions (PR 82, 83, spec 0005) | Merged. Two key review pending. |
+| 8 | Audit, outbox relay, job queue (PR 84, spec 0006) | Merged. Two key review pending (not in Alif's brief yet). |
+| 9 | Design system and app shell | Spec questions started (spec 0008, `spec-writer`). Waiting on owner answers and the design references. |
+| 10 | Walking skeleton on staging | Not started. Needs 3 (staging live) and 9. Phase 0 ends when it works. |
+
+Two key review packet: `docs/reviews/2026-12-21-two-key-review-4-8.md` (open findings per feature and the three owner calls).
+
+## Owner decisions pending
+1. AAD: bind each order's encrypted customer details to its row before real data. Recommended yes.
+2. Move Better Auth tables to their own DB login (ADR, built with feature 10). Recommended yes.
+3. Accept `pns_app` access to pg-boss tables for now (rows hold ids only). Recommended yes.
+4. Feature 9 spec questions (see the spec-writer's return when it lands).
+
+## Missing inputs
+- `design-refs/invoice-reference.png` and the sidebar inspiration image are not in the repo.
+- `prototypes/oms-app/` HTML prototypes are not in the repo. Feature 9 needs both.
+
+## Decisions already made (don't reopen)
+- Hosting: Render paid (web service, private API pserv, Render Postgres), about $20.30/month. Worker in process in the API. Not Neon, not Cloudflare Containers.
+- Backups: encrypted pg_dump to R2 before every production migration, plus Render PITR.
+- Carrier: Calatonship, no Shippo. Shipped = label bought. Delivered from tracking webhooks plus a daily poll.
+- All clients prepaid with wallets. One client, many stores, one SKU list and stock pool. Portal users can hold several clients.
+- Order number: the store's own (#1001); manual and CSV get `PS-000001` per org.
+- All customer PII encrypted; search by HMAC blind index, whole words only.
+- RLS: admin and finance see all clients in the org; warehouse staff only their warehouse's clients. App login can't DELETE business rows (archive instead).
+- Six fixed roles, one per user, deny by default, out of scope returns 404, finance sees PII masked, operators and supervisors see no money.
+- Audit: business changes and security events, field names but no PII values, admin read via API, kept forever, append only. Failed jobs to a dead letter queue and Sentry.
+- No domain yet: email is log only; later sends from `mail.<domain>`.
+- Credit PRs to Alif. Merge on Greptile 5/5 plus green CI.
+
+## Version pins and gotchas
+- Node 24, pnpm 12, Turborepo 2, TypeScript 6.0.3, NestJS 11, Next 16, pg-boss 12, Drizzle 0.45, Zod 4, Vitest 5, Better Auth 1.7.x.
+- pnpm 12 blocks packages under a day old; pick the previous version.
+- Nest uses explicit `@Inject` everywhere.
+- Cloud sessions have no Docker: `service postgresql start`, set `DATABASE_URL`, or integration tests skip.
+- Kill leftover `next-server` and `node dist/main.js` before `pnpm e2e`.
+- Next bakes `API_INTERNAL_URL` at build time. Empty env values count as unset. pg_dump major must match the server.
+- `packages/db/migrations` is prettier-ignored; CI runs `db:check`.
+- `pnpm run ci` is our check; `pnpm ci` is pnpm's install.
+
+## Open items (close or move to a Phase 1 issue)
+- Idempotency-Key on `POST /invites`.
+- `/change-password` allowed before 2FA is set up.
+- `project()` trusts the caller's schema (feature 11, first money endpoint).
+- Audit `client_id` null on invites.
+- No test forces an audit write to fail.
+- API image about 600 MB.
+- Better Auth 5xx logged but not sent to Sentry.
+- Unknown routes return the framework's default error shape.
+
+## Next step
+Owner: answer the three calls and the feature 9 questions, upload the design references, create staging on Render. Then a fresh session writes spec 0008 (`phase: write`) and builds feature 9.
