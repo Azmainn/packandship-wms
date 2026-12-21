@@ -1,6 +1,6 @@
 import { Global, Inject, Logger, Module, type OnApplicationShutdown } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
-import { Database } from "@pns/db";
+import { APP_ROLE, Database } from "@pns/db";
 import { startWorker, type RunningWorker } from "@pns/worker";
 import type { ApiEnv } from "./config/env";
 import { reportToSentry } from "./observability/sentry";
@@ -15,7 +15,9 @@ type Config = ConfigService<ApiEnv, true>;
  * superuser, a BYPASSRLS role or a table owner (spec 0003). It must be `pns_app`.
  */
 export async function assertRestrictedLogin(db: Database): Promise<void> {
-  const { login, problems } = await db.checkLogin();
+  const { login, problems: found } = await db.checkLogin();
+  // Exactly pns_app: the relay login would pass the RLS checks but has other grants.
+  const problems = login === APP_ROLE ? found : [...found, `is not ${APP_ROLE}`];
   if (problems.length > 0) {
     await db.close();
     throw new Error(

@@ -1,4 +1,5 @@
-import { spawn } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
+import { promisify } from "node:util";
 import { createHash } from "node:crypto";
 import { createWriteStream } from "node:fs";
 import { mkdtemp, rm, stat } from "node:fs/promises";
@@ -8,8 +9,11 @@ import { Transform, Writable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import type { KeyObject } from "node:crypto";
 import type { DeployEnv } from "@pns/shared";
+import { Client } from "pg";
 import { encryptStream } from "./backup-crypto";
 import type { ObjectStore } from "./object-store";
+
+const execFileP = promisify(execFile);
 
 export interface BackupResult {
   key: string;
@@ -26,6 +30,44 @@ export interface BackupOptions {
   now?: Date;
   /** The `pg_dump` binary; the API image ships PostgreSQL 16's client. */
   pgDump?: string;
+  /** Whole backup deadline; the pre deploy step itself is cut off by Render at 30 minutes. */
+  timeoutMs?: number;
+}
+
+const DEFAULT_TIMEOUT_MS = 20 * 60_000;
+
+/** Major version of a `pg_dump --version` line, e.g. "pg_dump (PostgreSQL) 16.15 (...)" → 16. */
+export function pgDumpMajor(versionLine: string): number | null {
+  const m = /\(PostgreSQL\)\s+(\d+)/.exec(versionLine);
+  return m?.[1] ? Number(m[1]) : null;
+}
+
+/**
+ * A dump restores cleanly only into the major version it came from (a newer pg_dump
+ * writes settings an older server rejects), so pg_dump must match the server.
+ */
+async function assertMatchingPgDump(
+  pgDump: string,
+  url: string,
+  signal: AbortSignal,
+): Promise<void> {
+  const { stdout } = await execFileP(pgDump, ["--version"], { signal });
+  const client = new Client({ connectionString: url, application_name: "pns-backup-check" });
+  await client.connect();
+  try {
+    const { rows } = await client.query<{ v: string }>(
+      "select current_setting('server_version_num') as v",
+    );
+    const server = Math.floor(Number(rows[0]?.v ?? 0) / 10_000);
+    const dump = pgDumpMajor(stdout);
+    if (dump !== server) {
+      throw new Error(
+        `pg_dump ${dump ?? "unknown"} does not match the database's PostgreSQL ${server}`,
+      );
+    }
+  } finally {
+    await client.end();
+  }
 }
 
 /** `<env>/<UTC time>-<commit>.dump.enc`, sortable by time (spec 0007, AC-6). */
@@ -70,12 +112,17 @@ function hashing(hash: ReturnType<typeof createHash>, counter: { bytes: number }
  */
 export async function runBackup(options: BackupOptions): Promise<BackupResult> {
   const key = backupKey(options.deployEnv, options.commit, options.now ?? new Date());
+  const pgDump = options.pgDump ?? "pg_dump";
+  const signal = AbortSignal.timeout(options.timeoutMs ?? DEFAULT_TIMEOUT_MS);
+  await assertMatchingPgDump(pgDump, options.migratorUrl, signal);
   const dir = await mkdtemp(join(tmpdir(), "pns-backup-"));
   const file = join(dir, "backup.dump.enc");
   try {
-    const dump = spawn(options.pgDump ?? "pg_dump", ["--format=custom", "--no-password"], {
+    // `signal` kills pg_dump on the deadline; a failed pipeline kills it below.
+    const dump = spawn(pgDump, ["--format=custom", "--no-password"], {
       env: { PATH: process.env.PATH ?? "/usr/bin:/bin", ...pgEnvFor(options.migratorUrl) },
       stdio: ["ignore", "pipe", "pipe"],
+      signal,
     });
     let stderr = "";
     dump.stderr.setEncoding("utf8").on("data", (d: string) => {
@@ -87,12 +134,18 @@ export async function runBackup(options: BackupOptions): Promise<BackupResult> {
     });
     const hash = createHash("sha256");
     const counter = { bytes: 0 };
-    await pipeline(
-      dump.stdout,
-      encryptStream(options.publicKey),
-      hashing(hash, counter),
-      createWriteStream(file, { mode: 0o600 }),
-    );
+    try {
+      await pipeline(
+        dump.stdout,
+        encryptStream(options.publicKey),
+        hashing(hash, counter),
+        createWriteStream(file, { mode: 0o600 }),
+        { signal },
+      );
+    } catch (error) {
+      dump.kill("SIGKILL");
+      throw error;
+    }
     const code = await exited;
     if (code !== 0) {
       // pg_dump's own message names the problem; it never prints the password.
@@ -102,14 +155,15 @@ export async function runBackup(options: BackupOptions): Promise<BackupResult> {
     const { size } = await stat(file);
     if (size !== counter.bytes || size === 0) throw new Error("backup file size mismatch");
 
-    await options.store.put(key, file, size);
+    await options.store.put(key, file, size, signal);
 
     const back = createHash("sha256");
     const backCounter = { bytes: 0 };
     await pipeline(
-      await options.store.get(key),
+      await options.store.get(key, signal),
       hashing(back, backCounter),
       new Writable({ write: (_chunk, _enc, done) => done() }),
+      { signal },
     );
     if (backCounter.bytes !== size || back.digest("hex") !== sha256) {
       throw new Error(`backup ${key} did not read back intact`);

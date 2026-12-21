@@ -11,6 +11,12 @@ describe("parseEnv", () => {
     expect(env.FLAG).toBe(false);
   });
 
+  it("treats an empty value as unset (Render blank variables, Docker build args)", () => {
+    const opt = z.object({ SENTRY_DSN: z.url().optional(), N: z.coerce.number().default(3) });
+    expect(parseEnv(opt, { SENTRY_DSN: "", N: "" })).toEqual({ N: 3 });
+    expect(() => parseEnv(schema, { DATABASE_URL: "" })).toThrowError(/DATABASE_URL: missing/);
+  });
+
   it("names missing variables", () => {
     expect(() => parseEnv(schema, {})).toThrowError(/DATABASE_URL: missing/);
   });

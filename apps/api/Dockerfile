@@ -12,7 +12,8 @@ RUN pnpm install --frozen-lockfile
 RUN pnpm turbo run build --filter=@pns/api... --output-logs=errors-only
 # Production dependencies only, workspace packages copied in (no symlinks to /repo).
 RUN pnpm --filter @pns/api deploy --prod /out \
-  && rm -rf /out/src /out/vitest.config.mts /out/tsconfig*.json
+  && rm -rf /out/src /out/vitest.config.mts /out/tsconfig*.json /out/Dockerfile \
+  && find /out -type f \( -name '*.test.js' -o -name '*.test.js.map' -o -name '*.test.d.ts' \) -delete
 
 FROM node:24-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202 AS runtime
 # pg_dump 16 for the pre deploy backup (must match the server's major version),

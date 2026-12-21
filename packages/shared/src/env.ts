@@ -16,11 +16,14 @@ export function parseEnv<S extends z.ZodObject>(
   schema: S,
   source: Record<string, string | undefined> = process.env,
 ): z.infer<S> {
-  const result = schema.safeParse(source);
+  // An empty value counts as unset: Render keeps a blank `sync: false` variable as "",
+  // and Docker turns an unset build argument promoted to ENV into "" (spec 0007).
+  const present = Object.fromEntries(Object.entries(source).filter(([, v]) => v !== ""));
+  const result = schema.safeParse(present);
   if (result.success) return result.data;
   const problems = result.error.issues.map((issue) => {
     const name = issue.path.map(String).join(".") || "(root)";
-    const missing = issue.code === "invalid_type" && source[name] === undefined;
+    const missing = issue.code === "invalid_type" && present[name] === undefined;
     return { name, problem: missing ? "missing" : describe(issue) };
   });
   throw new EnvError(problems);

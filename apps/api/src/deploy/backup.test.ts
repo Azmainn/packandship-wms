@@ -9,7 +9,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDatabase, testBaseUrl, type TestDatabase } from "@pns/db/testing";
 import { runSeed } from "@pns/db";
 import { decryptFile, generateBackupKeyPair, parsePublicKey } from "./backup-crypto";
-import { backupKey, pgEnvFor, runBackup } from "./backup";
+import { backupKey, pgDumpMajor, pgEnvFor, runBackup } from "./backup";
 import type { ObjectStore } from "./object-store";
 
 /** In memory store; `corrupt` flips a byte on read to prove the read back check. */
@@ -34,7 +34,16 @@ class MemoryStore implements ObjectStore {
   }
 }
 
+// CI's runner ships a newer client; PG_BIN points at PostgreSQL 16's (ci.yml).
+const bin = (name: string) => (process.env.PG_BIN ? join(process.env.PG_BIN, name) : name);
+
 describe("backup naming and libpq env", () => {
+  it("reads pg_dump's major version", () => {
+    expect(pgDumpMajor("pg_dump (PostgreSQL) 16.15 (Ubuntu 16.15-0ubuntu0.24.04.1)")).toBe(16);
+    expect(pgDumpMajor("pg_dump (PostgreSQL) 18.1")).toBe(18);
+    expect(pgDumpMajor("nonsense")).toBeNull();
+  });
+
   it("keys sort by time and name the env and commit", () => {
     expect(backupKey("production", "abc1234", new Date("2026-12-21T10:20:30.456Z"))).toBe(
       "production/2026-12-21T10-20-30-456Z-abc1234.dump.enc",
@@ -79,6 +88,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("runBackup", () => {
       store,
       deployEnv: "staging",
       commit: "abc1234",
+      pgDump: bin("pg_dump"),
     });
     expect(result.key).toMatch(/^staging\/.*-abc1234\.dump\.enc$/);
     expect(result.sha256).toMatch(/^[0-9a-f]{64}$/);
@@ -87,7 +97,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("runBackup", () => {
     await writeFile(keyFile, pair.privatePem, { mode: 0o600 });
     const dump = join(dir, "restored.dump");
     await decryptFile(store.files.get(result.key) ?? "", dump, pair.privatePem);
-    const list = execFileSync("pg_restore", ["--list", dump], { encoding: "utf8" });
+    const list = execFileSync(bin("pg_restore"), ["--list", dump], { encoding: "utf8" });
     expect(list).toContain("TABLE public organizations");
 
     // Restore into a fresh database and find the seeded org.
@@ -97,7 +107,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("runBackup", () => {
     await admin.connect();
     await admin.query(`CREATE DATABASE ${target.pathname.slice(1)}`);
     try {
-      execFileSync("pg_restore", ["--no-owner", "--dbname", target.toString(), dump], {
+      execFileSync(bin("pg_restore"), ["--no-owner", "--dbname", target.toString(), dump], {
         env: { PATH: process.env.PATH },
         stdio: "pipe",
       });
@@ -122,25 +132,65 @@ describe.skipIf(!baseUrl && !process.env.CI)("runBackup", () => {
         store,
         deployEnv: "staging",
         commit: null,
+        pgDump: bin("pg_dump"),
       }),
     ).rejects.toThrow(/did not read back intact/);
   });
 
+  it("refuses a pg_dump whose major version differs from the server's", async () => {
+    const fake = join(dir, "pg_dump_17");
+    await writeFile(fake, '#!/bin/sh\necho "pg_dump (PostgreSQL) 17.2"\n', { mode: 0o755 });
+    await expect(
+      runBackup({
+        migratorUrl: tdb.url,
+        publicKey: parsePublicKey(pair.publicKeyEnv),
+        store: new MemoryStore(dir),
+        deployEnv: "staging",
+        commit: null,
+        pgDump: fake,
+      }),
+    ).rejects.toThrow(/pg_dump 17 does not match the database's PostgreSQL 16/);
+  });
+
   it("stops when pg_dump fails, and never prints the password", async () => {
+    // Right version, then a failing dump.
+    const fake = join(dir, "pg_dump_fails");
+    await writeFile(
+      fake,
+      '#!/bin/sh\nif [ "$1" = "--version" ]; then echo "pg_dump (PostgreSQL) 16.9"; exit 0; fi\n' +
+        'echo "pg_dump: error: connection to server failed" >&2\nexit 1\n',
+      { mode: 0o755 },
+    );
+    const error = await runBackup({
+      migratorUrl: tdb.url,
+      publicKey: parsePublicKey(pair.publicKeyEnv),
+      store: new MemoryStore(dir),
+      deployEnv: "staging",
+      commit: null,
+      pgDump: fake,
+    }).then(
+      () => new Error("expected a failure"),
+      (e: unknown) => e as Error,
+    );
+    expect(error.message).toMatch(/pg_dump exited 1: pg_dump: error: connection to server failed/);
+    expect(error.message).not.toContain(new URL(tdb.url).password);
+  });
+
+  it("refuses a wrong password before dumping, without printing it", async () => {
     const bad = new URL(tdb.url);
     bad.password = "definitely-wrong-password";
-    bad.pathname = "/pns_no_such_database";
     const error = await runBackup({
       migratorUrl: bad.toString(),
       publicKey: parsePublicKey(pair.publicKeyEnv),
       store: new MemoryStore(dir),
       deployEnv: "staging",
       commit: null,
+      pgDump: bin("pg_dump"),
     }).then(
       () => new Error("expected a failure"),
       (e: unknown) => e as Error,
     );
-    expect(error.message).toMatch(/pg_dump exited/);
+    expect(error.message).toMatch(/password authentication failed/);
     expect(error.message).not.toContain("definitely-wrong-password");
   });
 });

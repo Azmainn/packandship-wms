@@ -18,6 +18,7 @@
         "DATABASE_MIGRATOR_URL",
         "DATABASE_APP_PASSWORD",
         "DATABASE_RELAY_PASSWORD",
+        "PG_BIN",
         "CI"
       ]
     },

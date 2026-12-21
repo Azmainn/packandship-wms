@@ -34,11 +34,12 @@ describe.skipIf(!baseUrl && !process.env.CI)("GET /api/health", () => {
     await tdb?.drop();
   });
 
-  it("reports database and queue up", async () => {
+  it("reports database and queue up, and which build answered (spec 0007, AC-10)", async () => {
     const res = await request(app.getHttpServer()).get("/api/health").expect(200);
     expect(res.body).toMatchObject({
       status: "ok",
       info: { database: { status: "up" }, queue: { status: "up" } },
+      release: { deployEnv: "development", commit: null },
     });
   });
 
@@ -54,5 +55,12 @@ describe.skipIf(!baseUrl && !process.env.CI)("GET /api/health", () => {
     const ok = new Database({ connectionString: tdb.appUrl, poolMax: 1, applicationName: "t" });
     await expect(assertRestrictedLogin(ok)).resolves.toBeUndefined();
     await ok.close();
+    // The relay login passes the RLS checks but is not the app's login (spec 0007).
+    const relay = new Database({
+      connectionString: tdb.relayUrl,
+      poolMax: 1,
+      applicationName: "t",
+    });
+    await expect(assertRestrictedLogin(relay)).rejects.toThrow(/is not pns_app/);
   });
 });
