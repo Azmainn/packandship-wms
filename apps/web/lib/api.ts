@@ -64,7 +64,14 @@ export const meSchema = z.object({
   orgId: z.string(),
   clientIds: z.union([z.array(z.string()), z.literal("all")]),
   mfa: z.object({ required: z.boolean(), enabled: z.boolean() }),
+  /** What the server lets this role do (spec 0005). The UI hides the rest; the API decides. */
+  permissions: z.array(z.string()),
+  visibility: z.object({ money: z.string(), customer: z.string() }),
 });
 export type Me = z.infer<typeof meSchema>;
+
+/** True when the signed in role holds `action`. Only hides UI: the server checks again. */
+export const meCan = (me: Pick<Me, "permissions">, action: string): boolean =>
+  me.permissions.includes(action);
 
 export const okSchema = z.unknown();

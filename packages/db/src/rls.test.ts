@@ -669,6 +669,31 @@ describe.skipIf(!baseUrl && !process.env.CI)("tenancy and row level security", (
       }
     });
 
+    it("can't grant its client to staff or to a user who also holds another client", async () => {
+      for (const u of [f.users.operator, f.users.clientViewer, f.users.unscopedOperator]) {
+        const err = await failure(
+          app.withScope(scopeA1(), (tx) =>
+            tx.insert(s.userScopes).values({
+              orgId: f.orgA.id,
+              userId: u.id,
+              clientId: f.a1.client.id,
+            }),
+          ),
+        );
+        expect(err.message, u.role).toMatch(RLS_VIOLATION);
+      }
+      // Nor move its own user's A1 row over to that other team's user.
+      const err = await failure(
+        app.withScope(scopeA1(), (tx) =>
+          tx
+            .update(s.userScopes)
+            .set({ userId: f.users.clientViewer.id })
+            .where(eq(s.userScopes.userId, f.users.clientAdmin.id)),
+        ),
+      );
+      expect(err.message).toMatch(RLS_VIOLATION);
+    });
+
     it("changes only users whose every scope is inside its clients", async () => {
       const { users } = f;
       // Staff, a user who also sees A2, and an unscoped staff user: nothing changes.
