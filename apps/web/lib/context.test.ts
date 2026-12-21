@@ -1,5 +1,12 @@
-import { describe, expect, it } from "vitest";
-import { selectedClientId, switcherView, type MeContext } from "./context";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  readCookie,
+  selectedClientId,
+  switcherView,
+  writeClientCookie,
+  writeCookie,
+  type MeContext,
+} from "./context";
 
 const c = (id: string, name: string) => ({ id, code: id.toUpperCase(), name });
 const w = (id: string, name: string) => ({ id, code: id.toUpperCase(), name });
@@ -67,5 +74,43 @@ describe("switcherView (spec 0008 AC-18, AC-23)", () => {
 
   it("says Clients unavailable when the call failed", () => {
     expect(switcherView({ kind: "failed" }).label).toBe("Clients unavailable");
+  });
+});
+
+describe("cookie helpers (spec 0008 data model)", () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const jar = (cookie: string, protocol = "http:") => {
+    const doc = { cookie };
+    vi.stubGlobal("document", doc);
+    vi.stubGlobal("location", { protocol });
+    return doc;
+  };
+
+  it("reads one cookie and decodes it", () => {
+    jar("a=1; pns_client=abc%20d; b=2");
+    expect(readCookie("pns_client")).toBe("abc d");
+    expect(readCookie("missing")).toBeNull();
+  });
+
+  it("a malformed value is no selection, not an error", () => {
+    jar("pns_client=%E0%A4%A");
+    expect(readCookie("pns_client")).toBeNull();
+  });
+
+  it("writes Path=/, SameSite=Lax and one year; Secure only on https", () => {
+    const doc = jar("");
+    writeClientCookie("id-1");
+    expect(doc.cookie).toBe("pns_client=id-1; path=/; max-age=31536000; samesite=lax");
+    jar("", "https:");
+    writeCookie("pns_sidebar", "rail");
+    expect((document as { cookie: string }).cookie).toBe(
+      "pns_sidebar=rail; path=/; max-age=31536000; samesite=lax; secure",
+    );
+  });
+
+  it("null deletes", () => {
+    const doc = jar("pns_client=x");
+    writeClientCookie(null);
+    expect(doc.cookie).toBe("pns_client=; path=/; max-age=0; samesite=lax");
   });
 });

@@ -1,9 +1,10 @@
 "use client";
 
 import { Dialog as DialogPrimitive } from "radix-ui";
-import { type ReactNode, useCallback, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { DialogCloseButton } from "@/components/ui/dialog";
 import { useHydrated } from "@/lib/hydrated";
+import { writeCookie } from "@/lib/context";
 import { SIDEBAR_COOKIE } from "@/lib/shell";
 import { cn } from "@/lib/utils";
 import { ShellMenuContext } from "./shell-context";
@@ -31,11 +32,22 @@ export function AppShell({
   const toggle = useCallback(() => {
     setRail((r) => {
       const next = !r;
-      document.cookie = `${SIDEBAR_COOKIE}=${next ? "rail" : "open"}; path=/; max-age=31536000; samesite=lax`;
+      writeCookie(SIDEBAR_COOKIE, next ? "rail" : "open");
       return next;
     });
   }, []);
   const openMenu = useCallback(() => setMenuOpen(true), []);
+  // The slide over exists only below 768 px: when the window grows past that (a
+  // tablet turned on its side) close it, or it would stay open unseen and keep the
+  // page inert and hidden from screen readers.
+  useEffect(() => {
+    const wide = window.matchMedia("(min-width: 768px)");
+    const close = () => {
+      if (wide.matches) setMenuOpen(false);
+    };
+    wide.addEventListener("change", close);
+    return () => wide.removeEventListener("change", close);
+  }, []);
   // Marks the shell as interactive, for the browser tests.
   const hydrated = useHydrated();
 

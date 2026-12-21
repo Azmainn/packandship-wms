@@ -195,6 +195,8 @@ describe.skipIf(!baseUrl && !process.env.CI)("GET /api/v1/me/context (spec 0008)
     expect(await counts()).toEqual(before);
   });
 
+  // Keep this test last: it adds 498 clients to org A, which every test after it
+  // would see.
   it("AC-18: at most 500 clients; clientsTruncated only when more exist", async () => {
     // Org A has 3 live clients; add 497 to reach exactly 500.
     const add = (from: number, to: number) =>

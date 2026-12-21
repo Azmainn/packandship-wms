@@ -39,7 +39,7 @@ Modules talk through commands and persisted events (outbox), never by writing in
 | ORM / migrations | Drizzle + SQL migrations in git | |
 | API | NestJS modular monolith, REST, OpenAPI from Zod | One module per domain; one application and database at first |
 | Validation | Zod on every boundary | Shared in `packages/shared` |
-| Web UI | Next.js + React + Tailwind, responsive | Reusable table and detail-drawer components. Define the design system before pages (section 15). Clickable reference: the HTML prototype in the project files (`prototypes/oms-app/index.html`). |
+| Web UI | Next.js + React + Tailwind, responsive | Reusable table and detail-drawer components. Define the design system before pages (section 15). Living reference: `design.md` and the `/design-system` page (the HTML prototypes were waived, 21 Dec 2026). |
 | Jobs | Postgres queue (pg-boss) + a Postgres **outbox** table, no Redis (ADR 0003) | Retries, dead-letter queue, schedules; batch progress in our own rows |
 | Files | S3-compatible object storage | Label PDFs; private, signed expiring URLs |
 | Auth | Better Auth (sessions, TOTP MFA); confirm in an ADR | No hand-rolled password handling |
@@ -350,7 +350,7 @@ Also test per role: warehouse users never see carrier cost or margin; client use
 
 ## 15. UI standards and targets
 
-**Look (decided 15 Dec 2026), modelled on the clean invoice reference:** light mode by default (dark mode is an option in Settings); white sheets on a light grey ground (`#f4f4f4`), near-black text, grey labels (`#8a8a8a`), thin `#ececec` lines, Inter; rounded pill buttons, tabs and tags; status as a small coloured dot on a neutral pill. One accent, **`#1F5EFF`**, used sparingly: the one main button per screen, the active sidebar item (a flat, faint blue fill with a blue icon; no glow, no side bar), selected rows and options, focus rings, progress bars and a chart's highlighted bar. No gradients, glows, coloured shadows or decorative effects on buttons or anywhere else (decided 16 Dec 2026).
+**Look (decided 15 Dec 2026), modelled on the clean invoice reference:** light mode by default (dark mode is an option in Settings); white sheets on a light grey ground (`#f4f4f4`), near-black text, grey labels (`#6b6b6b` for small label text; `#8a8a8a` only for icons, placeholders and large text, because it is under 4.5 to 1 on white), thin `#ececec` lines for rows and dividers, Inter; a sheet has 4 px corners, no border and one soft neutral shadow (in dark mode a thin line and no shadow); inputs, checkboxes and outline buttons have a 1 px `#8a8a8a` edge (`#858585` in dark) so a control reaches 3 to 1 against the sheet and the ground (amendments of spec 0008, 21 Dec 2026; full detail in `design.md`); rounded pill buttons, tabs and tags; status as a small coloured dot on a neutral pill. One accent, **`#1F5EFF`**, used sparingly: the one main button per screen, the active sidebar item (a flat, faint blue fill with a blue icon; no glow, no side bar), selected rows and options, focus rings, progress bars and a chart's highlighted bar. No gradients, glows, coloured shadows or decorative effects on buttons or anywhere else (decided 16 Dec 2026).
 
 **Icons (decided 16 Dec 2026):** Phosphor Icons (`@phosphor-icons/web` or `@phosphor-icons/react`), Light weight everywhere; Regular at most for the active nav item. Not Lucide.
 

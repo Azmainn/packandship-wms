@@ -4,10 +4,11 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { toast } from "sonner";
 import { z } from "zod";
+import { ConfirmDialog } from "@/components/app/confirm-dialog";
 import { DataTable, type DataTableColumn, type DataTableState } from "@/components/app/data-table";
 import { Tag } from "@/components/ui/tag";
 import { Button } from "@/components/ui/button";
-import { api, messageOf } from "@/lib/api";
+import { api } from "@/lib/api";
 import { useCursorPages } from "@/lib/cursor-pages";
 import { roleLabel } from "@/lib/nav";
 
@@ -39,14 +40,11 @@ export function UsersList({ myId, canReset }: { myId: string; canReset: boolean 
     else if (q.isError) failed();
   }, [q.data, q.isError, loaded, failed]);
 
+  // A failure stays in the dialog (ConfirmDialog shows it); success closes it.
   async function reset(u: User) {
-    try {
-      await api(`/api/v1/users/${u.id}/two-factor/reset`, { body: {}, schema: z.unknown() });
-      toast.success(`Two factor reset. ${u.email} got a link to set up again.`);
-      await q.refetch();
-    } catch (err) {
-      toast.error(messageOf(err));
-    }
+    await api(`/api/v1/users/${u.id}/two-factor/reset`, { body: {}, schema: z.unknown() });
+    toast.success(`Two factor reset. ${u.email} got a link to set up again.`);
+    await q.refetch();
   }
 
   const columns: DataTableColumn<User>[] = [
@@ -69,9 +67,14 @@ export function UsersList({ myId, canReset }: { myId: string; canReset: boolean 
       align: "end",
       cell: (u) =>
         canReset && u.mfaEnabled && u.id !== myId ? (
-          <Button size="sm" onClick={() => void reset(u)}>
-            Reset two factor
-          </Button>
+          <ConfirmDialog
+            title="Reset two factor?"
+            description={`${u.name} can no longer sign in with their current codes and gets an email link to set up two factor again.`}
+            actionLabel="Reset two factor"
+            variant="danger"
+            onConfirm={() => reset(u)}
+            trigger={<Button size="sm">Reset two factor</Button>}
+          />
         ) : null,
     },
   ];

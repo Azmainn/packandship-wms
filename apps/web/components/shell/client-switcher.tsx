@@ -2,6 +2,7 @@
 
 import { CaretUpDownIcon, CheckIcon, StackIcon } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
+import { ME_CONTEXT_MAX_CLIENTS } from "@pns/shared";
 import { api } from "@/lib/api";
 import { meContextSchema, selectedClientId, switcherView } from "@/lib/context";
 import { cn } from "@/lib/utils";
@@ -61,7 +62,9 @@ export function ClientSwitcher({ rail }: { rail: boolean }) {
         <span className="grid min-w-0 flex-1 text-left">
           <span className="truncate text-sm font-medium">{view.label}</span>
           {view.warehouse ? (
-            <span className="truncate text-xs text-muted-foreground">{view.warehouse}</span>
+            <span className="truncate text-xs text-muted-foreground group-hover:text-sidebar-foreground">
+              {view.warehouse}
+            </span>
           ) : null}
         </span>
       )}
@@ -95,7 +98,11 @@ export function ClientSwitcher({ rail }: { rail: boolean }) {
 
   if (!view.menu || !q.data) {
     return withTip(
-      <div className={boxClass} data-slot="client-switcher" tabIndex={rail ? 0 : undefined}>
+      <div
+        className={boxClass}
+        data-slot="client-switcher"
+        {...(rail ? { tabIndex: 0, role: "group", "aria-label": `Client: ${view.label}` } : {})}
+      >
         {face}
       </div>,
     );
@@ -109,7 +116,7 @@ export function ClientSwitcher({ rail }: { rail: boolean }) {
           data-slot="client-switcher"
           className={cn(
             boxClass,
-            "cursor-pointer hover:bg-sidebar-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+            "group cursor-pointer hover:bg-sidebar-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
           )}
           aria-label={rail ? `Client: ${view.label}` : undefined}
         >
@@ -132,7 +139,9 @@ export function ClientSwitcher({ rail }: { rail: boolean }) {
           </DropdownMenuItem>
         ))}
         {q.data.clientsTruncated ? (
-          <p className="px-2 py-1 text-xs text-muted-foreground">Showing the first 500 clients.</p>
+          <p className="px-2 py-1 text-xs text-muted-foreground">
+            Showing the first {ME_CONTEXT_MAX_CLIENTS} clients.
+          </p>
         ) : null}
       </DropdownMenuContent>
     </DropdownMenu>

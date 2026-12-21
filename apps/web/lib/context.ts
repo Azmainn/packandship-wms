@@ -58,15 +58,29 @@ export function readCookie(name: string): string | null {
   if (typeof document === "undefined") return null;
   for (const part of document.cookie.split(";")) {
     const [k, ...v] = part.trim().split("=");
-    if (k === name) return decodeURIComponent(v.join("="));
+    if (k !== name) continue;
+    try {
+      return decodeURIComponent(v.join("="));
+    } catch {
+      return null; // a malformed value is no selection, never an error page
+    }
   }
   return null;
 }
 
+/**
+ * Writes (or with null, deletes) a device preference cookie: `Path=/`, `SameSite=Lax`,
+ * one year, and `Secure` on https (spec 0008 data model). Not a credential.
+ */
+export function writeCookie(name: string, value: string | null) {
+  const secure = location.protocol === "https:" ? "; secure" : "";
+  document.cookie =
+    value === null
+      ? `${name}=; path=/; max-age=0; samesite=lax${secure}`
+      : `${name}=${encodeURIComponent(value)}; path=/; max-age=31536000; samesite=lax${secure}`;
+}
+
 /** Writes (or with null, deletes) the client pick for this device. */
 export function writeClientCookie(id: string | null) {
-  document.cookie =
-    id === null
-      ? `${CLIENT_COOKIE}=; path=/; max-age=0; samesite=lax`
-      : `${CLIENT_COOKIE}=${encodeURIComponent(id)}; path=/; max-age=31536000; samesite=lax`;
+  writeCookie(CLIENT_COOKIE, id);
 }

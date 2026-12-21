@@ -33,9 +33,12 @@
 | 23 | `/me` fails (not 401): error page with Retry | live: signed in, then the API stopped, then `/orders` loaded; [screenshot](evidence/2026-12-21-feature-9-slice-3/me-failed.png) | status 500, "The app could not be loaded" with a Retry button |
 | 23 | `/me/context` fails: shell still renders | e2e `when the context call fails` (route returns 500) | sidebar and page render; switcher reads "Clients unavailable" with Retry; Retry after the route is restored clears it |
 
+## After the Fable review
+The review found a blocker (the query cache outlived sign out) and two majors (Retry did not fetch again; the `sr-only` table header widened `/users`). Each is fixed and held by a test; see the Resolution table in [the review](2026-12-21-feature-9-slice-3.md). AC-23's Retry was rechecked live: API stopped, the error page shown, API restarted, one Retry loaded Orders. AC-22 now covers `/users` and `/users/invites` at 390 and 768 px.
+
 ## Checks run
-- `pnpm run ci`: green (web 310 tests; api 134; db 67; worker 23; domain 20; shared 10; email 5).
-- `pnpm e2e`: 52 of 52 (auth 6, axe 10, components 19, showcase 4, shell 13).
+- `pnpm run ci`: green (web 317 tests; api 134; db 67; worker 23; domain 20; shared 10; email 5).
+- `pnpm e2e`: 55 of 55 after the review fixes (auth 6, axe 10, components 19, showcase 4, shell 16).
 
 ## For /check review
 - `requireNav` is only for comfort; every API endpoint still authorises on its own.

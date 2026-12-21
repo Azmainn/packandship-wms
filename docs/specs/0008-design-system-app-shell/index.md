@@ -1,7 +1,7 @@
 # 0008. Design system and app shell
 
 **Date**: 2026-12-21
-**Status**: In Progress (owner answers recorded 21 Dec 2026; slice 1 built)
+**Status**: Accepted (owner answers recorded 21 Dec 2026; built in three slices; three build amendments of 21 Dec 2026 below)
 
 ## Summary
 
@@ -41,7 +41,7 @@ This spec sets the look and the frame every later screen is built in. One set of
 - **AC-20**: `/design-system` shows every token and every component in every state (including hover, focus, disabled, loading, empty, error, long text) in both themes, using made up data only. It needs a signed in user, is not in the sidebar, and shows the not found page when `DEPLOY_ENV` is `production`.
 - **AC-21**: The existing pages (sign in, sign in code, forgot password, reset password, invite, account security, invites, users) use the new components, the old classes in `globals.css` are gone, and the product name reads "Pack&Ship" in the sidebar, the browser title, sign in and invite. The existing auth e2e suite passes, with its names, headings, navigation steps and selectors updated for the new components and routes while preserving the same auth checks.
 - **AC-22**: From 768 px up, no page scrolls sideways. Below 768 px the shell works through the slide over menu and a wide table scrolls sideways inside its own sheet, while the page itself does not.
-- **AC-23**: When `/me` cannot be loaded (not a `401`), the app shows an error page with Retry. When `/me/context` cannot be loaded, the shell still renders and the switcher shows "Clients unavailable" with Retry. `error`, `not-found` and `loading` screens exist for the app area and use the tokens.
+- **AC-23**: When `/me` cannot be loaded (not a `401`), the app shows an error page with Retry. When `/me/context` cannot be loaded, the shell still renders and the switcher shows "Clients unavailable" with Retry. `error` and `not-found` screens exist for the app area and use the tokens; a `loading` screen exists only on pages with no route guard (amendment A1).
 - **AC-24**: Pure formatters exist and are unit tested: money from integer cents (`123456` shows `$1,234.56`), weight from ounces (`20` shows `1 lb 4 oz`, `12` shows `12 oz`, `16` shows `1 lb`), and dates and date times that take the time zone as an explicit input.
 - **AC-25**: A status pill is a neutral pill with one coloured dot and a label. There are five dot tones (grey, blue, green, amber, red). All ten order statuses have a label and a tone in one table, and a test fails if a status in the database list has none.
 
@@ -87,7 +87,7 @@ Versions found on npm on 21 Dec 2026: `tailwindcss` 4.3.5, `shadcn` 4.24.1, `@ph
 | Value | Where | Content | Default |
 | --- | --- | --- | --- |
 | Theme | browser storage written by `next-themes` | `light`, `dark` or `system` | `light` |
-| Sidebar open or rail | the cookie the shadcn sidebar writes (keep its generated name) | open or closed | open |
+| Sidebar open or rail | the `pns_sidebar` cookie (`rail` or `open`; amendment A3) | open or closed | open |
 | Selected client | cookie `pns_client` (`Path=/`, `SameSite=Lax`, one year, `Secure` on https, readable by script) | one client id, or absent for all | absent |
 
 **State transitions**: none.
@@ -269,7 +269,7 @@ Red is kept for failures (a failed label attempt, an invalid address, a failed s
 - The showcase page needs a session and is absent in production.
 - No compliance scope is triggered: the feature stores and moves no customer data or money.
 
-**Configuration required**: no new environment variable or credential. `apps/web/env.ts` exposes the existing `DEPLOY_ENV` as `webEnv.deployEnv`. New packages are listed above; add any install script they need to `allowBuilds` in `pnpm-workspace.yaml`.
+**Configuration required**: no new credential, and no new environment variable for staging or production. One test-only API setting, `PUBLIC_RATE_LIMIT_MAX` (amendment A2). `apps/web/env.ts` exposes the existing `DEPLOY_ENV` as `webEnv.deployEnv`. New packages are listed above; add any install script they need to `allowBuilds` in `pnpm-workspace.yaml`.
 
 **Critical test scenarios**:
 - Happy path: each of the six roles signs in and sees exactly its items in order; verifies **AC-15**.
@@ -345,8 +345,8 @@ Tracer Bullet (the project default): slice 1 proves the whole path once, from a 
 
 ## Follow-up
 
-- [ ] Fold the three section 15 amendments (label grey, sheet shadow, control border) into `ARCHITECTURE.md` at the next `/sync`, and drop or reword the prototype pointer in section 3 while `prototypes/oms-app/` is absent.
-- [ ] Correct issue 33: it still says "soft blue glow" (ADR 0001 says a flat faint fill) and names `invoice-reference.png` (the file is `.webp`).
+- [x] Fold the three section 15 amendments (label grey, sheet shadow, control border) into `ARCHITECTURE.md` at the next `/sync`, and drop or reword the prototype pointer in section 3 while `prototypes/oms-app/` is absent.
+- [x] Correct issue 33: it still says "soft blue glow" (ADR 0001 says a flat faint fill) and names `invoice-reference.png` (the file is `.webp`).
 - [ ] The owner approves the look on `/design-system` on staging after slice 2; changes come back as an update to this spec.
 - [ ] The Orders spec (feature 17) decides which time zone "Today" uses and adds saved filters.
 - [ ] The Shipments, Returns and Store management specs decide whether finance or client users get a read action, and widen their nav rows if so.
@@ -354,6 +354,14 @@ Tracer Bullet (the project default): slice 1 proves the whole path once, from a 
 - [ ] Security hardening (feature 62): if a content security policy is added, pass a nonce to `next-themes`.
 - [ ] Consider installing the `web-design-guidelines` and `frontend-design` skills that `docs/workflow.md` lists as kept; they are not in `.agents/skills/` today.
 - [ ] If the doc sites become reachable (`www.w3.org`, `ui.shadcn.com`, `tailwindcss.com`, `www.nngroup.com`), add verified links to the References in `rationale.md`.
+
+## Build amendments (21 Dec 2026)
+
+Made during slice 3 and its Fable review, on the owner's standing instruction to take the recommended answer; listed here so the owner can overrule them.
+
+- **A1. Loading screen only where no guard runs.** A `loading.tsx` above a page makes Next start the response before the page runs, so a guarded page's `notFound()` would answer `200` instead of `404` (AC-16). The loading screen sits on `/design-system` only; guarded pages render with no loading screen until a later feature needs one, placed below the guard.
+- **A2. `PUBLIC_RATE_LIMIT_MAX`, test only.** One browser run accepts six invites and a reset from one address, past the public endpoints' 10 per 15 minutes. The API takes an optional `PUBLIC_RATE_LIMIT_MAX` (1 to 1000, default 10) that only the e2e stack sets; the env check refuses it when `DEPLOY_ENV` is `staging` or `production`.
+- **A3. Our own sidebar cookie name.** The shell is our own component, not the shadcn sidebar, so there is no generated name to keep; it writes `pns_sidebar`, next to `pns_client`, with the same attributes.
 
 ## Rationale
 

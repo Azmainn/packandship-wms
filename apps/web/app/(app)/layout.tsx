@@ -1,6 +1,7 @@
 import { cookies } from "next/headers";
 import type { ReactNode } from "react";
 import { AppShell } from "@/components/shell/app-shell";
+import { UserQueryScope } from "@/components/shell/user-query-scope";
 import { SIDEBAR_COOKIE } from "@/lib/shell";
 import { requireReadyMe } from "@/lib/server-api";
 import { SessionRefresh } from "../session-refresh";
@@ -13,14 +14,18 @@ import { SessionRefresh } from "../session-refresh";
 export default async function AppLayout({ children }: { children: ReactNode }) {
   const me = await requireReadyMe();
   const rail = (await cookies()).get(SIDEBAR_COOKIE)?.value === "rail";
+  // A fresh query cache per user: keyed on the id, so another person signing in on
+  // this tab never sees the last one's answers.
   return (
-    <AppShell
-      user={{ name: me.name, email: me.email, role: me.role }}
-      permissions={me.permissions}
-      initialRail={rail}
-    >
-      {children}
-      <SessionRefresh />
-    </AppShell>
+    <UserQueryScope key={me.id}>
+      <AppShell
+        user={{ name: me.name, email: me.email, role: me.role }}
+        permissions={me.permissions}
+        initialRail={rail}
+      >
+        {children}
+        <SessionRefresh />
+      </AppShell>
+    </UserQueryScope>
   );
 }

@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useId, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 import { z } from "zod";
+import { ConfirmDialog } from "@/components/app/confirm-dialog";
 import { DataTable, type DataTableColumn, type DataTableState } from "@/components/app/data-table";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -114,16 +115,21 @@ export function InvitesManager({
     }
   }
 
-  async function act(id: string, action: "resend" | "revoke") {
+  async function resend(id: string) {
     try {
-      await api(`/api/v1/invites/${id}/${action}`, { body: {}, schema: z.unknown() });
-      toast.success(
-        action === "resend" ? "A new link was sent. The old one stops working." : "Invite revoked",
-      );
+      await api(`/api/v1/invites/${id}/resend`, { body: {}, schema: z.unknown() });
+      toast.success("A new link was sent. The old one stops working.");
       await list.refetch();
     } catch (err) {
       toast.error(messageOf(err));
     }
+  }
+
+  // Revoking is destructive, so it is confirmed in a dialog; a failure stays there.
+  async function revoke(id: string) {
+    await api(`/api/v1/invites/${id}/revoke`, { body: {}, schema: z.unknown() });
+    toast.success("Invite revoked");
+    await list.refetch();
   }
 
   const columns: DataTableColumn<Invite>[] = [
@@ -152,12 +158,17 @@ export function InvitesManager({
         if (!canManage || !open) return null;
         return (
           <span className="inline-flex gap-2">
-            <Button size="sm" onClick={() => void act(i.id, "resend")}>
+            <Button size="sm" onClick={() => void resend(i.id)}>
               Resend
             </Button>
-            <Button size="sm" onClick={() => void act(i.id, "revoke")}>
-              Revoke
-            </Button>
+            <ConfirmDialog
+              title="Revoke this invite?"
+              description={`The link sent to ${i.email} stops working at once.`}
+              actionLabel="Revoke invite"
+              variant="danger"
+              onConfirm={() => revoke(i.id)}
+              trigger={<Button size="sm">Revoke</Button>}
+            />
           </span>
         );
       },

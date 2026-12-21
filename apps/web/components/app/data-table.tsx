@@ -155,7 +155,7 @@ function DataTable<T extends RowData>({
       {/* A wide table scrolls sideways inside its own box; the page does not (AC-22). */}
       <div
         ref={boxRef}
-        className="overflow-x-auto focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+        className="relative overflow-x-auto focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
         {...(scrolls
           ? { tabIndex: 0, role: "region", "aria-label": `${label}, scrolls sideways` }
           : {})}

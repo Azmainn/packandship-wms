@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import { signIn } from "./session";
 import { lastMailLink, readState } from "./stack";
@@ -251,6 +252,7 @@ test.describe("the shell", () => {
     await expect(skip).toBeFocused();
     await page.keyboard.press("Enter");
     await expect(page).toHaveURL(/#content$/);
+    await expect(page.locator("main#content")).toBeFocused();
   });
 
   test("collapses to a rail that names its items and survives a reload (AC-14)", async ({
@@ -267,6 +269,27 @@ test.describe("the shell", () => {
     const orders = sidebar(page).getByRole("link", { name: "Orders" });
     await orders.hover();
     await expect(page.getByRole("tooltip", { name: "Orders" })).toBeVisible();
+
+    // The switcher in the rail: the tile names the client and opens the client menu
+    // beside the rail (an operator sees every client of the org: two).
+    const tile = aside.locator("[data-slot=client-switcher]");
+    await page.mouse.move(600, 600, { steps: 5 }); // off the Orders tooltip first
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("tooltip")).toHaveCount(0);
+    await tile.hover();
+    await expect(page.getByRole("tooltip", { name: "All clients" })).toBeVisible();
+    await tile.click();
+    await expect(page.getByRole("menuitem", { name: "All clients" })).toBeVisible();
+    await page.keyboard.press("Escape");
+    // No serious or critical axe issue in the rail (AC-12).
+    const axe = await new AxeBuilder({ page })
+      .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22a", "wcag22aa"])
+      .analyze();
+    expect(
+      axe.violations
+        .filter((v) => v.impact === "serious" || v.impact === "critical")
+        .map((v) => v.id),
+    ).toEqual([]);
 
     const stored = (await page.context().cookies()).find((c) => c.name === "pns_sidebar");
     expect(stored?.value).toBe("rail");
@@ -290,6 +313,14 @@ test.describe("the shell", () => {
     await menu.getByRole("link", { name: "Inventory" }).click();
     await expect(menu).toHaveCount(0);
     await expect(page.getByRole("heading", { name: "Inventory" })).toBeVisible();
+    // Opened, then the window grows past 768 px (a tablet turned on its side): the
+    // slide over closes, so the page is not left inert behind an unseen dialog.
+    await page.getByRole("button", { name: "Open menu" }).click();
+    await expect(menu).toBeVisible();
+    await page.setViewportSize({ width: 1133, height: 744 });
+    await expect(menu).toHaveCount(0);
+    await expect(sidebar(page).getByRole("link", { name: "Orders" })).toBeVisible();
+    await page.setViewportSize({ width: 390, height: 844 });
     for (const url of ["/", "/inventory", "/settings"]) {
       await page.goto(url);
       const wide = await page.evaluate(() => document.documentElement.scrollWidth);
@@ -351,5 +382,81 @@ test.describe("the shell", () => {
     fail = false;
     await aside.getByRole("button", { name: "Retry" }).click();
     await expect(aside.getByText("Clients unavailable")).toHaveCount(0);
+  });
+
+  test("tables on real pages scroll inside their box, not the page (AC-22)", async ({ page }) => {
+    await signInAdmin(page);
+    for (const width of [390, 768]) {
+      await page.setViewportSize({ width, height: 844 });
+      for (const url of ["/users", "/users/invites"]) {
+        await page.goto(url);
+        await expect(page.getByRole("table").first().getByRole("row").nth(1)).toBeVisible();
+        const wide = await page.evaluate(() => document.documentElement.scrollWidth);
+        expect(wide, `${url} at ${width}`).toBeLessThanOrEqual(width);
+      }
+    }
+  });
+
+  test("resetting someone's two factor is confirmed in a dialog first (AC-10)", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await signInAdmin(page);
+    await page.goto("/users");
+    const row = page.getByRole("row").filter({ hasText: FINANCE });
+    await row.getByRole("button", { name: "Reset two factor" }).click();
+    const dialog = page.getByRole("alertdialog", { name: "Reset two factor?" });
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Cancel" })).toBeFocused();
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(row).toContainText("On"); // nothing changed
+  });
+
+  test("the next person on the same tab never sees the last one's data (rules 8 and 9)", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    // Records any moment the page shows the other client or a staff member's email.
+    await page.addInitScript(() => {
+      const w = window as unknown as { leaked?: string[] };
+      w.leaked = [];
+      const watch = () => {
+        const text = document.body?.innerText ?? "";
+        for (const needle of ["Bolt Goods", "operator.e2e@example.com", "All clients"])
+          if (text.includes(needle) && location.pathname !== "/sign-in") w.leaked!.push(needle);
+      };
+      new MutationObserver(watch).observe(document, {
+        subtree: true,
+        childList: true,
+        characterData: true,
+      });
+    });
+    await signInAdmin(page);
+    // The admin loads both clients and the whole team into the browser.
+    const aside = page.locator("[data-slot=sidebar]");
+    await aside.locator("[data-slot=client-switcher]").click();
+    await expect(page.getByRole("menuitem", { name: "Bolt Goods" })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await page.goto("/users");
+    await expect(page.getByRole("row").filter({ hasText: OPERATOR })).toBeVisible();
+    await page.getByRole("button", { name: /^Account menu/ }).click();
+    await page.getByRole("menuitem", { name: "Sign out" }).click();
+    await expect(page).toHaveURL(/\/sign-in$/);
+    await page.evaluate(() => ((window as unknown as { leaked: string[] }).leaked = []));
+
+    // Same tab: the client admin of Acme Tees signs in and opens their team.
+    await page.getByLabel("Email").fill(CLIENT_ADMIN);
+    await page.getByLabel("Password").fill(CLIENT_ADMIN_PASSWORD);
+    await page.getByRole("button", { name: "Sign in" }).click();
+    await expect(page).toHaveURL(/\/sign-in\/code$/);
+    await page.getByLabel(/Six digit code/).fill(totp(secrets().clientSecret));
+    await page.getByRole("button", { name: "Continue" }).click();
+    await expect(aside.locator("[data-slot=client-switcher]")).toContainText("Acme Tees");
+    await sidebar(page).getByRole("link", { name: "User management" }).click();
+    await expect(page.getByRole("row").filter({ hasText: CLIENT_ADMIN })).toBeVisible();
+    expect(await page.evaluate(() => (window as unknown as { leaked: string[] }).leaked)).toEqual(
+      [],
+    );
   });
 });
