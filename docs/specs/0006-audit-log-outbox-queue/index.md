@@ -1,7 +1,7 @@
 # 0006. Audit log, outbox relay and job queue
 
 **Date**: 2026-12-21
-**Status**: Proposed
+**Status**: In Progress
 
 ## Summary
 
@@ -17,15 +17,15 @@ This spec adds the record of who did what (the audit log) and finishes the path 
 
 **Acceptance criteria**:
 - **AC-1**: A table `audit_log` (Data model) is append only for the app: `pns_app` holds `SELECT, INSERT` only, so `UPDATE`, `DELETE` and `TRUNCATE` fail with `permission denied`. `pns_relay` has no access. Rows are kept forever; nothing in the app deletes them.
-- **AC-2**: `recordAudit(tx, entry)` in `@pns/db` inserts one row inside the caller's transaction, so a rollback removes it with the change. The actor comes from the transaction's scope (`app.user_id`), not from the caller: the column defaults to it, and RLS rejects a row whose `actor_user_id` differs from `app.user_id()` (`42501`). A system job (`app.user_id = ''`) writes `actor_user_id = NULL` with `actor_kind = 'system'`.
+- **AC-2** (build note: Better Auth owns its own transactions, so sign in, two factor and password events are written in a short transaction of their own right after Better Auth commits; a failed audit write is logged as `audit.write_failed` and never changes the answer. The same holds for `authz.denied`, where nothing else is written): `recordAudit(tx, entry)` in `@pns/db` inserts one row inside the caller's transaction, so a rollback removes it with the change. The actor comes from the transaction's scope (`app.user_id`), not from the caller: the column defaults to it, and RLS rejects a row whose `actor_user_id` differs from `app.user_id()` (`42501`). A system job (`app.user_id = ''`) writes `actor_user_id = NULL` with `actor_kind = 'system'`.
 - **AC-3**: The log holds no customer or personal data. `changed_fields` lists field names only (for example `["status", "ship_to.name"]`), never values. `details` is validated per action by a Zod schema in `@pns/shared` that allows only ids, enums, counts and booleans; an unknown action or a field outside its schema is refused before the insert. No email, name, address, phone, IP address, token or request body is stored.
 - **AC-4**: These existing changes write an audit row in their own transaction: invite created, resent and revoked; invite accepted (account created); two factor reset by an admin; two factor turned on by the user; password changed and password reset completed; role or scopes changed (today only through invite accept). Each row names the target (`target_type`, `target_id`) and, for client owned targets, `client_id`.
 - **AC-5**: These security events write an audit row: sign in completed; sign in failed (wrong password or wrong code) for an email that belongs to a user, with the reason (`password` or `code`) and whether it locked the account; account locked; and every `authz.denied` refusal from spec 0005 (action and route pattern in `details`). A failed sign in for an unknown email writes no row (no org is known, and storing the email would be personal data); it keeps the existing log line. The spec 0005 `authz.denied` log line stays as well.
 - **AC-6**: `GET /api/v1/audit` lists rows newest first with the keyset cursor (`common/cursor.ts`), filters by `action`, `targetType`, `targetId`, `actorUserId` and a time range, `limit` 1 to 100 (default 50). It needs the new action `audit.read`, held by `admin` only. RLS also hides every row from a scope that is not all clients, so a client scope reads nothing even by a direct query.
 - **AC-7**: `emitEvent(tx, { type, clientId?, payload })` in `@pns/db` inserts one outbox row in the caller's transaction. `type` must be listed in the event registry in `@pns/shared` (`events.ts`), and `payload` is parsed by that type's Zod schema (ids and enums only, no personal data) before the insert.
 - **AC-8**: The relay runs in the worker as `pns_relay` (`DATABASE_RELAY_URL`). About once a second it opens one transaction, takes up to 100 unsent rows oldest first with `FOR UPDATE SKIP LOCKED`, sends one pg-boss job per queue that the registry routes the event type to, using the same transaction, then sets `sent_at` on those rows. The job id is derived from the event id and queue name, so a repeated send of the same event creates no second job. An event type with no route is marked sent with no job. Two relays running at once never deliver the same row twice in one pass (SKIP LOCKED), and a crash before commit leaves the rows unsent for the next pass (at least once).
-- **AC-9**: A consumer handles an event once: `handleEventOnce(tx, consumer, eventId, fn)` inserts into `processed_events` with `ON CONFLICT DO NOTHING` and runs `fn` only when the insert added a row, in the same transaction as the consumer's own writes. A second delivery of the same event is a no-op.
-- **AC-10**: Every queue has a retry limit with backoff and sends exhausted jobs to `system.dead-letter`. The worker consumes the dead letter queue: for each job it writes one error log line (queue, job id, event id, error message, no payload values) and calls the `ErrorReporter` port. Today the reporter writes the log line only; feature 3 plugs Sentry in behind the same port when it sets up the environments.
+- **AC-9**: A consumer handles an event once: `handleEventOnce(tx, consumer, { eventId, orgId }, fn)` inserts into `processed_events` with `ON CONFLICT DO NOTHING` and runs `fn` only when the insert added a row, in the same transaction as the consumer's own writes. A second delivery of the same event is a no-op.
+- **AC-10**: Every queue has a retry limit with backoff and sends exhausted jobs to `system.dead-letter`. The worker consumes the dead letter queue: for each job it writes one error log line (queue, job id, event id; no error text and no payload values, since either could carry personal data) and calls the `ErrorReporter` port. Today the reporter writes the log line only; feature 3 plugs Sentry in behind the same port when it sets up the environments.
 - **AC-11**: The flow works end to end in one test: a change that records an audit row and emits a routed event commits both together; the relay delivers the job; the consumer runs once even when the job is sent again; a consumer that always throws ends in the dead letter queue and is reported.
 
 ## Decision
@@ -73,7 +73,7 @@ Grants: `pns_app` `SELECT, INSERT`; `pns_relay` nothing. `outbox` and `processed
 
 ### Code shape
 
-- `@pns/db`: `recordAudit(tx, entry)`, `emitEvent(tx, event)`, `handleEventOnce(tx, consumer, eventId, fn)`. Each validates with the registry first.
+- `@pns/db`: `recordAudit(tx, entry)`, `emitEvent(tx, event)`, `handleEventOnce(tx, consumer, { eventId, orgId }, fn)`. Each validates with the registry first.
 - `apps/worker`: `relay.ts` (the loop, its own `pg.Pool` on `DATABASE_RELAY_URL`, pg-boss `send` with `{ id, db }` on the relay's client), the dead letter handler, and the `ErrorReporter` port with a log implementation.
 - `apps/api`: `AuditController` (`GET /api/v1/audit`, `@Can("audit.read")`); the invite service, the users controller and the Better Auth hooks call `recordAudit`; `PolicyGuard` writes the `authz.denied` row in its own short transaction under the caller's scope.
 

@@ -18,6 +18,7 @@ export const jobs = {
     name: "system.event-probe",
     payload: z.object({
       eventId: z.uuid(),
+      queue: z.string(),
       orgId: z.uuid(),
       clientId: z.uuid().nullable(),
       type: z.string(),

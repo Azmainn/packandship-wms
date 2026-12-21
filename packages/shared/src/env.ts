@@ -57,6 +57,8 @@ export const envFlag = z
 
 export const databaseEnvSchema = z.object({
   DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
+  /** The outbox relay's login, `pns_relay` (spec 0006). Needed where the worker consumes. */
+  DATABASE_RELAY_URL: z.url({ protocol: /^postgres(ql)?$/ }).optional(),
   DATABASE_POOL_MAX: z.coerce.number().int().min(1).max(100).default(10),
 });
 

@@ -1,0 +1,217 @@
+import { randomUUID } from "node:crypto";
+import { Client, Pool } from "pg";
+import { PgBoss } from "pg-boss";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Database, emitEvent, MigratorDatabase, schema as s } from "@pns/db";
+import { createTestDatabase, testBaseUrl, type TestDatabase } from "@pns/db/testing";
+import { jobs } from "@pns/shared";
+import { DEAD_LETTER_QUEUE, PGBOSS_SCHEMA } from "./queues";
+import { jobIdFor, relayOnce } from "./relay";
+import { setupQueues } from "./setup";
+import { startWorker, type RunningWorker } from "./worker";
+
+// Integration (spec 0006): outbox to queue, at least once, handled once, dead letters.
+const baseUrl = testBaseUrl();
+const quiet = { info: () => undefined, error: () => undefined };
+
+const bossFor = (connectionString: string) =>
+  new PgBoss({
+    connectionString,
+    max: 2,
+    schema: PGBOSS_SCHEMA,
+    migrate: false,
+    createSchema: false,
+    reindex: false,
+    supervise: false,
+    schedule: false,
+  });
+
+describe.skipIf(!baseUrl && !process.env.CI)("outbox relay (spec 0006)", () => {
+  let tdb: TestDatabase;
+  let app: Database;
+  let orgId: string;
+
+  async function sql<T extends Record<string, unknown>>(q: string, v: unknown[] = []) {
+    const c = new Client({ connectionString: tdb.url });
+    await c.connect();
+    try {
+      return (await c.query<T>(q, v)).rows;
+    } finally {
+      await c.end();
+    }
+  }
+  const emit = (note: string) =>
+    app.withScope({ orgId, clientIds: "all", userId: null }, (tx) =>
+      emitEvent(tx, { type: "system.noop", orgId, payload: { note } }),
+    );
+  const jobCount = async (ids: string[]) =>
+    (
+      await sql<{ n: number }>(
+        `select count(*)::int as n from pgboss.job where name = $1 and data->>'eventId' = any($2)`,
+        [jobs.eventProbe.name, ids],
+      )
+    )[0]!.n;
+
+  beforeAll(async () => {
+    tdb = await createTestDatabase(baseUrl ?? "");
+    await setupQueues(tdb.url);
+    app = new Database({ connectionString: tdb.appUrl, poolMax: 2, applicationName: "t" });
+    const owner = new MigratorDatabase({
+      connectionString: tdb.url,
+      poolMax: 1,
+      applicationName: "t",
+    });
+    const [org] = await owner.transaction((tx) =>
+      tx
+        .insert(s.organizations)
+        .values({ slug: `relay-${randomUUID().slice(0, 8)}`, name: "R" })
+        .returning(),
+    );
+    orgId = org!.id;
+    await owner.close();
+  }, 30_000);
+  afterAll(async () => {
+    await app?.close();
+    await tdb?.drop();
+  });
+
+  it("job ids are stable per event and queue", () => {
+    const e = randomUUID();
+    expect(jobIdFor(e, "a")).toBe(jobIdFor(e, "a"));
+    expect(jobIdFor(e, "a")).not.toBe(jobIdFor(e, "b"));
+    expect(jobIdFor(e, "a")).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-8[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+    );
+  });
+
+  describe("relayOnce, no worker running", () => {
+    let boss: PgBoss;
+    let pool: Pool;
+    const errors: string[] = [];
+    const log = { info: () => undefined, error: (m: string) => void errors.push(m) };
+    beforeAll(async () => {
+      boss = bossFor(tdb.relayUrl);
+      boss.on("error", () => undefined);
+      await boss.start();
+      pool = new Pool({ connectionString: tdb.relayUrl, max: 3 });
+    });
+    afterAll(async () => {
+      await boss?.stop({ graceful: false });
+      await pool?.end();
+    });
+
+    it("AC-8: two relays at once deliver each event once, a resend adds no job", async () => {
+      const ids = await Promise.all(["a", "b", "c"].map((n) => emit(n)));
+      const [x, y] = await Promise.all([relayOnce(pool, boss, log), relayOnce(pool, boss, log)]);
+      expect(x + y).toBe(3);
+      expect(await jobCount(ids)).toBe(3);
+      const sent = await sql<{ n: number }>(
+        "select count(*)::int as n from outbox where id = any($1) and sent_at is not null",
+        [ids],
+      );
+      expect(sent[0]!.n).toBe(3);
+      // As if a crash lost the mark: the next pass sends again, and nothing doubles.
+      await sql("update outbox set sent_at = null where id = any($1)", [ids]);
+      expect(await relayOnce(pool, boss, log)).toBe(3);
+      expect(await jobCount(ids)).toBe(3);
+    });
+
+    it("AC-8: an event type with no route is marked sent with no job, and logged", async () => {
+      const [row] = await sql<{ id: string }>(
+        "insert into outbox (org_id, type, payload) values ($1, 'test.unknown', '{}') returning id",
+        [orgId],
+      );
+      await relayOnce(pool, boss, log);
+      const [after] = await sql<{ sent: boolean }>(
+        "select sent_at is not null as sent from outbox where id = $1",
+        [row!.id],
+      );
+      expect(after!.sent).toBe(true);
+      expect(errors).toContain("outbox event type not in the registry");
+    });
+
+    it("AC-8: the relay login reads nothing outside the outbox", async () => {
+      const c = new Client({ connectionString: tdb.relayUrl });
+      await c.connect();
+      try {
+        await expect(c.query("select * from audit_log")).rejects.toThrow(/permission denied/);
+        await expect(c.query("select * from users")).rejects.toThrow(/permission denied/);
+      } finally {
+        await c.end();
+      }
+    });
+  });
+
+  describe("the running worker", () => {
+    let worker: RunningWorker;
+    let failing: PgBoss;
+    const reports: Record<string, unknown>[] = [];
+
+    beforeAll(async () => {
+      // A queue whose handler always throws, out of retries at once (as the migrator).
+      const admin = bossFor(tdb.url);
+      admin.on("error", () => undefined);
+      await admin.start();
+      await admin.createQueue("test.always-fails", {
+        retryLimit: 0,
+        deadLetter: DEAD_LETTER_QUEUE,
+      });
+      await admin.stop({ graceful: false });
+
+      await sql("update outbox set sent_at = now() where sent_at is null");
+      worker = await startWorker({
+        connectionString: tdb.appUrl,
+        poolMax: 3,
+        relayConnectionString: tdb.relayUrl,
+        logger: quiet,
+        reporter: { report: (message, context) => void reports.push({ message, ...context }) },
+      });
+      failing = bossFor(tdb.appUrl);
+      failing.on("error", () => undefined);
+      await failing.start();
+      await failing.work("test.always-fails", () => Promise.reject(new Error("always")));
+    }, 30_000);
+    afterAll(async () => {
+      await failing?.stop({ graceful: false });
+      await worker?.stop();
+    });
+
+    it("AC-11: an emitted event is relayed and handled once", async () => {
+      const id = await emit("end to end");
+      const handled = async () =>
+        (
+          await sql<{ n: number }>(
+            "select count(*)::int as n from processed_events where event_id = $1",
+            [id],
+          )
+        )[0]!.n;
+      await expect.poll(handled, { timeout: 15_000, interval: 250 }).toBe(1);
+      // A second delivery of the same event (a fresh job id) changes nothing.
+      await failing.send(jobs.eventProbe.name, {
+        eventId: id,
+        queue: jobs.eventProbe.name,
+        orgId,
+        clientId: null,
+        type: "system.noop",
+        payload: { note: "end to end" },
+      });
+      await new Promise((r) => setTimeout(r, 2000));
+      expect(await handled()).toBe(1);
+    }, 30_000);
+
+    it("AC-10, AC-11: a job out of retries reaches the dead letter queue and is reported", async () => {
+      const eventId = randomUUID();
+      await failing.send("test.always-fails", { eventId, queue: "test.always-fails" });
+      await expect
+        .poll(() => reports.find((r) => r.eventId === eventId), { timeout: 20_000, interval: 250 })
+        .toMatchObject({ message: "job dead lettered", queue: "test.always-fails", eventId });
+      // Ids and names only: nothing from the payload beyond them.
+      expect(Object.keys(reports.find((r) => r.eventId === eventId)!).sort()).toEqual([
+        "eventId",
+        "jobId",
+        "message",
+        "queue",
+      ]);
+    });
+  });
+});

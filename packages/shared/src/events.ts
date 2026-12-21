@@ -23,6 +23,8 @@ export const isEventType = (value: unknown): value is EventType =>
 /** What the relay puts in each job, so a consumer knows the event and its tenant. */
 export const eventJobSchema = z.strictObject({
   eventId: z.uuid(),
+  /** The queue the relay sent it to, so a dead letter can name it. */
+  queue: z.string(),
   orgId: z.uuid(),
   clientId: z.uuid().nullable(),
   type: z.string(),

@@ -1,6 +1,13 @@
 import { Inject, Injectable, Logger } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
-import { schema as s, type Database, type TenantScope, type Tx, withBootstrapScope } from "@pns/db";
+import {
+  recordAudit,
+  schema as s,
+  type Database,
+  type TenantScope,
+  type Tx,
+  withBootstrapScope,
+} from "@pns/db";
 import { EmailSendError, type Mailer } from "@pns/integrations-email";
 import { serializeSignedCookie } from "better-call";
 import { and, desc, eq, gt, inArray, isNull, sql } from "drizzle-orm";
@@ -143,7 +150,7 @@ export class InviteService {
     inviter: Inviter,
     input: InviteInput,
     kind: "invite" | "recovery",
-    opts: { printOnly?: boolean } = {},
+    opts: { printOnly?: boolean; resentFrom?: string } = {},
   ): Promise<string | null> {
     const email = input.email.trim().toLowerCase();
     const token = newToken();
@@ -205,6 +212,25 @@ export class InviteService {
           expiresAt: new Date(Date.now() + INVITE_TTL_MS),
         })
         .returning({ id: s.invites.id });
+      // Spec 0006 AC-4: in the same transaction as the invite.
+      if (opts.resentFrom) {
+        await recordAudit(tx, {
+          action: "invite.resent",
+          orgId: inviter.scope.orgId,
+          targetId: opts.resentFrom,
+        });
+      } else {
+        await recordAudit(tx, {
+          action: "invite.created",
+          orgId: inviter.scope.orgId,
+          targetId: invite!.id,
+          details: {
+            role: input.role,
+            clientCount: new Set(input.clientIds ?? []).size,
+            warehouseCount: new Set(input.warehouseIds ?? []).size,
+          },
+        });
+      }
       return { inviteId: invite!.id, userId, orgName: org.name };
     });
 
@@ -381,6 +407,7 @@ export class InviteService {
         .where(and(eq(s.invites.id, id), isNull(s.invites.acceptedAt), isNull(s.invites.revokedAt)))
         .returning({ id: s.invites.id });
       if (done.length === 0) throw invalidInvite();
+      await recordAudit(tx, { action: "invite.revoked", orgId: actor.orgId, targetId: id });
     });
     this.#log.log({ event: "invite.revoked", orgId: actor.orgId, inviteId: id });
     return { revoked: true };
@@ -391,7 +418,7 @@ export class InviteService {
     this.#assertManager(actor);
     const row = await this.db.withScope(actor.scope, (tx) => this.#manageable(tx, id));
     if (row.kind === "recovery") {
-      await this.#sendRecovery({ userId: actor.userId, scope: actor.scope }, row.userId);
+      await this.#sendRecovery({ userId: actor.userId, scope: actor.scope }, row.userId, id);
     } else {
       assertScopesFit(row.role, { clientIds: row.clientIds, warehouseIds: row.warehouseIds });
       await this.#send(
@@ -404,6 +431,7 @@ export class InviteService {
           clientIds: row.clientIds,
         },
         "invite",
+        { resentFrom: id },
       );
     }
     this.#log.log({ event: "invite.resent", orgId: actor.orgId, inviteId: id });
@@ -514,8 +542,25 @@ export class InviteService {
             .insert(s.userScopes)
             .values(scopes.map((sc) => ({ ...sc, orgId, userId })))
             .onConflictDoNothing();
+          await recordAudit(tx, {
+            action: "user.scopes_changed",
+            orgId,
+            targetId: userId,
+            changedFields: ["user_scopes"],
+            details: {
+              clientCount: invite.clientIds.length,
+              warehouseCount: invite.warehouseIds.length,
+            },
+          });
         }
       }
+      await recordAudit(tx, {
+        action: "invite.accepted",
+        orgId,
+        targetId: userId,
+        changedFields: ["status"],
+        details: { role: user.role },
+      });
       return { userId, role: user.role, twoFactorEnabled: au?.twoFactorEnabled ?? false };
     });
     if (!claimed) throw invalidInvite();
@@ -548,7 +593,11 @@ export class InviteService {
     return this.#sendRecovery(inviter, userId);
   }
 
-  async #sendRecovery(inviter: Inviter, userId: string): Promise<string | null> {
+  async #sendRecovery(
+    inviter: Inviter,
+    userId: string,
+    resentFrom?: string,
+  ): Promise<string | null> {
     const token = newToken();
     const created = await this.db.withScope(inviter.scope, async (tx) => {
       const [user] = await tx
@@ -582,6 +631,17 @@ export class InviteService {
           expiresAt: new Date(Date.now() + INVITE_TTL_MS),
         })
         .returning({ id: s.invites.id });
+      await recordAudit(
+        tx,
+        resentFrom
+          ? { action: "invite.resent", orgId: inviter.scope.orgId, targetId: resentFrom }
+          : {
+              action: "user.two_factor_reset",
+              orgId: inviter.scope.orgId,
+              targetId: userId,
+              changedFields: ["two_factor_enabled", "password"],
+            },
+      );
       return { inviteId: invite!.id, email: user.email, name: user.name, orgName: org?.name ?? "" };
     });
     const link = `${this.#webOrigin}/invite#t=${token}`;
