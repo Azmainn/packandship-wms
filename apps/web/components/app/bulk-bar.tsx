@@ -36,7 +36,7 @@ function BulkBar({
       data-slot="bulk-bar"
       role="region"
       aria-label="Selection"
-      className="fixed inset-x-0 bottom-0 z-40 border-t border-sheet-line bg-card shadow-raised"
+      className="fixed right-0 bottom-0 left-(--shell-inset) z-40 border-t border-sheet-line bg-card shadow-raised"
     >
       <div className="mx-auto flex h-(--bulk-bar-h) max-w-screen-xl items-center gap-3 px-4 md:px-6">
         <p aria-live="polite" className="text-sm font-medium tabular-nums">

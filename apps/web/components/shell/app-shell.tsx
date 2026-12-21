@@ -47,7 +47,12 @@ export function AppShell({
       >
         Skip to content
       </a>
-      <div className="flex min-h-dvh bg-background" data-shell-ready={hydrated || undefined}>
+      <div
+        className="flex min-h-dvh bg-background"
+        data-shell=""
+        data-shell-rail={rail || undefined}
+        data-shell-ready={hydrated || undefined}
+      >
         <aside
           data-slot="sidebar"
           data-rail={rail || undefined}

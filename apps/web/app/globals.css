@@ -217,6 +217,20 @@
   --row-h: 44px;
 }
 
+/* How far the shell's sidebar reaches in from the left, so the fixed bulk bar sits
+   beside it and never covers the user menu. Zero below 768 px (slide over). */
+:root {
+  --shell-inset: 0px;
+}
+@media (width >= 768px) {
+  [data-shell] {
+    --shell-inset: var(--sidebar-width);
+  }
+  [data-shell][data-shell-rail] {
+    --shell-inset: var(--sidebar-rail-width);
+  }
+}
+
 /* While the bulk bar shows, the page reserves its height so it never covers the
    focused row (AC-7). */
 html[data-bulk-bar] {
