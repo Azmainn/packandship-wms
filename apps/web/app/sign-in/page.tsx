@@ -2,11 +2,14 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useHydrated } from "../../lib/hydrated";
 import { useState, type FormEvent } from "react";
 import { z } from "zod";
-import { api, messageOf } from "../../lib/api";
-import { ErrorText, Field, Sheet } from "../ui";
+import { Sheet, SheetTitle } from "@/components/app/sheet";
+import { Button } from "@/components/ui/button";
+import { Field, FormError } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import { api, messageOf } from "@/lib/api";
+import { useHydrated } from "@/lib/hydrated";
 
 const signInSchema = z.object({ twoFactorRedirect: z.boolean().optional() }).loose();
 
@@ -35,26 +38,37 @@ export default function SignInPage() {
   }
 
   return (
-    <Sheet label="Pack and Ship" title="Sign in">
-      <form method="post" onSubmit={(e) => void onSubmit(e)}>
-        <ErrorText>{error}</ErrorText>
-        <Field label="Email" name="email" type="email" autoComplete="username" required />
-        <Field
-          label="Password"
-          name="password"
-          type="password"
-          autoComplete="current-password"
-          required
-        />
-        <div className="row">
-          <button className="primary" type="submit" disabled={busy || !hydrated}>
-            Sign in
-          </button>
-          <Link href="/forgot-password" className="muted">
-            Forgot password?
-          </Link>
-        </div>
-      </form>
-    </Sheet>
+    <main className="px-4 py-16">
+      <Sheet size="narrow">
+        <SheetTitle eyebrow="Pack&Ship">Sign in</SheetTitle>
+        <form method="post" className="grid gap-4" onSubmit={(e) => void onSubmit(e)}>
+          <FormError>{error}</FormError>
+          <Field label="Email">
+            {(control) => (
+              <Input {...control} name="email" type="email" autoComplete="username" required />
+            )}
+          </Field>
+          <Field label="Password">
+            {(control) => (
+              <Input
+                {...control}
+                name="password"
+                type="password"
+                autoComplete="current-password"
+                required
+              />
+            )}
+          </Field>
+          <div className="mt-2 flex flex-wrap items-center gap-4">
+            <Button variant="primary" type="submit" loading={busy} disabled={!hydrated}>
+              Sign in
+            </Button>
+            <Link href="/forgot-password" className="text-sm underline underline-offset-4">
+              Forgot password?
+            </Link>
+          </div>
+        </form>
+      </Sheet>
+    </main>
   );
 }

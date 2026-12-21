@@ -124,7 +124,7 @@ export function TwoFactor({ enabled, required }: { enabled: boolean; required: b
           </button>
         </form>
         {!required && (
-          <form method="post" onSubmit={turnOff} style={{ marginTop: 16 }}>
+          <form method="post" onSubmit={turnOff} className="mt-4">
             <Field
               label="Password, to turn two factor off"
               name="password"
@@ -152,7 +152,7 @@ export function TwoFactor({ enabled, required }: { enabled: boolean; required: b
           Can&apos;t scan? Enter this key: <code data-testid="totp-secret">{setup.secret}</code>
         </p>
         <BackupCodes codes={setup.backupCodes} />
-        <form method="post" onSubmit={confirm} style={{ marginTop: 16 }}>
+        <form method="post" onSubmit={confirm} className="mt-4">
           <ErrorText>{error}</ErrorText>
           <Field
             label="Six digit code"

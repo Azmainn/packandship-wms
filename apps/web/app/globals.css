@@ -1,178 +1,409 @@
-/* Plain invoice style (CLAUDE.md "Look"). Feature 9 replaces this with the design system. */
+/*
+ * Design tokens (spec 0008, design.md). This file is the only home of raw values:
+ * every colour, font size, radius, shadow and duration in apps/web comes from here,
+ * and a Vitest test (checks/tokens.test.ts) rejects raw values anywhere else.
+ * Naming trap: `--primary` is our one accent blue; shadcn's `--accent` is only the
+ * grey hover fill.
+ */
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* Stock scales removed, so only our tokens exist as classes (AC-1). */
+@theme {
+  --color-*: initial;
+  --text-*: initial;
+  --radius-*: initial;
+  --shadow-*: initial;
+  --inset-shadow-*: initial;
+  --drop-shadow-*: initial;
+  --text-shadow-*: initial;
+  --breakpoint-*: initial;
+
+  --breakpoint-md: 768px;
+  --breakpoint-lg: 1024px;
+  --breakpoint-xl: 1280px;
+
+  /* One base of 4 px; every gap and padding is a whole step (2 px half step allowed). */
+  --spacing: 4px;
+
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: ui-monospace, "SFMono-Regular", Menlo, monospace;
+
+  /* Type: 12/16 labels and grid meta, 13/20 grid text, 14/20 body, 16/24 scan screens
+     and section titles, 20/28 page title, 28/36 large numbers. */
+  --text-xs: 12px;
+  --text-xs--line-height: 16px;
+  --text-grid: 13px;
+  --text-grid--line-height: 20px;
+  --text-sm: 14px;
+  --text-sm--line-height: 20px;
+  --text-base: 16px;
+  --text-base--line-height: 24px;
+  --text-xl: 20px;
+  --text-xl--line-height: 28px;
+  --text-2xl: 28px;
+  --text-2xl--line-height: 36px;
+
+  /* Shape: sheet 4 px; control and nav item 8 px; buttons, tabs and tags are pills
+     (`rounded-full`, a Tailwind constant). */
+  --radius-sheet: 4px;
+  --radius-control: 8px;
+
+  /* Motion: 150 ms ease out (none under reduced motion, below). */
+  --default-transition-duration: 150ms;
+  --default-transition-timing-function: cubic-bezier(0, 0, 0.2, 1);
+}
+
+/* Colour roles, mapped from the CSS variables below so they follow the theme. */
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-sheet-line: var(--sheet-line);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-subtle: var(--subtle);
+  --color-selected: var(--selected);
+  --color-selected-foreground: var(--selected-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-destructive: var(--destructive);
+  --color-destructive-text: var(--destructive-text);
+  --color-tone-grey: var(--tone-grey);
+  --color-tone-blue: var(--tone-blue);
+  --color-tone-green: var(--tone-green);
+  --color-tone-amber: var(--tone-amber);
+  --color-tone-red: var(--tone-red);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+
+  --shadow-raised: var(--shadow-sheet);
+}
+
+/* Light (the default theme). Values: spec 0008 token table. */
 :root {
-  --bg: #f4f4f4;
-  --sheet: #fff;
-  --line: #e5e5e5;
-  --text: #111;
-  --muted: #6b6b6b;
-  --accent: #1f5eff;
-  --danger: #b42318;
+  --background: #f4f4f4;
+  --foreground: #111111;
+  --card: #ffffff;
+  --card-foreground: #111111;
+  --popover: #ffffff;
+  --popover-foreground: #111111;
+  --sheet-line: transparent;
+  --shadow-sheet: 0 1px 2px rgb(0 0 0 / 0.04), 0 8px 24px rgb(0 0 0 / 0.06);
+  --primary: #1f5eff;
+  --primary-foreground: #ffffff;
+  --secondary: #f2f2f2;
+  --secondary-foreground: #111111;
+  --muted: #f2f2f2;
+  --muted-foreground: #6b6b6b;
+  --accent: #f2f2f2;
+  --accent-foreground: #111111;
+  --subtle: #8a8a8a;
+  --selected: #eef3ff;
+  --selected-foreground: #1f5eff;
+  --border: #ececec;
+  --input: #8a8a8a;
+  --ring: #1f5eff;
+  --destructive: #b42318;
+  --destructive-text: #b42318;
+  --tone-grey: #8a8a8a;
+  --tone-blue: #1f5eff;
+  --tone-green: #178a48;
+  --tone-amber: #b86e00;
+  --tone-red: #d92d20;
+  --sidebar: #f4f4f4;
+  --sidebar-foreground: #111111;
+  --sidebar-accent: #e8e8e8;
+
+  /* Sizes that are not colours. */
+  --control-h: 36px;
+  --scan-h: 48px;
+  --sidebar-width: 240px;
+  --sidebar-rail-width: 56px;
+  --drawer-width: 480px;
+  --drawer-wide-width: 640px;
+
+  color-scheme: light;
 }
-* {
-  box-sizing: border-box;
+
+.dark {
+  --background: #0f0f0f;
+  --foreground: #f2f2f2;
+  --card: #191919;
+  --card-foreground: #f2f2f2;
+  --popover: #191919;
+  --popover-foreground: #f2f2f2;
+  --sheet-line: #2a2a2a;
+  --shadow-sheet: none;
+  --primary: #1f5eff;
+  --primary-foreground: #ffffff;
+  --secondary: #232323;
+  --secondary-foreground: #f2f2f2;
+  --muted: #232323;
+  --muted-foreground: #a3a3a3;
+  --accent: #232323;
+  --accent-foreground: #f2f2f2;
+  --subtle: #858585;
+  --selected: #18233d;
+  --selected-foreground: #7ea2ff;
+  --border: #2a2a2a;
+  --input: #858585;
+  --ring: #7ea2ff;
+  --destructive: #b42318;
+  --destructive-text: #ff8a7a;
+  --tone-grey: #858585;
+  --tone-blue: #7ea2ff;
+  --tone-green: #3ecf7a;
+  --tone-amber: #f0a83a;
+  --tone-red: #ff6b5c;
+  --sidebar: #0f0f0f;
+  --sidebar-foreground: #f2f2f2;
+  --sidebar-accent: #232323;
+
+  color-scheme: dark;
 }
-body {
-  margin: 0;
-  background: var(--bg);
-  color: var(--text);
-  font:
-    14px/1.5 Inter,
-    system-ui,
-    sans-serif;
+
+/* Controls grow to 44 px for touch: a coarse pointer, a window under 768 px, or a
+   container marked data-density="touch" (scan screens). AC-11. */
+@media (pointer: coarse), (width < 768px) {
+  :root {
+    --control-h: 44px;
+  }
 }
-a {
-  color: inherit;
+[data-density="touch"] {
+  --control-h: 44px;
 }
-.sheet {
-  max-width: 420px;
-  margin: 64px auto;
-  background: var(--sheet);
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  padding: 32px;
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }
-.sheet.wide {
-  max-width: 880px;
+
+@layer base {
+  * {
+    border-color: var(--border);
+  }
+  html {
+    background: var(--background);
+  }
+  body {
+    background: var(--background);
+    color: var(--foreground);
+    font-family: var(--font-sans);
+    font-size: var(--text-sm);
+    line-height: var(--text-sm--line-height);
+    -webkit-font-smoothing: antialiased;
+  }
+  /* Links are near black and underlined, never blue (section 15). Preflight
+     removes the underline, so it is put back here; a Button rendered as a link
+     sets no-underline itself. */
+  a {
+    color: inherit;
+    text-decoration-line: underline;
+    text-underline-offset: 4px;
+  }
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+  ::selection {
+    background: var(--selected);
+    color: var(--foreground);
+  }
 }
-.label {
-  color: var(--muted);
-  font-size: 12px;
-  text-transform: uppercase;
-  letter-spacing: 1px;
-  margin: 0;
+
+/*
+ * Sonner toasts, one Toaster at the bottom right (AC-6). Sonner injects its own
+ * stylesheet after ours, so these selectors win on specificity, not order: one more
+ * element (`html`) than Sonner's theme and toast rules.
+ */
+html [data-sonner-toaster][data-sonner-theme] {
+  --normal-bg: var(--popover);
+  --normal-text: var(--popover-foreground);
+  --normal-border: var(--border);
+  --border-radius: var(--radius-control);
+  font-family: var(--font-sans);
 }
-h1 {
-  font-size: 22px;
-  font-weight: 600;
-  margin: 4px 0 24px;
+html [data-sonner-toaster] [data-sonner-toast][data-styled="true"] {
+  box-shadow: var(--shadow-sheet);
+  font-size: var(--text-sm);
 }
-h2 {
-  font-size: 16px;
-  font-weight: 600;
-  margin: 32px 0 12px;
-}
-.field {
-  display: grid;
-  gap: 6px;
-  margin-bottom: 16px;
-}
-.field span {
-  color: var(--muted);
-  font-size: 12px;
-}
-input,
-select {
-  font: inherit;
-  padding: 10px 12px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: #fff;
-  min-height: 44px;
-}
-input:focus,
-select:focus,
-button:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
-}
-button {
-  font: inherit;
-  min-height: 44px;
-  padding: 0 20px;
-  border-radius: 999px;
-  border: 1px solid var(--line);
-  background: #fff;
-  cursor: pointer;
-}
-button.primary {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: #fff;
-}
-button:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
-button.link {
-  border: 0;
-  padding: 0;
-  min-height: 0;
-  background: none;
-  text-decoration: underline;
-}
-.row {
-  display: flex;
-  gap: 12px;
-  align-items: center;
-  flex-wrap: wrap;
-}
-.error {
-  color: var(--danger);
-  margin: 0 0 16px;
-}
-.muted {
-  color: var(--muted);
-}
-.pill {
-  display: inline-block;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  padding: 2px 10px;
-  font-size: 12px;
-}
-table {
-  width: 100%;
-  border-collapse: collapse;
-}
-th {
-  text-align: left;
-  color: var(--muted);
-  font-weight: 400;
-  font-size: 12px;
-}
-th,
-td {
-  padding: 10px 8px;
-  border-bottom: 1px solid var(--line);
-  vertical-align: top;
-}
-.codes {
-  font-family: ui-monospace, monospace;
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 4px 24px;
-}
-.shell {
-  display: grid;
-  grid-template-columns: 200px 1fr;
-  min-height: 100vh;
-}
-.nav {
-  background: var(--sheet);
-  border-right: 1px solid var(--line);
-  padding: 24px 12px;
-  display: grid;
-  align-content: start;
-  gap: 4px;
-}
-.nav a {
-  padding: 8px 12px;
-  border-radius: 8px;
-  text-decoration: none;
-}
-.nav a:hover {
-  background: var(--bg);
-}
-.checks {
-  display: grid;
-  gap: 6px;
-  margin-bottom: 16px;
-}
-.checks label {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-}
-.checks input {
-  min-height: 0;
+
+/*
+ * Legacy page styles, kept only until slice 3 moves the remaining pages onto the
+ * components (AC-21). Scoped to the old `.sheet` and `.nav`, in the base layer so
+ * utilities win, and the element rules skip new components (`[data-slot]`), so a new
+ * Button, Input or SheetTitle inside an old sheet keeps its own look. Slice 3 still
+ * moves a page whole, wrapper first, and deletes this block.
+ */
+@layer base {
+  .sheet {
+    max-width: 420px;
+    margin: 64px auto;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 32px;
+  }
+  .sheet.wide {
+    max-width: 880px;
+  }
+  :where(.sheet, .nav) .label {
+    color: var(--muted-foreground);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    margin: 0;
+  }
+  :where(.sheet) h1:not([data-slot]) {
+    font-size: 22px;
+    font-weight: 600;
+    margin: 4px 0 24px;
+  }
+  :where(.sheet) h2 {
+    font-size: 16px;
+    font-weight: 600;
+    margin: 32px 0 12px;
+  }
+  :where(.sheet) p {
+    margin: 0 0 16px;
+  }
+  :where(.sheet) .field {
+    display: grid;
+    gap: 6px;
+    margin-bottom: 16px;
+  }
+  :where(.sheet) .field span {
+    color: var(--muted-foreground);
+    font-size: 12px;
+  }
+  :where(.sheet, .nav) :is(input, select):not([data-slot]) {
+    font: inherit;
+    padding: 10px 12px;
+    border: 1px solid var(--input);
+    border-radius: 8px;
+    background: var(--card);
+    min-height: 44px;
+  }
+  :where(.sheet, .nav) button:not([data-slot]) {
+    font: inherit;
+    min-height: 44px;
+    padding: 0 20px;
+    border-radius: 999px;
+    border: 1px solid var(--input);
+    background: var(--card);
+    cursor: pointer;
+  }
+  :where(.sheet, .nav) button:not([data-slot]).primary {
+    background: var(--primary);
+    border-color: var(--primary);
+    color: var(--primary-foreground);
+  }
+  :where(.sheet, .nav) button:not([data-slot]):disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
+  :where(.sheet, .nav) button:not([data-slot]).link {
+    border: 0;
+    padding: 0;
+    min-height: 0;
+    background: none;
+    text-decoration: underline;
+  }
+  :where(.sheet, .nav) .row {
+    display: flex;
+    gap: 12px;
+    align-items: center;
+    flex-wrap: wrap;
+  }
+  :where(.sheet) .error {
+    color: var(--destructive-text);
+    margin: 0 0 16px;
+  }
+  :where(.sheet, .nav) .muted {
+    color: var(--muted-foreground);
+  }
+  :where(.sheet) .pill {
+    display: inline-block;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    padding: 2px 10px;
+    font-size: 12px;
+  }
+  :where(.sheet) ul {
+    list-style: disc;
+    padding-left: 20px;
+  }
+  :where(.sheet) table {
+    width: 100%;
+    border-collapse: collapse;
+  }
+  :where(.sheet) th {
+    text-align: left;
+    color: var(--muted-foreground);
+    font-weight: 400;
+    font-size: 12px;
+  }
+  :where(.sheet) :is(th, td) {
+    padding: 10px 8px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  :where(.sheet) .codes {
+    font-family: var(--font-mono);
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 4px 24px;
+  }
+  .shell {
+    display: grid;
+    grid-template-columns: 200px 1fr;
+    min-height: 100vh;
+  }
+  .nav {
+    background: var(--card);
+    border-right: 1px solid var(--border);
+    padding: 24px 12px;
+    display: grid;
+    align-content: start;
+    gap: 4px;
+  }
+  .nav a {
+    padding: 8px 12px;
+    border-radius: 8px;
+    text-decoration: none;
+  }
+  .nav a:hover {
+    background: var(--background);
+  }
+  :where(.sheet) .checks {
+    display: grid;
+    gap: 6px;
+    margin-bottom: 16px;
+  }
+  :where(.sheet) .checks label {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+  }
+  :where(.sheet) .checks input {
+    min-height: 0;
+  }
 }
