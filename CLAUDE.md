@@ -14,10 +14,14 @@ Full design: `ARCHITECTURE.md` (v3; founder decisions of 15 Dec 2026 are in `doc
 
 ## Autopilot loop (mandatory, no slash commands needed)
 The owner does not type skill commands. After building any feature or fix, the agent runs every step below itself, in order, in the same session, and reports only once all of them are done. Skipping a step needs the owner's explicit say so.
-1. `/develop` builds to the spec (spec decisions are the only thing that waits for the owner).
+
+Models (owner, 21 Dec 2026): the main session stays on Opus 5.5 for building, tests and fixes. Specs and reviews run on Fable 5.2 through the project agents in `.claude/agents/`, which set the model themselves, so nobody switches models by hand. When you call them, pass no `model` override. Never Sonnet or a smaller model for either job.
+
+0. Spec, when the feature has no approved spec or a load bearing decision is unmade: the `spec-writer` agent (Fable 5.2) does the `/architect` job. Call it with `phase: questions`, ask the owner its ASK list (one decision card each, its recommendation marked), then call it with `phase: write` and the answers. Show the owner the spec and wait for their go. Spec decisions are the only thing that waits for the owner.
+1. `/develop` builds to the approved spec.
 2. `/check verify`: drive the running app (`pnpm e2e` with `E2E_KEEP=1`, curl, live SQL), keep an evidence ledger per acceptance criterion, write `docs/reviews/<date>-<feature>-verify.md`, tick `Verify it`.
 3. `/test`: add the missing tests the verify and review found; `pnpm run ci` and `pnpm e2e` green.
-4. `/check review` by an independent reviewer: a fresh Opus subagent with no build context (never Sonnet or a smaller model; owner, 21 Dec 2026), findings in `docs/reviews/<date>-<feature>.md`; fix every blocker and major, fix or record each minor; tick `Review it`.
+4. `/check review` by the `reviewer` agent: Fable 5.2 in a fresh context with no build context (never Sonnet or a smaller model; owner, 21 Dec 2026). Skip the skill's author model question and contrast table; always spawn `reviewer`. Findings in `docs/reviews/<date>-<feature>.md`; fix every blocker and major, fix or record each minor; tick `Review it`.
 5. `/document` (PR body, CHANGELOG) then `/sync` (AGENTS.md, scope, stale specs).
 6. Open the PR, watch it, answer every Greptile and CI finding. Merge when Greptile scores 5/5 and CI is green (owner's rule, 21 Dec 2026).
 7. Report to the owner: what shipped, the verify and review verdicts, what is still open.
