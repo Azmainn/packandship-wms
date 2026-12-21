@@ -1,0 +1,102 @@
+"use client";
+
+import { Dialog as DialogPrimitive } from "radix-ui";
+import type { ReactNode } from "react";
+import { DialogCloseButton } from "@/components/ui/dialog";
+import { Skeleton } from "@/components/ui/skeleton";
+import { cn } from "@/lib/utils";
+import { EmptyState, ErrorState } from "./states";
+
+export type DrawerState = "loading" | "ready" | "error" | "unavailable";
+
+/**
+ * The detail drawer (spec 0008, AC-8): opens from the right, its open state lives in
+ * the URL (pair it with `useDrawerParam`), Esc and the close button close it, focus
+ * stays inside while open and returns to the row that opened it.
+ */
+function DetailDrawer({
+  open,
+  onClose,
+  title,
+  description,
+  state,
+  error,
+  onRetry,
+  wide = false,
+  footer,
+  children,
+}: {
+  open: boolean;
+  onClose: () => void;
+  title: ReactNode;
+  description?: ReactNode;
+  state: DrawerState;
+  error?: unknown;
+  onRetry?: () => void;
+  wide?: boolean;
+  /** Actions pinned to the bottom (one main action at most). */
+  footer?: ReactNode;
+  children?: ReactNode;
+}) {
+  return (
+    <DialogPrimitive.Root
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) onClose();
+      }}
+    >
+      <DialogPrimitive.Portal>
+        <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-overlay" />
+        <DialogPrimitive.Content
+          data-slot="detail-drawer"
+          aria-busy={state === "loading" || undefined}
+          className={cn(
+            "fixed inset-y-0 right-0 z-50 flex w-full flex-col border-l border-sheet-line bg-card text-card-foreground shadow-raised motion-safe:animate-drawer-in",
+            wide ? "max-w-(--drawer-wide-width)" : "max-w-(--drawer-width)",
+          )}
+          {...(description ? {} : { "aria-describedby": undefined })}
+        >
+          <header className="flex items-start gap-3 border-b border-border px-6 py-4">
+            <div className="grid min-w-0 flex-1 gap-1">
+              <DialogPrimitive.Title className="truncate text-base font-semibold">
+                {title}
+              </DialogPrimitive.Title>
+              {description ? (
+                <DialogPrimitive.Description className="text-sm text-muted-foreground">
+                  {description}
+                </DialogPrimitive.Description>
+              ) : null}
+            </div>
+            <DialogCloseButton className="-mr-2" />
+          </header>
+          <div className="min-h-0 flex-1 overflow-y-auto px-6 py-6">
+            {state === "loading" ? (
+              <div role="status" aria-label="Loading" className="grid gap-3">
+                <Skeleton className="h-5 w-1/2" />
+                <Skeleton className="h-4 w-3/4" />
+                <Skeleton className="h-4 w-2/3" />
+                <Skeleton className="h-24 w-full" />
+              </div>
+            ) : state === "error" ? (
+              <ErrorState error={error} {...(onRetry ? { onRetry } : {})} />
+            ) : state === "unavailable" ? (
+              <EmptyState
+                title="Not available"
+                description="This item may have been removed, or you may not have access to it."
+              />
+            ) : (
+              children
+            )}
+          </div>
+          {footer && state === "ready" ? (
+            <footer className="flex justify-end gap-2 border-t border-border px-6 py-4">
+              {footer}
+            </footer>
+          ) : null}
+        </DialogPrimitive.Content>
+      </DialogPrimitive.Portal>
+    </DialogPrimitive.Root>
+  );
+}
+
+export { DetailDrawer };

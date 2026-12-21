@@ -13,12 +13,19 @@ describe("findTokenViolations (spec 0008 AC-1)", () => {
     expect(rules(`const c = "hsl(0 0% 0%)";`, "ts")).toEqual(["raw colour"]);
     expect(rules(`const c = "oklch(0.5 0 0)";`, "ts")).toEqual(["raw colour"]);
     expect(rules(`.x { color: #333; }`, "css")).toEqual(["raw colour"]);
+    expect(rules(`<path fill="#333" />`)).toContain("raw colour");
+    expect(rules("const c = `#${x} #abc`;", "ts")).toEqual(["raw colour"]);
     expect(rules(`<HouseIcon color="red" />`)).toEqual(["named colour"]);
   });
 
   it("does not take an entity or a fragment link for a colour", () => {
     expect(rules(`<p>a&#160;b</p>`)).toEqual([]);
     expect(rules(`<a href="#add">Add</a>`)).toEqual([]);
+  });
+
+  it("does not take an order number in JSX text for a colour", () => {
+    expect(rules(`<p>Order #1001 and #abc123</p>`)).toEqual([]);
+    expect(rules(`<p>{"Order #1001"}</p>`)).toEqual(["raw colour"]);
     expect(rules(`<HouseIcon color="currentColor" />`)).toEqual([]);
   });
 

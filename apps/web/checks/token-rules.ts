@@ -18,11 +18,16 @@ export type TokenViolation = { line: number; rule: string; text: string };
 const EXEMPT = /token-exempt:\s*[a-z]{2,}/i;
 
 /**
- * `#fff`, `#ffff`, `#ffffff`, `#ffffffff`, or a colour function. Not a numeric HTML
- * entity (`&#160;`) and not a fragment link (`href="#add"`).
+ * `#fff`, `#ffff`, `#ffffff` or `#ffffffff`. Not a numeric HTML entity (`&#160;`) and
+ * not a fragment link (`href="#add"`). In TS and TSX it is checked inside string and
+ * template literals only, where a style value would sit: JSX text such as
+ * "Order #1001" is content, not a colour.
  */
-const RAW_COLOUR =
-  /(?<![&\w])(?<!href=["'])#(?:[0-9a-f]{8}|[0-9a-f]{6}|[0-9a-f]{3,4})(?![0-9a-z_-])|\b(?:rgba?|hsla?|hwb|oklch|oklab|lab|lch|color-mix)\(/i;
+const RAW_HEX =
+  /(?<![&\w])(?<!href=["'])#(?:[0-9a-f]{8}|[0-9a-f]{6}|[0-9a-f]{3,4})(?![0-9a-z_-])/gi;
+
+/** A colour function, checked on the whole line (comments left out). */
+const RAW_COLOUR_FN = /\b(?:rgba?|hsla?|hwb|oklch|oklab|lab|lch|color-mix)\(/i;
 
 /** A named colour passed as a prop (`<HouseIcon color="red" />`). */
 const COLOUR_PROP = /\b(?:color|fill|stroke)=["'](?!currentColor|none|inherit)[a-z]+["']/i;
@@ -151,14 +156,23 @@ export function findTokenViolations(source: string, kind: "tsx" | "ts" | "css"):
     if (EXEMPT.test(text)) return;
     const line = i + 1;
     const add = (rule: string) => out.push({ line, rule, text: text.trim() });
-    if (RAW_COLOUR.test(withoutComments(text))) add("raw colour");
+    const code = withoutComments(text);
+    const literals = byLine[i] ?? [];
+    if (
+      RAW_COLOUR_FN.test(code) ||
+      [...code.matchAll(RAW_HEX)].some(
+        ([hex]) => kind === "css" || literals.some((lit) => lit.includes(hex)),
+      )
+    ) {
+      add("raw colour");
+    }
     if (kind === "css") {
       if (CSS_RAW_SIZE.test(text)) add("raw value where a token belongs");
       return;
     }
     if (INLINE_STYLE.test(text)) add("inline style");
     if (kind === "tsx" && COLOUR_PROP.test(text)) add("named colour");
-    for (const lit of byLine[i] ?? []) {
+    for (const lit of literals) {
       for (const cls of lit.split(/\s+/)) {
         if (!cls || !CLASS_LIKE.test(cls)) continue;
         for (const rule of classViolations(cls)) add(rule);

@@ -23,6 +23,8 @@ import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { CONTRAST_PAIRS, contrastRatio, resolvePairColour } from "@/lib/contrast";
+import { ComponentSections, ShowcaseSection } from "./showcase-components";
+import { ShowcaseOrders } from "./showcase-orders";
 
 /** Colour roles with the class that paints each swatch (classes must be literal). */
 const COLOURS: { token: string; role: string; swatch: string }[] = [
@@ -357,6 +359,8 @@ export function Showcase() {
         </div>
       </Section>
 
+      <ComponentSections />
+
       <Section title="Toasts">
         <p className="mb-4 text-muted-foreground">
           Bottom right, one at a time. Never used to confirm money or a destructive change.
@@ -369,6 +373,10 @@ export function Showcase() {
           </Button>
         </div>
       </Section>
+
+      <ShowcaseSection title="A made up Orders screen">
+        <ShowcaseOrders />
+      </ShowcaseSection>
     </main>
   );
 }
