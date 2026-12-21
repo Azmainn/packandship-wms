@@ -39,6 +39,9 @@ function describe(issue: z.core.$ZodIssue): string {
       return `must be at most ${String(issue.maximum)}`;
     case "invalid_format":
       return `must be a valid ${issue.format}`;
+    case "custom":
+      // Our own refinements: fixed wording that never includes the value.
+      return issue.message || "invalid value";
     default:
       return "invalid value";
   }

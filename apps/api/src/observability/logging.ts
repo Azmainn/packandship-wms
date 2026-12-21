@@ -1,9 +1,11 @@
 import { randomUUID } from "node:crypto";
+import { Writable } from "node:stream";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { ConfigService } from "@nestjs/config";
 import { releaseOf } from "@pns/shared";
 import type { Params } from "nestjs-pino";
 import type { ApiEnv } from "../config/env";
+import { scrubText } from "./scrub";
 import type { LoggerOptions } from "pino";
 import { pinoHttp, type HttpLogger, type Options } from "pino-http";
 
@@ -70,15 +72,50 @@ export function pinoHttpOptions(
         path: pathOf(req.url),
       }),
       res: (res: { statusCode?: number }) => ({ status: res.statusCode }),
+      // Query parameter values and emails never reach the log (DrizzleQueryError).
       err: (err: { type?: string; message?: string; stack?: string }) => ({
         type: err.type,
-        message: err.message,
-        stack: err.stack,
+        message: err.message === undefined ? undefined : scrubText(err.message),
+        stack: err.stack === undefined ? undefined : scrubText(err.stack),
       }),
     },
     customLogLevel: (_req, res, err) =>
       err || res.statusCode >= 500 ? "error" : res.statusCode >= 400 ? "warn" : "info",
   };
+}
+
+/**
+ * The last line of defence (spec 0007, AC-8): every JSON log line is parsed and each
+ * string in it scrubbed (`scrubText`) before it is written. Messages can reach pino
+ * by paths no serializer sees (pino copies an error's raw message into `msg`), so
+ * the scrub runs on the finished line, not on the arguments.
+ */
+export function scrubbedDestination(target: NodeJS.WritableStream = process.stdout): Writable {
+  const clean = (value: unknown): unknown => {
+    if (typeof value === "string") return scrubText(value);
+    if (Array.isArray(value)) return value.map(clean);
+    if (value && typeof value === "object") {
+      return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, clean(v)]));
+    }
+    return value;
+  };
+  return new Writable({
+    write(chunk: Buffer, _enc, done) {
+      const out = chunk
+        .toString("utf8")
+        .split("\n")
+        .map((line) => {
+          if (!line) return line;
+          try {
+            return JSON.stringify(clean(JSON.parse(line)));
+          } catch {
+            return scrubText(line);
+          }
+        })
+        .join("\n");
+      target.write(out, () => done());
+    },
+  });
 }
 
 export interface LogSettings {
@@ -100,14 +137,20 @@ const levelOf = (env: LogSettings) =>
  */
 export function loggerParams(env: LogSettings): Params {
   return {
-    pinoHttp: pinoHttpOptions(levelOf(env), { deployEnv: env.deployEnv, commit: env.commit }),
+    pinoHttp: [
+      pinoHttpOptions(levelOf(env), { deployEnv: env.deployEnv, commit: env.commit }),
+      scrubbedDestination(),
+    ],
     useExisting: true,
   };
 }
 
 /** The pino-http middleware for every request, `/api/auth/*` included. */
 export function requestLogger(env: LogSettings): HttpLogger {
-  return pinoHttp(pinoHttpOptions(levelOf(env), { deployEnv: env.deployEnv, commit: env.commit }));
+  return pinoHttp(
+    pinoHttpOptions(levelOf(env), { deployEnv: env.deployEnv, commit: env.commit }),
+    scrubbedDestination(),
+  );
 }
 
 /** Log settings from the validated API env. */

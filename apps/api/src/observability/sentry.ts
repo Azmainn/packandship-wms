@@ -1,8 +1,7 @@
 import * as Sentry from "@sentry/nestjs";
 import type { ErrorEvent, NodeOptions } from "@sentry/nestjs";
 import { releaseOf, type DeployEnv } from "@pns/shared";
-
-const EMAIL = /[^\s@"'<>]+@[^\s@"'<>]+\.[A-Za-z]{2,}/g;
+import { scrubText } from "./scrub";
 
 /** Remove anything that could hold a secret or customer details (spec 0007, AC-9). */
 export function scrubEvent<E extends ErrorEvent>(event: E): E {
@@ -16,9 +15,9 @@ export function scrubEvent<E extends ErrorEvent>(event: E): E {
   delete event.user;
   delete event.extra;
   delete event.breadcrumbs;
-  if (event.message) event.message = event.message.replace(EMAIL, "[email]");
+  if (event.message) event.message = scrubText(event.message);
   for (const ex of event.exception?.values ?? []) {
-    if (ex.value) ex.value = ex.value.replace(EMAIL, "[email]");
+    if (ex.value) ex.value = scrubText(ex.value);
     for (const frame of ex.stacktrace?.frames ?? []) delete frame.vars;
   }
   return event;

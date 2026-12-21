@@ -21,7 +21,7 @@ describe("validateApiEnv", () => {
     expect(validateApiEnv(ok).MAIL_TRANSPORT).toBe("log");
     expect(() => validateApiEnv({ ...ok, REAL_CUSTOMER_DATA: "true" })).toThrow(/MAIL_TRANSPORT/);
     expect(() => validateApiEnv({ ...ok, MAIL_TRANSPORT: "resend" })).toThrow(
-      /EMAIL_FROM: invalid value[\s\S]*RESEND_API_KEY/,
+      /EMAIL_FROM: missing[\s\S]*RESEND_API_KEY: missing/,
     );
     expect(() => validateApiEnv({ ...ok, MAIL_TRANSPORT: "memory" })).toThrow(/MAIL_TRANSPORT/);
     expect(
@@ -65,7 +65,7 @@ describe("validateApiEnv", () => {
     };
     expect(() =>
       validateApiEnv({ ...prod, ...resend, DEPLOY_ENV: "staging", REAL_CUSTOMER_DATA: "true" }),
-    ).toThrow(/REAL_CUSTOMER_DATA: invalid value/);
+    ).toThrow(/REAL_CUSTOMER_DATA: not on staging/);
     expect(() => validateApiEnv({ ...prod, DEPLOY_ENV: "production" })).toThrow(/MAIL_TRANSPORT/);
     expect(validateApiEnv({ ...prod, ...resend, DEPLOY_ENV: "production" }).DEPLOY_ENV).toBe(
       "production",

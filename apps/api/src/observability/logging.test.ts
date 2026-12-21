@@ -4,7 +4,7 @@ import pino from "pino";
 import pinoHttp from "pino-http";
 import request from "supertest";
 import { describe, expect, it } from "vitest";
-import { loggerParams, pinoHttpOptions } from "./logging";
+import { loggerParams, pinoHttpOptions, scrubbedDestination } from "./logging";
 
 // Spec 0007, AC-8: JSON lines with request facts, and no secret or customer detail.
 function capture() {
@@ -93,10 +93,26 @@ describe("request and app logs", () => {
     expect(levels).toEqual([40, 50]);
   });
 
+  it("scrubs query params and emails from messages and errors", () => {
+    const { lines, stream } = capture();
+    const logger = pino(
+      pinoHttpOptions("info", { deployEnv: "staging", commit: null }),
+      scrubbedDestination(stream),
+    );
+    const err = new Error("Failed query: select 1\nparams: 203.0.113.9,buyer@example.com");
+    logger.error({ err }, err.message);
+    logger.error({ err, context: "ExceptionsHandler" }); // Nest's own shape
+    logger.error(err);
+    const all = lines.join("\n");
+    expect(all).not.toContain("203.0.113.9");
+    expect(all).not.toContain("buyer@example.com");
+    expect(all).toContain("params: [redacted]");
+  });
+
   it("tests are silent unless LOG_LEVEL is set", () => {
     const base = { NODE_ENV: "test", LOG_LEVEL: "info", deployEnv: "development", commit: null };
     const level = (explicitLevel: boolean) =>
-      (loggerParams({ ...base, explicitLevel }).pinoHttp as { level: string }).level;
+      (loggerParams({ ...base, explicitLevel }).pinoHttp as [{ level: string }])[0].level;
     expect(level(false)).toBe("silent");
     expect(level(true)).toBe("info");
   });

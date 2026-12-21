@@ -26,7 +26,11 @@ export const predeployEnvSchema = baseEnvSchema
   .superRefine((env, ctx) => {
     if (env.DEPLOY_ENV === "production" && !env.BACKUP_BEFORE_MIGRATE) {
       // CLAUDE.md rule 13: never migrate production without a fresh backup.
-      ctx.addIssue({ code: "custom", path: ["BACKUP_BEFORE_MIGRATE"], message: "production" });
+      ctx.addIssue({
+        code: "custom",
+        path: ["BACKUP_BEFORE_MIGRATE"],
+        message: "must be true in production",
+      });
     }
     if (env.BACKUP_BEFORE_MIGRATE || env.DEPLOY_ENV === "production") {
       for (const name of [
