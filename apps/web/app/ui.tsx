@@ -44,7 +44,7 @@ export function Pager(props: {
 }) {
   if (!props.hasPrevious && !props.hasNext) return null;
   return (
-    <div className="row" style={{ marginTop: 16 }}>
+    <div className="row mt-4">
       <button type="button" disabled={!props.hasPrevious} onClick={props.onPrevious}>
         Previous
       </button>

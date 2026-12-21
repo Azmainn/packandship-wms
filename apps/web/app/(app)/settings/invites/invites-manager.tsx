@@ -135,7 +135,7 @@ export function InvitesManager({
             </select>
           </label>
           {choices.length > 0 && (
-            <fieldset className="checks" style={{ border: 0, padding: 0 }}>
+            <fieldset className="checks border-0 p-0">
               <span className="muted">{needsClients ? "Clients" : "Warehouses"}</span>
               {choices.map((c) => (
                 <label key={c.id}>

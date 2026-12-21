@@ -9,7 +9,11 @@ import { E2E_WEB_PORT } from "./e2e/stack";
  */
 export default defineConfig({
   testDir: "./e2e",
-  testMatch: "*.spec.ts",
+  // The auth story runs first and creates the users the later projects sign in as.
+  projects: [
+    { name: "auth", testMatch: "auth.spec.ts" },
+    { name: "design-system", testMatch: "design-system.spec.ts", dependencies: ["auth"] },
+  ],
   fullyParallel: false,
   workers: 1,
   retries: 0,

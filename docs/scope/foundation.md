@@ -104,7 +104,7 @@ spec [0006](../specs/0006-audit-log-outbox-queue/index.md) · code in `packages/
 spec [0008](../specs/0008-design-system-app-shell/index.md) · references in `design-refs/`
 - [x] Design it (spec): `/architect design system & app shell` (owner answers and approval 21 Dec 2026; Fable 5.2 spec writer, fresh Opus cross check)
 - [ ] Build it: `/develop design system & app shell`
-  - [ ] Slice 1: tokens, theme, `design.md`, sign in page restyled (AC-1 to AC-6, AC-20, AC-21)
+  - [x] Slice 1: tokens, theme, `design.md`, sign in page restyled (AC-1 to AC-6, AC-20, AC-21); code in `apps/web/app/globals.css`, `apps/web/components/`, `design.md`
   - [ ] Slice 2: component set and full `/design-system` showcase (AC-6 to AC-12, AC-20, AC-24, AC-25)
   - [ ] Slice 3: `/me/context`, role aware shell, placeholders, existing pages moved (AC-12 to AC-19, AC-21 to AC-23)
 - [ ] Verify it: `/check verify design system & app shell`

@@ -35,5 +35,7 @@ if (parsed.DEPLOY_ENV !== "development" && parsed.NODE_ENV !== "production") {
 /** Server-only env for the web app. Parsed when next.config loads, so a bad value stops the boot. */
 export const webEnv = {
   API_INTERNAL_URL: apiInternalUrl ?? "http://localhost:4000",
+  /** Which deployment this is; the showcase page is hidden in production (spec 0008). */
+  deployEnv: parsed.DEPLOY_ENV,
   release: releaseOf(parsed),
 };

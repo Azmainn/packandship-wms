@@ -1,7 +1,7 @@
 # 0008. Design system and app shell
 
 **Date**: 2026-12-21
-**Status**: Proposed (owner answers recorded 21 Dec 2026)
+**Status**: In Progress (owner answers recorded 21 Dec 2026; slice 1 built)
 
 ## Summary
 

@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { lastMailLink, readState } from "./stack";
+import { OPERATOR, OPERATOR_FINAL_PASSWORD } from "./users";
 import { totp } from "./totp";
 
 // Spec 0004, end to end in a real browser: first admin invite, two factor setup,
@@ -8,7 +9,6 @@ import { totp } from "./totp";
 test.describe.configure({ mode: "serial" });
 
 const ADMIN_PASSWORD = "first admin long passphrase 1";
-const OPERATOR = "operator.e2e@example.com";
 const OPERATOR_PASSWORD = "operator long passphrase 22";
 let secret = "";
 
@@ -96,7 +96,9 @@ test("a wrong password and a wrong code are refused with a clear message", async
   await page.getByLabel("Email").fill(readState().firstAdminEmail);
   await page.getByLabel("Password").fill("not the right passphrase");
   await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page.locator("p.error")).toHaveText(/invalid email or password/i);
+  await expect(
+    page.getByRole("alert").filter({ hasText: /invalid email or password/i }),
+  ).toBeVisible();
 
   await page.getByLabel("Password").fill(ADMIN_PASSWORD);
   await page.getByRole("button", { name: "Sign in" }).click();
@@ -121,14 +123,14 @@ test("forgot password: the emailed link sets a new password that then signs in",
 
   await page.goto(lastMailLink(OPERATOR));
   await expect(page).not.toHaveURL(/#t=/);
-  await setPassword(page, "operator new passphrase 333");
+  await setPassword(page, OPERATOR_FINAL_PASSWORD);
   await page.getByRole("button", { name: "Save password" }).click();
   await expect(page.getByRole("heading", { name: "Password changed" })).toBeVisible();
 
   await page.getByRole("link", { name: "Sign in" }).click();
   await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
   await page.getByLabel("Email").fill(OPERATOR);
-  await page.getByLabel("Password").fill("operator new passphrase 333");
+  await page.getByLabel("Password").fill(OPERATOR_FINAL_PASSWORD);
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page.getByText(OPERATOR)).toBeVisible();
 });
