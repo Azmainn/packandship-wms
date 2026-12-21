@@ -13,12 +13,12 @@
     "queues:setup": "node --env-file-if-exists=../../.env dist/scripts/setup-queues.js"
   },
   "dependencies": {
+    "@pns/db": "workspace:*",
     "@pns/shared": "workspace:*",
     "pg-boss": "12.43.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@pns/db": "workspace:*",
     "@types/node": "^24.0.0",
     "@types/pg": "8.23.1",
     "pg": "8.23.1",

@@ -49,7 +49,8 @@ flowchart TD
     subgraph session["One cloud session, runs without you"]
         build["2 Build: /goal runs /develop"] --> prove["3 Prove: /check verify"]
         prove --> lockin["4 Lock in: /test"]
-        lockin --> writeup["5 Write up: /document, then /sync"]
+        lockin --> fresh["4b Fresh model review: /check review"]
+        fresh --> writeup["5 Write up: /document, then /sync"]
         writeup --> openpr["6 Open PR, auto-fix on"]
     end
     decide -->|"you read the criteria and say go"| build
@@ -58,8 +59,10 @@ flowchart TD
     autofix --> review
     review -->|"green, no open findings"| merge["8 Merge: you, then archive the session"]
     bug(["Bug"]) --> debug["/debug"]
-    debug --> bugtest["/test"]
-    bugtest -->|"open a PR"| review
+    debug --> bugverify["/check verify"]
+    bugverify --> bugtest["/test"]
+    bugtest --> bugreview["/check review, fresh model"]
+    bugreview -->|"open a PR"| review
 ```
 
 Steps 2–6 run in one cloud session without you, and the agent runs every skill itself (see "Autopilot loop" in `CLAUDE.md`): you never need to type `/check verify`, `/test`, `/check review`, `/document` or `/sync`. Review findings loop back to auto-fix until the PR is green. The owner's merge rule (21 Dec 2026): Greptile 5/5 plus green CI means the agent may merge.
@@ -73,14 +76,14 @@ Each feature runs these eight steps. Steps 2–6 happen in one cloud session, so
 | 1 | Decide | `/architect <feature>` | Cloud session; answer its questions from your phone | `docs/specs/NNNN-<feature>.md` (Proposed) with numbered acceptance criteria | You've read the criteria and said go |
 | 2 | Build | The `/goal` prompt from the kit (it runs `/develop`) | New cloud session | Code, migrations, `design.md`; spec moves to In Progress | The spec's gate and `pnpm run ci` pass in the transcript |
 | 3 | Prove | `/check verify` | Same session | Check steps (`verify.md`) | Every criterion walked in the running app |
-| 4 | Lock in | `/test` | Same session | Tests; spec moves to Accepted | Tests pass |
+| 4 | Lock in | `/test`, then `/check review` on a different model family | Same session | Tests; `docs/reviews/<date>-<feature>.md`; spec moves to Accepted | Tests pass; every blocker and major fixed |
 | 5 | Write up | `/document`, then `/sync` | Same session | PR body, CHANGELOG, scope and AGENTS.md fixes | Edits ride in the same PR |
 | 6 | Open PR | "Open a PR and turn on auto-fix" | Same session | PR, watched by auto-fix | CI green |
 | 7 | Review | `/code-review <PR#> --comment`, plus the PR-review scheduled task | Laptop; cloud | Inline PR comments, which auto-fix answers | No open findings |
 | 8 | Merge | You | Phone or GitHub | — | Merged; archive the session |
 
 - **Local variant.** For work that needs your laptop, run steps 1–5 in your terminal, then `/ship`. It commits, pushes, opens the PR, runs `/code-review`, and watches the PR until it's green. Keep that session open and start your next change in a second clone.
-- **Shortcuts.** Bug: `/debug`, then `/test`, then a PR. Tiny change: `/develop`, then `/check verify`, then a PR. Status check: `/scope` with no arguments.
+- **Bugs and small changes** run the same loop, scaled down but with no step left out: `/debug` (or `/develop`), `/check verify`, `/test`, `/check review` on a fresh model, then the PR. Skipping a step needs the owner's explicit say so. Status check: `/scope` with no arguments.
 - **Parallel work.** At most 3 build sessions at once, on specs that touch different folders. Two sessions on one spec will conflict.
 - **Why step 2 starts fresh.** The spec carries every decision, so the build reads the file instead of a long design chat.
 
@@ -157,7 +160,7 @@ Each file has one owner, which is what keeps them trustworthy. A spec moves Prop
 
 Run one pipeline: JS Mastery's nine skills. Keep your own skills only where they add expertise the nine lack, because two skills for the same stage make Claude load the wrong one.
 
-**Worth taking from JS Mastery:** state lives in files, not chat, which is exactly what fresh cloud sessions need. Numbered acceptance criteria run from decision to test. Built is not done until verify and tests pass. `/develop` stops instead of guessing, and records any guess as an Assumed spec. **Skip:** nested AGENTS.md files (cloud threads ignore them) and `/check review` (unclear model).
+**Worth taking from JS Mastery:** state lives in files, not chat, which is exactly what fresh cloud sessions need. Numbered acceptance criteria run from decision to test. Built is not done until verify and tests pass. `/develop` stops instead of guessing, and records any guess as an Assumed spec. **Skip:** nested AGENTS.md files (cloud threads ignore them). `/check review` is kept (since 21 Dec 2026) and always runs on a different model family from the author.
 
 | Skills | Decision | Why |
 | --- | --- | --- |
@@ -202,7 +205,7 @@ Everything marked "from the kit" above. Replace the `<…>` placeholders.
 1. The scope is in docs/blueprint.md and the owner's brief (docs/brief.md); the plan is in docs/scope/. Never ask the human to restate them. Missing detail: make the most reasonable assumption and record it as an Assumed spec or in the PR body.
 2. Load `production-standards` before building or reviewing. Speed cuts scope, never quality.
 3. Build only from a spec in docs/specs/. If something load-bearing is undecided, run /architect first.
-4. Done = /check verify walked every acceptance criterion, /test passes, and `pnpm run ci` plus the spec's gate are green. Built is not done.
+4. Done = /check verify walked every acceptance criterion, /test passes, /check review on a fresh model has no open blocker or major, and `pnpm run ci` plus the spec's gate are green. Built is not done.
 5. One feature per branch and PR. Edit only the paths in the spec's build plan. contracts/openapi.json changes only through its own spec.
 6. Never read, print, log or commit .env or any key. Check env with `pnpm run env:check`. A missing key goes in the PR body.
 7. Never merge a PR, push to main, deploy to production, submit, delete data or spend money. Open a PR and say what is needed.
@@ -288,7 +291,7 @@ Decide:
 Build, in a new session:
 
 ```
-/goal Spec docs/specs/<NNNN>-<feature>.md is built with /develop, proven with /check verify and covered by /test; /document and /sync have run; and a PR is open with auto-fix on. The transcript must show every acceptance criterion passing, `pnpm run gate <id>` exiting 0 and `pnpm run ci` exiting 0. Change no files outside the spec's build plan. Stop after 40 turns.
+/goal Spec docs/specs/<NNNN>-<feature>.md is built with /develop, proven with /check verify, covered by /test and reviewed by /check review on a different model family with every blocker and major fixed; /document and /sync have run; and a PR is open with auto-fix on. The transcript must show every acceptance criterion passing, `pnpm run gate <id>` exiting 0 and `pnpm run ci` exiting 0. Change no files outside the spec's build plan. Stop after 40 turns.
 ```
 
 Push a number up:
