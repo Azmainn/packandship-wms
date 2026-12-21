@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { z } from "zod";
+import { useCursorPages } from "../../../../lib/cursor-pages";
 import { api, messageOf } from "../../../../lib/api";
 import { ErrorText, Pager } from "../../../ui";
 
@@ -24,10 +25,8 @@ export function UsersList({ myId }: { myId: string }) {
   const [error, setError] = useState("");
 
   const [version, setVersion] = useState(0);
-  // Server side pages (CLAUDE.md): the cursor of the page being shown, and the next one.
-  const [cursor, setCursor] = useState<string | null>(null);
-  const [next, setNext] = useState<string | null>(null);
-  const [previous, setPrevious] = useState<(string | null)[]>([]);
+  const pages = useCursorPages();
+  const { cursor, loaded, failed } = pages;
 
   useEffect(() => {
     let live = true;
@@ -36,13 +35,17 @@ export function UsersList({ myId }: { myId: string }) {
       .then((l) => {
         if (!live) return;
         setItems(l.items);
-        setNext(l.nextCursor);
+        loaded(l.nextCursor);
       })
-      .catch((err: unknown) => live && setError(messageOf(err)));
+      .catch((err: unknown) => {
+        if (!live) return;
+        failed();
+        setError(messageOf(err));
+      });
     return () => {
       live = false;
     };
-  }, [version, cursor]);
+  }, [version, cursor, loaded, failed]);
 
   async function reset(u: User) {
     try {
@@ -91,18 +94,7 @@ export function UsersList({ myId }: { myId: string }) {
           ))}
         </tbody>
       </table>
-      <Pager
-        hasPrevious={previous.length > 0}
-        hasNext={next !== null}
-        onPrevious={() => {
-          setCursor(previous.at(-1) ?? null);
-          setPrevious(previous.slice(0, -1));
-        }}
-        onNext={() => {
-          setPrevious([...previous, cursor]);
-          setCursor(next);
-        }}
-      />
+      <Pager {...pages.pager} />
     </>
   );
 }

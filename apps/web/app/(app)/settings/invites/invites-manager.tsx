@@ -4,6 +4,7 @@ import { useHydrated } from "../../../../lib/hydrated";
 import { useEffect, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 import { z } from "zod";
+import { useCursorPages } from "../../../../lib/cursor-pages";
 import { api, messageOf } from "../../../../lib/api";
 import { ErrorText, Field, Pager } from "../../../ui";
 
@@ -40,10 +41,8 @@ export function InvitesManager({ isAdmin }: { isAdmin: boolean }) {
 
   const [version, setVersion] = useState(0);
   const reload = () => setVersion((v) => v + 1);
-  // Server side pages (CLAUDE.md): the cursor of the page being shown, and the next one.
-  const [cursor, setCursor] = useState<string | null>(null);
-  const [next, setNext] = useState<string | null>(null);
-  const [previous, setPrevious] = useState<(string | null)[]>([]);
+  const pages = useCursorPages();
+  const { cursor, loaded, failed } = pages;
 
   useEffect(() => {
     let live = true;
@@ -56,13 +55,17 @@ export function InvitesManager({ isAdmin }: { isAdmin: boolean }) {
         if (!live) return;
         setOptions(o);
         setItems(l.items);
-        setNext(l.nextCursor);
+        loaded(l.nextCursor);
       })
-      .catch((err: unknown) => live && setError(messageOf(err)));
+      .catch((err: unknown) => {
+        if (!live) return;
+        failed();
+        setError(messageOf(err));
+      });
     return () => {
       live = false;
     };
-  }, [version, cursor]);
+  }, [version, cursor, loaded, failed]);
 
   const needsClients = (CLIENT_ROLES as readonly string[]).includes(role);
   const needsWarehouses = WAREHOUSE_ROLES.has(role);
@@ -192,18 +195,7 @@ export function InvitesManager({ isAdmin }: { isAdmin: boolean }) {
           </tbody>
         </table>
       )}
-      <Pager
-        hasPrevious={previous.length > 0}
-        hasNext={next !== null}
-        onPrevious={() => {
-          setCursor(previous.at(-1) ?? null);
-          setPrevious(previous.slice(0, -1));
-        }}
-        onNext={() => {
-          setPrevious([...previous, cursor]);
-          setCursor(next);
-        }}
-      />
+      <Pager {...pages.pager} />
     </>
   );
 }
