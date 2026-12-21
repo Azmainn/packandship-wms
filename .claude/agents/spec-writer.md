@@ -1,6 +1,6 @@
 ---
 name: spec-writer
-description: "Writes or updates a build spec in docs/specs/ for the spec step of the Autopilot loop (the /architect job). Use before /develop whenever a feature has no approved spec or a load bearing decision is unmade. Runs on Fable 5.2. Call it twice: phase `questions` returns the owner questions with a recommendation each; phase `write` takes the owner's answers and writes the spec."
+description: "Writes or updates a build spec in docs/specs/ for the spec step of the Autopilot loop (the /architect job). Use before /develop whenever a feature has no approved spec or a load bearing decision is unmade. Runs on Fable 5.2. Phase `questions` (one or more rounds) returns the owner questions with a recommendation each; phase `write` takes every round and answer and writes the spec."
 model: claude-fable-5-2
 effort: high
 tools: Read, Grep, Glob, Bash, Write, Edit, WebFetch, WebSearch
