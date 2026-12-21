@@ -103,7 +103,7 @@ Spec writer's calls (none overruled by the owner as of round 2; calls 22 to 27 a
 | 4 | Tokens as CSS variables in two layers, stock Tailwind scales removed, a test that fails on raw values (basis: issue 33 draft criterion 1) | Review by eye |
 | 5 | `design.md` at the repo root (basis: `docs/workflow.md`, files table) | `apps/web/design.md` |
 | 6 | Inter self hosted from npm through `next/font/local` (basis: privacy first, no third party requests) | `next/font/google` |
-| 7 | Dark mode built now; Light, Dark, Match device; default Light; a lighter blue for text on dark (basis: section 15, light by default with dark in Settings) | Tokens now, switch later |
+| 7 | Dark mode built now; Light, Dark, Match device; default Light; a lighter blue for icons and the focus ring on dark (basis: section 15, light by default with dark in Settings) | Tokens now, switch later |
 | 8 | Preferences per device, no table | A `user_preferences` table |
 | 9 | Client pick is a global filter, never an authority; one client shows as a fixed name (basis: `CLAUDE.md` rule 9, never trust client supplied tenant ids) | The pick carried in every URL |
 | 10 | `GET /api/v1/me/context` for names (basis: `GET /invites/options` is limited to `invites.read`, so it cannot serve every role) | Names added to `/me` |
@@ -128,10 +128,11 @@ Spec writer's calls (none overruled by the owner as of round 2; calls 22 to 27 a
 Calls made while writing, in the same spirit (flagged in the report to the owner):
 
 - **Theme storage** uses `next-themes` (browser storage) instead of a cookie. It keeps the promise of call 8 (per device, no table) and is what the `shadcn` skill prescribes for Next.js. Runner up: a hand written cookie reader.
-- **Control borders** use `#8a8a8a` (light) so an input's edge reaches 3 to 1. Section 15's `#ececec` stays for row lines and dividers. (basis: WCAG 2.2 non text contrast) Runner up: `#ececec` everywhere, which leaves inputs hard to find.
-- **Selected fill** `#eef3ff`, because blue text on it still reaches 4.61 to 1.
+- **Control borders** use `#8a8a8a` (light) so an input's edge reaches 3 to 1. Section 15's `#ececec` stays for row lines and dividers. (basis: WCAG 2.2 non text contrast) Runner up: `#ececec` everywhere, which leaves inputs hard to find. The owner approved this on 21 Dec 2026 and it is recorded as amendment 3 in `index.md`.
+- **Selected fill** `#eef3ff`; the blue icon on it reaches 4.61 to 1.
+- **Links are near black and underlined**, not blue. Section 15 lists where the accent may appear and links are not on it; the owner was never asked to add them, so the spec does not. (cross check, 21 Dec 2026)
 - **Sidebar default** is open at every width from 768 px, with the collapse button for the rail. A width based default cannot be known on the server and would flash.
-- **Warehouses in the context call**: all of the org's for an all clients scope, otherwise those of the visible clients. Warehouses are already org readable under row level security.
+- **Warehouses in the context call**: all of the org's for an all clients scope; for warehouse staff the warehouses their own `user_scopes` rows name; for client roles those of their visible clients. Warehouses and `user_scopes` are already org readable under row level security.
 - **Cancelled is grey**, not red: it is final and needs no action. Red is kept for failures.
 - **Dark palette**: neutral near black, chosen and measured here with no reference image; approved on the showcase page.
 
@@ -155,7 +156,7 @@ The owner asked for a simple UI grounded in research. These are the named princi
 - `design-refs/invoice-reference.webp`: a white sheet with almost square corners, no border and one soft neutral shadow on a light grey ground; grey sentence case column headers with no fill; near black values at medium weight; thin row lines and roomy rows; right aligned money; pill tags with a faint grey fill and no border; no colour apart from content. Two details were not followed because section 15 wins: its ground is a touch lighter than `#f4f4f4`, and its address block shows dark labels over grey values.
 - `design-refs/sidebar-inspiration.png`: brand mark top left with a collapse button; a switcher with an initial tile, name and chevron under it; a flat list of icon and label items; the active item a filled rounded rectangle; no sidebar panel of its own; the page title in a strip at the top of the content. Its dark theme, pink glow and edge bar are not the look (owner: layout only). It does not show the bottom of the sidebar; the user menu there is the spec writer's call.
 
-**Measured contrast** (computed locally with the WCAG relative luminance formula): `#8a8a8a` on white 3.45, on `#f4f4f4` 3.14; `#6b6b6b` on white 5.33, on `#f4f4f4` 4.85, on `#f2f2f2` 4.76; white on `#1f5eff` 5.12; `#1f5eff` on `#f4f4f4` 4.65, on `#eef3ff` 4.61, on near black `#111111` 3.69 (hence `#7ea2ff` for blue text in dark, 7.12 on `#191919`); `#b42318` on white 6.57; dark label `#a3a3a3` on `#191919` 6.97; dark subtle `#858585` on `#191919` 4.76.
+**Measured contrast** (computed locally with the WCAG relative luminance formula): `#8a8a8a` on white 3.45, on `#f4f4f4` 3.14; `#6b6b6b` on white 5.33, on `#f4f4f4` 4.85, on `#f2f2f2` 4.76; white on `#1f5eff` 5.12; `#1f5eff` on `#f4f4f4` 4.65, on `#eef3ff` 4.61, on near black `#111111` 3.69 (hence `#7ea2ff` for blue icons and the focus ring in dark, 7.12 on `#191919`); `#b42318` on white 6.57; dark label `#a3a3a3` on `#191919` 6.97; dark subtle `#858585` on `#191919` 4.76.
 
 **Conflicts found between the sources, and how each was settled**:
 
@@ -170,7 +171,7 @@ The owner asked for a simple UI grounded in research. These are the named princi
 
 **Checks that could not run**: `www.w3.org`, `ui.shadcn.com`, `tailwindcss.com` and `www.nngroup.com` did not resolve in the writing session, so no link was verified and none is given. The npm registry was reachable; the versions in `index.md` come from it.
 
-Written by the `spec-writer` agent on `claude-fable-5-2`.
+Written by the `spec-writer` agent on `claude-fable-5-2`. Approved as written by the owner on 21 Dec 2026. A cold cross check by a fresh Opus 5.5 the same day led to one update pass: amendment 3 recorded, links made near black, the two org and two factor cases added to AC-19, and eight smaller clarifications (warehouse source, archive rule, spacing fraction, AC-4 and AC-11 evidence, selection across pages, the rail tile, the stale client fallback, the Inventory phase).
 
 ## References
 

@@ -19,7 +19,7 @@ Last updated: 21 Dec 2026, Max account session 1 (Opus 5.5), branch `claude/brav
 | 6 | Sign in + 2FA (PR 80, 81, spec 0004) | Merged. Two key review pending. |
 | 7 | Roles and permissions (PR 82, 83, spec 0005) | Merged. Two key review pending. |
 | 8 | Audit, outbox relay, job queue (PR 84, spec 0006) | Merged. Two key review pending (not in Alif's brief yet). |
-| 9 | Design system and app shell | Spec 0008 in questions (`spec-writer` on Fable 5.2), round 1 answered. |
+| 9 | Design system and app shell | Spec 0008 approved by the owner (status Proposed until built; fresh Opus cross check folded in). Next: build slice 1. |
 | 10 | Walking skeleton on staging | Not started. Needs 3 (staging live) and 9. Phase 0 ends when it works. |
 
 Two key review packet: `docs/reviews/2026-12-21-two-key-review-4-8.md` (open findings per feature and the three owner calls).
@@ -72,4 +72,6 @@ Two key review packet: `docs/reviews/2026-12-21-two-key-review-4-8.md` (open fin
 - Unknown routes return the framework's default error shape.
 
 ## Next step
-Owner: answer the three calls and the feature 9 questions, upload the design references, create staging on Render. Then a fresh session writes spec 0008 (`phase: write`) and builds feature 9.
+- Owner: sign off features 4 to 8 in the two key packet; create staging on Render (`docs/runbooks/deploy.md` section 1).
+- Next session: build feature 9 slice 1 from spec 0008 (Autopilot steps 1 to 7). Slice 3 touches `apps/api/src/auth/me.controller.ts`, a two key path.
+- Also owed: ADR for the Better Auth DB login (call 2), fold the three section 15 amendments into `ARCHITECTURE.md` at the next `/sync`, fix issue #33's text ("soft blue glow", `.png`). Links are near-black and underlined, not blue (no amendment).
