@@ -6,16 +6,16 @@ Decisions made, sandbox accounts open, and a deployed hello world that already h
 
 Back to [index](index.md).
 
-### 1. Stack & architecture · in-progress · Ayaz
+### 1. Stack & architecture · done · Ayaz
 Confirm the stack from `ARCHITECTURE.md` section 3 in a spec, settle the open items it leaves (queue choice, hosting and object storage, auth library ADR), then scaffold the monorepo (`apps/api`, `apps/web`, `apps/worker`, `packages/*`) so every later slice builds on real structure.
 **Done when:** the stack decision is recorded, the empty monorepo boots locally (API, web, worker), builds in strict TypeScript, and `pnpm run ci` exists even if it only typechecks.
 spec [0001](../specs/0001-stack-architecture/index.md) · ADR 0003 · code in `apps/`, `packages/`
 - [x] Decide the stack (spec): `/architect stack & architecture`
 - [x] Scaffold from the decision: `/develop stack & architecture` (Argon2id spike passed: `spikes/better-auth-argon2`)
-- [ ] Verify it: `/check verify stack & architecture`
-- [ ] Test it: `/test stack & architecture`
-- [ ] Review it (fresh model): `/check review stack & architecture`
-- [ ] Document it: `/document stack & architecture`
+- [x] Verify it: `/check verify stack & architecture` (21 Dec 2026, [ledger](../reviews/2026-12-21-verify-features-1-4-5-6.md))
+- [x] Test it: `/test stack & architecture` (worker login check, env guards added 21 Dec 2026)
+- [x] Review it (fresh model): `/check review stack & architecture` (Approve with nits, [findings](../reviews/2026-12-21-feature-1-2-scaffold.md))
+- [x] Document it: `/document stack & architecture` (README, AGENTS.md, PRs 64 and 65)
 
 ### 2. Coding standards & tooling · planned · Ayaz
 Capture conventions from the real scaffold into root `AGENTS.md`, then install lint, format, pre commit hooks, CI (typecheck, lint, unit, integration, audit, secret scan, migration check), Dependabot and CODEOWNERS for the two key paths.
@@ -34,8 +34,9 @@ Core entities and conventions every module builds on: organizations, warehouses 
 spec [0002](../specs/0002-data-model-v0/index.md) · code in `packages/db` (schema, `migrations/0000_data_model_v0.sql`, seed, data protection), settings in `packages/shared`
 - [x] Design it (spec): `/architect data model v0` (owner answers recorded 20 Dec 2026)
 - [x] Build it: `/develop data model v0` (AC-1 to AC-12 covered by `packages/db` tests)
-- [ ] Verify it: `/check verify data model v0`
-- [ ] Review it (fresh model, two key: Ayaz): `/check review data model v0`
+- [x] Verify it: `/check verify data model v0` (21 Dec 2026, [ledger](../reviews/2026-12-21-verify-features-1-4-5-6.md))
+- [x] Review it (fresh model): `/check review data model v0` (Approve with nits, [findings](../reviews/2026-12-21-feature-4-data-model.md))
+- [ ] Two key review: Ayaz
 
 ### 5. Tenancy & row level security · in-progress · Ayaz · two key
 Postgres RLS on every tenant table; the app connects as a non owner role and sets org, client and warehouse scope with `SET LOCAL` per transaction; tenant IDs are never trusted from the UI.
@@ -43,8 +44,9 @@ Postgres RLS on every tenant table; the app connects as a non owner role and set
 spec [0003](../specs/0003-tenancy-row-level-security/index.md) · code in `packages/db` (`migrations/0001_row_level_security.sql`, `withScope`, `resolveScope`, `db:roles`), queue setup in `apps/worker`, boot check in `apps/api`
 - [x] Design it (spec): `/architect tenancy & row level security` (owner answers recorded 20 Dec 2026)
 - [x] Build it: `/develop tenancy & row level security` (AC-1 to AC-11 covered by `packages/db`, worker and API tests)
-- [ ] Verify it: `/check verify tenancy & row level security`
-- [ ] Review it (fresh model, two key: Ayaz): `/check review tenancy & row level security`
+- [x] Verify it: `/check verify tenancy & row level security` (21 Dec 2026, [ledger](../reviews/2026-12-21-verify-features-1-4-5-6.md))
+- [x] Review it (fresh model): `/check review tenancy & row level security` (Approve with nits, [findings](../reviews/2026-12-21-feature-5-rls.md))
+- [ ] Two key review: Ayaz
 
 ### 6. Authentication & MFA · in-progress · two key
 Server side sessions, Argon2id hashing, TOTP MFA required for privileged roles, login rate limiting, secure cookies and CSRF protection, with no hand rolled password code.
@@ -52,10 +54,11 @@ Server side sessions, Argon2id hashing, TOTP MFA required for privileged roles, 
 spec [0004](../specs/0004-authentication-mfa/index.md) · code in `apps/api/src/auth` and `apps/api/src/invites` (Better Auth, session and CSRF guards, invites, lockout), `packages/db` (`migrations/0002_authentication.sql`), `packages/integrations/email`, `apps/worker` (`auth.cleanup`), `apps/web` (sign in pages, `e2e/`)
 - [x] Design it (spec): `/architect authentication & MFA` (owner answers recorded 20 Dec 2026; PR 79)
 - [x] Build it: `/develop authentication & MFA` (AC-1 to AC-15 covered by API, db and worker tests, plus Playwright `pnpm e2e`)
-- [ ] Verify it: `/check verify authentication & MFA`
-- [ ] Test it: `/test authentication & MFA`
-- [ ] Review it (fresh model, two key: Ayaz): `/check review authentication & MFA`
-- [ ] Document it: `/document pr`
+- [x] Verify it: `/check verify authentication & MFA` (21 Dec 2026, [ledger](../reviews/2026-12-21-verify-features-1-4-5-6.md))
+- [x] Test it: `/test authentication & MFA` (lockout clear, rate limits, paging, breach check order, reset mail cap added 21 Dec 2026)
+- [x] Review it (fresh model): `/check review authentication & MFA` (2 majors fixed, [findings](../reviews/2026-12-21-feature-6-auth.md))
+- [ ] Two key review: Ayaz
+- [x] Document it: `/document pr` (PR 80 body, README)
 
 ### 7. Roles & authorization policy · planned · needs a decision · two key
 The six roles (`admin`, `finance`, `supervisor`, `operator`, `client_admin`, `client_viewer`), warehouse and client scopes, and one central deny by default policy checked on the server, including the visibility rules for carrier cost, markup and margin.

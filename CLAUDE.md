@@ -12,6 +12,16 @@ Full design: `ARCHITECTURE.md` (v3; founder decisions of 15 Dec 2026 are in `doc
 - Commit small and often. Never commit secrets or `.env` files.
 - Run typecheck, lint and tests before saying a task is done, and show the results.
 
+## Autopilot loop (mandatory, no slash commands needed)
+The owner does not type skill commands. After building any feature or fix, the agent runs every step below itself, in order, in the same session, and reports only once all of them are done. Skipping a step needs the owner's explicit say so.
+1. `/develop` builds to the spec (spec decisions are the only thing that waits for the owner).
+2. `/check verify`: drive the running app (`pnpm e2e` with `E2E_KEEP=1`, curl, live SQL), keep an evidence ledger per acceptance criterion, write `docs/reviews/<date>-<feature>-verify.md`, tick `Verify it`.
+3. `/test`: add the missing tests the verify and review found; `pnpm run ci` and `pnpm e2e` green.
+4. `/check review` on a fresh model (a subagent on a different model family from the author), findings in `docs/reviews/<date>-<feature>.md`; fix every blocker and major, fix or record each minor; tick `Review it`.
+5. `/document` (PR body, CHANGELOG) then `/sync` (AGENTS.md, scope, stale specs).
+6. Open the PR, watch it, answer every Greptile and CI finding. Merge when Greptile scores 5/5 and CI is green (owner's rule, 21 Dec 2026).
+7. Report to the owner: what shipped, the verify and review verdicts, what is still open.
+
 ## Stack
 TypeScript (strict), pnpm monorepo, PostgreSQL + Drizzle, NestJS API (one modular application), Next.js web, pg-boss jobs on Postgres + Postgres outbox (no Redis; ADR 0003), Zod everywhere, Stripe (wallet top-ups), Calatonship as the shipping provider behind the `ShippingProvider` adapter (Shippo not used for now), Vitest + Testcontainers + Playwright.
 

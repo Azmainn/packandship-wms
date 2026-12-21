@@ -9,7 +9,8 @@ import { setupQueues } from "@pns/worker";
 import request from "supertest";
 import type { Auth } from "../auth/auth";
 import { PasswordPolicy } from "../auth/password-policy";
-import { AUTH, MAILER, PASSWORDS, PUBLIC_LIMIT } from "../auth/tokens";
+import type { Lockout } from "../auth/lockout";
+import { AUTH, LOCKOUT, MAILER, PASSWORDS, PUBLIC_LIMIT } from "../auth/tokens";
 import type { InviteService as InviteServiceType } from "../invites/invite.service";
 
 export const ORIGIN = "http://localhost:3000";
@@ -44,11 +45,19 @@ export interface Harness {
   mailer: MemoryMailer;
   invites: InviteServiceType;
   breach: ReturnType<typeof breachStub>["state"];
+  lockout: Lockout;
   close: () => Promise<void>;
 }
 
-/** Boots the real API on a fresh migrated database, as the app login (pns_app). */
-export async function startHarness(baseUrl: string): Promise<Harness> {
+/**
+ * Boots the real API on a fresh migrated database, as the app login (pns_app).
+ * Our public route limit is lifted unless `publicLimit` is given; Better Auth's own
+ * limits follow `AUTH_RATE_LIMIT` (off under NODE_ENV=test unless a file sets it).
+ */
+export async function startHarness(
+  baseUrl: string,
+  opts: { publicLimit?: { max: number; windowMs: number } } = {},
+): Promise<Harness> {
   const tdb = await createTestDatabase(baseUrl);
   await setupQueues(tdb.url);
   process.env.DATABASE_URL = tdb.appUrl;
@@ -60,7 +69,7 @@ export async function startHarness(baseUrl: string): Promise<Harness> {
     .overrideProvider(PASSWORDS)
     .useValue(breach.policy)
     .overrideProvider(PUBLIC_LIMIT)
-    .useValue({ max: 10_000, windowMs: 900_000 })
+    .useValue(opts.publicLimit ?? { max: 10_000, windowMs: 900_000 })
     .compile();
   const app = moduleRef.createNestApplication<NestExpressApplication>({ rawBody: true });
   configureApp(app);
@@ -78,6 +87,7 @@ export async function startHarness(baseUrl: string): Promise<Harness> {
     mailer: app.get<MemoryMailer>(MAILER),
     invites: app.get(InviteService),
     breach: breach.state,
+    lockout: app.get<Lockout>(LOCKOUT),
     close: async () => {
       await app.close();
       await owner.close();

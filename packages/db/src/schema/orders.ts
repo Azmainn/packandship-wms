@@ -90,6 +90,10 @@ export const orders = pgTable(
     unique("orders_id_client_id_org_id_key").on(t.id, t.clientId, t.orgId),
     index("orders_org_status_placed_idx").on(t.orgId, t.status, t.placedAt.desc()),
     index("orders_org_number_idx").on(t.orgId, t.number),
+    // Our own PS numbers are unique per org; store numbers (Shopify) may repeat across stores.
+    uniqueIndex("orders_org_own_number_key")
+      .on(t.orgId, t.number)
+      .where(sql`source <> 'shopify'`),
     index("orders_ship_to_name_bidx_idx").using("gin", t.shipToNameBidx),
     index("orders_ship_to_email_bidx_idx").on(t.orgId, t.shipToEmailBidx),
     index("orders_ship_to_phone_bidx_idx").on(t.orgId, t.shipToPhoneBidx),

@@ -9,17 +9,12 @@ import {
   Query,
 } from "@nestjs/common";
 import { schema as s, type Database } from "@pns/db";
-import { desc, eq, lt } from "drizzle-orm";
-import { z } from "zod";
+import { desc, eq } from "drizzle-orm";
 import { CurrentAuth, type RequestAuth } from "../auth/request-auth";
+import { afterCursor, encodeCursor, exactTime, pageQuerySchema } from "../common/cursor";
 import { ApiError, parseInput } from "../common/errors";
 import { DATABASE } from "../infra.module";
 import { InviteService } from "../invites/invite.service";
-
-const pageSchema = z.object({
-  cursor: z.iso.datetime().optional(),
-  limit: z.coerce.number().int().min(1).max(100).default(50),
-});
 
 const adminOnly = (auth: RequestAuth) => {
   // Feature 7 moves this into the central policy.
@@ -37,7 +32,7 @@ export class UsersController {
   @Get()
   async list(@CurrentAuth() auth: RequestAuth, @Query() query: unknown) {
     adminOnly(auth);
-    const { cursor, limit } = parseInput(pageSchema, query);
+    const { cursor, limit } = parseInput(pageQuerySchema, query);
     return this.db.withScope(auth.scope, async (tx) => {
       const rows = await tx
         .select({
@@ -47,20 +42,20 @@ export class UsersController {
           role: s.users.role,
           status: s.users.status,
           mfaEnabled: s.authUser.twoFactorEnabled,
-          createdAt: s.users.createdAt,
+          at: exactTime(s.users.createdAt),
         })
         .from(s.users)
         .leftJoin(s.authUser, eq(s.authUser.id, s.users.id))
-        .where(cursor ? lt(s.users.createdAt, new Date(cursor)) : undefined)
-        .orderBy(desc(s.users.createdAt))
+        .where(afterCursor(s.users.createdAt, s.users.id, cursor))
+        .orderBy(desc(s.users.createdAt), desc(s.users.id))
         .limit(limit + 1);
       const page = rows.slice(0, limit);
       return {
-        items: page.map(({ createdAt: _, mfaEnabled, ...r }) => ({
+        items: page.map(({ at: _, mfaEnabled, ...r }) => ({
           ...r,
           mfaEnabled: mfaEnabled ?? false,
         })),
-        nextCursor: rows.length > limit ? page.at(-1)!.createdAt.toISOString() : null,
+        nextCursor: rows.length > limit ? encodeCursor(page.at(-1)!.at, page.at(-1)!.id) : null,
       };
     });
   }

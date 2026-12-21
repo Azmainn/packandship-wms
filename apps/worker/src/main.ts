@@ -1,3 +1,4 @@
+import { Database } from "@pns/db";
 import { parseEnv } from "@pns/shared";
 import { workerEnvSchema } from "./env";
 import { startWorker } from "./worker";
@@ -10,6 +11,18 @@ const log = (level: string) => (message: string, meta?: Record<string, unknown>)
 
 async function main() {
   const env = parseEnv(workerEnvSchema);
+  // Same boot check as the API (spec 0003): an owner or BYPASSRLS login would skip RLS.
+  const probe = new Database({
+    connectionString: env.DATABASE_URL,
+    poolMax: 1,
+    applicationName: "pns-worker-check",
+  });
+  const { login, problems } = await probe.checkLogin().finally(() => probe.close());
+  if (problems.length > 0) {
+    throw new Error(
+      `DATABASE_URL must use the app login (pns_app); "${login}" ${problems.join(", ")}`,
+    );
+  }
   const worker = await startWorker({
     connectionString: env.DATABASE_URL,
     poolMax: env.DATABASE_POOL_MAX,

@@ -62,7 +62,7 @@ flowchart TD
     bugtest -->|"open a PR"| review
 ```
 
-Steps 2–6 run in one cloud session without you. Review findings loop back to auto-fix until the PR is green, and only you merge.
+Steps 2–6 run in one cloud session without you, and the agent runs every skill itself (see "Autopilot loop" in `CLAUDE.md`): you never need to type `/check verify`, `/test`, `/check review`, `/document` or `/sync`. Review findings loop back to auto-fix until the PR is green. The owner's merge rule (21 Dec 2026): Greptile 5/5 plus green CI means the agent may merge.
 
 ## The feature loop, step by step
 
@@ -101,7 +101,7 @@ Each feature runs these eight steps. Steps 2–6 happen in one cloud session, so
 
 - **What `/ship` does.** Commits and pushes your branch, opens the PR as you, reviews it with `/code-review`, then watches it: fixes failing checks, merge conflicts, review comments and its own findings. You merge. `/steward` starts the watch without the review.
 - **Its limits.** Terminal only, session open, computer awake, branch checked out. A `Bash(git push *)` deny rule stops the watch from starting. Its pushes skip your git hooks, so branch protection is the real guard. Keep auto-merge off, or a watch can end in a merge.
-- **Skip for now.** JS Mastery's `/check review`: its docs never say which model it runs on, and `/code-review` covers the same ground. Claude Code Review and PR Steward: Team and Enterprise plans only.
+- **`/check review` runs every time** (since 21 Dec 2026), as a subagent on a different model family from the one that wrote the code, before the PR opens. Claude Code Review and PR Steward: Team and Enterprise plans only.
 
 ## Chores on autopilot
 

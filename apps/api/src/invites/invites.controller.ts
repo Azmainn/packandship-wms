@@ -19,16 +19,13 @@ import { Public } from "../auth/decorators";
 import { takeRateLimit } from "../auth/ip-limit";
 import { CurrentAuth, type RequestAuth } from "../auth/request-auth";
 import { PUBLIC_LIMIT } from "../auth/tokens";
+import { pageQuerySchema } from "../common/cursor";
 import { ApiError, parseInput } from "../common/errors";
 import { DATABASE } from "../infra.module";
 import { InviteService, inviteInputSchema } from "./invite.service";
 
 const tokenSchema = z.object({ token: z.string().min(20).max(200) });
 const acceptSchema = tokenSchema.extend({ password: z.string().min(1).max(512) });
-const pageSchema = z.object({
-  cursor: z.iso.datetime().optional(),
-  limit: z.coerce.number().int().min(1).max(100).default(50),
-});
 
 /** Invites (spec 0004, AC-1, AC-12). Every route sets `Referrer-Policy: no-referrer`. */
 @Controller("v1/invites")
@@ -44,7 +41,7 @@ export class InvitesController {
     if (auth.role !== "admin" && auth.role !== "client_admin") {
       throw new ApiError(403, "FORBIDDEN", "Not allowed");
     }
-    const { cursor, limit } = parseInput(pageSchema, query);
+    const { cursor, limit } = parseInput(pageQuerySchema, query);
     return this.invites.list(auth, cursor, limit);
   }
 
