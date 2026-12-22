@@ -95,7 +95,12 @@ describe.skipIf(!baseUrl && !process.env.CI)("data model v0", () => {
         .returning();
       const [client] = await tx
         .insert(s.clients)
-        .values({ orgId: org!.id, warehouseId: wh!.id, code: `C${label}`, name: `Client ${label}` })
+        .values({
+          orgId: org!.id,
+          warehouseId: wh!.id,
+          code: `C${label.toUpperCase()}`,
+          name: `Client ${label}`,
+        })
         .returning();
       const [store] = await tx
         .insert(s.stores)
@@ -217,7 +222,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("data model v0", () => {
     );
     // Client of A in B's warehouse.
     await expectPgError("23503", (tx) =>
-      tx.insert(s.clients).values({ orgId: a.org.id, warehouseId: b.wh.id, code: "Q", name: "q" }),
+      tx.insert(s.clients).values({ orgId: a.org.id, warehouseId: b.wh.id, code: "QQ", name: "q" }),
     );
     // User scope of A pointing at B's client and B's warehouse.
     const [user] = await db.transaction((tx) =>

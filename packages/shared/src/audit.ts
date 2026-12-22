@@ -28,6 +28,7 @@ export const auditActions = {
     targetType: "invite",
     details: z.strictObject({ role, clientCount: count, warehouseCount: count }),
   },
+  "client.created": { targetType: "client", details: none },
   "invite.resent": { targetType: "invite", details: none },
   "invite.revoked": { targetType: "invite", details: none },
   "invite.accepted": { targetType: "user", details: z.strictObject({ role }) },

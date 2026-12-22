@@ -24,6 +24,16 @@ Slice 1 adds a third generated password, `DATABASE_AUTH_PASSWORD`, to the existi
 
 Without it the pre deploy step stops on "DATABASE_AUTH_PASSWORD" before any migration, and the old version keeps serving. Migration 0006 cannot be rolled back below slice 1 (the old code reads auth tables as `pns_app`, which no longer may): fix forward.
 
+### Before migration 0007 (feature 10 slice 2, client codes)
+
+Migration 0007 raises client codes to capitals (ASCII letters only) and then adds the code rule: 2 to 12 characters, `A` to `Z`, `0` to `9` and inner hyphens. A stored code outside the rule stops the migration, nothing is applied and the old version keeps serving. Check first, as the owner:
+
+```sql
+select id, code from clients
+ where upper(code::text) !~ '^[A-Z0-9][A-Z0-9-]{0,10}[A-Z0-9]$'
+    or code::text ~ '[^ -~]';   -- any row here must be fixed by hand before the deploy
+```
+
 ## 2. Invite the first admin on staging
 
 Mail goes to the log on staging (no domain yet).

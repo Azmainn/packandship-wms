@@ -23,7 +23,7 @@ Last updated: 22 Dec 2026, Max account session 2 (Opus 5.5): feature 10 slice 1 
 | 7 | Roles and permissions (PR 82, 83, spec 0005) | Merged. Two key review pending. |
 | 8 | Audit, outbox relay, job queue (PR 84, spec 0006) | Merged. Two key review pending (not in Alif's brief yet). |
 | 9 | Design system and app shell | Done. Spec 0008 Accepted (three build amendments, owner can overrule). Slices 1 (PR 90), 2 (PR 91) and 3 (`/me/context`, shell, pages moved; Fable review: 1 blocker, 2 majors, 9 minors resolved) merged. Two key review of `me.controller.ts` owed. |
-| 10 | Walking skeleton on staging | Spec 0009 Accepted (owner, 22 Dec 2026). Slice 1 (auth login split, migration 0006) built, verified, Fable reviewed (7 minors resolved). Next: slice 2 (clients API, migration 0007, isolation test), then slice 3 (screens, browser thread). Slice 4 needs staging. |
+| 10 | Walking skeleton on staging | Spec 0009 Accepted (owner, 22 Dec 2026). Slice 1 (auth login split, migration 0006) merged as PR 93. Slice 2 (clients API, migration 0007, isolation test) built, verified and Fable reviewed (the major and 5 minors resolved). Next: slice 3 (screens, browser thread). Slice 4 needs staging. |
 
 Two key review packet: `docs/reviews/2026-12-21-two-key-review-4-8.md` (open findings per feature and the three owner calls).
 
@@ -78,7 +78,7 @@ Two key review packet: `docs/reviews/2026-12-21-two-key-review-4-8.md` (open fin
 ## Next step
 - Owner: sign off features 4 to 8 in the two key packet; create staging on Render (`docs/runbooks/deploy.md` section 1).
 - Owner: approve spec 0009 (or overrule any recommended answer); approve the look on `/design-system`.
-- Next: feature 10 slice 2 (spec 0009 steps 8 to 13), then slice 3. Before slice 1 deploys to staging: `DATABASE_AUTH_PASSWORD` must exist in `pns-staging-api-secrets` (deploy runbook).
+- Next: feature 10 slice 3 (spec 0009 screens and browser thread). Before slice 1 deploys to staging: `DATABASE_AUTH_PASSWORD` must exist in `pns-staging-api-secrets` (deploy runbook).
 - Owner: overrule or keep spec 0008's build amendments A1 to A3; the two factor issuer still reads "Pack and Ship" (renaming it changes what authenticator apps show).
 - e2e: the API's public rate limit is raised by the test-only `PUBLIC_RATE_LIMIT_MAX` in `global-setup.ts`; shell tests wait for `[data-shell-ready]` before clicking.
 - e2e: app specs share one signed in session (`apps/web/e2e/session.ts`); signing in per test passes the real limit of 30 sign ins in 15 minutes. Only root `pnpm e2e` rebuilds the web app; `npx playwright test` reuses the last build.

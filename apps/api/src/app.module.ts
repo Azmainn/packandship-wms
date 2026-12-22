@@ -5,6 +5,7 @@ import { SentryGlobalFilter } from "@sentry/nestjs/setup";
 import { LoggerModule } from "nestjs-pino";
 import { TerminusModule } from "@nestjs/terminus";
 import { AuthModule } from "./auth/auth.module";
+import { ClientsModule } from "./clients/clients.module";
 import { validateApiEnv, type ApiEnv } from "./config/env";
 import { HealthController } from "./health/health.controller";
 import { InfraModule } from "./infra.module";
@@ -20,6 +21,7 @@ import { logSettings, loggerParams } from "./observability/logging";
     }),
     InfraModule,
     AuthModule,
+    ClientsModule,
     TerminusModule.forRoot({ logger: false }),
   ],
   controllers: [HealthController],

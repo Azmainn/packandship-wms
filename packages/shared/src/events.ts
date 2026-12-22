@@ -12,6 +12,11 @@ export const events = {
     payload: z.strictObject({ note: z.string().max(200) }),
     routes: [jobs.eventProbe.name],
   },
+  /** A client was created (spec 0009 AC-1). No consumer yet: the relay marks it sent. */
+  "client.created": {
+    payload: z.strictObject({ clientId: z.uuid() }),
+    routes: [],
+  },
 } as const satisfies Record<string, { payload: z.ZodObject; routes: readonly string[] }>;
 
 export type EventType = keyof typeof events;
