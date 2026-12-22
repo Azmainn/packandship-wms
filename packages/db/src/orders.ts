@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { createHash } from "node:crypto";
 import { and, eq, sql } from "drizzle-orm";
 import type { DataProtection } from "./protection";
@@ -110,9 +111,12 @@ export async function createOrderOnce(
   if (!store) throw new Error("store not found");
 
   const number = input.number ?? (await nextOrderNumber(tx, store.orgId));
+  // Made here, because the encrypted address is bound to it.
+  const orderId = randomUUID();
   const [order] = await tx
     .insert(orders)
     .values({
+      id: orderId,
       orgId: store.orgId,
       clientId: store.clientId,
       storeId: input.storeId,
@@ -123,7 +127,7 @@ export async function createOrderOnce(
       placedAt: input.placedAt,
       channelPaid: input.channelPaid ?? false,
       tags: input.tags ?? [],
-      ...encryptShipTo(dp, store.orgId, input.shipTo),
+      ...encryptShipTo(dp, { orgId: store.orgId, orderId }, input.shipTo),
     })
     .returning();
   if (!order) throw new Error("order insert returned no row");
