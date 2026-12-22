@@ -1,9 +1,9 @@
 import { readFileSync } from "node:fs";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
-import { signIn } from "./session";
+import { dropSession, signIn } from "./session";
 import { lastMailLink, readState } from "./stack";
-import { totp } from "./totp";
+import { freshCode } from "./totp";
 import {
   ADMIN_FILE,
   ADMIN_PASSWORD,
@@ -36,7 +36,7 @@ async function signInAs(page: Page, email: string, password: string, secret?: st
   await page.getByRole("button", { name: "Sign in" }).click();
   if (secret) {
     await expect(page).toHaveURL(/\/sign-in\/code$/);
-    await page.getByLabel(/Six digit code/).fill(totp(secret));
+    await page.getByLabel(/Six digit code/).fill(await freshCode(secret));
     await page.getByRole("button", { name: "Continue" }).click();
   }
   await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
@@ -110,19 +110,19 @@ test("the admin invites finance, supervisor and client viewer", async ({ page })
     clientIds: [acme.id],
   });
 
-  await page.context().clearCookies();
+  await dropSession(page);
   await accept(page, SUPERVISOR);
   await expect(page).toHaveURL(/\/$/);
-  await page.context().clearCookies();
+  await dropSession(page);
   await accept(page, CLIENT_VIEWER);
   await expect(page).toHaveURL(/\/$/);
-  await page.context().clearCookies();
+  await dropSession(page);
   await accept(page, FINANCE);
   await expect(page).toHaveURL(/\/account\/security$/); // finance needs two factor
   await page.getByLabel("Password", { exact: true }).fill(NEW_PASSWORD);
   await page.getByRole("button", { name: "Set up two factor" }).click();
   financeSecret = (await page.getByTestId("totp-secret").textContent()) ?? "";
-  await page.getByLabel("Six digit code").fill(totp(financeSecret));
+  await page.getByLabel("Six digit code").fill(await freshCode(financeSecret));
   await page.getByRole("button", { name: "Turn on two factor" }).click();
   await expect(page.getByText("Two factor is on")).toBeVisible();
 });
@@ -236,7 +236,7 @@ test.describe("the shell", () => {
     await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible();
     await expect(page.getByRole("link", { name: "Account security" })).toBeVisible();
 
-    await page.context().clearCookies();
+    await dropSession(page);
     await signInAdmin(page);
     await page.goto("/settings/users");
     await expect(page).toHaveURL(/\/users$/);
@@ -449,7 +449,7 @@ test.describe("the shell", () => {
     await page.getByLabel("Password").fill(CLIENT_ADMIN_PASSWORD);
     await page.getByRole("button", { name: "Sign in" }).click();
     await expect(page).toHaveURL(/\/sign-in\/code$/);
-    await page.getByLabel(/Six digit code/).fill(totp(secrets().clientSecret));
+    await page.getByLabel(/Six digit code/).fill(await freshCode(secrets().clientSecret));
     await page.getByRole("button", { name: "Continue" }).click();
     await expect(aside.locator("[data-slot=client-switcher]")).toContainText("Acme Tees");
     await sidebar(page).getByRole("link", { name: "User management" }).click();

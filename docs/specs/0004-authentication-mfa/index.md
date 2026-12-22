@@ -107,7 +107,7 @@ Our endpoints (under `/api/v1`, Zod validated, CSRF guard, errors `{ code, messa
 |---|---|---|---|---|---|
 | `/me` | GET | none | `id, email, name, role, orgId, clientIds: "all" \| string[], mfa: { required, enabled }` | session (allowed before two factor setup) | 401 |
 | `/invites` | GET | `cursor?`, `limit` (max 100) | open and recent invites: `id, email, name, role, clientIds, status, expiresAt, sentAt` | admin, client admin (RLS filtered) | 401, 403 |
-| `/invites` | POST | `email`, `name`, `role`, `clientIds?`, `warehouseIds?`; `Idempotency-Key` header | `{ status: "sent" }` (same answer when the email already has an account, or an open invite at a client the inviter can't see) | admin, or client admin within scope | 403 `INVITE_NOT_ALLOWED`, 422, 502 `EMAIL_SEND_FAILED` |
+| `/invites` | POST | `email`, `name`, `role`, `clientIds?`, `warehouseIds?`; `Idempotency-Key` header | `{ status: "sent" }` (same answer when the email already has an account, or an open invite at a client the inviter can't see) | admin, or client admin within scope | 403 `INVITE_NOT_ALLOWED`, 422 (also `INVITE_NAME_INVALID`), 429 `TOO_MANY_INVITES`, 502 `EMAIL_SEND_FAILED` |
 | `/invites/:id/resend` | POST | none | `{ status: "sent", expiresAt }` | as listed | 404, 409 `USER_NOT_ACTIVE` (a recovery link for an account that is not active), 410 `INVITE_INVALID`, 502 |
 | `/invites/:id/revoke` | POST | none | `{ revoked: true }` | as listed | 404, 410 |
 | `/invites/preview` | POST | `token` | `email, orgName, kind` | public, 10 per 15 min per IP | 410 `INVITE_INVALID` |
@@ -238,7 +238,8 @@ Tracer Bullet: first one thin path through every layer (invite a user, accept, s
 - [ ] Feature 8: write the auth events listed above into `audit_log`, and consider sending email through the outbox.
 - [ ] Feature 3: add `BETTER_AUTH_SECRET`, `RESEND_API_KEY`, `EMAIL_FROM` to the Render env group and the secret rotation runbook.
 - [ ] Spec 0001 said our keyring would cover the two factor secrets; this spec uses Better Auth's own encryption instead (see rationale). Revisit if Better Auth adds secret rotation.
-- [ ] Build check: confirm Better Auth refuses a TOTP code reused within its window; if not, add a last used step check.
+- [x] Build check: Better Auth accepts a code again within its window, so each tried code is remembered for two minutes (a keyed hash per user and code) and refused (22 Dec 2026).
+- [x] Security audit (22 Dec 2026, `docs/reviews/2026-12-22-security-app.md`), added to this spec: a request to trust a device is dropped and a trust cookie ignored (AC-4); reset tokens are stored hashed; `/api/auth` bodies are capped at 20 KB (413); a completed reset ends the user's other reset links and an open recovery link; a link gives no session to a user with two factor on; an admin's two factor reset also ends reset links mailed before it (migration `0008_account_guards`); one client, or the staff, can send an address at most 5 invite mails an hour, a client admin sends at most 30 an hour, and at most 50 working links are open for their clients; an invite's name must be a plain name of at most 60 characters. A two factor code can be tried once: a repeat answers 409 `CODE_ALREADY_TRIED` and is not counted as a wrong one.
 
 ## Rationale
 

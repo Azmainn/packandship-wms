@@ -197,6 +197,12 @@ export function totpCode(totpURI: string, at = Date.now()): string {
 }
 
 /**
+ * The next step's code, which is accepted early. A code works once, so a test that has
+ * just enrolled (and used the current one) signs in with this. For a third, a backup code.
+ */
+export const nextTotpCode = (totpURI: string): string => totpCode(totpURI, Date.now() + 30_000);
+
+/**
  * Turn two factor on for a signed in user: enable (password), then confirm with a
  * code. Returns the TOTP URI and backup codes.
  */

@@ -13,11 +13,11 @@ import {
   type Harness,
   lastLink,
   makeOrg,
+  nextTotpCode,
   ORIGIN,
   signIn,
   startHarness,
   tokenFromLink,
-  totpCode,
 } from "../testing/harness";
 
 // Integration (spec 0004): the rules around sign in. One database for the file.
@@ -134,16 +134,16 @@ describe.skipIf(!baseUrl && !process.env.CI)("sign in rules (spec 0004)", () => 
       const { cookie } = await invite({ email: e, role: "operator", warehouseIds: [o.w1.id] });
       const me = await api(h, cookie).get("/api/v1/me").expect(200);
       expect(me.body.mfa).toEqual({ required: false, enabled: false });
-      const { totpURI } = await enrollTwoFactor(h, cookie);
+      const { totpURI, backupCodes } = await enrollTwoFactor(h, cookie);
       const { res, cookie: pending } = await signIn(h, e);
       expect(res.body.twoFactorRedirect).toBe(true);
       await api(h, pending)
-        .post("/api/auth/two-factor/verify-totp", { code: totpCode(totpURI) })
+        .post("/api/auth/two-factor/verify-totp", { code: nextTotpCode(totpURI) })
         .expect(200);
       // An operator may turn it off again.
       const { cookie: s2 } = await signIn(h, e).then(async ({ cookie: p }) => {
-        const r = await api(h, p).post("/api/auth/two-factor/verify-totp", {
-          code: totpCode(totpURI),
+        const r = await api(h, p).post("/api/auth/two-factor/verify-backup-code", {
+          code: backupCodes[0],
         });
         return { cookie: cookiesFrom(r, p) };
       });
@@ -163,6 +163,11 @@ describe.skipIf(!baseUrl && !process.env.CI)("sign in rules (spec 0004)", () => 
       const first = await useBackup(backupCodes[0]!);
       expect(first.status).toBe(200);
       const session = cookiesFrom(first);
+      expect((await useBackup(backupCodes[0]!)).status).toBe(409);
+      // Also once the two minutes memory of tried codes is gone.
+      await h.owner.transaction((tx) =>
+        tx.execute(sql`delete from auth.rate_limit where key like 'pns-code:%'`),
+      );
       expect((await useBackup(backupCodes[0]!)).status).toBe(401);
 
       const again = await api(h, session)
@@ -312,11 +317,12 @@ describe.skipIf(!baseUrl && !process.env.CI)("sign in rules (spec 0004)", () => 
       for (let i = 0; i < 2; i++) {
         expect((await signIn(h, e, "wrong password here")).res.status).toBe(401);
       }
+      let guess = 0;
       const wrongCode = async () => {
         const { res, cookie: pending } = await signIn(h, e); // right password: not a clear
         expect(res.body.twoFactorRedirect).toBe(true);
         const bad = await api(h, pending).post("/api/auth/two-factor/verify-totp", {
-          code: "000000",
+          code: `00000${guess++}`, // each try is a new guess: a repeat isn't counted
         });
         expect(bad.status).toBe(401);
       };
@@ -326,7 +332,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("sign in rules (spec 0004)", () => 
       await wrongCode(); // the fifth failure locks the email
       expect((await signIn(h, e)).res.status).toBe(429);
       const step = await api(h, held).post("/api/auth/two-factor/verify-totp", {
-        code: totpCode(totpURI),
+        code: nextTotpCode(totpURI),
       });
       expect(step.status).toBe(429); // locked: even the right code is refused
       expect(step.body.code).toBe("TOO_MANY_ATTEMPTS");
@@ -349,7 +355,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("sign in rules (spec 0004)", () => 
       expect(await failures()).toBe(1);
       const { cookie: pending } = await signIn(h, e);
       const ok = await api(h, pending).post("/api/auth/two-factor/verify-totp", {
-        code: totpCode(totpURI),
+        code: nextTotpCode(totpURI),
       });
       expect(ok.status).toBe(200);
       expect(await failures()).toBe(0);

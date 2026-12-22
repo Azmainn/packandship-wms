@@ -2,6 +2,7 @@ import path from "node:path";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { Client, Pool } from "pg";
+import { repairAuthFunctionOwner } from "./roles";
 
 /** The reviewed SQL migrations, shipped beside `dist/` in this package. */
 export const MIGRATIONS_FOLDER = path.resolve(__dirname, "..", "migrations");
@@ -11,6 +12,13 @@ export const MIGRATIONS_FOLDER = path.resolve(__dirname, "..", "migrations");
  * applied migrations are recorded in `drizzle.__drizzle_migrations` and skipped.
  */
 export async function runMigrations(connectionString: string): Promise<void> {
+  const client = new Client({ connectionString, application_name: "pns-migrate" });
+  await client.connect();
+  try {
+    await repairAuthFunctionOwner(client);
+  } finally {
+    await client.end();
+  }
   const pool = new Pool({ connectionString, max: 1, application_name: "pns-migrate" });
   try {
     await migrate(drizzle(pool), { migrationsFolder: MIGRATIONS_FOLDER });

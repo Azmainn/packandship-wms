@@ -1,8 +1,9 @@
 import { readFileSync } from "node:fs";
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 import { seriousAxe } from "./axe";
+import { dropSession } from "./session";
 import { lastMailLink, readState } from "./stack";
-import { totp } from "./totp";
+import { freshCode } from "./totp";
 import { ADMIN_FILE, ADMIN_PASSWORD } from "./users";
 
 // Spec 0009 AC-13, the tenant isolation thread in a real browser: the admin creates
@@ -75,7 +76,7 @@ test.beforeAll(async ({ browser }) => {
   await admin.getByLabel("Password").fill(ADMIN_PASSWORD);
   await admin.getByRole("button", { name: "Sign in" }).click();
   await expect(admin).toHaveURL(/\/sign-in\/code$/);
-  await admin.getByLabel(/Six digit code/).fill(totp(secrets().secret));
+  await admin.getByLabel(/Six digit code/).fill(await freshCode(secrets().secret));
   await admin.getByRole("button", { name: "Continue" }).click();
   await expect(admin.getByRole("heading", { name: "Overview" })).toBeVisible();
   ids.adminUser = String((await getJson(admin, "/api/v1/me")).body.id);
@@ -260,17 +261,17 @@ test("the client admin of A sees only A, and B is not available (AC-10, AC-13)",
   await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
   await page.getByRole("button", { name: "Set up two factor" }).click();
   const secret = (await page.getByTestId("totp-secret").textContent()) ?? "";
-  await page.getByLabel("Six digit code").fill(totp(secret));
+  await page.getByLabel("Six digit code").fill(await freshCode(secret));
   await page.getByRole("button", { name: "Turn on two factor" }).click();
   await expect(page.getByText("Two factor is on")).toBeVisible();
   // Then a real sign in, password and code (AC-11: the client user's sign in).
-  await page.context().clearCookies();
+  await dropSession(page);
   await page.goto("/sign-in");
   await page.getByLabel("Email").fill(CLIENT_ADMIN_A);
   await page.getByLabel("Password").fill(PASSWORD);
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page).toHaveURL(/\/sign-in\/code$/);
-  await page.getByLabel(/Six digit code/).fill(totp(secret));
+  await page.getByLabel(/Six digit code/).fill(await freshCode(secret));
   await page.getByRole("button", { name: "Continue" }).click();
   await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
   await ready(page);

@@ -100,6 +100,8 @@ describe.skipIf(!baseUrl && !process.env.CI)("auth schema and invites", () => {
         a1,
         a2,
         staff,
+        oneClient,
+        twoClients,
         userB,
         invites: {
           staff: await invite(staff.id, a.org.id, []),
@@ -321,5 +323,36 @@ describe.skipIf(!baseUrl && !process.env.CI)("auth schema and invites", () => {
     expect(pgCode(await insert(randomUUID(), f.a.org.id).catch((e: unknown) => e))).toBe("23503");
     expect(pgCode(await insert(f.staff.id, f.b.org.id).catch((e: unknown) => e))).toBe("23503");
     await expect(insert(f.staff.id, f.a.org.id)).resolves.toBeDefined();
+  });
+
+  it("a client scope can't attach an invite to a user outside it (security audit S-6)", async () => {
+    const scope = { orgId: f.a.org.id, clientIds: [f.a1.id], userId: null };
+    const write = (userId: string, kind: "invite" | "recovery" = "invite") =>
+      app
+        .withScope(scope, (tx) =>
+          tx.insert(s.invites).values({
+            orgId: f.a.org.id,
+            kind,
+            userId,
+            clientIds: [f.a1.id],
+            tokenHash: hashOf(randomUUID()),
+            expiresAt: new Date(Date.now() + 60_000),
+            revokedAt: new Date(), // not open, so only the policy can refuse it
+          }),
+        )
+        .then(
+          () => "written",
+          (e: unknown) => (e as { cause?: { code?: string } }).cause?.code,
+        );
+    expect(await write(f.staff.id)).toBe("42501");
+    await owner.transaction((tx) =>
+      tx
+        .insert(s.userScopes)
+        .values({ orgId: f.a.org.id, userId: f.twoClients.id, clientId: f.a2.id }),
+    );
+    expect(await write(f.twoClients.id)).toBe("42501"); // holds a client outside the scope
+    expect(await write(f.oneClient.id)).toBe("written");
+    // A recovery link that names a client is refused whoever writes it.
+    expect(await write(f.oneClient.id, "recovery")).toBe("23514");
   });
 });

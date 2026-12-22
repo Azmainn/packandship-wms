@@ -61,15 +61,16 @@ const AUTH_FUNCTIONS = [
 /**
  * Gives the four auth functions back to `pns_auth_fn` when something else owns them.
  * A restore with `pg_restore --no-owner` (the backup runbook) hands every object to
- * the restoring login, which row level security does not bind; `db:roles` runs on
- * every pre deploy, so the next deploy puts it right. Does nothing when the owner
- * is already right, or before migration 0006.
+ * the restoring login, which row level security does not bind. `runMigrations` calls
+ * this first, because a migration may replace these functions as `pns_auth_fn`, and
+ * `db:roles` calls it too, so the next deploy puts it right. Does nothing when the
+ * owner is already right, or before migration 0006.
  */
-async function repairAuthFunctionOwner(client: Client): Promise<void> {
+export async function repairAuthFunctionOwner(client: Client): Promise<void> {
   const { rows } = await client.query<{ fn: string }>(
     `select p.oid::regprocedure::text as fn
        from pg_proc p
-      where p.pronamespace = 'app'::regnamespace and p.proname like 'auth\\_%'
+      where p.pronamespace = to_regnamespace('app') and p.proname like 'auth\\_%'
         and pg_get_userbyid(p.proowner) <> 'pns_auth_fn'`,
   );
   if (rows.length === 0) return;

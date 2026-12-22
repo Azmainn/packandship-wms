@@ -13,7 +13,7 @@ import {
   makeOrg,
   signIn,
   startHarness,
-  totpCode,
+  nextTotpCode,
 } from "../testing/harness";
 
 // Integration (spec 0004): the real API, Better Auth and Postgres as pns_app.
@@ -305,7 +305,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("authentication and two factor (spe
       expect(res.body).toMatchObject({ twoFactorRedirect: true });
       // No session yet: only the pending two factor cookie.
       await api(h, cookie).get("/api/v1/me").expect(401);
-      const code = totpCode(admin.totpURI);
+      const code = nextTotpCode(admin.totpURI);
       const done = await api(h, cookie)
         .post("/api/auth/two-factor/verify-totp", { code })
         .expect(200);
