@@ -32,6 +32,17 @@ describe("api", () => {
     },
   );
 
+  it("sends the idempotency key only when it is given one", async () => {
+    const sent = vi.fn((_path: string, _init: RequestInit) => Promise.resolve(Response.json({})));
+    vi.stubGlobal("fetch", sent);
+    const headers = () => new Headers(sent.mock.lastCall![1].headers);
+    await api("/api/x", { body: {}, schema: z.unknown(), idempotencyKey: "k-1" });
+    expect(headers().get("idempotency-key")).toBe("k-1");
+    expect(headers().get("content-type")).toBe("application/json");
+    await api("/api/x", { body: {}, schema: z.unknown() });
+    expect(headers().has("idempotency-key")).toBe(false);
+  });
+
   it("a wrong password stays on the page", async () => {
     answer(401, { code: "INVALID_EMAIL_OR_PASSWORD", message: "Invalid email or password" });
     await thrown(api("/api/auth/sign-in/email", { body: {}, schema: z.unknown() }));

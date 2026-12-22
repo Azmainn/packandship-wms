@@ -66,6 +66,11 @@ export async function api<T>(
     readOnly?: boolean;
     /** What to say when a write gets no answer, where reloading is the wrong advice. */
     unsure?: string;
+    /**
+     * For a command that changes money or stock: `ConfirmDialog` makes one per opening.
+     * The same key on a retry, so the server runs the command once.
+     */
+    idempotencyKey?: string;
   },
 ): Promise<T> {
   const method = init.method ?? (init.body === undefined ? "GET" : "POST");
@@ -77,7 +82,10 @@ export async function api<T>(
   };
   const res = await fetch(path, {
     method,
-    headers: init.body === undefined ? {} : { "content-type": "application/json" },
+    headers: {
+      ...(init.body === undefined ? {} : { "content-type": "application/json" }),
+      ...(init.idempotencyKey ? { "idempotency-key": init.idempotencyKey } : {}),
+    },
     body: init.body === undefined ? null : JSON.stringify(init.body),
     credentials: "same-origin",
     cache: "no-store",

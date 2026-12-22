@@ -15,8 +15,8 @@ import { messageOf } from "@/lib/api";
  *
  * Retry contract (CLAUDE.md: commands that change money or stock take an idempotency
  * key): `onConfirm` gets one key per opening of the dialog, the same on every retry,
- * and must send it with the command, so a retry after a timeout never runs the
- * change twice. The next opening gets a new key.
+ * and must send it with the command (`idempotencyKey` of `api()`), so a retry after a
+ * timeout never runs the change twice. The next opening gets a new key.
  */
 function ConfirmDialog({
   open,
