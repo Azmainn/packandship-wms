@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ApiFailure } from "./api";
-import { cursorsOf, listState, pageUrl } from "./paged-list";
+import { listState, pageUrl } from "./paged-list";
 
 describe("listState", () => {
   const data = { items: [1] };
@@ -29,10 +29,4 @@ describe("listState", () => {
 it("asks for 50 a page, with the cursor when there is one", () => {
   expect(pageUrl("/api/v1/clients", null)).toBe("/api/v1/clients?limit=50");
   expect(pageUrl("/api/v1/clients", "a b/c")).toBe("/api/v1/clients?limit=50&cursor=a+b%2Fc");
-});
-
-it("starts at page one when the list changes, and keeps its page otherwise", () => {
-  const at = { list: "new orders", cursors: [null, "c1"] };
-  expect(cursorsOf(at, "new orders")).toEqual([null, "c1"]);
-  expect(cursorsOf(at, "shipped orders")).toEqual([null]);
 });

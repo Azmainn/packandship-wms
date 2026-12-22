@@ -24,16 +24,6 @@ export function listState(q: {
   return q.isError ? "error" : "loading";
 }
 
-/** The cursors of the pages up to the one on screen (null is the first), for one list. */
-interface Position {
-  list: string;
-  cursors: (string | null)[];
-}
-
-/** A cursor belongs to the list it came from: another filter or view starts at page one. */
-export const cursorsOf = (at: Position, list: string): (string | null)[] =>
-  at.list === list ? at.cursors : [null];
-
 /**
  * A list read one server page at a time over its cursor (CLAUDE.md: server side
  * pages). Spread `list` onto DataTable. Previous and Next are off while a page loads,
@@ -48,10 +38,16 @@ export function usePagedList<T>({
   queryKey: readonly unknown[];
   load: (cursor: string | null) => Promise<Page<T>>;
 }) {
+  // The cursors of the pages up to the one on screen; null is the first page.
+  const [cursors, setCursors] = useState<(string | null)[]>([null]);
+  // A cursor belongs to the list it came from. Reset while rendering, not in an effect,
+  // so the old cursor is never asked for with the new filter.
   const id = JSON.stringify(queryKey);
-  const [at, setAt] = useState<Position>({ list: id, cursors: [null] });
-  const cursors = cursorsOf(at, id);
-  const setCursors = (next: (string | null)[]) => setAt({ list: id, cursors: next });
+  const [shownId, setShownId] = useState(id);
+  if (shownId !== id) {
+    setShownId(id);
+    setCursors([null]);
+  }
   const cursor = cursors.at(-1) ?? null;
   const q = useQuery({ queryKey: [...queryKey, cursor], queryFn: () => load(cursor) });
   const next = q.data?.nextCursor ?? null;
