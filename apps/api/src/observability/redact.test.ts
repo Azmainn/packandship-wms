@@ -17,6 +17,7 @@ describe("redactText", () => {
     "postgresql://pns_app:p/HIDE@db:5432/pns",
     "postgresql://pns_app:1234/HIDE@db:5432/pns",
     "https://user:HIDE@localhost/x",
+    "https://user:first@HIDE@localhost/x",
   ])("hides the secret in %s", (text) => {
     const out = redactText(text);
     expect(out).toContain("[redacted]");

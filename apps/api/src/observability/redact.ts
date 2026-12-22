@@ -14,7 +14,8 @@ const WHOLE_KEY = new Set(["auth", "otp", "jwt", "sid", "city", "zip", "street",
 /** `://user:password@` in a connection string; a raw password can hold a `/` or an `@`. */
 const URL_LOGIN = /(?<!https?)(:\/\/)[^/\s@:]{0,100}:[^\s@]{0,300}@(?:[^\s"'<>@]{0,300}@){0,3}/g;
 /** The same in a web address, where `://host:4000/x@y` is a port and a path, not a login. */
-const HTTP_LOGIN = /(https?:\/\/)[^/\s@:]{0,100}:(?!\d{1,5}[/?#])[^\s@]{0,300}@/g;
+const HTTP_LOGIN =
+  /(https?:\/\/)[^/\s@:]{0,100}:(?!\d{1,5}[/?#])[^\s@]{0,300}@(?:[^\s"'<>@]{0,300}@){0,3}/g;
 /** A header with a secret takes the rest of its line with it. */
 const HEADER = /\b((?:authorization|cookie)[\\"']{0,3}\s{0,3}[:=]\s{0,3})[^\r\n]+/gi;
 const BEARER = /\b(bearer\s{1,3})[\w.~+/=-]{8,}/gi;
