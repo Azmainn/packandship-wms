@@ -57,6 +57,13 @@
       "when": 1797913019849,
       "tag": "0007_client_rules",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797953296832,
+      "tag": "0008_account_guards",
+      "breakpoints": true
     }
   ]
 }

@@ -115,6 +115,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("auth login split (migration 0006)"
       const disabled = await user(a.org.id, "disabled", true);
       const archived = await user(a.org.id, "archived", true);
       const closed = await user(a.org.id, "invited", true);
+      const neverJoined = await user(a.org.id, "invited", true);
       const invitedB = await user(b.org.id, "invited", false);
       const activeB = await user(b.org.id, "active", true);
       const past = new Date(Date.now() - 60_000);
@@ -130,6 +131,8 @@ describe.skipIf(!baseUrl && !process.env.CI)("auth login split (migration 0006)"
           disabled: await invite(disabled.id, a.org.id),
           archived: await invite(archived.id, a.org.id),
           orgB: await invite(activeB.id, b.org.id),
+          toActive: await invite(active.id, a.org.id),
+          recoverInvited: await invite(neverJoined.id, a.org.id, { kind: "recovery" }),
         },
       };
     });
@@ -340,6 +343,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("auth login split (migration 0006)"
             { name: "auth.user", p: "INSERT" },
             { name: "auth.user", p: "SELECT" },
             { name: "auth.user", p: "UPDATE" },
+            { name: "auth.verification", p: "DELETE" },
           ]),
         );
         const { rows: cols } = await c.query<{ name: string }>(
@@ -354,7 +358,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("auth login split (migration 0006)"
         expect(cols.map((r) => r.name).sort()).toEqual(
           [
             ...["id", "org_id", "email", "name", "status"].map((x) => `users.${x}`),
-            ...["id", "org_id", "user_id", "accepted_at", "revoked_at", "expires_at"].map(
+            ...["id", "org_id", "user_id", "kind", "accepted_at", "revoked_at", "expires_at"].map(
               (x) => `invites.${x}`,
             ),
           ].sort(),
@@ -517,6 +521,8 @@ describe.skipIf(!baseUrl && !process.env.CI)("auth login split (migration 0006)"
         invites.disabled.id,
         invites.archived.id,
         invites.orgB.id, // another org, from org A's scope
+        invites.toActive.id, // an ordinary invite for someone who already has an account
+        invites.recoverInvited.id, // a recovery link for someone who never had one
         randomUUID(),
       ]) {
         await expectRefused(fn, sql`select app.auth_set_credential(${id}, 'argon2-hash')`);
@@ -576,6 +582,12 @@ describe.skipIf(!baseUrl && !process.env.CI)("auth login split (migration 0006)"
           [target.id, randomUUID(), randomUUID()],
         );
         await c.query("update auth.user set two_factor_enabled = true where id = $1", [target.id]);
+        await c.query(
+          `insert into auth.verification (identifier, value, expires_at)
+           values ('a mailed reset link', $1, now() + interval '30 minutes'),
+                  ('someone else', $2, now() + interval '30 minutes')`,
+          [target.id, f.users.activeB.id],
+        );
       });
       const clientScope: TenantScope = {
         orgId: f.a.org.id,
@@ -596,6 +608,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("auth login split (migration 0006)"
           accounts: await n("select count(*)::int as n from auth.account where user_id = $1"),
           twoFactor: await n("select count(*)::int as n from auth.two_factor where user_id = $1"),
           sessions: await n("select count(*)::int as n from auth.session where user_id = $1"),
+          links: (await c.query("select identifier from auth.verification")).rows,
           enabled: (
             await c.query("select two_factor_enabled from auth.user where id = $1", [target.id])
           ).rows[0] as unknown,
@@ -605,6 +618,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("auth login split (migration 0006)"
         accounts: 0,
         twoFactor: 0,
         sessions: 0,
+        links: [{ identifier: "someone else" }],
         enabled: { two_factor_enabled: false },
       });
     });

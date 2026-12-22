@@ -193,5 +193,10 @@ export const invites = pgTable(
       .where(sql`accepted_at IS NULL AND revoked_at IS NULL`),
     index("invites_org_id_created_at_idx").on(t.orgId, t.createdAt),
     check("invites_kind_check", inList("kind", INVITE_KINDS)),
+    // A recovery link restores an account; it never grants anything.
+    check(
+      "invites_recovery_grants_nothing",
+      sql`kind <> 'recovery' OR (cardinality(client_ids) = 0 AND cardinality(warehouse_ids) = 0)`,
+    ),
   ],
 );
