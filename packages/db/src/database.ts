@@ -56,6 +56,20 @@ export class ScopeError extends Error {
   }
 }
 
+/**
+ * A lost connection (a Postgres restart, a dropped socket) must not end the process.
+ * The pool listens for idle clients only and stops listening at checkout, so each
+ * client gets its own listener too. The query in flight still rejects, and the next
+ * checkout reconnects.
+ */
+export function surviveLostConnections(
+  pool: Pool,
+  onLost: (error: Error) => void = () => undefined,
+): void {
+  pool.on("error", onLost);
+  pool.on("connect", (client) => client.on("error", onLost));
+}
+
 function createPool(options: DatabaseOptions): Pool {
   const pool = new Pool({
     connectionString: options.connectionString,
@@ -63,8 +77,7 @@ function createPool(options: DatabaseOptions): Pool {
     application_name: options.applicationName,
     connectionTimeoutMillis: 5_000,
   });
-  // An idle client error must not crash the process; the next checkout reconnects.
-  pool.on("error", () => undefined);
+  surviveLostConnections(pool);
   return pool;
 }
 

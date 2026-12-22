@@ -206,16 +206,61 @@ describe.skipIf(!baseUrl && !process.env.CI)("central policy (spec 0005)", () =>
       .items as { id: string; email: string }[];
     const staffInvite = list.find((i) => i.email === email)!;
     await api(h, cookies.admin).post(`/api/v1/invites/${staffInvite.id}/revoke`, {}).expect(200);
-    await api(h, cookies.client_admin).post("/api/v1/invites", {
-      email,
-      name: "Mine now",
-      role: "client_viewer",
-      clientIds: [o.c1.id],
-    });
+    await api(h, cookies.client_admin)
+      .post("/api/v1/invites", {
+        email,
+        name: "Mine now",
+        role: "client_viewer",
+        clientIds: [o.c1.id],
+      })
+      .expect(201);
     const rows = await h.owner.transaction((tx) =>
       tx.select({ role: s.users.role }).from(s.users).where(eq(s.users.email, email)),
     );
     expect(rows.map((r) => r.role)).toEqual(["operator"]);
+  });
+
+  it("inviting an email pending at another client answers as usual and changes nothing", async () => {
+    // Row level security hides the other client's invite from this inviter, so only the
+    // one open invite rule in the database stops the second one.
+    const email = `pending-${++n}@policy.test`;
+    const invite = (cookie: string, clientId: string, name: string) =>
+      api(h, cookie)
+        .post("/api/v1/invites", { email, name, role: "client_viewer", clientIds: [clientId] })
+        .expect(201);
+    const first = await invite(otherClientAdmin, o.c2.id, "Theirs");
+    const link = lastLink(h, email);
+    const second = await invite(cookies.client_admin, o.c1.id, "Mine now");
+    expect(Object.keys(second.body as object)).toEqual(Object.keys(first.body as object));
+    expect(h.mailer.lastTo(email)?.kind).toBe("existing_account");
+    const users = await h.owner.transaction((tx) =>
+      tx.select({ name: s.users.name }).from(s.users).where(eq(s.users.email, email)),
+    );
+    expect(users).toEqual([{ name: "Theirs" }]);
+    // The first client's link still works.
+    await acceptLink(h, link);
+  });
+
+  it("a two factor reset is refused for a user who hasn't accepted yet, and keeps their invite", async () => {
+    const email = `waiting-${++n}@policy.test`;
+    await api(h, cookies.admin)
+      .post("/api/v1/invites", {
+        email,
+        name: "Waiting",
+        role: "client_viewer",
+        clientIds: [o.c1.id],
+      })
+      .expect(201);
+    const link = lastLink(h, email);
+    const [user] = await h.owner.transaction((tx) =>
+      tx.select({ id: s.users.id }).from(s.users).where(eq(s.users.email, email)),
+    );
+    const res = await api(h, cookies.admin).post(`/api/v1/users/${user!.id}/two-factor/reset`);
+    expect([res.status, res.body.code]).toEqual([409, "USER_NOT_ACTIVE"]);
+    // The invite, which carries their clients, is still the open one.
+    const { cookie } = await acceptLink(h, link);
+    const clients = await api(h, cookie).get("/api/v1/clients").expect(200);
+    expect((clients.body.items as { id: string }[]).map((c) => c.id)).toEqual([o.c1.id]);
   });
 
   it("AC-4: another client's invite answers 404, not 403", async () => {

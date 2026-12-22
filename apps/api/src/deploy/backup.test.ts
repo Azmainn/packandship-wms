@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { createReadStream } from "node:fs";
+import { createReadStream, readdirSync } from "node:fs";
 import { copyFile, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { createServer, type AddressInfo, type Socket } from "node:net";
@@ -202,6 +202,40 @@ describe.skipIf(!baseUrl && !process.env.CI)("runBackup", () => {
     } finally {
       for (const s of sockets) s.destroy();
       await new Promise((done) => server.close(done));
+    }
+  });
+
+  it("a dump that hangs is stopped at the deadline, with nothing left behind", async () => {
+    // Answers the version check, then writes a little and hangs.
+    const fake = join(dir, "pg_dump_hangs");
+    await writeFile(
+      fake,
+      '#!/bin/sh\n[ "$1" = "--version" ] && { echo "pg_dump (PostgreSQL) 16.9"; exit; }\necho start\nexec sleep 30\n',
+      { mode: 0o755 },
+    );
+    const folders = () => readdirSync(tmpdir()).filter((f) => f.startsWith("pns-backup-"));
+    const before = folders();
+    // Node ends the process on a rejection nobody handles, so the clean up would not run.
+    const unhandled: unknown[] = [];
+    const listen = (reason: unknown) => unhandled.push(reason);
+    process.on("unhandledRejection", listen);
+    try {
+      await expect(
+        runBackup({
+          migratorUrl: tdb.url,
+          publicKey: parsePublicKey(pair.publicKeyEnv),
+          store: new MemoryStore(dir),
+          deployEnv: "staging",
+          commit: null,
+          pgDump: fake,
+          timeoutMs: 1_000,
+        }),
+      ).rejects.toThrow(/deadline passed while dumping the database/);
+      await new Promise((done) => setTimeout(done, 100));
+      expect(unhandled).toEqual([]);
+      expect(folders()).toEqual(before);
+    } finally {
+      process.off("unhandledRejection", listen);
     }
   });
 

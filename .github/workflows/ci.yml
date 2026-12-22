@@ -154,8 +154,10 @@ jobs:
           grep -q '"status":"ok"' /tmp/health.json || { docker logs api; exit 1; }
           grep -q '"commit":"0123456"' /tmp/health.json
           docker logs api 2>&1 | grep -q '"msg":"Nest application successfully started"'
-          ! docker logs api 2>&1 | grep -q "pns-owner-ci-only"
-          ! docker logs api 2>&1 | grep -q "pns-auth-ci-only-password"
+          # An `if`, because `bash -e` ignores the result of a line that starts with `!`.
+          if docker logs api 2>&1 | grep -qE "pns-(owner|app|relay|auth)-ci-only|ci-only-secret"; then
+            echo "a password or secret is in the API's log"; exit 1
+          fi
           docker rm -f api
       - name: Build the web image
         run: >-

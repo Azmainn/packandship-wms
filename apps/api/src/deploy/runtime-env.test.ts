@@ -8,6 +8,9 @@ describe("runtimeDatabaseEnv", () => {
     DATABASE_APP_PASSWORD: "app-password-0123456789",
     DATABASE_RELAY_PASSWORD: "relay-password-0123456789",
     DATABASE_AUTH_PASSWORD: "auth-password-0123456789",
+    BACKUP_BEFORE_MIGRATE: "true",
+    BACKUP_S3_ACCESS_KEY_ID: "backup-key-id",
+    BACKUP_S3_SECRET_ACCESS_KEY: "backup-secret",
     WEB_ORIGIN: "https://web.example",
   };
 
@@ -27,6 +30,8 @@ describe("runtimeDatabaseEnv", () => {
     expect(env).not.toHaveProperty("DATABASE_APP_PASSWORD");
     expect(env).not.toHaveProperty("DATABASE_RELAY_PASSWORD");
     expect(env).not.toHaveProperty("DATABASE_AUTH_PASSWORD");
+    // The backup bucket is for the pre deploy step only.
+    expect(Object.keys(env).filter((k) => k.startsWith("BACKUP_"))).toEqual([]);
     expect(JSON.stringify(env)).not.toContain("ownerpw");
     expect(env.WEB_ORIGIN).toBe("https://web.example");
   });

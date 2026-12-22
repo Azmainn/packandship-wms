@@ -158,6 +158,9 @@ export async function runBackup(options: BackupOptions): Promise<BackupResult> {
       dump.once("error", reject);
       dump.once("close", (code) => resolve(code ?? 1));
     });
+    // On the deadline this rejects while the pipeline below is what we await. Without a
+    // handler Node would end the process before the clean up; `await exited` still throws.
+    exited.catch(() => undefined);
     const hash = createHash("sha256");
     const counter = { bytes: 0 };
     try {
@@ -170,6 +173,9 @@ export async function runBackup(options: BackupOptions): Promise<BackupResult> {
       );
     } catch (error) {
       dump.kill("SIGKILL");
+      if (signal.aborted) {
+        throw new Error("backup deadline passed while dumping the database", { cause: error });
+      }
       throw error;
     }
     const code = await exited;

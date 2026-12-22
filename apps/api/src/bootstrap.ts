@@ -34,7 +34,8 @@ export function configureApp(app: NestExpressApplication): INestApplication {
       return;
     }
     req.headers[CLIENT_IP_HEADER] = req.ip ?? "";
-    void authHandler(req, res);
+    // It throws on a malformed forwarded header; unhandled, that would end the process.
+    authHandler(req, res).catch(next);
   });
   // Body size cap; rawBody is kept for webhook signature checks (CLAUDE.md rule 11).
   app.useBodyParser("json", { limit: "1mb" });
