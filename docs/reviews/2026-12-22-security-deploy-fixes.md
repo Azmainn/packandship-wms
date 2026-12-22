@@ -1,6 +1,6 @@
 # Review, local/sec-deploy, 2026-12-22
 
-**Reviewed by**: Fable 5.2 (`claude-fable-5-2`), fresh context, not the author (author on Opus 5.6)
+**Reviewed by**: Fable 5.2, fresh context, not the author (author on Opus 5.6)
 **Scope**: 49 files, `93e2fa1..3af6b21` (13 commits; the base is itself in another pull request)
 **Verdict**: Approve with nits. 0 blockers, 0 majors, 8 minors, 11 nits.
 
@@ -152,4 +152,14 @@ Proven here for the build inputs: the `# syntax` digest equals Docker Hub's dige
 
 **Unproven until the first Render deploy**: the forwarded address chain (Minor 5), whether process 1 is our `node` (question 1), build arguments from an env group (Minor 7), Render's Postgres taking a ready-made verifier (question 5), Dependabot (Minor 8).
 
-Reviewed by Fable 5.2 (`claude-fable-5-2`).
+Reviewed by Fable 5.2.
+
+## What was done with the findings (22 Dec 2026)
+
+- **1 to 3 (redaction)**: rewritten with length limits, query values cut first, more text shapes and field names; flags stay readable. New `redact.test.ts`. Left: a field called only `name` or `key` is kept, because logs use both for other things.
+- **4**: `urlForRole` encodes the password; a test reads one with `%41` back through pg.
+- **5**: a check on staging, step 17 of `docs/runbooks/isolation-check.md`.
+- **6**: no `dockerCommand` in a Blueprint, and a deployed API refuses to start while it holds a deploy only variable.
+- **7**: `DEPLOY_ENV` is set on the web service itself.
+- **8**: `trustPolicyExclude` is in `AGENTS.md`. Look at the Dependabot tab once after the merge.
+- **Nits fixed**: the `execve` guard, `.env.example`, the old line in `AGENTS.md`. The others are left; the three pnpm exceptions go after 23 Dec.

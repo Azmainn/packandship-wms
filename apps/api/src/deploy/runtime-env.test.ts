@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { predeployEnvSchema } from "./predeploy";
-import { replaceProcessEnv, runtimeDatabaseEnv } from "./runtime-env";
+import {
+  assertNoDeployVars,
+  handOverEnv,
+  replaceProcessEnv,
+  runtimeDatabaseEnv,
+} from "./runtime-env";
 
 // Spec 0007, AC-5: the API process never holds the migrator login.
 describe("runtimeDatabaseEnv", () => {
@@ -73,5 +78,15 @@ describe("runtimeDatabaseEnv", () => {
     const target: NodeJS.ProcessEnv = { A: "1", DATABASE_MIGRATOR_URL: "secret" };
     replaceProcessEnv({ A: "2", B: "3" }, target);
     expect(target).toEqual({ A: "2", B: "3" });
+  });
+});
+
+describe("assertNoDeployVars", () => {
+  const env = { DEPLOY_ENV: "staging", DATABASE_MIGRATOR_URL: "postgresql://o:HIDE@db/pns" };
+
+  it("a deployed API that still holds the owner login refuses to start", () => {
+    expect(() => assertNoDeployVars(env)).toThrow(/^(?!.*HIDE).*DATABASE_MIGRATOR_URL/);
+    expect(() => assertNoDeployVars(handOverEnv(env))).not.toThrow();
+    expect(() => assertNoDeployVars({ ...env, DEPLOY_ENV: "development" })).not.toThrow();
   });
 });

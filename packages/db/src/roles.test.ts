@@ -11,6 +11,12 @@ import {
 } from "./testing";
 
 describe("urlForRole", () => {
+  it("hands pg exactly the password the role was given", () => {
+    const password = "percent%41 /@:?#'\"\\-16";
+    const url = urlForRole("postgresql://owner:pw@db/pns", APP_ROLE, password);
+    expect(new Client({ connectionString: url }).password).toBe(password);
+  });
+
   it("never puts a malformed owner URL, or its password, in the error", () => {
     let caught: unknown;
     try {

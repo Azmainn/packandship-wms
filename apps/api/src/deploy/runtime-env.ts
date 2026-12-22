@@ -62,3 +62,16 @@ export function replaceProcessEnv(next: Env, target: NodeJS.ProcessEnv = process
     else target[key] = value;
   }
 }
+
+/**
+ * A deployed API that was started without the launcher would hold the owner login
+ * (AC-5), so it refuses to start. Names variables only.
+ */
+export function assertNoDeployVars(env: Env): void {
+  if ((env.DEPLOY_ENV ?? "development") === "development") return;
+  const held = DEPLOY_ONLY_VARS.filter((name) => env[name]);
+  if (held.length > 0)
+    throw new Error(
+      `Start the API with dist/deploy/launch.js: it must not hold ${held.join(", ")}`,
+    );
+}

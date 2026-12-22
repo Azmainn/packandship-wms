@@ -42,7 +42,12 @@ test("plain settings and values Render fills in are allowed", () => {
 });
 
 test("a URL with a password is refused anywhere", () => {
-  const doc = { services: [{ dockerCommand: "run postgresql://owner:pw@db/pns" }] };
+  const doc = { services: [{ preDeployCommand: "run postgresql://owner:pw@db/pns" }] };
+  assert.equal(ruleProblems(doc, "render.yaml").length, 1);
+});
+
+test("a start command that could skip the launcher is refused", () => {
+  const doc = { services: [{ name: "api", dockerCommand: "node dist/main.js" }] };
   assert.equal(ruleProblems(doc, "render.yaml").length, 1);
 });
 

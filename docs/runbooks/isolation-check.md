@@ -96,6 +96,17 @@ Close every private window.
 
 - [ ] **16. No personal details in it.** Search every page from step 15 for `@`, `Alpha`, `Beta` and `CHK`. None may appear.
 
+## Part 5: the sign in limit counts the real visitor
+
+- [ ] **17. Do this last: it blocks sign in from your network for 15 minutes.** Paste this in a terminal (Git Bash on Windows), with your staging address in the first line. It tries 31 wrong sign ins, each pretending to come from another place.
+
+  ```bash
+  S=https://pns-staging-web.onrender.com
+  for i in $(seq 31); do curl -s -o /dev/null -w '%{http_code} ' -H "x-forwarded-for: 198.51.100.$i" -H "origin: $S" -H 'sec-fetch-site: same-origin' -H 'content-type: application/json' -d "{\"email\":\"nobody$i@example.com\",\"password\":\"a wrong password\"}" "$S/api/auth/sign-in/email"; done
+  ```
+
+  The answers are `401`, and the last one is `429`. Then, straight away, sign in on your phone **with wifi off**: it works. If the last answer is `401`, a visitor can dodge the limit. If the phone is refused too, all visitors share one limit. Both are failures (`TRUST_PROXY`, spec 0007).
+
 ## Record the result
 
 Create `docs/reviews/<date>-feature-10-verify.md` (or ask Claude to, and give it your notes) with this section:
@@ -113,6 +124,6 @@ Create `docs/reviews/<date>-feature-10-verify.md` (or ask Claude to, and give it
 | 1 | | |
 ```
 
-Add one row per step, 1 to 16, plus 0a and 0b if you ran them. Leave out passwords, invite links and two factor codes.
+Add one row per step, 1 to 17, plus 0a and 0b if you ran them. Leave out passwords, invite links and two factor codes.
 
 When every step passes, tick feature 10, slice 4 in `docs/scope/foundation.md`, in the same PR as the result file. If any step fails, leave it open and start a `/debug` session with your notes.

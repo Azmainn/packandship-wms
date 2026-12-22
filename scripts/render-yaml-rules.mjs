@@ -51,7 +51,18 @@ function freeStaging(doc) {
   return problems;
 }
 
+/** The image's own command drops the owner login (AC-5); another one could skip that. */
+function startCommands(doc) {
+  return (doc.services ?? [])
+    .filter((s) => s.dockerCommand)
+    .map((s) => `${s.name}: no dockerCommand, the image starts itself`);
+}
+
 /** Every broken rule of a parsed Blueprint, as text. */
 export function ruleProblems(doc, fileName) {
-  return [...literalValues(doc), ...(fileName === "render.free.yaml" ? freeStaging(doc) : [])];
+  return [
+    ...literalValues(doc),
+    ...startCommands(doc),
+    ...(fileName === "render.free.yaml" ? freeStaging(doc) : []),
+  ];
 }

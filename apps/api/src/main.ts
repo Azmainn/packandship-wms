@@ -5,10 +5,12 @@ import { ConfigService } from "@nestjs/config";
 import type { NestExpressApplication } from "@nestjs/platform-express";
 import { AppModule } from "./app.module";
 import { configureApp, listen } from "./bootstrap";
+import { assertNoDeployVars } from "./deploy/runtime-env";
 import { validateApiEnv, type ApiEnv } from "./config/env";
 import { initSentry } from "./observability/sentry";
 
 async function main() {
+  assertNoDeployVars(process.env);
   // Sentry starts before the app so boot errors are caught too (spec 0007, AC-9).
   initSentry(validateApiEnv(process.env));
   const app = await NestFactory.create<NestExpressApplication>(AppModule, {

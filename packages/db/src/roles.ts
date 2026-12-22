@@ -65,7 +65,8 @@ export function urlForRole(url: string, role: string, password: string): string 
   if (!URL.canParse(url)) throw new Error("the database owner's URL is not a valid URL");
   const u = new URL(url);
   u.username = role;
-  u.password = password;
+  // Encoded here: the URL setter leaves `%41` as it is, and pg would read it as `A`.
+  u.password = encodeURIComponent(password);
   return u.toString();
 }
 

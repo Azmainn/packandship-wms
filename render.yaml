@@ -130,6 +130,10 @@ services:
       - fromGroup: pns-staging-shared
       - key: PORT
         value: "10000"
+      # Also in the group, but the web build needs it as a build argument, and Render only
+      # documents that for a service's own variables.
+      - key: DEPLOY_ENV
+        value: staging
       # The API's private host:port; the image builds http://<it> into the /api rewrite.
       - key: API_INTERNAL_HOSTPORT
         fromService:

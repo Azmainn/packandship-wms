@@ -121,7 +121,8 @@ most=$(mktemp)
 sampler=$!
 answers=$(mktemp)
 # sign_ins <how many> <address, {} is the number>: every one for another account. The web app
-# passes X-Forwarded-For on, as it does with the one Render's load balancer sets.
+# passes X-Forwarded-For on. What Render itself puts there is checked on staging
+# (docs/runbooks/isolation-check.md).
 sign_ins() {
   seq "$1" | xargs -P 10 -I{} curl -s --noproxy '*' -m 60 -o /dev/null -w '%{http_code}\n' \
     -H "x-forwarded-for: $2" \
