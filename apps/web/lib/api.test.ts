@@ -89,4 +89,41 @@ describe("api", () => {
     expect(error).toMatchObject({ status: 502, code: "HTTP_502" });
     expect(messageOf(error)).toBe("Something went wrong. Try again.");
   });
+
+  it("a refusal keeps the API's code, message and details", async () => {
+    const body = { code: "VALIDATION_FAILED", message: "Bad email", details: { issues: [] } };
+    answer(422, body);
+    const error = await thrown(api("/api/v1/invites", { body: {}, schema: z.unknown() }));
+    expect(error).toBeInstanceOf(ApiFailure);
+    expect(error).toMatchObject({ status: 422, ...body });
+    expect(messageOf(error)).toBe("Bad email");
+  });
+
+  it("an answer of the wrong shape is refused, not passed on", async () => {
+    answer(200, { items: "none" });
+    const error = await thrown(
+      api("/api/v1/users", { schema: z.object({ items: z.array(z.string()) }) }),
+    );
+    expect(error).toBeInstanceOf(z.ZodError);
+    expect(messageOf(error)).toBe("Something went wrong. Try again.");
+  });
+
+  it("a call that never reached the server is not a timeout", async () => {
+    const offline = new TypeError("fetch failed");
+    fails(offline);
+    const error = await thrown(api("/api/v1/invites", { body: {}, schema: z.unknown() }));
+    expect(error).toBe(offline);
+    expect(messageOf(error)).toBe("Something went wrong. Try again.");
+  });
+});
+
+describe("messageOf", () => {
+  it("a sign in limit says to wait; an invite limit keeps its own words", () => {
+    expect(messageOf(new ApiFailure(429, "HTTP_429", "x"))).toBe(
+      "Too many attempts. Wait a few minutes and try again.",
+    );
+    expect(messageOf(new ApiFailure(429, "TOO_MANY_INVITES", "Try again in an hour."))).toBe(
+      "Try again in an hour.",
+    );
+  });
 });
