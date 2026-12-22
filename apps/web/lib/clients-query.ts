@@ -2,12 +2,13 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { useEffect } from "react";
-import { ApiFailure, api } from "./api";
+import { api } from "./api";
 import {
   clientDetailSchema,
   clientIdParam,
   clientKeys,
   clientListSchema,
+  drawerStateOf,
   CLIENTS_PAGE_SIZE,
 } from "./clients";
 import { useCursorPages } from "./cursor-pages";
@@ -34,10 +35,6 @@ export function useClientList() {
   return { query: q, pager };
 }
 
-/** True for the answer "not available": a `404` (out of scope, other org, missing). */
-export const isNotFound = (error: unknown): boolean =>
-  error instanceof ApiFailure && error.status === 404;
-
 /**
  * One client for the drawer (AC-6, AC-9). A param that is not a UUID makes no call;
  * the drawer shows "not available" for it, exactly as for a `404`.
@@ -50,15 +47,5 @@ export function useClientDetail(rawId: string | null) {
     enabled: id !== null,
     retry: false,
   });
-  const state =
-    rawId === null
-      ? ("closed" as const)
-      : id === null || (q.isError && isNotFound(q.error))
-        ? ("unavailable" as const)
-        : q.isError
-          ? ("error" as const)
-          : q.isPending
-            ? ("loading" as const)
-            : ("ready" as const);
-  return { query: q, state };
+  return { query: q, state: drawerStateOf(rawId, q) };
 }

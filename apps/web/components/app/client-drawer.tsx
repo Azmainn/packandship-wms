@@ -41,14 +41,14 @@ export function ClientDetailBody({ client }: { client: ClientDetail }) {
           <CreatedDate iso={client.createdAt} />
         </Detail>
       </dl>
-      <section className="grid gap-3" aria-labelledby="client-stores-h">
+      <section className="grid gap-3">
         <h3 id="client-stores-h" className="text-sm font-semibold">
           Stores
         </h3>
         {client.stores.length === 0 ? (
           <p className="text-sm text-muted-foreground">No stores yet.</p>
         ) : (
-          <ul className="grid gap-2" aria-label="Stores">
+          <ul className="grid gap-2" aria-labelledby="client-stores-h">
             {client.stores.map((s) => (
               <li
                 key={s.id}

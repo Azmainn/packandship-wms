@@ -12,21 +12,18 @@ import { StoresClients } from "./stores-clients";
  */
 export default async function StoresPage() {
   const me = await requireNav("stores");
-  const canCreate = meCan(me, "clients.manage");
   return (
     <AppPage
       title="Store management"
       action={
-        canCreate ? (
-          // The dialog opens the new client's drawer, which reads the URL.
-          <Suspense>
-            <NewClientDialog />
-          </Suspense>
-        ) : null
+        // The dialog opens the new client's drawer, which reads the URL.
+        <Suspense>
+          <NewClientDialog />
+        </Suspense>
       }
     >
       <Suspense>
-        <StoresClients canCreate={canCreate} canInvite={meCan(me, "invites.manage")} />
+        <StoresClients canInvite={meCan(me, "invites.manage")} />
       </Suspense>
     </AppPage>
   );

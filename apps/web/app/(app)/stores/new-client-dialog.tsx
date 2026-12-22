@@ -33,14 +33,15 @@ import {
 import { useDrawerParam } from "@/lib/drawer-param";
 import { useHydrated } from "@/lib/hydrated";
 
-export const CODE_HINT = "2 to 12 letters, digits or hyphens. It cannot be changed later.";
+const CODE_HINT = "2 to 12 letters, digits or hyphens. It cannot be changed later.";
 
 /**
  * "New client" (spec 0009 AC-8): a dialog with Name and Code. The code is suggested
  * from the name until the person types in the code field, and shows in capitals. The
  * rule is checked here first; the server checks it again, and whether a code is free
  * is only known on save. On success: a toast, the list refreshes and the new client's
- * drawer opens.
+ * drawer opens. While saving, the dialog stays open: a client cannot be deleted, so
+ * Cancel must not seem to stop a create that is already on its way.
  */
 export function NewClientDialog() {
   const [open, setOpen] = useState(false);
@@ -53,10 +54,11 @@ export function NewClientDialog() {
 
   function change(field: "name" | "code", value: string) {
     setDraft((d) => draftAfter(d, { field, value }));
-    // A field's error goes when the person changes that field.
+    // A field's error goes when the person changes that field; the form's on any change.
     setErrors((e) => {
       const next = { ...e };
       delete next[field];
+      delete next.form;
       if (field === "name" && !draft.codeEdited) delete next.code;
       return next;
     });
@@ -96,6 +98,7 @@ export function NewClientDialog() {
     <Dialog
       open={open}
       onOpenChange={(next) => {
+        if (busy) return;
         setOpen(next);
         if (!next) {
           setDraft(EMPTY_DRAFT);
@@ -146,7 +149,7 @@ export function NewClientDialog() {
           </Field>
           <DialogFooter>
             <DialogClose asChild>
-              <Button>Cancel</Button>
+              <Button disabled={busy}>Cancel</Button>
             </DialogClose>
             <Button variant="primary" type="submit" loading={busy} disabled={!hydrated}>
               Create client

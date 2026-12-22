@@ -8,13 +8,17 @@ import {
   createErrors,
   draftAfter,
   draftErrors,
+  drawerStateOf,
   EMPTY_DRAFT,
   invitePrefill,
   inviteLink,
+  inviteSelection,
+  isNotFound,
   NAME_ERROR,
   type NewClientDraft,
+  picksAfterRole,
 } from "./clients";
-import { clientListUrl, isNotFound } from "./clients-query";
+import { clientListUrl } from "./clients-query";
 
 const ID = "6f1c2a4e-8b3d-4c5e-9f60-7a8b9c0d1e2f";
 const OTHER = "0b9a8c7d-6e5f-4a3b-8c2d-1e0f9a8b7c6d";
@@ -150,6 +154,56 @@ describe("invite link and prefill (AC-9)", () => {
         { roles: ["client_viewer"], clientIds: [ID] },
       ),
     ).toBeNull();
+  });
+});
+
+describe("inviteSelection and picksAfterRole (AC-9): the link's pick, then the person's", () => {
+  const link = { role: "client_admin", clientId: ID };
+  const pick = (role: string | null, picked: string[] | null, prefill: typeof link | null) => {
+    const s = inviteSelection(
+      { role, picked: picked && new Set(picked) },
+      prefill,
+      "client_viewer",
+    );
+    return [s.role, [...s.picked]];
+  };
+
+  it("opens with the default role, or with the link's client and role", () => {
+    expect(pick(null, null, null)).toEqual(["client_viewer", []]);
+    expect(pick(null, null, link)).toEqual(["client_admin", [ID]]);
+  });
+
+  it("keeps what the person chose over the link", () => {
+    expect(pick(null, [], link)).toEqual(["client_admin", []]); // unticked, or after a send
+    expect(pick(null, [ID, OTHER], link)).toEqual(["client_admin", [ID, OTHER]]);
+    expect(pick("operator", [], link)).toEqual(["operator", []]);
+    expect(pick("operator", null, link)).toEqual(["operator", []]);
+  });
+
+  it("keeps the ticks between the two client roles and clears them otherwise", () => {
+    const picked = new Set([ID]);
+    expect([...picksAfterRole("client_admin", "client_viewer", picked)]).toEqual([ID]);
+    expect([...picksAfterRole("client_admin", "operator", picked)]).toEqual([]);
+    expect([...picksAfterRole("supervisor", "operator", picked)]).toEqual([]);
+    expect([...picksAfterRole("operator", "client_admin", picked)]).toEqual([]);
+  });
+});
+
+describe("drawerStateOf (AC-9, AC-10)", () => {
+  const pending = { isPending: true, isError: false, error: null };
+  const failed = (error: unknown) => ({ isPending: false, isError: true, error });
+
+  it("reads a junk id and a 404 the same", () => {
+    expect(drawerStateOf("junk", pending)).toBe("unavailable");
+    expect(drawerStateOf(ID, failed(new ApiFailure(404, "NOT_FOUND", "x")))).toBe("unavailable");
+  });
+
+  it("covers closed, loading, ready and any other failure", () => {
+    expect(drawerStateOf(null, pending)).toBe("closed");
+    expect(drawerStateOf(ID, pending)).toBe("loading");
+    expect(drawerStateOf(ID, { isPending: false, isError: false, error: null })).toBe("ready");
+    expect(drawerStateOf(ID, failed(new ApiFailure(500, "HTTP_500", "x")))).toBe("error");
+    expect(drawerStateOf(ID, failed(new Error("offline")))).toBe("error");
   });
 });
 

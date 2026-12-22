@@ -21,7 +21,13 @@ import {
 } from "@/components/ui/select";
 import { Tag } from "@/components/ui/tag";
 import { api, messageOf } from "@/lib/api";
-import { invitePrefill } from "@/lib/clients";
+import {
+  CLIENT_ROLES,
+  invitePrefill,
+  inviteSelection,
+  isClientRole,
+  picksAfterRole,
+} from "@/lib/clients";
 import { useCursorPages } from "@/lib/cursor-pages";
 import { useHydrated } from "@/lib/hydrated";
 import { roleLabel } from "@/lib/nav";
@@ -42,9 +48,7 @@ type Invite = z.infer<typeof inviteSchema>;
 const PAGE_SIZE = 50;
 
 const STAFF_ROLES = ["admin", "finance", "supervisor", "operator"] as const;
-const CLIENT_ROLES = ["client_admin", "client_viewer"] as const;
 const WAREHOUSE_ROLES = new Set(["supervisor", "operator"]);
-const NONE: ReadonlySet<string> = new Set();
 
 /**
  * Invite form plus the list with resend and revoke (spec 0004 AC-12). From a client's
@@ -84,9 +88,11 @@ export function InvitesManager({
         { roles, clientIds: options.data.clients.map((c) => c.id) },
       )
     : null;
-  const role = roleChoice ?? prefill?.role ?? defaultRole;
-  const picked: ReadonlySet<string> =
-    pickedChoice ?? (prefill && roleChoice === null ? new Set([prefill.clientId]) : NONE);
+  const { role, picked } = inviteSelection(
+    { role: roleChoice, picked: pickedChoice },
+    prefill,
+    defaultRole,
+  );
   const { cursor, loaded, failed, pager } = useCursorPages();
   const list = useQuery({
     queryKey: ["invites", cursor],
@@ -101,7 +107,7 @@ export function InvitesManager({
     else if (list.isError) failed();
   }, [list.data, list.isError, loaded, failed]);
 
-  const needsClients = (CLIENT_ROLES as readonly string[]).includes(role);
+  const needsClients = isClientRole(role);
   const needsWarehouses = WAREHOUSE_ROLES.has(role);
   const choices = needsClients
     ? (options.data?.clients ?? [])
@@ -227,7 +233,7 @@ export function InvitesManager({
               value={role}
               onValueChange={(r) => {
                 setRole(r);
-                setPicked(new Set());
+                setPicked(picksAfterRole(role, r, picked));
               }}
             >
               <SelectTrigger id={roleId}>

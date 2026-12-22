@@ -35,6 +35,24 @@ export function clientIdParam(raw: string | null | undefined): string | null {
   return r.success ? r.data.toLowerCase() : null;
 }
 
+/** True for the answer "not available": a `404` (out of scope, other org, missing). */
+export const isNotFound = (error: unknown): boolean =>
+  error instanceof ApiFailure && error.status === 404;
+
+/**
+ * What the client drawer shows for the URL's value and its lookup. A value that is not
+ * a UUID and a `404` read the same, so the screen never tells "not yours" from "missing".
+ */
+export function drawerStateOf(
+  rawId: string | null,
+  lookup: { isPending: boolean; isError: boolean; error: unknown },
+): "closed" | "unavailable" | "error" | "loading" | "ready" {
+  if (rawId === null) return "closed";
+  if (clientIdParam(rawId) === null) return "unavailable";
+  if (lookup.isError) return isNotFound(lookup.error) ? "unavailable" : "error";
+  return lookup.isPending ? "loading" : "ready";
+}
+
 /** The "Invite user" link from the drawer (AC-9): this client and the role Client admin. */
 export function inviteLink(clientId: string): string {
   const q = new URLSearchParams({ clientId, role: "client_admin" });
@@ -120,6 +138,11 @@ export function createErrors(error: unknown): NewClientErrors {
   return { form: "Something went wrong. Try again." };
 }
 
+/** The roles that are given clients; the invite form offers them and the URL may prefill them. */
+export const CLIENT_ROLES = ["client_admin", "client_viewer"] as const;
+export const isClientRole = (role: string): boolean =>
+  (CLIENT_ROLES as readonly string[]).includes(role);
+
 /**
  * What the invite form opens with when it came from a client's drawer (AC-9): the
  * `clientId` and `role` params, kept only when the client is in the caller's invite
@@ -134,7 +157,33 @@ export function invitePrefill(
   const role = params.role;
   if (!clientId || !role) return null;
   if (!allowed.roles.includes(role)) return null;
-  if (role !== "client_admin" && role !== "client_viewer") return null;
+  if (!isClientRole(role)) return null;
   const match = allowed.clientIds.find((id) => id.toLowerCase() === clientId);
   return match ? { role, clientId: match } : null;
+}
+
+const NONE: ReadonlySet<string> = new Set();
+
+/**
+ * The invite form's role and ticks: the person's own choice where they made one (null
+ * until then), else the URL's prefill, else the default role with nothing ticked.
+ */
+export function inviteSelection(
+  choice: { role: string | null; picked: ReadonlySet<string> | null },
+  prefill: { role: string; clientId: string } | null,
+  defaultRole: string,
+): { role: string; picked: ReadonlySet<string> } {
+  return {
+    role: choice.role ?? prefill?.role ?? defaultRole,
+    picked: choice.picked ?? (prefill && choice.role === null ? new Set([prefill.clientId]) : NONE),
+  };
+}
+
+/** The ticks after a role change: kept between two client roles (same list), else cleared. */
+export function picksAfterRole(
+  from: string,
+  to: string,
+  picked: ReadonlySet<string>,
+): ReadonlySet<string> {
+  return isClientRole(from) && isClientRole(to) ? picked : NONE;
 }
