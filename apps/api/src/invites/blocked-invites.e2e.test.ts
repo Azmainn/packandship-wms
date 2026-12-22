@@ -5,6 +5,7 @@ import type { BlockingInvites } from "@pns/shared";
 import { and, eq, sql } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { BackgroundWork } from "../common/background";
+import { NOTHING_CREATED_MS } from "./invite-sender";
 import {
   acceptLink,
   api,
@@ -92,7 +93,8 @@ describe.skipIf(!baseUrl && !process.env.CI)("blocked invites (spec 0010)", () =
     const { email, userId } = await held();
     const before = { user: await userOf(email), invites: await invitesOf(userId) };
     const mails = h.mailer.sent.length;
-    const res = await invite(blocked, email, [o.c1.id, c3], "client_admin");
+    // C1 named twice is still one try.
+    const res = await invite(blocked, email, [o.c1.id, o.c1.id, c3], "client_admin");
     expect([res.status, res.body]).toEqual([201, { status: "sent" }]);
     await settled();
     expect(h.mailer.sent.length).toBe(mails);
@@ -139,7 +141,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("blocked invites (spec 0010)", () =
     const lines = error.mock.calls.map((c) => c[0] as { event?: string });
     const failed = lines.filter((l) => l.event === "audit.write_failed");
     expect(failed).toHaveLength(1);
-    expect(failed[0]).toMatchObject({ action: "invite.blocked" });
+    expect(failed[0]).toMatchObject({ action: "invite.blocked", code: "P0001" });
     expect(JSON.stringify(failed)).not.toContain(email);
     expect(await rowsFor(userId)).toHaveLength(1);
   });
@@ -349,6 +351,32 @@ describe.skipIf(!baseUrl && !process.env.CI)("blocked invites (spec 0010)", () =
     expect([failed.status, failed.body]).toEqual([201, { status: "sent" }]);
     await settled();
     expect(warn).toHaveBeenCalledWith({ event: "invite.notice_failed" });
+  });
+
+  it("AC-4: an account and a blocked invite answer after the same time", async () => {
+    const { email } = await held();
+    const p = await invitePerson(h, admin, { role: "client_viewer", clientIds: [o.c2.id] });
+    const timed = async (cookie: string, to: string) => {
+      const start = performance.now();
+      await invite(cookie, to, [o.c1.id]).expect(201);
+      return performance.now() - start;
+    };
+    expect(await timed(blocked, email)).toBeGreaterThanOrEqual(NOTHING_CREATED_MS - 2);
+    expect(await timed(blocked, p.email)).toBeGreaterThanOrEqual(NOTHING_CREATED_MS - 2);
+  });
+
+  it("AC-6: a client that tries again shows, though the open invite names it", async () => {
+    const { email } = await held();
+    // The admin follows the notice's advice. C1's admin still can't see that invite.
+    await invite(admin, email, [o.c1.id, o.c2.id]).expect(201);
+    expect(await notice(email)).toBeUndefined();
+    await invite(blocked, email, [o.c1.id]).expect(201);
+    await settled();
+    const item = (await notice(email))!;
+    expect(item.attempts.map((a) => [a.clientName, a.count])).toEqual([["C1", 1]]);
+    // Resending it answers that try: the person has a fresh mail, for both clients.
+    await api(h, admin).post(`/api/v1/invites/${item.id}/resend`).expect(200);
+    expect(await notice(email)).toBeUndefined();
   });
 
   it("AC-7, AC-8: the two clients read the same before and after, and never the notice", async () => {

@@ -7,7 +7,7 @@ export const invalidInvite = () =>
   new ApiError(410, "INVITE_INVALID", "This invite is no longer valid");
 
 /** The SQLSTATE behind a query error (Drizzle wraps pg's error in `cause`). */
-function pgError(e: unknown): { code?: string; constraint?: string } | undefined {
+export function pgError(e: unknown): { code?: string; constraint?: string } | undefined {
   for (let cur = e as { code?: unknown; constraint?: unknown; cause?: unknown } | undefined; cur;) {
     if (typeof cur.code === "string") {
       return {

@@ -20,11 +20,11 @@ Builds on specs [0004](../0004-authentication-mfa/index.md) (invites), [0005](..
 **Acceptance criteria**:
 
 - **AC-1**: A blocked try answers exactly as today (`POST /invites`: `201 { status: "sent" }`; resend: `{ status: "sent", expiresAt }`), sends no mail and changes no `users` or `invites` row. After the answer it writes one audit row per distinct client the try named: action `invite.blocked`, target type `user`, target the invited person's user id, `client_id` that client, actor the caller, details `{ role }` (the role asked for). No row holds an email or a name.
-- **AC-2**: The audit write never delays or changes the answer. It runs after the answer through `BackgroundWork`. If it fails, the answer is the same and one log line `audit.write_failed` (action and error name only) is written.
+- **AC-2**: The audit write never delays or changes the answer. It runs after the answer through `BackgroundWork`. If it fails, the answer is the same and one log line `audit.write_failed` (action, error name and SQLSTATE only) is written.
 - **AC-3**: Every blocked try is recorded; none is merged or skipped. A try stopped earlier by a limit (`429 TOO_MANY_INVITES`) writes no row. An admin (all clients scope) is never blocked: their invite replaces the open one, is sent, and writes no `invite.blocked` row.
-- **AC-4**: When the email already has an account, the "someone tried to invite you" mail is sent after the answer through `BackgroundWork`. The answer does not wait for the mailer and is the same when the mail fails (log line `invite.notice_failed`, as today).
-- **AC-5**: `GET /api/v1/invites/blocking` returns every holding invite of the caller's org that names at least one client and has at least one counting row. A row counts when it is an `invite.blocked` row whose target is the holding invite's user and whose `client_id` is not among the holding invite's clients. Each item carries the fields in the API table, with the tries grouped by the client that tried. Items come newest try first, at most 50, with `truncated: true` when more exist.
-- **AC-6**: The notice ends by itself. An item is gone once its holding invite is accepted or revoked, and a client's tries are gone once the email's open invite includes that client. A resend of the holding invite (by its client or by an admin) keeps the tries. An expired holding invite still shows, with status `expired`.
+- **AC-4**: When the email already has an account, the "someone tried to invite you" mail is sent after the answer through `BackgroundWork`. The answer does not wait for the mailer and is the same when the mail fails (log line `invite.notice_failed`, as today). For a client user, an answer that created nothing (an account, or a blocked try) comes a fixed 250 ms after the work began, so the database work of the two cases can't be told apart either (amendment A1).
+- **AC-5**: `GET /api/v1/invites/blocking` returns every holding invite of the caller's org that names at least one client and has at least one counting row. A row counts when it is an `invite.blocked` row whose target is the holding invite's user and whose `client_id` is not among the holding invite's clients, or which was written after the holding invite was made (amendment A2). Each item carries the fields in the API table, with the tries grouped by the client that tried. Items come newest try first, at most 50, with `truncated: true` when more exist.
+- **AC-6**: The notice ends by itself. An item is gone once its holding invite is accepted or revoked, and a client's tries are gone once the email's open invite includes that client; a try that client makes after that shows until the invite is sent again, accepted or revoked (A2). A resend of the holding invite (by its client or by an admin) keeps the tries. An expired holding invite still shows, with status `expired`.
 - **AC-7**: The route needs `audit.read` (admin only today). The other five roles get `403 FORBIDDEN` and the usual `authz.denied` row. An admin of another org sees none of these items.
 - **AC-8**: A client role can read nothing new. For the client admin who holds the email and for the one who was blocked, `GET /invites`, `GET /users` and `GET /invites/options` answer the same before and after a blocked try (same items, same keys), and `inviteListSchema` is unchanged. `GET /audit` stays `403` for them.
 - **AC-9**: On `/users/invites`, a caller whose `/me` permissions hold `audit.read` sees a section "Blocked invites" at the top of the page, above the invite form, when the list has at least one item, and nothing in its place when it is empty or still loading. For each item it shows the person (name, email), the role, the status, the clients the holding invite is for, and per client that tried: its name, how many times, when last (the browser's time zone), who tried last (name, email) and the role they asked for. Each item has Resend and Revoke, which behave as in the Sent list. After a send, resend or revoke both the section and the list reload. A caller without `audit.read` never requests the route.
@@ -62,7 +62,7 @@ join audit_log a on a.org_id = i.org_id and a.target_type = 'user'
                 and a.target_id = i.user_id and a.action = 'invite.blocked'
 where i.kind = 'invite' and i.accepted_at is null and i.revoked_at is null
   and cardinality(i.client_ids) > 0
-  and not (a.client_id = any (i.client_ids))
+  and (not (a.client_id = any (i.client_ids)) or a.occurred_at > i.created_at)
 ```
 
 **Value sourcing**:
@@ -91,7 +91,7 @@ where i.kind = 'invite' and i.accepted_at is null and i.revoked_at is null
 
 **Security model**: writing needs nothing new (the caller already passed `invites.manage`; RLS pins org, client and actor). Reading needs `audit.read` at the route, and RLS on `audit_log` returns no rows outside an all clients scope, so a client scope gets an empty answer even if the route check were lost. No new policy action. The web hides the section with `meCan`; the server still decides. Names and emails of invited people are shown only to admins, who already see them in the invites list.
 
-**Web**: a client component beside `invites-list.tsx`, rendered by `app/(app)/users/invites/page.tsx` above the form and the list. It loads through TanStack Query with the key `["invites", "blocking"]`, so the existing refresh of `invitesKey` reloads it too. It is a plain section built from existing parts (heading, table or list rows, `Tag`, the list's Resend button and Revoke `ConfirmDialog`); it is not a toast and not a coloured banner. It carries one sentence of help: revoke the invite to free the email, or invite the person yourself with every client they need. With `truncated` it says that the 50 most recent are shown. A failed load shows the existing `ErrorState` with Retry.
+**Web**: a client component beside `invites-list.tsx`, rendered by `app/(app)/users/invites/page.tsx` above the form and the list. It loads through TanStack Query with the key `["invites", "blocking"]`, so the existing refresh of `invitesKey` reloads it too. It is a plain section built from existing parts (heading, table or list rows, `Tag`, the list's Resend button and Revoke `ConfirmDialog`); it is not a toast and not a coloured banner. It carries one sentence of help: resend the invite, revoke it to free the email, or invite the person yourself with every client they need. With `truncated` it says that the 50 most recent are shown. A failed load shows the existing `ErrorState` with Retry.
 
 **Critical test scenarios**:
 - Client admin of C1 invites an email pending at C2: same answer keys as a normal invite, no mail, user row unchanged, one `invite.blocked` row with C1, the user id, the role, and no email in it; a try naming two clients writes two rows. Verifies **AC-1**.
@@ -103,6 +103,11 @@ where i.kind = 'invite' and i.accepted_at is null and i.revoked_at is null
 - Each of the six roles calls the route: admin `200`, the rest `403`; an admin of a second org gets no item of the first. Verifies **AC-7**.
 - Both client admins read `/invites`, `/users` and `/invites/options` before and after the try: equal answers; `/audit` is `403`. Verifies **AC-8**.
 - Browser: the admin sees "Blocked invites" with the person, both clients and the count, revokes from the section, and the section goes; a client admin's page has no such section and makes no request to the route; axe passes. Verifies **AC-9**.
+
+## Build amendments (22 Dec 2026, from the review)
+
+- **A1, a fixed answer time.** The review measured a blocked try about 2.4 ms slower than an email with an account (10 against 7.5 ms, 400 rounds), from the rolled back write. Both now wait until `NOTHING_CREATED_MS` (250 ms) after `InviteSender.send` began. Admins don't wait. If the database takes longer than that, the difference could show again for that one answer.
+- **A2, a client named by an invite it can't see.** After an admin invites someone for C1 and C2, the C1 admin can't see or resend that invite, and trying again is blocked. The first rule hid that try. It now shows, and a resend, which mails the person again, answers it.
 
 ## Build plan
 
@@ -118,7 +123,7 @@ Tracer Bullet: one thin path from a blocked try to the admin's screen, then the 
 
 **Positive**:
 - A blocked email is no longer invisible: an admin sees who holds it and who wants it, and can fix it in one click.
-- Clients learn nothing new, and the speed of the answer no longer tells a blocked try from an existing account.
+- Clients learn nothing new, and the speed of the answer no longer tells a blocked try from an existing account (A1).
 - No migration, no new table, no new policy action.
 
 **Negative / tradeoffs**:

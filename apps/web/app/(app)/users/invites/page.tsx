@@ -13,7 +13,7 @@ export default async function InvitesPage() {
   return (
     <AppPage title="User management" tabs={<UserTabs me={me} active="invites" />}>
       <div className="grid gap-8">
-        {meCan(me, "audit.read") && <BlockedInvites />}
+        {meCan(me, "audit.read") && <BlockedInvites canManage={canManage} />}
         {canManage && (
           // The form reads `clientId` and `role` from the URL (spec 0009 AC-9).
           <Suspense>

@@ -2,7 +2,7 @@ import { Inject, Injectable } from "@nestjs/common";
 import { schema as s, type Database } from "@pns/db";
 import { blockingInvitesSchema, type BlockingInvites } from "@pns/shared";
 import { alias } from "drizzle-orm/pg-core";
-import { and, asc, desc, eq, inArray, isNull, max, not, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNull, max, not, or, sql } from "drizzle-orm";
 import type { RequestAuth } from "../auth/request-auth";
 import { DATABASE } from "../infra.module";
 import { statusOf } from "./invite-rules";
@@ -20,7 +20,6 @@ export class BlockedInvitesService {
 
   /** `GET /invites/blocking`: newest try first. */
   list(actor: RequestAuth): Promise<BlockingInvites> {
-    // A try counts until the open invite includes the client that made it.
     const triedOnOpenInvite = and(
       eq(s.auditLog.orgId, s.invites.orgId),
       eq(s.auditLog.targetType, "user"),
@@ -29,9 +28,14 @@ export class BlockedInvitesService {
       isNull(s.invites.acceptedAt),
       isNull(s.invites.revokedAt),
       eq(s.invites.kind, "invite"),
-      // A staff invite names no client, so no client is waiting for its answer.
+      // A staff or recovery invite names no client, so no client is waiting for its answer.
       sql`cardinality(${s.invites.clientIds}) > 0`,
-      not(sql`${s.auditLog.clientId} = any (${s.invites.clientIds})`),
+      // An open invite that includes the client answers its earlier tries. One made since
+      // then still shows: a client can't see an invite it shares with another client.
+      or(
+        not(sql`${s.auditLog.clientId} = any (${s.invites.clientIds})`),
+        gt(s.auditLog.occurredAt, s.invites.createdAt),
+      ),
     );
     return this.db.withScope(actor.scope, async (tx) => {
       const lastTry = max(s.auditLog.occurredAt);

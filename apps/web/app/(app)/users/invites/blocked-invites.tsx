@@ -13,7 +13,7 @@ import { InviteActions } from "./invite-actions";
 
 type Blocked = BlockingInvites["items"][number];
 
-const columns: DataTableColumn<Blocked>[] = [
+const columnsFor = (canManage: boolean): DataTableColumn<Blocked>[] => [
   {
     id: "person",
     header: "Person",
@@ -59,15 +59,15 @@ const columns: DataTableColumn<Blocked>[] = [
     id: "actions",
     header: <span className="sr-only">Actions</span>,
     align: "end",
-    cell: (i) => <InviteActions id={i.id} email={i.email} />,
+    cell: (i) => (canManage ? <InviteActions id={i.id} email={i.email} /> : null),
   },
 ];
 
 /**
- * For admins (spec 0010): a client was told "sent", but another client's open invite holds
+ * For admins (spec 0010): a client was told "sent", but an open invite it can't see holds
  * that email. Shown only while there is one.
  */
-export function BlockedInvites() {
+export function BlockedInvites({ canManage }: { canManage: boolean }) {
   const q = useQuery({
     // Under `invitesKey`, so a send, resend or revoke reloads this too.
     queryKey: [...invitesKey, "blocking"],
@@ -82,9 +82,9 @@ export function BlockedInvites() {
           Blocked invites
         </h2>
         <p className="max-w-prose text-sm text-muted-foreground">
-          A client tried to invite someone who has an open invite for another client. They were told
-          it was sent, but nothing went out. Revoke the open invite to free the email, or invite the
-          person yourself with every client they need.
+          A client tried to invite someone who has an open invite that client can't see. They were
+          told it was sent, but nothing went out. Resend the open invite, revoke it to free the
+          email, or invite the person yourself with every client they need.
         </p>
         {q.data?.truncated && (
           <p className="text-sm text-muted-foreground">Only the 50 most recent are shown.</p>
@@ -92,7 +92,7 @@ export function BlockedInvites() {
       </div>
       <DataTable
         label="Blocked invites"
-        columns={columns}
+        columns={columnsFor(canManage)}
         rowId={(i) => i.id}
         rows={q.data?.items}
         state={state}

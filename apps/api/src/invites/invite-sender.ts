@@ -2,6 +2,7 @@ import { Inject, Injectable, Logger } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { recordAudit, schema as s, type Database, type TenantScope, type Tx } from "@pns/db";
 import { EmailSendError, type Mailer } from "@pns/integrations-email";
+import { setTimeout as sleep } from "node:timers/promises";
 import { and, count, eq, gt, inArray, isNull, ne, sql } from "drizzle-orm";
 import { takeRateLimit } from "../auth/ip-limit";
 import type { Lockout } from "../auth/lockout";
@@ -17,6 +18,7 @@ import {
   isOpenInviteElsewhere,
   isRefusedByAuth,
   notAllowed,
+  pgError,
   tooManyInvites,
 } from "./invite-errors";
 import { auditClientId, type InviteInput } from "./invite-rules";
@@ -28,6 +30,13 @@ const MAILS_PER_ADDRESS = 5;
 const CLIENT_INVITES_PER_HOUR = 30;
 /** Links that still work, for all of a client user's clients together. */
 const CLIENT_OPEN_INVITES = 50;
+
+/**
+ * How long a client user's invite that creates nothing takes to answer, in ms (spec 0010
+ * AC-4). An account and another client's open invite cost different database work; both
+ * take less than this, so both answers come at the same time.
+ */
+export const NOTHING_CREATED_MS = 250;
 
 /** Who sends an invite: a signed in user, or the terminal (first admin, recovery). */
 export interface Inviter {
@@ -83,6 +92,12 @@ export class InviteSender {
     input: InviteInput,
     opts: { printOnly?: boolean; resentFrom?: string } = {},
   ): Promise<string | null> {
+    const startedAt = performance.now();
+    const answerTogether = async () => {
+      // Our staff may know why, so they don't wait.
+      if (inviter.scope.clientIds === "all") return;
+      await sleep(Math.max(0, startedAt + NOTHING_CREATED_MS - performance.now()));
+    };
     const email = input.email.trim().toLowerCase();
     const token = newToken();
     const attempt = () => this.#createInvite(inviter, input, email, token, opts);
@@ -94,13 +109,14 @@ export class InviteSender {
 
     if ("pendingElsewhere" in created) {
       // No email: they have no account yet, and their first invite is still theirs to use.
-      // Our admins are told instead (spec 0010), after the answer, so it takes no longer.
+      // Our admins are told instead (spec 0010). Not awaited: it must not delay the answer.
       this.#log.log({ event: "invite.pending_elsewhere", orgId: inviter.scope.orgId });
       this.background.add(this.#recordBlocked(inviter, input, created.pendingElsewhere));
+      await answerTogether();
       return null;
     }
     if ("existing" in created) {
-      // After the answer: waiting for the mail would tell this case from the one above.
+      // Not awaited: a slow mail would tell this case from the one above.
       this.background.add(
         this.mailer
           .send({
@@ -111,6 +127,7 @@ export class InviteSender {
           .catch(() => this.#log.warn({ event: "invite.notice_failed" })),
       );
       this.#log.log({ event: "invite.existing_account", orgId: inviter.scope.orgId });
+      await answerTogether();
       return null;
     }
 
@@ -224,7 +241,8 @@ export class InviteSender {
       });
     } catch (e) {
       const error = e instanceof Error ? e.name : "unknown";
-      this.#log.error({ event: "audit.write_failed", action: "invite.blocked", error });
+      const code = pgError(e)?.code;
+      this.#log.error({ event: "audit.write_failed", action: "invite.blocked", error, code });
     }
   }
 
