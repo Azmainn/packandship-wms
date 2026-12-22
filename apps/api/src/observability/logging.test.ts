@@ -3,7 +3,7 @@ import express from "express";
 import pino from "pino";
 import pinoHttp from "pino-http";
 import request from "supertest";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { pinoHttpOptions, scrubbedDestination } from "./logging";
 
 // Spec 0007, AC-8: JSON lines with request facts, and no secret or customer detail.
@@ -109,7 +109,7 @@ describe("request and app logs", () => {
     expect(all).toContain("params: [redacted]");
   });
 
-  it("redacts by field name at any depth and spelling, and passwords inside text", () => {
+  it("redacts by field name at any depth and spelling, and passwords inside text", async () => {
     const { lines, stream } = capture();
     const logger = pino(
       pinoHttpOptions("info", { deployEnv: "staging", commit: null }),
@@ -126,6 +126,7 @@ describe("request and app logs", () => {
       buyer_email: "HIDE-12",
     });
     logger.info("retry with token=HIDE-13&page=2, or postgresql://pns_app:HIDE-14@db/pns");
+    await vi.waitFor(() => expect(lines).toHaveLength(2)); // the second line is queued
     const all = lines.join("\n");
     expect(all.match(/HIDE-\d+/g) ?? []).toEqual([]);
     expect(all).toContain("postgresql://[redacted]@db:5432/pns");
