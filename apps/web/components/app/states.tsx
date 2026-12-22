@@ -4,6 +4,8 @@ import { Button } from "@/components/ui/button";
 import { messageOf } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
+// Icons from `/ssr` ignore the app's icon settings, so each one passes its weight.
+
 /** An empty list or panel: icon, title, one sentence, optional action (spec 0008). */
 function EmptyState({
   title,
@@ -24,7 +26,7 @@ function EmptyState({
       className={cn("grid justify-items-center gap-2 px-6 py-12 text-center", className)}
     >
       <span aria-hidden className="text-subtle [&_svg]:size-8">
-        {icon ?? <InfoIcon />}
+        {icon ?? <InfoIcon weight="light" />}
       </span>
       <p className="text-base font-medium">{title}</p>
       {description ? <p className="max-w-md text-sm text-muted-foreground">{description}</p> : null}
@@ -53,7 +55,7 @@ function ErrorState({
       role="alert"
       className={cn("grid justify-items-center gap-2 px-6 py-12 text-center", className)}
     >
-      <WarningCircleIcon aria-hidden className="size-8 text-destructive-text" />
+      <WarningCircleIcon weight="light" aria-hidden className="size-8 text-destructive-text" />
       <p className="text-base font-medium">{title}</p>
       <p className="max-w-md text-sm text-muted-foreground">{messageOf(error)}</p>
       {onRetry ? (

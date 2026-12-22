@@ -98,7 +98,11 @@ export function AppShell({
             </DialogPrimitive.Content>
           </DialogPrimitive.Portal>
         </DialogPrimitive.Root>
-        <main id="content" tabIndex={-1} className="min-w-0 flex-1 p-4 outline-none md:p-6">
+        <main
+          id="content"
+          tabIndex={-1}
+          className="min-w-0 flex-1 p-4 outline-none md:p-6" // token-exempt: only the skip link focuses it
+        >
           {children}
         </main>
       </div>

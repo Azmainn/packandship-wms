@@ -97,6 +97,7 @@ export function TwoFactor({ enabled, required }: { enabled: boolean; required: b
       // The QR is drawn here in the browser: the secret never goes to another service.
       const qr = await QRCode.toDataURL(res.totpURI, { margin: 1, width: 192 });
       const secret = new URL(res.totpURI).searchParams.get("secret") ?? "";
+      setCodes(null);
       setSetup({ qr, secret, backupCodes: res.backupCodes });
     });
   }
@@ -130,6 +131,7 @@ export function TwoFactor({ enabled, required }: { enabled: boolean; required: b
     const pw = password(e);
     void run(async () => {
       await api("/api/auth/two-factor/disable", { body: { password: pw }, schema: z.unknown() });
+      setCodes(null); // they no longer work
       toast.success("Two factor is off");
       router.refresh();
     });

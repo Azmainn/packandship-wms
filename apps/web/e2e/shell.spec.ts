@@ -478,4 +478,68 @@ test.describe("the shell", () => {
     await expect(page.getByRole("group", { name: "Clients" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Send invite" })).toBeEnabled();
   });
+
+  test("a table keeps its cells when the page around it changes", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await signInAdmin(page);
+    await page.goto("/users/invites");
+    const cell = page.getByRole("table", { name: "Invites" }).getByText(FINANCE);
+    await expect(cell).toBeVisible();
+    await cell.evaluate((el) => el.setAttribute("data-same", ""));
+    const box = page.getByRole("group", { name: "Clients" }).getByRole("checkbox").first();
+    await box.click();
+    await expect(box).toBeChecked();
+    await expect(cell).toHaveAttribute("data-same", "");
+  });
+
+  test("Resend works once while it runs", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await signInAdmin(page);
+    let calls = 0;
+    let finish = () => {};
+    const held = new Promise<void>((r) => (finish = r));
+    await page.route("**/api/v1/invites?*", (route) =>
+      route.fulfill({
+        json: {
+          items: [
+            {
+              id: "00000000-0000-4000-8000-000000000001",
+              email: "new@example.com",
+              name: "New Person",
+              role: "finance",
+              kind: "invite",
+              status: "sent",
+              expiresAt: "2030-01-01T00:00:00.000Z",
+              createdAt: "2026-01-01T00:00:00.000Z",
+            },
+          ],
+          nextCursor: null,
+        },
+      }),
+    );
+    await page.route("**/api/v1/invites/*/resend", async (route) => {
+      calls++;
+      await held;
+      await route.fulfill({ json: {} });
+    });
+    await page.goto("/users/invites");
+    await page.getByRole("button", { name: "Resend" }).dblclick();
+    await expect(page.getByRole("button", { name: "Resend" })).toHaveAttribute("aria-busy", "true");
+    finish();
+    await expect(page.getByText("A new link was sent.")).toBeVisible();
+    expect(calls).toBe(1);
+  });
+
+  test("a session that ends while a page is open goes to sign in", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await signInAdmin(page);
+    await page.goto("/users/invites");
+    await expect(page.getByRole("group", { name: "Clients" })).toBeVisible();
+    await page.context().clearCookies();
+    await page.getByLabel("Email").fill("someone@example.com");
+    await page.getByLabel("Name").fill("Someone");
+    await page.getByRole("group", { name: "Clients" }).getByRole("checkbox").first().click();
+    await page.getByRole("button", { name: "Send invite" }).click();
+    await expect(page).toHaveURL(/\/sign-in$/);
+  });
 });

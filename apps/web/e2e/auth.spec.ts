@@ -123,6 +123,18 @@ test("the admin invites an operator, who accepts and lands in the app", async ({
   expect((await page.goto("/users/invites"))?.status()).toBe(404);
 });
 
+test("an invite link that can't be checked offers Retry; a dead one says so", async ({ page }) => {
+  let status = 500;
+  await page.route("**/api/v1/invites/preview", (route) =>
+    route.fulfill({ status, json: { code: "X", message: "Something went wrong. Try again." } }),
+  );
+  await page.goto(`/invite#t=${"a".repeat(32)}`);
+  await expect(page.getByText("Your invite could not be loaded")).toBeVisible();
+  status = 410;
+  await page.getByRole("button", { name: "Retry" }).click();
+  await expect(page.getByText("This link doesn't work")).toBeVisible();
+});
+
 test("a wrong password and a wrong code are refused with a clear message", async ({ page }) => {
   await page.goto("/sign-in");
   await page.getByLabel("Email").fill(readState().firstAdminEmail);

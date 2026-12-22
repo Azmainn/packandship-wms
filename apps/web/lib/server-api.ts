@@ -17,6 +17,7 @@ async function serverGet(path: string): Promise<Response> {
   return fetch(`${webEnv.API_INTERNAL_URL}${path}`, {
     headers: cookie ? { cookie } : {},
     cache: "no-store",
+    signal: AbortSignal.timeout(10_000), // then the error page with Retry (AC-23)
   });
 }
 

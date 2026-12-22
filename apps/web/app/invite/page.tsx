@@ -5,9 +5,10 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
 import { z } from "zod";
 import { Sheet, SheetTitle } from "@/components/app/sheet";
+import { ErrorState } from "@/components/app/states";
 import { Button } from "@/components/ui/button";
 import { FormError } from "@/components/ui/field";
-import { api, messageOf } from "@/lib/api";
+import { api, ApiFailure, messageOf } from "@/lib/api";
 import { useFragmentToken } from "@/lib/fragment-token";
 import { useHydrated } from "@/lib/hydrated";
 import { NewPasswordFields, readNewPassword } from "../new-password";
@@ -16,7 +17,14 @@ const previewSchema = z.object({ email: z.string(), orgName: z.string(), kind: z
 const acceptSchema = z.object({ mfaSetupRequired: z.boolean() }).loose();
 type Preview = z.infer<typeof previewSchema>;
 
-type State = { step: "loading" } | { step: "invalid" } | { step: "ready"; preview: Preview };
+type State =
+  | { step: "loading" }
+  | { step: "invalid" }
+  | { step: "failed"; error: unknown }
+  | { step: "ready"; preview: Preview };
+
+/** The API's answers for a link that is dead (410) or no link at all (400, 422). */
+const DEAD_LINK = new Set([400, 410, 422]);
 
 /** Accept an invite or a two factor recovery link: choose a password, get signed in (AC-1). */
 export default function InvitePage() {
@@ -24,6 +32,7 @@ export default function InvitePage() {
   const token = useFragmentToken();
   const [loaded, setLoaded] = useState<State>({ step: "loading" });
   const state: State = token === null ? { step: "invalid" } : loaded;
+  const [attempt, setAttempt] = useState(0);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const hydrated = useHydrated();
@@ -32,8 +41,14 @@ export default function InvitePage() {
     if (!token) return;
     api("/api/v1/invites/preview", { body: { token }, schema: previewSchema })
       .then((preview) => setLoaded({ step: "ready", preview }))
-      .catch(() => setLoaded({ step: "invalid" }));
-  }, [token]);
+      .catch((error: unknown) =>
+        setLoaded(
+          error instanceof ApiFailure && DEAD_LINK.has(error.status)
+            ? { step: "invalid" }
+            : { step: "failed", error },
+        ),
+      );
+  }, [token, attempt]);
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -56,6 +71,22 @@ export default function InvitePage() {
   }
 
   if (state.step === "loading") return null;
+  if (state.step === "failed") {
+    return (
+      <main className="px-4 py-16">
+        <Sheet size="narrow">
+          <ErrorState
+            title="Your invite could not be loaded"
+            error={state.error}
+            onRetry={() => {
+              setLoaded({ step: "loading" });
+              setAttempt((n) => n + 1);
+            }}
+          />
+        </Sheet>
+      </main>
+    );
+  }
   if (state.step === "invalid") {
     return (
       <main className="px-4 py-16">

@@ -1,5 +1,5 @@
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
-import { openSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, openSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { Client } from "pg";
@@ -90,15 +90,21 @@ export default async function globalSetup(): Promise<void> {
       stdio: ["ignore", logFd, logFd],
     });
     children.push(api);
-    const web: ChildProcess = spawn(
-      process.execPath,
-      [require.resolve("next/dist/bin/next"), "start", "--port", String(E2E_WEB_PORT)],
-      {
-        cwd: join(root, "apps/web"),
-        env: { ...process.env, API_INTERNAL_URL: `http://localhost:${E2E_API_PORT}` },
-        stdio: "ignore",
+    // The same server and files as the web image (apps/web/Dockerfile).
+    const standalone = join(root, "apps/web/.next/standalone/apps/web");
+    for (const dir of [".next/static", "public"])
+      cpSync(join(root, "apps/web", dir), join(standalone, dir), { recursive: true });
+    const web: ChildProcess = spawn(process.execPath, ["server.js"], {
+      cwd: standalone,
+      env: {
+        ...process.env,
+        NODE_ENV: "production",
+        PORT: String(E2E_WEB_PORT),
+        HOSTNAME: "0.0.0.0",
+        API_INTERNAL_URL: `http://localhost:${E2E_API_PORT}`,
       },
-    );
+      stdio: "ignore",
+    });
     children.push(web);
     const state: StackState = {
       dbName: new URL(tdb.url).pathname.slice(1),
