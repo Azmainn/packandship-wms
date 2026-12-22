@@ -105,9 +105,22 @@ test("new backup codes replace the old ones, one of them signs in, and two facto
     await expect(page.getByText("Off", { exact: true })).toBeVisible();
   };
   await page.goto("/account/security");
+  // While new codes are on their way, two factor can't be turned off: they would arrive
+  // after it and look current at the next set up.
+  let answer = () => {};
+  const held = new Promise<void>((r) => (answer = r));
+  const codesUrl = "**/api/auth/two-factor/generate-backup-codes";
+  await page.route(codesUrl, async (route) => {
+    await held;
+    await route.continue();
+  });
   await newCodes.getByLabel(/^Password/).fill(NEW_PASSWORD);
   await newCodes.getByRole("button").click();
+  await expect(turnOff.getByRole("button")).toBeDisabled();
+  answer();
   await expect(page.getByTestId("backup-codes")).toBeVisible();
+  await expect(turnOff.getByRole("button")).toBeEnabled();
+  await page.unroute(codesUrl);
   await turnItOff();
   await expect(page.getByText("Two factor is off")).toBeVisible();
   await setUpTwoFactor(page, NEW_PASSWORD);

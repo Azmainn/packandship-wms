@@ -46,11 +46,14 @@ function PasswordField({ label, name = "password" }: { label: string; name?: str
 function SecurityForm({
   action,
   primary = false,
+  blocked = false,
   submit,
   children,
 }: {
   action: string;
   primary?: boolean;
+  /** Another form is running that this one must not overlap. */
+  blocked?: boolean;
   submit: (form: FormData) => Promise<string | void>;
   children: ReactNode;
 }) {
@@ -83,7 +86,7 @@ function SecurityForm({
           variant={primary ? "primary" : "secondary"}
           type="submit"
           loading={busy}
-          disabled={!hydrated}
+          disabled={!hydrated || (blocked && !busy)}
         >
           {action}
         </Button>
@@ -113,6 +116,17 @@ export function TwoFactor({ enabled, required }: { enabled: boolean; required: b
   const router = useRouter();
   const [setup, setSetup] = useState<Setup | null>(null);
   const [codes, setCodes] = useState<string[] | null>(null);
+  // New codes and Turn off never overlap: codes that arrive after two factor was turned
+  // off would show as current once it is set up again.
+  const [running, setRunning] = useState(false);
+  const alone = (submit: (form: FormData) => Promise<void>) => async (form: FormData) => {
+    setRunning(true);
+    try {
+      await submit(form);
+    } finally {
+      setRunning(false);
+    }
+  };
 
   async function start(form: FormData) {
     const res = await api("/api/auth/two-factor/enable", {
@@ -160,12 +174,12 @@ export function TwoFactor({ enabled, required }: { enabled: boolean; required: b
           <Tag>On</Tag> You enter a code from your authenticator app at every sign in.
         </p>
         {codes && <BackupCodes codes={codes} />}
-        <SecurityForm action="New backup codes" submit={newCodes}>
+        <SecurityForm action="New backup codes" blocked={running} submit={alone(newCodes)}>
           <PasswordField label="Password, to make new backup codes" />
         </SecurityForm>
         {!required && (
           <div className="mt-4">
-            <SecurityForm action="Turn off" submit={turnOff}>
+            <SecurityForm action="Turn off" blocked={running} submit={alone(turnOff)}>
               <PasswordField label="Password, to turn two factor off" />
             </SecurityForm>
           </div>
