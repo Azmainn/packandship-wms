@@ -1,3 +1,4 @@
+import { createHmac } from "node:crypto";
 import { hash, verify } from "@node-rs/argon2";
 import { recordAudit, schema as s, withBootstrapScope, type Database } from "@pns/db";
 import { mfaRequired } from "@pns/domain";
@@ -7,7 +8,7 @@ import { betterAuth, type BetterAuthOptions } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { APIError, createAuthMiddleware, getSessionFromCtx } from "better-auth/api";
 import { twoFactor } from "better-auth/plugins/two-factor";
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import { takeRateLimit } from "./ip-limit";
 import type { Lockout } from "./lockout";
 import type { PasswordPolicy } from "./password-policy";
@@ -19,10 +20,14 @@ import {
 
 /** The session cookie (AC-14). Set by name, so Better Auth adds no prefix of its own. */
 export const SESSION_COOKIE = "__Host-pns.session_token";
+/** Better Auth's "trust this device" cookie, which we never set and never honour. */
+export const TRUST_DEVICE_COOKIE = "pns.trust_device";
 /** Express sets this from `req.ip` (trusting `TRUST_PROXY` hops) and drops any client value. */
 export const CLIENT_IP_HEADER = "x-pns-client-ip";
 /** Reset mails one account can receive per hour (spec 0004 review, 21 Dec 2026). */
 const RESET_MAILS_PER_HOUR = 3;
+/** How long a used code is remembered: longer than Better Auth accepts it (one step either side). */
+const USED_CODE_MS = 120_000;
 
 /**
  * The only Better Auth routes left open (spec 0004, API surface). Everything else,
@@ -101,25 +106,60 @@ function authOptions(deps: AuthDeps, disabledPaths: string[]): BetterAuthOptions
   // algorithm 2 = Argon2id (a const enum in @node-rs/argon2).
   const argon = { algorithm: 2, ...settings.argon2 };
 
-  /** The email of the user waiting at the two factor step, from the signed pending cookie. */
-  async function pendingTwoFactorEmail(ctx: {
+  /** The user waiting at the two factor step, from the signed pending cookie. */
+  async function pendingTwoFactorUser(ctx: {
     getSignedCookie: (name: string, secret: string) => Promise<string | null | false>;
     context: {
       createAuthCookie: (name: string) => { name: string };
       secret: string;
       internalAdapter: {
         findVerificationValue: (id: string) => Promise<{ value: string } | null>;
-        findUserById: (id: string) => Promise<{ email: string } | null>;
+        findUserById: (id: string) => Promise<{ id: string; email: string } | null>;
       };
     };
-  }): Promise<string | null> {
+  }): Promise<{ id: string; email: string } | null> {
     const cookie = ctx.context.createAuthCookie("two_factor");
     const identifier = await ctx.getSignedCookie(cookie.name, ctx.context.secret);
     if (!identifier) return null;
     const record = await ctx.context.internalAdapter.findVerificationValue(identifier);
     if (!record) return null;
-    const user = await ctx.context.internalAdapter.findUserById(record.value);
-    return user?.email ?? null;
+    return ctx.context.internalAdapter.findUserById(record.value);
+  }
+
+  /**
+   * Takes a two factor code for a user, before it is checked. False when it was
+   * already tried in the last two minutes: one database insert decides, so of two
+   * requests with the same code only one can win. Only a keyed hash is stored.
+   */
+  function takeCode(userId: string, code: string): Promise<boolean> {
+    const used = createHmac("sha256", settings.secret).update(`code:${userId}:${code}`);
+    return takeRateLimit(db.authDb, `pns-code:${used.digest("hex")}`, 1, USED_CODE_MS);
+  }
+
+  /**
+   * After a completed password reset no older link may set the password again: the
+   * user's other reset tokens and half done sign ins go, and an open recovery link
+   * is revoked.
+   */
+  async function endOtherLinks(user: { id: string; orgId: string }): Promise<void> {
+    await db.authDb.delete(s.authVerification).where(eq(s.authVerification.value, user.id));
+    await db.withScope({ orgId: user.orgId, clientIds: "all", userId: null }, async (tx) => {
+      const revoked = await tx
+        .update(s.invites)
+        .set({ revokedAt: new Date() })
+        .where(
+          and(
+            eq(s.invites.userId, user.id),
+            eq(s.invites.kind, "recovery"),
+            isNull(s.invites.acceptedAt),
+            isNull(s.invites.revokedAt),
+          ),
+        )
+        .returning({ id: s.invites.id });
+      for (const { id } of revoked) {
+        await recordAudit(tx, { action: "invite.revoked", orgId: user.orgId, targetId: id });
+      }
+    });
   }
 
   /** A signed in caller (change) or a live reset token (reset). */
@@ -189,6 +229,14 @@ function authOptions(deps: AuthDeps, disabledPaths: string[]): BetterAuthOptions
   const keyOf = (ctx: { request?: Request | undefined }) => ctx.request as object | undefined;
 
   const TWO_FACTOR_STEP = new Set(["/two-factor/verify-totp", "/two-factor/verify-backup-code"]);
+  // Audited, because someone with a stolen session and password would do these (spec 0006).
+  const WEAKENS_TWO_FACTOR = new Map([
+    ["/two-factor/disable", "user.two_factor_disabled"],
+    ["/two-factor/generate-backup-codes", "user.backup_codes_regenerated"],
+  ] as const satisfies [string, AuditAction][]) as ReadonlyMap<
+    string,
+    "user.two_factor_disabled" | "user.backup_codes_regenerated"
+  >;
   // Routes that work without a session (or end one). Every other allowed route acts
   // on an existing session, so it gets the session guard's checks too.
   const NO_SESSION_PATHS = new Set([
@@ -260,6 +308,8 @@ function authOptions(deps: AuthDeps, disabledPaths: string[]): BetterAuthOptions
       },
     }),
     disabledPaths,
+    // Reset tokens (and every other identifier here) are stored as a hash.
+    verification: { storeIdentifier: "hashed" },
     emailAndPassword: {
       enabled: true,
       disableSignUp: true,
@@ -319,6 +369,8 @@ function authOptions(deps: AuthDeps, disabledPaths: string[]): BetterAuthOptions
       },
     },
     advanced: {
+      // Better Auth turns this check off by itself when it thinks it runs in a test.
+      disableOriginCheck: false,
       database: { generateId: "uuid" },
       ipAddress: { ipAddressHeaders: [CLIENT_IP_HEADER] },
       // Secure is set per cookie: Better Auth's own secure mode would prefix the name.
@@ -327,6 +379,8 @@ function authOptions(deps: AuthDeps, disabledPaths: string[]): BetterAuthOptions
       defaultCookieAttributes: { secure: true, sameSite: "lax", httpOnly: true, path: "/" },
       cookies: { session_token: { name: SESSION_COOKIE } },
     },
+    // No device is ever trusted to skip the code (spec 0004 AC-4): the before hook
+    // drops the request for it, and `bootstrap.ts` drops the cookie.
     plugins: [twoFactor({ issuer: "Pack and Ship" })],
     databaseHooks: {
       session: {
@@ -360,11 +414,11 @@ function authOptions(deps: AuthDeps, disabledPaths: string[]): BetterAuthOptions
         }
         if (TWO_FACTOR_STEP.has(ctx.path)) {
           // Only the sign in step has a pending cookie; enrollment (signed in) has none.
-          const email = await pendingTwoFactorEmail(ctx);
-          if (email && (await lockout.isLocked(email))) throw tooManyAttempts();
+          const waiting = await pendingTwoFactorUser(ctx);
+          if (waiting && (await lockout.isLocked(waiting.email))) throw tooManyAttempts();
           const key = keyOf(ctx);
-          if (key && email) pending.set(key, { signIn: true });
-          if (key && !email) {
+          if (key && waiting) pending.set(key, { signIn: true });
+          if (key && !waiting) {
             // Signed in and confirming a new enrollment (two factor not on yet).
             await auditSafely(async () => {
               const session = await getSessionFromCtx(ctx);
@@ -375,7 +429,13 @@ function authOptions(deps: AuthDeps, disabledPaths: string[]): BetterAuthOptions
               }
             });
           }
-          return;
+          const userId = waiting?.id ?? (await getSessionFromCtx(ctx))?.user.id;
+          const code = typeof body.code === "string" ? body.code : "";
+          const fresh = !userId || (await takeCode(userId, code));
+          // A used code goes on as an empty one, so it is answered and counted as wrong.
+          return {
+            context: { body: { ...body, trustDevice: false, ...(fresh ? {} : { code: "" }) } },
+          };
         }
         if (ctx.path === "/reset-password" || ctx.path === "/change-password") {
           // Only a caller who could change the password gets the breach check, so the
@@ -412,12 +472,14 @@ function authOptions(deps: AuthDeps, disabledPaths: string[]): BetterAuthOptions
           }
           return;
         }
-        if (ctx.path === "/two-factor/disable" || ctx.path === "/two-factor/enable") {
+        if (ctx.path === "/two-factor/enable" || WEAKENS_TWO_FACTOR.has(ctx.path)) {
           // Hooks run before the endpoint's own session middleware, so read it here.
           const session = await getSessionFromCtx(ctx);
           const user = session?.user as
             { id: string; orgId: string; twoFactorEnabled?: boolean | null } | undefined;
           if (!user) return; // Better Auth answers 401
+          const key = keyOf(ctx);
+          if (key) pending.set(key, { changer: { id: user.id, orgId: user.orgId } });
           if (ctx.path === "/two-factor/enable" && user.twoFactorEnabled) {
             // Re-enrolling would swap the secret without proof of the current one.
             throw new APIError("CONFLICT", {
@@ -479,7 +541,7 @@ function authOptions(deps: AuthDeps, disabledPaths: string[]): BetterAuthOptions
         if (TWO_FACTOR_STEP.has(ctx.path)) {
           if (isApiError(returned)) {
             // A wrong code leaves the pending row in place, so the cookie still names the user.
-            const email = await pendingTwoFactorEmail(ctx);
+            const email = (await pendingTwoFactorUser(ctx))?.email;
             if (email && returned.statusCode === 401) {
               const { locked } = await lockout.recordFailure(email);
               log(locked ? "auth.locked" : "auth.sign_in_failed", { step: "two_factor" });
@@ -514,6 +576,12 @@ function authOptions(deps: AuthDeps, disabledPaths: string[]): BetterAuthOptions
           }
           return;
         }
+        if (WEAKENS_TWO_FACTOR.has(ctx.path) && !isApiError(returned)) {
+          const action = WEAKENS_TWO_FACTOR.get(ctx.path)!;
+          const me = keyOf(ctx) ? pending.get(keyOf(ctx)!)?.changer : undefined;
+          if (me) await auditSafely(() => auditAuth(action, me, {}, true));
+          return;
+        }
         if (ctx.path === "/change-password" && !isApiError(returned)) {
           const me = keyOf(ctx) ? pending.get(keyOf(ctx)!)?.changer : undefined;
           if (me) await auditSafely(() => auditAuth("user.password_changed", me, {}, true));
@@ -522,13 +590,18 @@ function authOptions(deps: AuthDeps, disabledPaths: string[]): BetterAuthOptions
         if (ctx.path === "/reset-password" && !isApiError(returned)) {
           const userId = keyOf(ctx) ? pending.get(keyOf(ctx)!)?.resetUserId : undefined;
           if (!userId) return;
-          await auditSafely(async () => {
+          try {
             const [row] = await db.authDb
               .select({ id: s.authUser.id, orgId: s.authUser.orgId })
               .from(s.authUser)
               .where(eq(s.authUser.id, userId));
-            if (row) await auditAuth("user.password_reset", row, {}, false);
-          });
+            if (!row) return;
+            await auditAuth("user.password_reset", row, {}, false);
+            await endOtherLinks(row);
+          } catch {
+            // The password is already changed; the older links run out by themselves.
+            log("auth.reset_cleanup_failed", { userId });
+          }
         }
       }),
     },

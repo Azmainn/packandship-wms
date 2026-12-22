@@ -9,7 +9,7 @@ import {
   OPERATOR,
   OPERATOR_FINAL_PASSWORD,
 } from "./users";
-import { totp } from "./totp";
+import { freshCode } from "./totp";
 
 // Spec 0004, end to end in a real browser: first admin invite, two factor setup,
 // an invite sent from the UI and accepted, sign out, and a two factor sign in.
@@ -83,7 +83,7 @@ test("the first admin accepts the link and must set up two factor before anythin
   await expect(page.getByAltText("QR code for your authenticator app")).toBeVisible();
   await expect(page.getByTestId("backup-codes").locator("span")).toHaveCount(10);
   secret = (await page.getByTestId("totp-secret").textContent()) ?? "";
-  await page.getByLabel("Six digit code").fill(totp(secret));
+  await page.getByLabel("Six digit code").fill(await freshCode(secret));
   await page.getByRole("button", { name: "Turn on two factor" }).click();
   await expect(page.getByText("Two factor is on")).toBeVisible();
   await expect(page.getByText("On", { exact: true })).toBeVisible();
@@ -98,7 +98,7 @@ test("the admin invites an operator, who accepts and lands in the app", async ({
   await page.getByLabel("Password").fill(ADMIN_PASSWORD);
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page).toHaveURL(/\/sign-in\/code$/);
-  await page.getByLabel(/Six digit code/).fill(totp(secret));
+  await page.getByLabel(/Six digit code/).fill(await freshCode(secret));
   await page.getByRole("button", { name: "Continue" }).click();
   await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
 
@@ -150,7 +150,7 @@ test("a wrong password and a wrong code are refused with a clear message", async
   await page.getByLabel(/Six digit code/).fill("000000");
   await page.getByRole("button", { name: "Continue" }).click();
   await expect(page.getByRole("alert")).toBeVisible();
-  await page.getByLabel(/Six digit code/).fill(totp(secret));
+  await page.getByLabel(/Six digit code/).fill(await freshCode(secret));
   await page.getByRole("button", { name: "Continue" }).click();
   await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
 });
@@ -184,7 +184,7 @@ test("a client admin sees only their own team and no staff tools (spec 0005)", a
   await page.getByLabel("Email").fill(readState().firstAdminEmail);
   await page.getByLabel("Password").fill(ADMIN_PASSWORD);
   await page.getByRole("button", { name: "Sign in" }).click();
-  await page.getByLabel(/Six digit code/).fill(totp(secret));
+  await page.getByLabel(/Six digit code/).fill(await freshCode(secret));
   await page.getByRole("button", { name: "Continue" }).click();
   await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
   await openUserManagement(page, "Invites");
@@ -203,7 +203,7 @@ test("a client admin sees only their own team and no staff tools (spec 0005)", a
   await page.getByLabel("Password", { exact: true }).fill(CLIENT_ADMIN_PASSWORD);
   await page.getByRole("button", { name: "Set up two factor" }).click();
   const clientSecret = (await page.getByTestId("totp-secret").textContent()) ?? "";
-  await page.getByLabel("Six digit code").fill(totp(clientSecret));
+  await page.getByLabel("Six digit code").fill(await freshCode(clientSecret));
   await page.getByRole("button", { name: "Turn on two factor" }).click();
   await expect(page.getByText("Two factor is on")).toBeVisible();
   writeFileSync(ADMIN_FILE, JSON.stringify({ secret, clientSecret }));

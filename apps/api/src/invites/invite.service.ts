@@ -11,17 +11,42 @@ import {
 import { can, mfaRequired, roleKind, scopesFitRole, type Role, type ScopeGrant } from "@pns/domain";
 import { EmailSendError, type Mailer } from "@pns/integrations-email";
 import { serializeSignedCookie } from "better-call";
-import { and, desc, eq, gt, inArray, isNull, sql } from "drizzle-orm";
+import { and, count, desc, eq, gt, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { type Auth } from "../auth/auth";
+import { takeRateLimit } from "../auth/ip-limit";
+import type { Lockout } from "../auth/lockout";
 import type { PasswordPolicy } from "../auth/password-policy";
 import type { RequestAuth } from "../auth/request-auth";
-import { AUTH, MAILER, PASSWORDS } from "../auth/tokens";
+import { AUTH, LOCKOUT, MAILER, PASSWORDS } from "../auth/tokens";
 import { afterCursor, encodeCursor, exactTime } from "../common/cursor";
 import { ApiError } from "../common/errors";
 import type { ApiEnv } from "../config/env";
 import { DATABASE } from "../infra.module";
 import { hashToken, INVITE_TTL_MS, newToken } from "./tokens";
+
+/**
+ * The name opens the mail we send, so it may hold a name and nothing else (security audit
+ * S-8): no link, address, line break or phone number. "Pack Station 2" is fine.
+ */
+function assertPlainName(name: string): void {
+  const plain =
+    /^[\p{L}\p{M}\p{Nd} .,'’()&-]+$/u.test(name) &&
+    !/\.\p{L}{2}/u.test(name) &&
+    (name.match(/\p{Nd}/gu) ?? []).length <= 3;
+  if (!plain)
+    throw new ApiError(
+      422,
+      "INVITE_NAME_INVALID",
+      "Use a plain name: no links, symbols or phone numbers",
+    );
+}
+
+/** Invite mails one address can get per hour, whoever sends them. */
+const MAILS_PER_ADDRESS = 5;
+/** Invites one client user can send per hour, and leave open. Staff have no such limit. */
+const CLIENT_INVITES_PER_HOUR = 30;
+const CLIENT_OPEN_INVITES = 50;
 
 export const inviteInputSchema = z.object({
   email: z.email().max(254),
@@ -52,6 +77,7 @@ function assertScopesFit(role: Role, grant: ScopeGrant): void {
 }
 
 const notAllowed = () => new ApiError(403, "INVITE_NOT_ALLOWED", "You can't send this invite");
+const tooManyInvites = (message: string) => new ApiError(429, "TOO_MANY_INVITES", message);
 const invalidInvite = () => new ApiError(410, "INVITE_INVALID", "This invite is no longer valid");
 /** The SQLSTATE behind a query error (Drizzle wraps pg's error in `cause`). */
 function pgError(e: unknown): { code?: string; constraint?: string } | undefined {
@@ -138,6 +164,7 @@ export class InviteService {
     @Inject(AUTH) private readonly auth: Auth,
     @Inject(MAILER) private readonly mailer: Mailer,
     @Inject(PASSWORDS) private readonly passwords: PasswordPolicy,
+    @Inject(LOCKOUT) private readonly lockout: Lockout,
     @Inject(ConfigService) config: ConfigService<ApiEnv, true>,
   ) {
     this.#webOrigin = new URL(config.get("WEB_ORIGIN", { infer: true })).origin;
@@ -161,8 +188,36 @@ export class InviteService {
   /** `POST /invites`. The answer is the same when the email already has an account. */
   async create(actor: RequestAuth, input: InviteInput): Promise<{ status: "sent" }> {
     this.authorize(actor, input);
+    assertPlainName(input.name);
+    await this.#assertRoomToInvite(actor);
+    await this.#takeMail(actor, input.email);
     await this.#send({ userId: actor.userId, scope: actor.scope }, input, "invite");
     return { status: "sent" };
+  }
+
+  /** A client user may not fill our user list with addresses that aren't theirs. */
+  async #assertRoomToInvite(actor: RequestAuth): Promise<void> {
+    if (actor.scope.clientIds === "all") return;
+    const [open] = await this.db.withScope(actor.scope, (tx) =>
+      tx
+        .select({ n: count() })
+        .from(s.invites)
+        .where(and(isNull(s.invites.acceptedAt), isNull(s.invites.revokedAt))),
+    );
+    if ((open?.n ?? 0) >= CLIENT_OPEN_INVITES)
+      throw tooManyInvites("Too many invites are still open. Revoke some first.");
+  }
+
+  /** Counts one invite mail, against the sender (client users) and against the address. */
+  async #takeMail(actor: RequestAuth, email: string): Promise<void> {
+    const take = (key: string, max: number) => takeRateLimit(this.db.authDb, key, max, 3_600_000);
+    if (
+      actor.scope.clientIds !== "all" &&
+      !(await take(`pns-invites-from:${actor.userId}`, CLIENT_INVITES_PER_HOUR))
+    )
+      throw tooManyInvites("Too many invites in the last hour. Try again later.");
+    if (!(await take(`pns-invites-to:${this.lockout.keyFor(email)}`, MAILS_PER_ADDRESS)))
+      throw tooManyInvites("This address got several invites already. Try again in an hour.");
   }
 
   /**
@@ -508,6 +563,7 @@ export class InviteService {
     if (row.kind === "recovery") {
       await this.#sendRecovery({ userId: actor.userId, scope: actor.scope }, row.userId, id);
     } else {
+      await this.#takeMail(actor, row.email);
       assertScopesFit(row.role, { clientIds: row.clientIds, warehouseIds: row.warehouseIds });
       await this.#send(
         { userId: actor.userId, scope: actor.scope },
@@ -648,6 +704,10 @@ export class InviteService {
     this.#log.log({ event: "invite.accepted", orgId, userId: claimed.userId });
 
     let cookie: string | null = null;
+    // A link never stands in for the second factor: they sign in, with their code.
+    if (claimed.twoFactorEnabled) {
+      return { userId: claimed.userId, mfaSetupRequired: false, cookie };
+    }
     try {
       const session = await ctx.internalAdapter.createSession(claimed.userId);
       const c = ctx.authCookies.sessionToken;
@@ -661,7 +721,7 @@ export class InviteService {
     }
     return {
       userId: claimed.userId,
-      mfaSetupRequired: mfaRequired(claimed.role) && !claimed.twoFactorEnabled,
+      mfaSetupRequired: mfaRequired(claimed.role),
       cookie,
     };
   }

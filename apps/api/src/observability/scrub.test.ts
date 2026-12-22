@@ -31,4 +31,17 @@ describe("scrubText", () => {
   it("masks emails anywhere else", () => {
     expect(scrubText("no user owner@example.org here")).toBe("no user [email] here");
   });
+
+  it("stays fast on a long string without an email (security audit S-5)", () => {
+    const start = performance.now();
+    scrubText("a".repeat(200_000));
+    scrubText("a@".repeat(100_000));
+    expect(performance.now() - start).toBeLessThan(200);
+  });
+
+  it("cuts a very long string, and still masks what is left", () => {
+    const out = scrubText(`owner@example.org ${"x".repeat(50_000)}`);
+    expect(out.startsWith("[email] ")).toBe(true);
+    expect(out.length).toBeLessThan(21_000);
+  });
 });

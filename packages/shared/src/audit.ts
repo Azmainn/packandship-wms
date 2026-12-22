@@ -38,6 +38,8 @@ export const auditActions = {
   },
   "user.two_factor_reset": { targetType: "user", details: none },
   "user.two_factor_enabled": { targetType: "user", details: none },
+  "user.two_factor_disabled": { targetType: "user", details: none },
+  "user.backup_codes_regenerated": { targetType: "user", details: none },
   "user.password_changed": { targetType: "user", details: none },
   "user.password_reset": { targetType: "user", details: none },
   "auth.sign_in": { targetType: "user", details: none },

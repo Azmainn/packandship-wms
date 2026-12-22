@@ -13,7 +13,7 @@ import {
   signIn,
   startHarness,
   tokenFromLink,
-  totpCode,
+  nextTotpCode,
 } from "../testing/harness";
 
 // Integration (spec 0006): business changes and security events write audit rows.
@@ -151,7 +151,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("audit log (spec 0006)", () => {
 
     const { cookie: again } = await signIn(h, e);
     await api(h, again)
-      .post("/api/auth/two-factor/verify-totp", { code: totpCode(totpURI) })
+      .post("/api/auth/two-factor/verify-totp", { code: nextTotpCode(totpURI) })
       .expect(200);
     const ok = await rows({ action: "auth.sign_in", targetId: body.userId });
     expect(ok).toHaveLength(1);
@@ -191,7 +191,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("audit log (spec 0006)", () => {
     const enrolled = await enrollTwoFactor(h, cookie);
     const before = await rows({ targetId: body.userId });
     await api(h, enrolled.cookie)
-      .post("/api/auth/two-factor/verify-totp", { code: totpCode(enrolled.totpURI) })
+      .post("/api/auth/two-factor/verify-totp", { code: nextTotpCode(enrolled.totpURI) })
       .catch(() => undefined);
     const after = await rows({ targetId: body.userId });
     expect(after.map((r) => r.action)).toEqual(before.map((r) => r.action));

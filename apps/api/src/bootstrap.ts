@@ -2,13 +2,16 @@ import type { INestApplication } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import type { NestExpressApplication } from "@nestjs/platform-express";
 import { toNodeHandler } from "better-auth/node";
-import type { NextFunction, Request, Response } from "express";
-import { ALLOWED_AUTH_PATHS, CLIENT_IP_HEADER, type Auth } from "./auth/auth";
+import { raw, type NextFunction, type Request, type Response } from "express";
+import { ALLOWED_AUTH_PATHS, CLIENT_IP_HEADER, TRUST_DEVICE_COOKIE, type Auth } from "./auth/auth";
 import { AUTH } from "./auth/tokens";
 import type { ApiEnv } from "./config/env";
 import { logSettings, requestLogger } from "./observability/logging";
 
 const ALLOWED: ReadonlySet<string> = new Set(ALLOWED_AUTH_PATHS);
+
+/** The largest real body is a password change, well under 1 KB. */
+const AUTH_BODY_LIMIT = "20kb";
 
 /** HTTP settings shared by `main.ts` and the e2e tests, so tests run the real app shape. */
 export function configureApp(app: NestExpressApplication): INestApplication {
@@ -19,10 +22,17 @@ export function configureApp(app: NestExpressApplication): INestApplication {
   app.disable("x-powered-by");
   // One JSON line per request, first, so Better Auth's routes are logged too (spec 0007).
   app.use(requestLogger(logSettings(config)));
+  // Answers hold personal data and stations are shared: nothing keeps a copy.
+  app.use((_req: Request, res: Response, next: NextFunction) => {
+    res.setHeader("cache-control", "no-store");
+    next();
+  });
   // Better Auth owns /api/auth/*. Mounted before the JSON body parser, which would
   // consume the body it reads. Express resolves the client IP (TRUST_PROXY hops);
   // any client sent copy of our IP header is replaced.
   const authHandler = toNodeHandler(app.get<Auth>(AUTH));
+  // Better Auth reads a body of any size, so it is read here, with a cap, first.
+  const readBody = raw({ type: () => true, limit: AUTH_BODY_LIMIT, inflate: false });
   app.use((req: Request, res: Response, next: NextFunction) => {
     if (!req.originalUrl.startsWith("/api/auth/")) return next();
     res.setHeader("referrer-policy", "no-referrer");
@@ -40,8 +50,25 @@ export function configureApp(app: NestExpressApplication): INestApplication {
       return;
     }
     req.headers[CLIENT_IP_HEADER] = req.ip ?? "";
-    // Whatever else it throws: unhandled, that would end the process.
-    authHandler(req, res).catch(next);
+    if (req.headers.cookie) {
+      req.headers.cookie = req.headers.cookie
+        .split(";")
+        .filter((pair) => pair.split("=")[0]?.trim() !== TRUST_DEVICE_COOKIE)
+        .join(";");
+    }
+    readBody(req, res, (error?: unknown) => {
+      if (error) {
+        const tooLarge = (error as { status?: number }).status === 413;
+        res.status(tooLarge ? 413 : 400).json({
+          code: tooLarge ? "PAYLOAD_TOO_LARGE" : "BAD_REQUEST",
+          message: tooLarge ? "The request is too large" : "Malformed request",
+        });
+        return;
+      }
+      if (Buffer.isBuffer(req.body)) req.body = req.body.toString("utf8");
+      // Whatever else it throws: unhandled, that would end the process.
+      authHandler(req, res).catch(next);
+    });
   });
   // Body size cap; rawBody is kept for webhook signature checks (CLAUDE.md rule 11).
   app.useBodyParser("json", { limit: "1mb" });

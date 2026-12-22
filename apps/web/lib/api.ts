@@ -106,7 +106,9 @@ export async function api<T>(
 /** A friendly line for a failed call, for the form's error text. */
 export function messageOf(error: unknown): string {
   if (error instanceof ApiFailure) {
-    if (error.status === 429) return "Too many attempts. Wait a few minutes and try again.";
+    // Our own invite limits say what to do; the sign in limits only say "too many".
+    if (error.status === 429 && error.code !== "TOO_MANY_INVITES")
+      return "Too many attempts. Wait a few minutes and try again.";
     return error.message;
   }
   if (error instanceof ApiTimeout) return error.message;

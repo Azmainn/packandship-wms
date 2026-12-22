@@ -238,7 +238,8 @@ Tracer Bullet: first one thin path through every layer (invite a user, accept, s
 - [ ] Feature 8: write the auth events listed above into `audit_log`, and consider sending email through the outbox.
 - [ ] Feature 3: add `BETTER_AUTH_SECRET`, `RESEND_API_KEY`, `EMAIL_FROM` to the Render env group and the secret rotation runbook.
 - [ ] Spec 0001 said our keyring would cover the two factor secrets; this spec uses Better Auth's own encryption instead (see rationale). Revisit if Better Auth adds secret rotation.
-- [ ] Build check: confirm Better Auth refuses a TOTP code reused within its window; if not, add a last used step check.
+- [x] Build check: Better Auth accepts a code again within its window, so each tried code is remembered for two minutes (a keyed hash per user and code) and refused (22 Dec 2026).
+- [x] Security audit (22 Dec 2026, `docs/reviews/2026-12-22-security-app.md`), added to this spec: a request to trust a device is dropped and a trust cookie ignored (AC-4); reset tokens are stored hashed; `/api/auth` bodies are capped at 20 KB (413); a completed reset ends the user's other reset links and an open recovery link; a link gives no session to a user with two factor on; an address gets at most 5 invite mails an hour, a client admin sends at most 30 an hour and leaves at most 50 open; an invite's name must be a plain name.
 
 ## Rationale
 
