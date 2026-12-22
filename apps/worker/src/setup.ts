@@ -22,7 +22,7 @@ export async function setupQueues(migratorUrl: string): Promise<void> {
     supervise: false,
     schedule: false,
   });
-  boss.on("error", () => undefined);
+  boss.on("error", (error) => console.error(`queue setup: ${error.message}`));
   await boss.start();
   try {
     await boss.createQueue(DEAD_LETTER_QUEUE);

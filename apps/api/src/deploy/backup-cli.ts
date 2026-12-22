@@ -8,7 +8,10 @@ const USAGE = `Usage:
       decrypts a backup for pg_restore`;
 
 /** Owner tools for backups (spec 0007, AC-7). Never run on Render. */
-async function backupCli(argv: string[], out = process.stdout): Promise<number> {
+export async function backupCli(
+  argv: string[],
+  out: Pick<NodeJS.WriteStream, "write"> = process.stdout,
+): Promise<number> {
   const [command, ...args] = argv;
   if (command === "keygen" && args.length === 1) {
     const { privatePem, publicKeyEnv } = generateBackupKeyPair();

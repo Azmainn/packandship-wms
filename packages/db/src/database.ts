@@ -24,6 +24,8 @@ export interface DatabaseOptions {
   poolMax: number;
   /** Shown in pg_stat_activity, e.g. "pns-api". */
   applicationName: string;
+  /** Told when a connection breaks; the pool opens a new one by itself. */
+  onConnectionLost?: (error: Error) => void;
   /**
    * The `pns_auth` login (`DATABASE_AUTH_URL`) behind `authDb`, a second pool of
    * `AUTH_POOL_MAX` connections. Only the API needs it; without it `authDb` throws.
@@ -77,7 +79,7 @@ function createPool(options: DatabaseOptions): Pool {
     application_name: options.applicationName,
     connectionTimeoutMillis: 5_000,
   });
-  surviveLostConnections(pool);
+  surviveLostConnections(pool, options.onConnectionLost);
   return pool;
 }
 
@@ -151,6 +153,7 @@ export class Database {
     if (options.authConnectionString) {
       this.#authPool = createPool({
         connectionString: options.authConnectionString,
+        ...(options.onConnectionLost && { onConnectionLost: options.onConnectionLost }),
         poolMax: AUTH_POOL_MAX,
         applicationName: `${options.applicationName}-auth`,
       });

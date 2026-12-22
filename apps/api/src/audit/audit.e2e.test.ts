@@ -167,6 +167,21 @@ describe.skipIf(!baseUrl && !process.env.CI)("audit log (spec 0006)", () => {
     await noEmailInLog();
   });
 
+  it("a failed audit write changes no answer", async () => {
+    const { e, cookie, body } = await invite({ role: "client_viewer", clientIds: [o.c1.id] });
+    const deny = () => api(h, cookie).get("/api/v1/audit");
+    const tell = (sqlText: string) => h.owner.transaction((tx) => tx.execute(sql.raw(sqlText)));
+    await tell("revoke insert on audit_log from pns_app");
+    try {
+      expect((await deny()).status).toBe(403);
+      expect((await signIn(h, e)).res.status).toBe(200);
+      expect((await signIn(h, e, "wrong password here")).res.status).toBe(401);
+    } finally {
+      await tell("grant insert on audit_log to pns_app");
+    }
+    expect(await rows({ action: "auth.sign_in", targetId: body.userId })).toEqual([]);
+  });
+
   it("AC-5: the failure that locks the email says so", async () => {
     const { e, body } = await invite({ role: "operator", warehouseIds: [o.w1.id] });
     for (let i = 0; i < 5; i++) await signIn(h, e, "wrong password here");

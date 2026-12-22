@@ -108,6 +108,8 @@ export async function startWorker(options: StartWorkerOptions): Promise<RunningW
       connectionString: options.connectionString,
       poolMax: 2,
       applicationName: "pns-worker-consumers",
+      onConnectionLost: (error) =>
+        logger.error("worker database connection lost", { message: error.message }),
     });
     const consumers = db;
     // pg-boss takes one job every 2 seconds unless told otherwise: fine for these test and
@@ -194,9 +196,12 @@ export async function startWorker(options: StartWorkerOptions): Promise<RunningW
     queue,
     async stop() {
       started = false;
-      await relay?.stop();
-      await boss.stop({ graceful: true, timeout: 10_000 });
-      await db?.close();
+      try {
+        await relay?.stop();
+        await boss.stop({ graceful: true, timeout: 10_000 });
+      } finally {
+        await db?.close();
+      }
     },
   };
 }

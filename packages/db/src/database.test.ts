@@ -23,7 +23,13 @@ describe("the migration journal", () => {
 const url = testBaseUrl();
 
 describe.skipIf(!url && !process.env.CI)("Database", () => {
-  const db = new Database({ connectionString: url ?? "", poolMax: 2, applicationName: "pns-test" });
+  const lost: Error[] = [];
+  const db = new Database({
+    connectionString: url ?? "",
+    poolMax: 2,
+    applicationName: "pns-test",
+    onConnectionLost: (error) => lost.push(error),
+  });
   afterAll(() => db.close());
 
   it("pings Postgres 16 or newer", async () => {
@@ -44,5 +50,6 @@ describe.skipIf(!url && !process.env.CI)("Database", () => {
     });
     await expect(killed).rejects.toThrow();
     expect(await db.ping()).toBeGreaterThanOrEqual(160000);
+    expect(lost.length).toBeGreaterThan(0);
   });
 });

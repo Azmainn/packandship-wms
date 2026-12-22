@@ -96,9 +96,9 @@ This file is the one work list. Each change to it goes in the pull request that 
 |---|---|---|
 | OB-13, OB-14, FB-19, OW-14 | Split `auth.ts`, `invite.service.ts` and `invites-manager.tsx` | next |
 | OW-4 major, FW-13 | Browser tests sign in about 23 times against a limit of 30; share the steps and sessions | next |
-| OB-18, FB-22 | CI: caches, less repeated work, no outside URL | next |
+| OB-18, FB-22 | CI: caches, less repeated work, no outside URL | done where it pays: the free image check, the slowest step (249 of about 580 seconds), waits less; Render's schema is fetched with a time limit and three tries. Not done: caches (an install takes 19 seconds), and a copy of Render's schema in the repo, which would go out of date unseen |
 | FB-21, FW-14, OW-18, OW-19, OW-20 | Missing and weak tests | next |
-| OB-20 | The S3 backup store has no test: run it against an S3 compatible server in CI | next |
+| OB-20 | The S3 backup store has no test | done against a small server in the test. It found a real problem: the SDK's default adds a checksum to the body, which R2 has refused; turned off. The real R2 is proved by the first backup there |
 | OB-23, OB-25, OW-26, FW-24 | Small behaviour fixes left out of PR 3 | next |
 
 Nits: each is picked up by the PR that touches the same file; the ones in files no PR names go
