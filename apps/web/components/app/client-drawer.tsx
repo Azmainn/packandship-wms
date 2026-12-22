@@ -3,7 +3,8 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
-import { type ClientDetail, CLIENT_PARAM, inviteLink } from "@/lib/clients";
+import { type ClientDetail, CLIENT_PARAM } from "@/lib/clients";
+import { inviteLink } from "@/lib/invites";
 import { useClientDetail } from "@/lib/clients-query";
 import { useDrawerParam } from "@/lib/drawer-param";
 import { STORE_CHANNEL_LABELS } from "@/lib/status";
