@@ -43,10 +43,11 @@ docker run --rm "$@" "$image" bash -c '
   test -z "$(find /app -path "*/@pns/*" -name "*.test.*" -print -quit)" &&
   test -z "$(find /app -maxdepth 5 -name ".env*" -print -quit)"' || fail "unwanted files"
 
+# AUTH_RATE_LIMIT=false is for the load test below: every sign in must do the password work.
 say "start with the free plan's limits and only what Render gives"
 docker run -d --name "$name" --network host --memory=512m --memory-swap=512m --cpus=0.1 "$@" \
   -e NODE_ENV=production -e DEPLOY_ENV=staging -e LOG_LEVEL=info -e PORT=10000 \
-  -e TRUST_PROXY=1 -e WORKER_IN_PROCESS=true -e DATABASE_POOL_MAX=8 -e MAIL_TRANSPORT=log \
+  -e TRUST_PROXY=1 -e AUTH_RATE_LIMIT=false -e WORKER_IN_PROCESS=true -e DATABASE_POOL_MAX=8 -e MAIL_TRANSPORT=log \
   -e BETTER_AUTH_SECRET=ci-only-secret-0123456789abcdef0123456789 \
   -e DATABASE_APP_PASSWORD="${DATABASE_APP_PASSWORD:-pns-app-ci-only-password}" \
   -e DATABASE_RELAY_PASSWORD="${DATABASE_RELAY_PASSWORD:-pns-relay-ci-only-password}" \
@@ -106,14 +107,16 @@ group=/sys/fs/cgroup$(sudo cat "/proc/$container_pid/cgroup" | sed -n 's/^0:://p
 most=$(mktemp)
 (while sleep 1; do awk '/^anon /{print $2}' "$group/memory.stat" 2>/dev/null >>"$most"; done) &
 sampler=$!
-seq 200 | xargs -P 10 -I{} curl -s --noproxy '*' -m 60 -o /dev/null -H "origin: $web" \
-  -H 'sec-fetch-site: same-origin' -H 'content-type: application/json' \
+answers=$(mktemp)
+seq 200 | xargs -P 10 -I{} curl -s --noproxy '*' -m 60 -o /dev/null -w '%{http_code}\n' \
+  -H "origin: $web" -H 'sec-fetch-site: same-origin' -H 'content-type: application/json' \
   -d '{"email":"nobody{}@example.com","password":"a wrong password {}"}' \
-  "$web/api/auth/sign-in/email" || true
-seq 100 | xargs -P 10 -I{} curl -s --noproxy '*' -m 60 -o /dev/null "$web/sign-in" || true
-[ "$(docker inspect -f '{{.State.Running}}' "$name")" = true ] || fail "stopped under load"
-[ "$(docker inspect -f '{{.State.OOMKilled}}' "$name")" = false ] || fail "killed for memory"
-kill "$sampler"
+  "$web/api/auth/sign-in/email" >"$answers" || true
+[ "$(grep -c '^401$' "$answers")" = 200 ] || fail "sign ins: $(sort "$answers" | uniq -c | xargs)"
+seq 100 | xargs -P 10 -I{} curl -s --noproxy '*' -m 60 -o /dev/null -w '%{http_code}\n' \
+  "$web/sign-in" >"$answers" || true
+[ "$(grep -c '^200$' "$answers")" = 100 ] || fail "pages: $(sort "$answers" | uniq -c | xargs)"
+kill "$sampler" 2>/dev/null || true # gone already where there is no cgroup v2
 if [ -f "$group/memory.events" ]; then
   [ -s "$most" ] || fail "no memory reading"
   used=$(($(sort -n "$most" | tail -1) / 1048576))

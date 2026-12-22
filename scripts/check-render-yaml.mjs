@@ -48,6 +48,10 @@ if (basename(file) === "render.free.yaml") {
   expect(db?.postgresMajorVersion === "16", "Postgres 16");
   expect(web?.type === "web" && web?.healthCheckPath === "/healthz", "a web service on /healthz");
   expect(web?.autoDeployTrigger === "off", "autoDeployTrigger must be off");
+  // The image CI builds and tests must be the one Render builds.
+  expect(web?.runtime === "docker", "runtime must be docker");
+  expect(web?.dockerfilePath === "./deploy/free/Dockerfile", "the tested Dockerfile");
+  expect(web?.dockerContext === ".", "the repository root as the build context");
   expect(!web?.preDeployCommand, "the free plan has no pre deploy command");
 }
 
