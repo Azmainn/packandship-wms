@@ -217,7 +217,21 @@ test("a refused or failed call keeps the form and the drawer honest (AC-8, AC-9)
   await expect(drawer.getByText("Not available")).toHaveCount(0);
   await admin.unroute(`**/api/v1/clients/${ids.a}`);
   await drawer.getByRole("button", { name: "Retry" }).click();
-  await expect(admin.getByRole("dialog", { name: A.name })).toBeVisible();
+  const loaded = admin.getByRole("dialog", { name: A.name });
+  await expect(loaded).toBeVisible();
+
+  // Opened again while the API is down: what was loaded stays, with a note and Retry.
+  await admin.keyboard.press("Escape");
+  await expect(loaded).toHaveCount(0);
+  await admin.route(`**/api/v1/clients/${ids.a}`, (route) =>
+    route.fulfill({ status: 500, json: { code: "HTTP_500", message: "Server error" } }),
+  );
+  await admin.getByRole("link", { name: A.name }).click();
+  await expect(loaded.getByText("could not be refreshed")).toBeVisible();
+  await expect(loaded.getByRole("link", { name: "Invite user" })).toBeVisible();
+  await admin.unroute(`**/api/v1/clients/${ids.a}`);
+  await loaded.getByRole("button", { name: "Retry" }).click();
+  await expect(loaded.getByText("could not be refreshed")).toHaveCount(0);
 });
 
 test("the admin invites a client admin for A from its drawer (AC-9)", async () => {

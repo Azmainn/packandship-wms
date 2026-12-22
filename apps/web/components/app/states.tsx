@@ -67,4 +67,18 @@ function ErrorState({
   );
 }
 
-export { EmptyState, ErrorState };
+/** Above loaded data whose refresh failed: it stays on screen, and this says it may be old. */
+function StaleNote({ what, onRetry }: { what: string; onRetry?: (() => void) | undefined }) {
+  return (
+    <div role="status" className="flex flex-wrap items-center gap-3 text-sm">
+      This {what} could not be refreshed, so it may be out of date.
+      {onRetry ? (
+        <Button size="sm" onClick={onRetry}>
+          Retry
+        </Button>
+      ) : null}
+    </div>
+  );
+}
+
+export { EmptyState, ErrorState, StaleNote };

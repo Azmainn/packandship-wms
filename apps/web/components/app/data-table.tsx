@@ -3,7 +3,6 @@
 import { createColumnHelper, type RowData, tableFeatures, useTable } from "@tanstack/react-table";
 import Link from "next/link";
 import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
-import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Skeleton } from "@/components/ui/skeleton";
 import { opensRow } from "@/lib/row-click";
@@ -11,7 +10,7 @@ import { headerState, rowLocked, toggleHeader, toggleRow } from "@/lib/selection
 import { cn } from "@/lib/utils";
 import { BulkBar } from "./bulk-bar";
 import { Pager, type PagerProps } from "./pager";
-import { EmptyState, ErrorState } from "./states";
+import { EmptyState, ErrorState, StaleNote } from "./states";
 
 export type DataTableColumn<T extends RowData> = {
   id: string;
@@ -157,14 +156,7 @@ function DataTable<T extends RowData>({
         </p>
       ) : null}
       {error && (state === "ready" || state === "empty") ? (
-        <div role="status" className="flex flex-wrap items-center gap-3 text-sm">
-          This list could not be refreshed, so it may be out of date.
-          {onRetry ? (
-            <Button size="sm" onClick={onRetry}>
-              Retry
-            </Button>
-          ) : null}
-        </div>
+        <StaleNote what="list" onRetry={onRetry} />
       ) : null}
       {/* A wide table scrolls sideways inside its own box; the page does not (AC-22). */}
       <div

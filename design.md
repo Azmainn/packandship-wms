@@ -149,7 +149,7 @@ Every one is shown in every state on `/design-system`.
 
 ### DetailDrawer
 
-- From the right: 480 px, `wide` 640 px, full width below 768 px. States `loading`, `ready`, `error` (Retry), `unavailable`. One footer slot for the main action.
+- From the right: 480 px, `wide` 640 px, full width below 768 px. States `loading`, `ready`, `error` (Retry), `unavailable`. `ready` with an `error` keeps the record under the same note as the table (`StaleNote`). One footer slot for the main action.
 - Open state is one search param through `useDrawerParam(name)`. Opening pushes history, so Back closes it. Closing goes back over that entry, or replaces the URL when the drawer came from a link.
 - The "we pushed it" mark is kept in that history entry's own state (native `pushState`, which Next.js keeps in step), so every call of the hook agrees, and Back then Forward still closes by going back.
 - Esc and the close button close it; focus is trapped and returns to the row.
