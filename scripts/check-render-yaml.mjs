@@ -3,6 +3,7 @@
 // Usage: node scripts/check-render-yaml.mjs render.yaml
 import { readFileSync } from "node:fs";
 import { basename } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import Ajv from "ajv/dist/2020.js";
 import addFormats from "ajv-formats";
 import { parse } from "yaml";
@@ -11,14 +12,26 @@ import { ruleProblems } from "./render-yaml-rules.mjs";
 const SCHEMA_URL = "https://render.com/schema/render.yaml.json";
 const file = process.argv[2] ?? "render.yaml";
 
-const res = await fetch(SCHEMA_URL);
-if (!res.ok) {
-  console.error(`could not fetch ${SCHEMA_URL}: HTTP ${res.status}`);
-  process.exit(1);
+/** Render's site can be slow or down for a moment: three tries, 10 seconds each. */
+async function fetchSchema() {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      const res = await fetch(SCHEMA_URL, { signal: AbortSignal.timeout(10_000) });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return await res.json();
+    } catch (e) {
+      if (attempt === 3) {
+        console.error(`could not fetch ${SCHEMA_URL}: ${e.message}`);
+        process.exit(1);
+      }
+      await sleep(attempt * 5_000);
+    }
+  }
 }
+
 const ajv = new Ajv({ strict: false, allErrors: true });
 addFormats(ajv);
-const validate = ajv.compile(await res.json());
+const validate = ajv.compile(await fetchSchema());
 const doc = parse(readFileSync(file, "utf8"));
 
 const problems = ruleProblems(doc, basename(file));

@@ -110,6 +110,8 @@ export async function startWorker(options: StartWorkerOptions): Promise<RunningW
       applicationName: "pns-worker-consumers",
     });
     const consumers = db;
+    // pg-boss takes one job every 2 seconds unless told otherwise: fine for these test and
+    // daily queues. A queue with real traffic sets `batchSize` and `burstWhenBatchFull`.
     await boss.work(jobs.eventProbe.name, async (batch) => {
       for (const job of batch) {
         const ev = jobs.eventProbe.payload.parse(job.data);
