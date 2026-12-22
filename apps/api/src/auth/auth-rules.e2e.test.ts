@@ -163,6 +163,11 @@ describe.skipIf(!baseUrl && !process.env.CI)("sign in rules (spec 0004)", () => 
       const first = await useBackup(backupCodes[0]!);
       expect(first.status).toBe(200);
       const session = cookiesFrom(first);
+      expect((await useBackup(backupCodes[0]!)).status).toBe(409);
+      // Also once the two minutes memory of tried codes is gone.
+      await h.owner.transaction((tx) =>
+        tx.execute(sql`delete from auth.rate_limit where key like 'pns-code:%'`),
+      );
       expect((await useBackup(backupCodes[0]!)).status).toBe(401);
 
       const again = await api(h, session)
@@ -312,11 +317,12 @@ describe.skipIf(!baseUrl && !process.env.CI)("sign in rules (spec 0004)", () => 
       for (let i = 0; i < 2; i++) {
         expect((await signIn(h, e, "wrong password here")).res.status).toBe(401);
       }
+      let guess = 0;
       const wrongCode = async () => {
         const { res, cookie: pending } = await signIn(h, e); // right password: not a clear
         expect(res.body.twoFactorRedirect).toBe(true);
         const bad = await api(h, pending).post("/api/auth/two-factor/verify-totp", {
-          code: "000000",
+          code: `00000${guess++}`, // each try is a new guess: a repeat isn't counted
         });
         expect(bad.status).toBe(401);
       };

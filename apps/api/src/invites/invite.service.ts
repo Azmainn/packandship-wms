@@ -25,27 +25,33 @@ import type { ApiEnv } from "../config/env";
 import { DATABASE } from "../infra.module";
 import { hashToken, INVITE_TTL_MS, newToken } from "./tokens";
 
+/** Letters of any script, and the marks real names use (· ・ – and the Persian joiners). */
+const NAME_CHARACTERS = /^[\p{L}\p{M}\p{Nd} .,'’()&\-\u00a0\u00b7\u30fb\u2013\u200c\u200d]+$/u;
+
 /**
- * The name opens the mail we send, so it may hold a name and nothing else (security audit
- * S-8): no link, address, line break or phone number. "Pack Station 2" is fine.
+ * The name opens the mail we send, so it may hold a name and not a message (security
+ * audit S-8): short, no link, address, line break or phone number. The answer says which
+ * rule it broke. "Pack Station 2" is fine.
  */
 function assertPlainName(name: string): void {
-  const plain =
-    /^[\p{L}\p{M}\p{Nd} .,'’()&-]+$/u.test(name) &&
-    !/\.\p{L}{2}/u.test(name) &&
-    (name.match(/\p{Nd}/gu) ?? []).length <= 3;
-  if (!plain)
-    throw new ApiError(
-      422,
-      "INVITE_NAME_INVALID",
-      "Use a plain name: no links, symbols or phone numbers",
-    );
+  const problem =
+    name.length > 60 || name.split(/\s+/).length > 7
+      ? "Use a shorter name: at most 60 characters and 7 words"
+      : !NAME_CHARACTERS.test(name) || /\p{M}{4}/u.test(name)
+        ? "Use a plain name: letters, digits, spaces and . , ' - ( ) & only"
+        : /\.\p{L}{2}/u.test(name)
+          ? "Put a space after the full stop in the name"
+          : (name.match(/\p{Nd}/gu) ?? []).length > 4
+            ? "Use a name with at most 4 digits"
+            : null;
+  if (problem) throw new ApiError(422, "INVITE_NAME_INVALID", problem);
 }
 
-/** Invite mails one address can get per hour, whoever sends them. */
+/** Invite mails one address can get per hour from one client, or from the staff. */
 const MAILS_PER_ADDRESS = 5;
-/** Invites one client user can send per hour, and leave open. Staff have no such limit. */
+/** Invites one client user can send per hour. Staff have no such limit. */
 const CLIENT_INVITES_PER_HOUR = 30;
+/** Links that still work, for all of a client user's clients together. */
 const CLIENT_OPEN_INVITES = 50;
 
 export const inviteInputSchema = z.object({
@@ -202,13 +208,23 @@ export class InviteService {
       tx
         .select({ n: count() })
         .from(s.invites)
-        .where(and(isNull(s.invites.acceptedAt), isNull(s.invites.revokedAt))),
+        .where(
+          and(
+            isNull(s.invites.acceptedAt),
+            isNull(s.invites.revokedAt),
+            gt(s.invites.expiresAt, new Date()),
+          ),
+        ),
     );
     if ((open?.n ?? 0) >= CLIENT_OPEN_INVITES)
       throw tooManyInvites("Too many invites are still open. Revoke some first.");
   }
 
-  /** Counts one invite mail, against the sender (client users) and against the address. */
+  /**
+   * Counts one invite mail, against the sender (client users) and against the address.
+   * Each org's staff and each client has its own count per address: a shared one would let
+   * a client use up everyone else's, and tell them that others invited that person.
+   */
   async #takeMail(actor: RequestAuth, email: string): Promise<void> {
     const take = (key: string, max: number) => takeRateLimit(this.db.authDb, key, max, 3_600_000);
     if (
@@ -216,7 +232,10 @@ export class InviteService {
       !(await take(`pns-invites-from:${actor.userId}`, CLIENT_INVITES_PER_HOUR))
     )
       throw tooManyInvites("Too many invites in the last hour. Try again later.");
-    if (!(await take(`pns-invites-to:${this.lockout.keyFor(email)}`, MAILS_PER_ADDRESS)))
+    const { orgId, clientIds } = actor.scope;
+    const from = clientIds === "all" ? "staff" : [...clientIds].sort().join(",");
+    const to = this.lockout.keyFor(`${orgId}:${from}:${email.trim().toLowerCase()}`);
+    if (!(await take(`pns-invites-to:${to}`, MAILS_PER_ADDRESS)))
       throw tooManyInvites("This address got several invites already. Try again in an hour.");
   }
 

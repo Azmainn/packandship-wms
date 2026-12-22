@@ -80,4 +80,7 @@ END
 $$;--> statement-breakpoint
 
 RESET ROLE;--> statement-breakpoint
-REVOKE CREATE ON SCHEMA app FROM pns_auth_fn;
+REVOKE CREATE ON SCHEMA app FROM pns_auth_fn;--> statement-breakpoint
+
+-- 4. Devices trusted by an older release (S-1): the app ignores them, now they are gone too.
+DELETE FROM auth.verification WHERE identifier LIKE 'trust-device-%';

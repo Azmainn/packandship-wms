@@ -142,3 +142,10 @@ Covered and proven by mutation: S-1 (both halves), S-2, S-3 (with and without a 
 Not covered: the digit rule (major above); the address budget with two senders or two orgs; a POST with no body; an update of an invite's `user_id` from a client scope (refused, checked by hand; the insert is tested); the scrubber with newlines after `params:` and with an address at the cut; migration 0008 on a database restored with `--no-owner`; a refused backup code request writing no audit row (only the refused disable is tested); what the web shows for a used code or for an accept without a session.
 
 No new endpoint was added, so no new tenant isolation or role visibility test is owed. Audit rows are written for the two new actions and for the recovery link a completed reset revokes.
+
+## What was done with the findings (22 Dec 2026)
+
+- **Both majors fixed**, each with a test: the count per address is kept apart per org and per client, and the digit rule has its own refused name. The assertion that could not fail is gone.
+- **Minors fixed**: repeated codes (409, not counted), a POST without a body, expired invites in the cap, the name rules, owner repair before migrations, the second scrub pattern, the half address at the cut, old trust device rows. The first commit is no longer merged alone: both parts go in one pull request.
+- **Recorded, owner to decide**: the blocking case of S-8.
+- **Nits**: the spec table is corrected; the others are left.

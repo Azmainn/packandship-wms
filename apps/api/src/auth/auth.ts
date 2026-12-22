@@ -308,7 +308,8 @@ function authOptions(deps: AuthDeps, disabledPaths: string[]): BetterAuthOptions
       },
     }),
     disabledPaths,
-    // Reset tokens (and every other identifier here) are stored as a hash.
+    // Reset tokens (and every other new identifier) are stored as a hash. Better Auth
+    // still finds a plain row written before this setting.
     verification: { storeIdentifier: "hashed" },
     emailAndPassword: {
       enabled: true,
@@ -431,11 +432,14 @@ function authOptions(deps: AuthDeps, disabledPaths: string[]): BetterAuthOptions
           }
           const userId = waiting?.id ?? (await getSessionFromCtx(ctx))?.user.id;
           const code = typeof body.code === "string" ? body.code : "";
-          const fresh = !userId || (await takeCode(userId, code));
-          // A used code goes on as an empty one, so it is answered and counted as wrong.
-          return {
-            context: { body: { ...body, trustDevice: false, ...(fresh ? {} : { code: "" }) } },
-          };
+          if (userId && !(await takeCode(userId, code))) {
+            // Not a 401: a repeat is no new guess, so the lockout doesn't count it.
+            throw new APIError("CONFLICT", {
+              code: "CODE_ALREADY_TRIED",
+              message: "This code was already tried. Use a new one.",
+            });
+          }
+          return { context: { body: { ...body, trustDevice: false } } };
         }
         if (ctx.path === "/reset-password" || ctx.path === "/change-password") {
           // Only a caller who could change the password gets the breach check, so the

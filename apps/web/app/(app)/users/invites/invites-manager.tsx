@@ -234,7 +234,7 @@ export function InvitesManager({
             {(control) => <Input {...control} name="email" type="email" required />}
           </Field>
           <Field label="Name">
-            {(control) => <Input {...control} name="name" required maxLength={120} />}
+            {(control) => <Input {...control} name="name" required maxLength={60} />}
           </Field>
           <div className="grid gap-2">
             <Label htmlFor={roleId}>Role</Label>

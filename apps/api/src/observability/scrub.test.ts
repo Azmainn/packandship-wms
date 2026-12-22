@@ -36,6 +36,7 @@ describe("scrubText", () => {
     const start = performance.now();
     scrubText("a".repeat(200_000));
     scrubText("a@".repeat(100_000));
+    scrubText(`x\nparams: ${"\n".repeat(19_000)}y`);
     expect(performance.now() - start).toBeLessThan(200);
   });
 
@@ -43,5 +44,12 @@ describe("scrubText", () => {
     const out = scrubText(`owner@example.org ${"x".repeat(50_000)}`);
     expect(out.startsWith("[email] ")).toBe(true);
     expect(out.length).toBeLessThan(21_000);
+  });
+
+  it("leaves no half address at the cut", () => {
+    for (let before = 19_975; before < 20_000; before++) {
+      const out = scrubText(`${"x ".repeat(10_000).slice(0, before - 1)} owner@example.org tail`);
+      expect(out).not.toContain("owner@");
+    }
   });
 });

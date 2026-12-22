@@ -65,7 +65,9 @@ export function configureApp(app: NestExpressApplication): INestApplication {
         });
         return;
       }
-      if (Buffer.isBuffer(req.body)) req.body = req.body.toString("utf8");
+      // No body stays no body: Better Auth would try to read an empty string.
+      if (Buffer.isBuffer(req.body))
+        req.body = req.body.length > 0 ? req.body.toString("utf8") : undefined;
       // Whatever else it throws: unhandled, that would end the process.
       authHandler(req, res).catch(next);
     });

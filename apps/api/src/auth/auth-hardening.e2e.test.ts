@@ -94,9 +94,6 @@ describe.skipIf(!baseUrl && !process.env.CI)("sign in hardening (security audit)
         });
         expect(again.body.twoFactorRedirect).toBe(true);
       }
-      expect(
-        await owner(sql`select 1 from auth.verification where identifier like 'trust-device%'`),
-      ).toEqual([]);
     });
 
     it("a trust cookie from anywhere else is not honoured", async () => {
@@ -171,14 +168,29 @@ describe.skipIf(!baseUrl && !process.env.CI)("sign in hardening (security audit)
     });
   });
 
+  it("a POST without a body still works", async () => {
+    const { cookie } = await join("operator");
+    await api(h, cookie).post("/api/auth/sign-out").expect(200);
+    await api(h, cookie).get("/api/v1/me").expect(401);
+  });
+
   describe("S-4: a code works once", () => {
     it("a second sign in with the same code is refused, also when both arrive together", async () => {
       const { email, cookie } = await join("operator");
-      const { totpURI } = await enrollTwoFactor(h, cookie);
+      const { totpURI, backupCodes } = await enrollTwoFactor(h, cookie);
       const code = nextTotpCode(totpURI);
       const steps = [(await signIn(h, email)).cookie, (await signIn(h, email)).cookie];
       const tries = await Promise.all(steps.map((c) => api(h, c).post(VERIFY, { code })));
-      expect(tries.map((r) => r.status).sort()).toEqual([200, 401]);
+      expect(tries.map((r) => r.status).sort()).toEqual([200, 409]);
+      // A repeat is no new guess: it never locks the account.
+      const { cookie: pending } = await signIn(h, email);
+      for (let i = 0; i < 6; i++) {
+        const res = await api(h, pending).post(VERIFY, { code }).expect(409);
+        expect(res.body.code).toBe("CODE_ALREADY_TRIED");
+      }
+      await api(h, pending)
+        .post("/api/auth/two-factor/verify-backup-code", { code: backupCodes[0] })
+        .expect(200);
     });
 
     it("the code that turned two factor on can't be used to sign in", async () => {
@@ -189,7 +201,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("sign in hardening (security audit)
       const code = totpCode(res.body.totpURI as string);
       await api(h, cookie).post(VERIFY, { code }).expect(200);
       const { cookie: pending } = await signIn(h, email);
-      await api(h, pending).post(VERIFY, { code }).expect(401);
+      await api(h, pending).post(VERIFY, { code }).expect(409);
     });
   });
 
@@ -260,6 +272,9 @@ describe.skipIf(!baseUrl && !process.env.CI)("sign in hardening (security audit)
       expect(refused.status).toBe(429);
       expect(refused.body.code).toBe("TOO_MANY_INVITES");
       expect(h.mailer.sent.length).toBe(before);
+      // Nobody else is held up, or told that others invited this person.
+      for (let i = 0; i < 5; i++) await send(adminCookie, email).expect(201);
+      expect((await send(adminCookie, email)).status).toBe(429);
     });
 
     it("a client admin sends at most 30 invites an hour; staff are not held up by it", async () => {
@@ -282,11 +297,14 @@ describe.skipIf(!baseUrl && !process.env.CI)("sign in hardening (security audit)
           select ${o.org.id}, 'open' || i || '@example.com', 'Open', 'client_viewer', 'invited'
           from generate_series(1, 50) i returning id)
         insert into invites (org_id, kind, user_id, client_ids, token_hash, expires_at)
-        select ${o.org.id}, 'invite', id, array[${o.c1.id}]::uuid[], 'open-' || id, now() from people`);
+        select ${o.org.id}, 'invite', id, array[${o.c1.id}]::uuid[], 'open-' || id, now() + interval '1 day' from people`);
       const res = await send(session, "one.more@example.com");
       expect(res.status).toBe(429);
       expect(res.body.message).toContain("Revoke");
       await send(adminCookie, "one.more@example.com").expect(201);
+      // A link that ran out no longer counts.
+      await owner(sql`update invites set expires_at = now() where token_hash like 'open-%'`);
+      await send(session, "one.more.again@example.com").expect(201);
     });
 
     it("a name holds a name, not a message with a link or a phone number", async () => {
@@ -294,12 +312,23 @@ describe.skipIf(!baseUrl && !process.env.CI)("sign in hardening (security audit)
         "there. Open http://evil.example/unlock",
         "evil.example",
         "Call +1 555 0100",
+        "Call 555 0100 now",
+        "there. Your account is locked. Reply with your password to unlock it",
+        "a b c d e f g h",
         "a@b.example",
         "Ann\nLee",
       ]) {
         expect((await send(adminCookie, "named@example.com", name)).status, name).toBe(422);
       }
-      for (const name of ["Zoë O'Brien-Núñez", "J. R. Smith Jr.", "李小龍", "Pack Station 2"]) {
+      for (const name of [
+        "Zoë O'Brien-Núñez",
+        "J. R. Smith Jr.",
+        "李小龍",
+        "Dock 12 Bay 34",
+        "Jean–Luc",
+        "علی‌رضا کریمی",
+        "山田・太郎",
+      ]) {
         await send(adminCookie, `ok.${++n}@example.com`, name).expect(201);
       }
     });

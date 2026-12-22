@@ -92,7 +92,7 @@ createdb pns_restore && pg_restore --no-owner --dbname pns_restore backup.dump
 
 Restore into a new database first and check it; never restore over the live one.
 
-`--no-owner` hands every object to the login that restores, including the four `app.auth_*` functions that must run as `pns_auth_fn` (ADR 0005). `pnpm db:roles` gives them back (it runs on every pre deploy), and the API refuses to start until it has. After a restore, run `db:roles` against the restored database as the owner, then check:
+`--no-owner` hands every object to the login that restores, including the four `app.auth_*` functions that must run as `pns_auth_fn` (ADR 0005). `pnpm db:roles` gives them back (so does the migration step of every deploy), and the API refuses to start until it has. After a restore, run `db:roles` against the restored database as the owner, then check:
 
 ```sql
 select proname, pg_get_userbyid(proowner) from pg_proc
