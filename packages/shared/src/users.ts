@@ -73,6 +73,34 @@ export const inviteListSchema = z.object({
   nextCursor: z.string().nullable(),
 });
 
+/** Open invites that keep another client from inviting the same person, for admins (spec 0010). */
+export const blockingInvitesSchema = z.object({
+  items: z.array(
+    z.object({
+      id: z.uuid(),
+      email: z.string(),
+      name: z.string(),
+      role,
+      status: inviteStatusSchema.extract(["pending", "sent", "expired"]),
+      /** The clients the open invite is for. */
+      clients: z.array(z.object({ id: z.uuid(), name: z.string() })),
+      /** Each client that tried, the newest try first. */
+      attempts: z.array(
+        z.object({
+          clientId: z.uuid(),
+          clientName: z.string(),
+          count: z.number().int().positive(),
+          lastAt: z.iso.datetime(),
+          lastRole: role,
+          lastBy: z.object({ name: z.string(), email: z.string() }),
+        }),
+      ),
+    }),
+  ),
+  /** True when only the 50 most recent are in `items`. */
+  truncated: z.boolean(),
+});
+
 const option = z.object({ id: z.uuid(), code: z.string(), name: z.string() });
 export const inviteOptionsSchema = z.object({
   clients: z.array(option),
@@ -83,4 +111,5 @@ export type Me = z.infer<typeof meSchema>;
 export type UserList = z.infer<typeof userListSchema>;
 export type InviteStatus = z.infer<typeof inviteStatusSchema>;
 export type InviteList = z.infer<typeof inviteListSchema>;
+export type BlockingInvites = z.infer<typeof blockingInvitesSchema>;
 export type InviteOptions = z.infer<typeof inviteOptionsSchema>;

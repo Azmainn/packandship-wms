@@ -21,6 +21,7 @@ import { PUBLIC_LIMIT } from "../auth/tokens";
 import { pageQuerySchema } from "../common/cursor";
 import { ApiError, parseInput } from "../common/errors";
 import { DATABASE } from "../infra.module";
+import { BlockedInvitesService } from "./blocked-invites.service";
 import { InviteAcceptService } from "./invite-accept.service";
 import { inviteInputSchema } from "./invite-rules";
 import { InviteService } from "./invite.service";
@@ -34,6 +35,7 @@ export class InvitesController {
   constructor(
     @Inject(InviteService) private readonly invites: InviteService,
     @Inject(InviteAcceptService) private readonly accepts: InviteAcceptService,
+    @Inject(BlockedInvitesService) private readonly blocked: BlockedInvitesService,
     @Inject(DATABASE) private readonly db: Database,
     @Inject(PUBLIC_LIMIT) private readonly limit: { max: number; windowMs: number },
   ) {}
@@ -49,6 +51,13 @@ export class InvitesController {
   @Can("invites.read")
   options(@CurrentAuth() auth: RequestAuth) {
     return this.invites.options(auth);
+  }
+
+  /** For admins: a client is told "sent" when another client's invite blocks theirs (spec 0010). */
+  @Get("blocking")
+  @Can("audit.read")
+  blocking(@CurrentAuth() auth: RequestAuth) {
+    return this.blocked.list(auth);
   }
 
   @Post()

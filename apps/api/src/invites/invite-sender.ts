@@ -2,11 +2,13 @@ import { Inject, Injectable, Logger } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { recordAudit, schema as s, type Database, type TenantScope, type Tx } from "@pns/db";
 import { EmailSendError, type Mailer } from "@pns/integrations-email";
+import { setTimeout as sleep } from "node:timers/promises";
 import { and, count, eq, gt, inArray, isNull, ne, sql } from "drizzle-orm";
 import { takeRateLimit } from "../auth/ip-limit";
 import type { Lockout } from "../auth/lockout";
 import type { RequestAuth } from "../auth/request-auth";
 import { LOCKOUT, MAILER } from "../auth/tokens";
+import { BackgroundWork } from "../common/background";
 import { ApiError } from "../common/errors";
 import type { ApiEnv } from "../config/env";
 import { DATABASE } from "../infra.module";
@@ -16,6 +18,7 @@ import {
   isOpenInviteElsewhere,
   isRefusedByAuth,
   notAllowed,
+  pgError,
   tooManyInvites,
 } from "./invite-errors";
 import { auditClientId, type InviteInput } from "./invite-rules";
@@ -27,6 +30,13 @@ const MAILS_PER_ADDRESS = 5;
 const CLIENT_INVITES_PER_HOUR = 30;
 /** Links that still work, for all of a client user's clients together. */
 const CLIENT_OPEN_INVITES = 50;
+
+/**
+ * How long a client user's invite that creates nothing takes to answer, in ms (spec 0010
+ * AC-4). An account and another client's open invite cost different database work; both
+ * take less than this, so both answers come at the same time.
+ */
+export const NOTHING_CREATED_MS = 250;
 
 /** Who sends an invite: a signed in user, or the terminal (first admin, recovery). */
 export interface Inviter {
@@ -47,6 +57,7 @@ export class InviteSender {
     @Inject(DATABASE) private readonly db: Database,
     @Inject(MAILER) private readonly mailer: Mailer,
     @Inject(LOCKOUT) private readonly lockout: Lockout,
+    @Inject(BackgroundWork) private readonly background: BackgroundWork,
     @Inject(ConfigService) config: ConfigService<ApiEnv, true>,
   ) {
     this.#webOrigin = new URL(config.get("WEB_ORIGIN", { infer: true })).origin;
@@ -81,6 +92,12 @@ export class InviteSender {
     input: InviteInput,
     opts: { printOnly?: boolean; resentFrom?: string } = {},
   ): Promise<string | null> {
+    const startedAt = performance.now();
+    const answerTogether = async () => {
+      // Our staff may know why, so they don't wait.
+      if (inviter.scope.clientIds === "all") return;
+      await sleep(Math.max(0, startedAt + NOTHING_CREATED_MS - performance.now()));
+    };
     const email = input.email.trim().toLowerCase();
     const token = newToken();
     const attempt = () => this.#createInvite(inviter, input, email, token, opts);
@@ -92,14 +109,25 @@ export class InviteSender {
 
     if ("pendingElsewhere" in created) {
       // No email: they have no account yet, and their first invite is still theirs to use.
+      // Our admins are told instead (spec 0010). Not awaited: it must not delay the answer.
       this.#log.log({ event: "invite.pending_elsewhere", orgId: inviter.scope.orgId });
+      this.background.add(this.#recordBlocked(inviter, input, created.pendingElsewhere));
+      await answerTogether();
       return null;
     }
     if ("existing" in created) {
-      await this.mailer
-        .send({ kind: "existing_account", to: created.existing.email, name: created.existing.name })
-        .catch(() => this.#log.warn({ event: "invite.notice_failed" }));
+      // Not awaited: a slow mail would tell this case from the one above.
+      this.background.add(
+        this.mailer
+          .send({
+            kind: "existing_account",
+            to: created.existing.email,
+            name: created.existing.name,
+          })
+          .catch(() => this.#log.warn({ event: "invite.notice_failed" })),
+      );
       this.#log.log({ event: "invite.existing_account", orgId: inviter.scope.orgId });
+      await answerTogether();
       return null;
     }
 
@@ -197,6 +225,27 @@ export class InviteSender {
     return link;
   }
 
+  /** One audit row per client the refused invite named. A failure is logged, never shown. */
+  async #recordBlocked(inviter: Inviter, input: InviteInput, userId: string): Promise<void> {
+    const { orgId } = inviter.scope;
+    try {
+      await this.db.withScope(inviter.scope, async (tx) => {
+        for (const clientId of new Set(input.clientIds))
+          await recordAudit(tx, {
+            action: "invite.blocked",
+            orgId,
+            clientId,
+            targetId: userId,
+            details: { role: input.role },
+          });
+      });
+    } catch (e) {
+      const error = e instanceof Error ? e.name : "unknown";
+      const code = pgError(e)?.code;
+      this.#log.error({ event: "audit.write_failed", action: "invite.blocked", error, code });
+    }
+  }
+
   async #mail(message: Parameters<Mailer["send"]>[0]): Promise<void> {
     try {
       await this.mailer.send(message);
@@ -208,7 +257,10 @@ export class InviteSender {
 
   async #markSent(inviter: Inviter, inviteId: string): Promise<void> {
     await this.db.withScope(inviter.scope, (tx) =>
-      tx.update(s.invites).set({ sentAt: new Date() }).where(eq(s.invites.id, inviteId)),
+      tx
+        .update(s.invites)
+        .set({ sentAt: sql`now()` })
+        .where(eq(s.invites.id, inviteId)),
     );
   }
 
@@ -307,8 +359,8 @@ export class InviteSender {
       // Rolled back. The same answer as any existing account, so a client admin can't
       // learn that another client invited this person. Someone who sees every invite
       // can't get here, so for them it is a real error.
-      if (inviter.scope.clientIds !== "all" && isOpenInviteElsewhere(e)) {
-        return { pendingElsewhere: true } as const;
+      if (inviter.scope.clientIds !== "all" && existing && isOpenInviteElsewhere(e)) {
+        return { pendingElsewhere: existing.id } as const;
       }
       throw e;
     });

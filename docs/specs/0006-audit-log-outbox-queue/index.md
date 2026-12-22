@@ -150,6 +150,7 @@ Tracer bullet: one audited, evented change goes all the way through first.
 - [ ] Feature 10: create client and invite steps write audit rows (uses this feature).
 - [ ] An admin audit screen and a dead letter screen, later.
 - [ ] Each later feature adds its audit actions and event types to the registries.
+- [x] Spec [0010](../0010-blocked-invite-admin-notice/index.md) adds the action `invite.blocked` (target the invited user, `client_id` the client that tried, details `role`), written after the answer in the caller's scope, and reads it back for admins through `GET /api/v1/invites/blocking`.
 
 ## Rationale
 

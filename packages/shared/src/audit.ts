@@ -32,6 +32,9 @@ export const auditActions = {
   "invite.resent": { targetType: "invite", details: none },
   "invite.revoked": { targetType: "invite", details: none },
   "invite.accepted": { targetType: "user", details: z.strictObject({ role }) },
+  // Spec 0010: another client's open invite stopped this one. The target is the invited
+  // person and `clientId` the client that tried; one row per client the invite named.
+  "invite.blocked": { targetType: "user", details: z.strictObject({ role }) },
   "user.scopes_changed": {
     targetType: "user",
     details: z.strictObject({ clientCount: count, warehouseCount: count }),

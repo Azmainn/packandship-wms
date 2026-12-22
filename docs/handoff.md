@@ -67,10 +67,9 @@ Two key review packet: `docs/reviews/2026-12-21-two-key-review-4-8.md` (open fin
 - `pnpm run ci` is our check; `pnpm ci` is pnpm's install.
 
 ## Open items (close or move to a Phase 1 issue)
-- Owner to decide (also audit S-8: a client admin can hold up to 50 addresses of another client this way): inviting someone who has an open invite at another client answers "sent" and sends nothing, so as not to reveal the other client; if that invite expired unused, only an admin can free the email.
+- Blocked invites: decided and built (spec 0010; audit S-8). Still open there: an expired invite keeps its email until an admin revokes it; an admin who replaces another client's open invite is not told, and that writes no audit row.
 - Idempotency-Key on `POST /invites`.
 - `project()` trusts the caller's schema (feature 11, first money endpoint).
-- No test forces an audit write to fail.
 - API image about 600 MB.
 - Better Auth 5xx logged but not sent to Sentry.
 - The "Client created" toast covers the drawer's "Invite user" button for a few seconds.
