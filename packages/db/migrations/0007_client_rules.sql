@@ -1,12 +1,17 @@
 -- Spec 0009 (tenant isolation thread), Part A: three client rules in the database
 -- (AC-7). Hand written, forward only (CLAUDE.md rule 13).
 
--- 1. Codes are stored in capitals and hold the AC-2 format. The unique rule on
--- (org_id, code) is already blind to letter case (citext), so upper-casing cannot
--- collide. A stored code that still breaks the format (length or characters) fails
--- the migration: fix it by hand first (docs/runbooks/isolation-check.md, step 2).
+-- 1. Codes are stored in capitals and hold the AC-2 format. Only the ASCII letters
+-- a to z are raised, as in @pns/domain: upper() would also turn `ı` into `I`, and so
+-- could collide with a code that is already in capitals. ASCII letters cannot
+-- collide, because the unique rule on (org_id, code) is blind to their case
+-- (citext). A stored code that still breaks the format (length or characters)
+-- fails the migration and nothing is applied: fix it by hand first (deploy
+-- runbook, "Before migration 0007").
 -- The cast to text matters: on citext `~` ignores letter case.
-UPDATE clients SET code = upper(code::text) WHERE code::text <> upper(code::text);--> statement-breakpoint
+UPDATE clients
+   SET code = translate(code::text, 'abcdefghijklmnopqrstuvwxyz', 'ABCDEFGHIJKLMNOPQRSTUVWXYZ')
+ WHERE code::text ~ '[a-z]';--> statement-breakpoint
 ALTER TABLE "clients" ADD CONSTRAINT "clients_code_format_check" CHECK (code::text ~ '^[A-Z0-9][A-Z0-9-]{0,10}[A-Z0-9]$');--> statement-breakpoint
 
 -- 2. The app login may update only these columns, so code, org_id, id and created_at

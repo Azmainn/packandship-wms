@@ -314,6 +314,7 @@ Tracer Bullet. The login split goes first because ADR 0005 sets it as this featu
 - Three grant sets (`pns_app`, `pns_auth`, `pns_auth_fn`) must stay in step with every later change to the auth tables; a new auth table needs its `pns_auth` grant in the same migration.
 - `clients` and `stores` can be written by staff scopes only. If a client admin should connect their own store later, feature 11 or 23 must loosen that in its own spec.
 - A code is fixed for good. A typo needs the database owner, until feature 11 decides whether a rename path exists.
+- Under a scope that lists clients (client users, supervisors, operators), `SELECT ... FOR UPDATE`, `FOR SHARE` or `FOR KEY SHARE` on `clients` or `stores` returns no rows, because Postgres applies the update policy to locking reads. Nothing locks these tables from such a scope today; a later feature that must lock a client row from one does it through an all clients scope or a narrow function.
 - A cross client attempt leaves no audit row, so probing shows only in request logs until feature 60 adds burst alerts.
 - `GET /users` now makes two queries on two logins.
 - Finance, supervisor and operator users also see "Your clients" on Overview, because the web hides by permission and never by role name.

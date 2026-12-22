@@ -378,6 +378,10 @@ describe.skipIf(!baseUrl && !process.env.CI)("clients API and isolation (spec 00
         [{ name: "Ok", code: "AB_1" }, "code"],
         [{ name: "Ok" }, "code"],
         [{ code: "OK1" }, "name"],
+        [{ name: "Nul\u0000here", code: "OK1" }, "name"],
+        [{ name: "\u200b\u200b", code: "OK1" }, "name"],
+        [{ name: "Two\nlines", code: "OK1" }, "name"],
+        [{ name: "Tab\there", code: "OK1" }, "name"],
       ];
       for (const [body, field] of cases) {
         const res = await create(cookies.admin, body);
@@ -564,6 +568,29 @@ describe.skipIf(!baseUrl && !process.env.CI)("clients API and isolation (spec 00
       expect((await list(cookies.admin)).status).toBe(200);
     });
 
+    it("a client's detail shows its first 100 stores, oldest first, and says when there are more", async () => {
+      const res = await create(cookies.admin, { name: "Many Stores", code: "MANY" });
+      expect(res.status).toBe(201);
+      const id = res.body.id as string;
+      // The manual store plus 100 Shopify stores (one manual store per client),
+      // one second apart, so the order is certain.
+      await sql1(
+        `insert into stores (org_id, client_id, channel, name, shop_domain, created_at)
+         select $1, $2, 'shopify', 'S' || lpad(i::text, 3, '0'),
+                'many-' || i || '.myshopify.com', now() + make_interval(secs => i)
+           from generate_series(1, 100) i`,
+        [a.org.id, id],
+      );
+      const detail = (await getOne(cookies.admin, id)).body as {
+        stores: { name: string }[];
+        storesTruncated: boolean;
+      };
+      expect(detail.stores).toHaveLength(100);
+      expect(detail.storesTruncated).toBe(true);
+      expect(detail.stores[0]!.name).toBe("Manual and CSV");
+      expect(detail.stores[99]!.name).toBe("S099");
+    });
+
     it("a bad cursor or limit is 422", async () => {
       for (const q of ["?limit=0", "?limit=101", "?limit=x", "?cursor=nope"]) {
         const res = await list(cookies.admin, q);
@@ -647,6 +674,11 @@ describe.skipIf(!baseUrl && !process.env.CI)("clients API and isolation (spec 00
     });
 
     it("a client scope updates zero rows, even of its own client", async () => {
+      // A real store, so the stores update has a row it could reach.
+      const [ownStore] = await sql1<{ id: string }>(
+        "insert into stores (org_id, client_id, channel, name) values ($1, $2, 'manual', 'Own') returning id",
+        [a.org.id, a.c1.id],
+      );
       const changed = await app.withScope(clientScope(), async (tx) => ({
         clients: await tx
           .update(s.clients)
@@ -666,6 +698,51 @@ describe.skipIf(!baseUrl && !process.env.CI)("clients API and isolation (spec 00
       );
       expect(own).toEqual([{ id: a.c1.id }]);
       expect(await count("select count(*)::int as n from clients where name = 'Renamed'")).toBe(0);
+      expect(await count("select count(*)::int as n from stores where name = 'Renamed'")).toBe(0);
+      await sql1("delete from stores where id = $1", [ownStore!.id]);
+    });
+
+    it("an all clients scope cannot write another org's clients or stores", async () => {
+      const [bStore] = await sql1<{ id: string }>(
+        "insert into stores (org_id, client_id, channel, name) values ($1, $2, 'manual', 'B own') returning id",
+        [b.org.id, b.c1.id],
+      );
+      const changed = await app.withScope(allScope(), async (tx) => ({
+        clients: await tx
+          .update(s.clients)
+          .set({ name: "Taken" })
+          .where(eq(s.clients.id, b.c1.id))
+          .returning({ id: s.clients.id }),
+        stores: await tx
+          .update(s.stores)
+          .set({ name: "Taken" })
+          .where(eq(s.stores.id, bStore!.id))
+          .returning({ id: s.stores.id }),
+      }));
+      expect(changed).toEqual({ clients: [], stores: [] });
+      const client = await failure(
+        app.withScope(allScope(), (tx) =>
+          tx
+            .insert(s.clients)
+            .values({ orgId: b.org.id, warehouseId: b.w1.id, code: "XORG", name: "Cross" }),
+        ),
+      );
+      expect(client.code).toBe("42501");
+      const store = await failure(
+        app.withScope(allScope(), (tx) =>
+          tx
+            .insert(s.stores)
+            .values({ orgId: b.org.id, clientId: b.c1.id, channel: "manual", name: "Cross" }),
+        ),
+      );
+      expect(store.code).toBe("42501");
+      expect(
+        await count("select count(*)::int as n from clients where name in ('Taken', 'Cross')"),
+      ).toBe(0);
+      expect(
+        await count("select count(*)::int as n from stores where name in ('Taken', 'Cross')"),
+      ).toBe(0);
+      await sql1("delete from stores where id = $1", [bStore!.id]);
     });
 
     it("an all clients scope may update allowed columns, never the code", async () => {

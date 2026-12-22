@@ -45,7 +45,14 @@ export function suggestClientCode(name: string): string | null {
  * a warehouse, a status) is refused, so tenant ids never come from the request.
  */
 export const clientCreateInputSchema = z.strictObject({
-  name: z.string().trim().min(1).max(CLIENT_NAME_MAX),
+  // One line of visible text: no control, format (zero width) or private use
+  // characters, which Postgres may refuse (NUL) or a screen cannot show.
+  name: z
+    .string()
+    .trim()
+    .min(1)
+    .max(CLIENT_NAME_MAX)
+    .regex(/^\P{C}*$/u, "Use visible characters on one line"),
   code: z
     .string()
     .max(200)

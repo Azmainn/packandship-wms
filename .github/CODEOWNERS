@@ -4,9 +4,11 @@
 # @Azmainn = Ayaz (money, stock, integrations), @ameerul-muminin = Alif (UI).
 
 # Auth, tenancy, roles
+# (the policy guard and @Can live in auth/; the tenant scope in packages/db)
 /apps/api/src/auth/            @Azmainn @ameerul-muminin
-/apps/api/src/tenancy/         @Azmainn @ameerul-muminin
-/apps/api/src/policy/          @Azmainn @ameerul-muminin
+/apps/api/src/clients/         @Azmainn @ameerul-muminin
+/apps/api/src/invites/         @Azmainn @ameerul-muminin
+/apps/api/src/users/           @Azmainn @ameerul-muminin
 
 # Database schema, RLS and migrations
 /packages/db/                  @Azmainn @ameerul-muminin

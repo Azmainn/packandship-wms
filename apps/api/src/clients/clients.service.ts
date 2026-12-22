@@ -65,7 +65,8 @@ export class ClientsService {
   async create(actor: RequestAuth, input: ClientCreateInput): Promise<ClientDetail> {
     const orgId = actor.scope.orgId;
     const detail = await this.db.withScope(actor.scope, async (tx) => {
-      // RLS limits warehouses to the caller's org. Archived means either mark.
+      // RLS limits warehouses to the caller's org. Archived means either mark. The
+      // share lock holds off an archive until this client is committed on it.
       const [warehouse] = await tx
         .select({ id: s.warehouses.id, code: s.warehouses.code, name: s.warehouses.name })
         .from(s.warehouses)
@@ -76,7 +77,8 @@ export class ClientsService {
             ne(s.warehouses.status, "archived"),
           ),
         )
-        .limit(1);
+        .limit(1)
+        .for("share");
       if (!warehouse) {
         throw new ApiError(
           409,
@@ -131,14 +133,16 @@ export class ClientsService {
         clientId: client.id,
         payload: { clientId: client.id },
       });
-      return {
+      // Parsed inside the transaction: a shape mismatch rolls the create back
+      // rather than answering 500 for a client that now exists.
+      return clientDetailSchema.parse({
         ...toSummary({ ...client, warehouse }),
         stores: [store!],
         storesTruncated: false,
-      };
+      });
     });
     this.#log.log({ event: "client.created", orgId, clientId: detail.id });
-    return clientDetailSchema.parse(detail);
+    return detail;
   }
 
   /** `GET /clients` (AC-5): newest first, archived left out, keyset paged. */
