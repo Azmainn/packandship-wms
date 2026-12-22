@@ -15,6 +15,8 @@ export const apiEnvSchema = baseEnvSchema
     /** Better Auth's login, `pns_auth` (ADR 0005). Required: sign in can't work without it. */
     DATABASE_AUTH_URL: z.url({ protocol: /^postgres(ql)?$/ }),
     PORT: z.coerce.number().int().min(1).max(65535).default(4000),
+    /** Address to listen on. Unset: every address. Free staging sets 127.0.0.1 (AC-19). */
+    LISTEN_HOST: z.union([z.ipv4(), z.ipv6()]).optional(),
     /** Express `trust proxy` hop count; 1 behind one reverse proxy, 0 locally. */
     TRUST_PROXY: z.coerce.number().int().min(0).max(5).default(0),
     /** The one allowed browser origin (used by the CSRF guard and Better Auth later). */

@@ -16,6 +16,8 @@ Render Postgres allows 100 connections on plans under 8 GB of RAM (staging's `0.
 | Render shell, admin tools | owner | a few, plus 5 `pns_auth` | the auth CLI boots the API module, so it opens its own auth pool |
 | **Peak** | | **about 55 of 100** | |
 
+Free staging (`render.free.yaml`) has the same pools and also allows 100 connections. A start holds one more for the deploy lock, on both setups.
+
 The web service holds no database connections.
 
 Raise `DATABASE_POOL_MAX` only after checking this table. At the paid switch the worker moves to its own service (another 12: pg-boss 8, consumers 2, relay 2, plus the sweep's one short lived `pns_auth` connection) and production gets its own database and budget.

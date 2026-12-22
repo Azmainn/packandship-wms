@@ -1,7 +1,7 @@
 # 0007. Environments and deploy pipeline
 
 **Date**: 2026-12-21
-**Status**: In Progress (owner answers recorded 21 Dec 2026: Q1 API private, Q2 our encrypted backup plus Render; amended 22 Dec 2026: free staging, AC-13 to AC-24 in [0007-free-staging.md](0007-free-staging.md), approved by the owner the same day, not built yet)
+**Status**: In Progress (owner answers recorded 21 Dec 2026: Q1 API private, Q2 our encrypted backup plus Render; amended 22 Dec 2026: free staging, AC-13 to AC-24 in [0007-free-staging.md](0007-free-staging.md), approved by the owner the same day, built)
 
 ## Structure
 

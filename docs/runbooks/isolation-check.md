@@ -17,6 +17,15 @@ You need:
 - An authenticator app on your phone.
 - Two separate browser sessions: your normal window for the admin, and a private window for the test users. Use Chrome, Edge or Firefox. There, all private windows share one sign in, so close every private window before you switch from user A to user B.
 
+**Which staging?** The steps below name the $20 setup. On free staging:
+
+| Where it says | On free staging |
+|---|---|
+| deploy runbook, sections 1 and 2 | [free staging runbook](staging-free.md), sections 1 and 2 |
+| `pns-staging-api` (logs) | `pns-staging-free` |
+| the web address | `https://pns-staging-free.onrender.com`, or the one Render shows |
+| step 1, the commits can differ | they must be the same |
+
 **First staging, created from today's `main`: skip 0a and 0b.** Its first deploy already includes everything. They matter only for a staging that was running before feature 10 was merged, and then before the deploy, not after it.
 
 - [ ] **0a.** Before slice 1 deploys: `DATABASE_AUTH_PASSWORD` is listed in the `pns-staging-api-secrets` group. If not, add it by hand ([deploy runbook](deploy.md), "Before the first deploy of feature 10 slice 1").

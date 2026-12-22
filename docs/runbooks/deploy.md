@@ -1,5 +1,7 @@
 # Deploy runbook (spec 0007)
 
+> **While we are still developing, staging is the free one: use [staging-free.md](staging-free.md).** This page is for the $20 staging and production.
+
 Staging runs on Render from `render.yaml`. Every merge to `main` deploys there once all GitHub checks pass. Production does not exist yet (Stage 0, spec 0001); the last section says how to add it.
 
 ## 1. Create staging (owner, once, about 15 minutes)
@@ -53,6 +55,8 @@ Once the first admin can sign in, walk the [isolation check](isolation-check.md)
 - Done when `/healthz` on the web and `/api/health` (through the web) show the new commit under `release.commit`.
 
 A failed pre deploy step (for example a broken migration) stops the deploy and the old version keeps serving. Fix forward with a new PR.
+
+**"deploy lock: another deploy still holds it"** or **"deploy lock: its database connection was lost"**: two deploys ran at the same moment, or the database restarted. Nothing is half done; run the deploy again.
 
 ## 4. Roll back
 

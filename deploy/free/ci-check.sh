@@ -1,0 +1,168 @@
+#!/bin/bash
+# CI's proof that the free staging image works the way Render runs it (spec 0007,
+# AC-14 to AC-23). Needs Docker and an empty Postgres database on localhost.
+# Usage: deploy/free/ci-check.sh <image> <owner database url> [extra docker run arguments]
+set -euo pipefail
+image=$1
+owner_url=$2
+shift 2
+web=http://localhost:10000
+name=pns-free
+# Checks read from a file or a variable, never `command | grep -q`: grep stops at the first
+# match, and `pipefail` then turns the cut off command into a failure.
+log=$(mktemp)
+owner_password=$(sed -E 's#^[^:]+://[^:]+:([^@]+)@.*#\1#' <<<"$owner_url")
+
+say() { echo "== $*"; }
+fail() {
+  echo "FAILED: $*" >&2
+  docker logs "$name" 2>&1 | tail -60 | sed 's/#t=.*/#t=(hidden)/' >&2 || true
+  exit 1
+}
+# The container's processes as "pid command", seen from outside. Not `docker exec`: its
+# own process would hold every variable given with -e.
+processes() { docker top "$name" -eo pid,args | tail -n +2; }
+pid_of() { processes | awk -v name="$1" 'index($0, name) && !pid { pid = $1 } END { print pid }'; }
+environ() { sudo cat "/proc/$1/environ" | tr '\0' '\n'; }
+read_log() { docker logs "$name" >"$log" 2>&1; }
+wait_healthy() {
+  for _ in $(seq 1 180); do
+    curl -fsS -m 10 --noproxy '*' "$web/healthz" >/dev/null 2>&1 && return
+    [ "$(docker inspect -f '{{.State.Running}}' "$name")" = true ] || fail "the container stopped"
+    sleep 1
+  done
+  fail "/healthz did not answer within 180 seconds"
+}
+links() { read_log; grep -c '/invite#t=' "$log" || true; }
+
+say "image: not root, no .env, no source or tests of ours, no pg_dump"
+if [ "$(docker run --rm "$@" "$image" id -u)" = 0 ]; then fail "runs as root"; fi
+docker run --rm "$@" "$image" bash -c '
+  ! command -v pg_dump && test ! -d src &&
+  test -z "$(find /app -path "*/@pns/*/src" -prune -print -quit)" &&
+  test -z "$(find /app -path "*/@pns/*" -name "*.test.*" -print -quit)" &&
+  test -z "$(find /app -maxdepth 5 -name ".env*" -print -quit)"' || fail "unwanted files"
+
+# AUTH_RATE_LIMIT=false is for the load test below: every sign in must do the password work.
+say "start with the free plan's limits and Render's values (and no sign in limit, for the load test)"
+docker run -d --name "$name" --network host --memory=512m --memory-swap=512m --cpus=0.1 "$@" \
+  -e NODE_ENV=production -e DEPLOY_ENV=staging -e LOG_LEVEL=info -e PORT=10000 \
+  -e TRUST_PROXY=1 -e AUTH_RATE_LIMIT=false -e WORKER_IN_PROCESS=true -e DATABASE_POOL_MAX=8 -e MAIL_TRANSPORT=log \
+  -e BETTER_AUTH_SECRET=ci-only-secret-0123456789abcdef0123456789 \
+  -e DATABASE_APP_PASSWORD="${DATABASE_APP_PASSWORD:-pns-app-ci-only-password}" \
+  -e DATABASE_RELAY_PASSWORD="${DATABASE_RELAY_PASSWORD:-pns-relay-ci-only-password}" \
+  -e DATABASE_AUTH_PASSWORD="${DATABASE_AUTH_PASSWORD:-pns-auth-ci-only-password}" \
+  -e DATABASE_MIGRATOR_URL="$owner_url" -e SENTRY_DSN= \
+  -e RENDER_EXTERNAL_URL="$web" -e RENDER_GIT_COMMIT=0123456789abcdef \
+  -e FIRST_ADMIN_EMAIL=owner@example.com -e FIRST_ADMIN_NAME=Owner "$image" >/dev/null
+started=$(date +%s)
+wait_healthy
+say "ready after $(($(date +%s) - started)) seconds"
+
+say "both apps answer, with the same version"
+curl -fsS --noproxy '*' "$web/healthz" >"$log" || fail "/healthz"
+grep -q '"commit":"0123456"' "$log" || fail "web version"
+curl -fsS --noproxy '*' "$web/api/health" >"$log" || fail "/api/health"
+grep -q '"status":"ok"' "$log" || fail "api health"
+grep -q '"commit":"0123456"' "$log" || fail "api version"
+curl -fsS --noproxy '*' -o /dev/null "$web/sign-in" || fail "the sign in page"
+curl -fsS --noproxy '*' -o /dev/null "$web/design-system/sample-product.webp" || fail "public files"
+
+say "the API answers inside the container only"
+curl -fsS --noproxy '*' -o /dev/null http://127.0.0.1:4000/api/health || fail "the API inside"
+outside=$(hostname -I | awk '{print $1}')
+[ -n "$outside" ] || fail "this machine has no other address to test with"
+if curl -sS --noproxy '*' -m 5 -o /dev/null "http://$outside:4000/api/health" 2>/dev/null; then
+  fail "the API answers on $outside"
+fi
+
+say "no process holds the owner login; the web app holds no login at all"
+api_pid=$(pid_of dist/deploy/launch.js)
+web_pid=$(pid_of next-server)
+[ -n "$api_pid" ] && [ -n "$web_pid" ] || fail "can't find the two apps"
+# First prove that this looks in the right place.
+values=$(environ "$api_pid")
+grep -q '^DATABASE_URL=.*pns_app' <<<"$values" || fail "can't read the API's environment"
+for pid in $(processes | awk '{print $1}'); do
+  values=$(environ "$pid") || continue # a short lived helper that has ended
+  if grep -qE "^(DATABASE_MIGRATOR_URL|DATABASE_[A-Z]+_PASSWORD|FIRST_ADMIN_)|$owner_password@" <<<"$values"; then
+    fail "process $pid holds a deploy only value"
+  fi
+done
+values=$(environ "$web_pid")
+if grep -qE '^(DATABASE_|BETTER_AUTH_SECRET)' <<<"$values"; then fail "web holds a login"; fi
+
+say "one invite link; none more after a restart on the same database"
+[ "$(links)" = 1 ] || fail "expected one invite link, found $(links)"
+curl -sS --noproxy '*' -o /dev/null "$web/sign-in"
+docker restart -t 30 "$name" >/dev/null
+wait_healthy
+[ "$(links)" = 1 ] || fail "a second start printed another link"
+grep -q '^first-admin: nothing to do' "$log" || fail "second start"
+
+say "memory under load: 200 sign ins and 100 pages"
+container_pid=$(docker inspect -f '{{.State.Pid}}' "$name")
+group=/sys/fs/cgroup$(sudo cat "/proc/$container_pid/cgroup" | sed -n 's/^0:://p')
+# "anon" is the memory the system can't take back; file cache, which it can, also counts
+# towards Docker's own peak number.
+most=$(mktemp)
+(while sleep 1; do awk '/^anon /{print $2}' "$group/memory.stat" 2>/dev/null >>"$most"; done) &
+sampler=$!
+answers=$(mktemp)
+seq 200 | xargs -P 10 -I{} curl -s --noproxy '*' -m 60 -o /dev/null -w '%{http_code}\n' \
+  -H "origin: $web" -H 'sec-fetch-site: same-origin' -H 'content-type: application/json' \
+  -d '{"email":"nobody{}@example.com","password":"a wrong password {}"}' \
+  "$web/api/auth/sign-in/email" >"$answers" || true
+[ "$(grep -c '^401$' "$answers")" = 200 ] || fail "sign ins: $(sort "$answers" | uniq -c | xargs)"
+seq 100 | xargs -P 10 -I{} curl -s --noproxy '*' -m 60 -o /dev/null -w '%{http_code}\n' \
+  "$web/sign-in" >"$answers" || true
+[ "$(grep -c '^200$' "$answers")" = 100 ] || fail "pages: $(sort "$answers" | uniq -c | xargs)"
+kill "$sampler" 2>/dev/null || true # gone already where there is no cgroup v2
+[ "$(docker inspect -f '{{.State.OOMKilled}}' "$name")" = false ] || fail "killed for memory"
+if [ -f "$group/memory.events" ]; then
+  [ -s "$most" ] || fail "no memory reading"
+  used=$(($(sort -n "$most" | tail -1) / 1048576))
+  say "at most ${used} MB in use, of 512"
+  [ "$used" -le 400 ] || fail "too close to the free plan's limit"
+  grep -q '^oom_kill 0$' "$group/memory.events" || fail "a process was killed for memory"
+elif [ -n "${CI:-}" ]; then
+  fail "no memory numbers for the container"
+else
+  say "SKIPPED the memory numbers: this machine has no cgroup v2"
+fi
+
+say "no password in the log"
+read_log
+if grep -qF -e "$owner_password" -e ci-only-secret -e ci-only-password "$log"; then
+  fail "a password is in the log"
+fi
+
+say "a stop request ends the container cleanly"
+docker stop -t 30 "$name" >/dev/null
+code=$(docker inspect -f '{{.State.ExitCode}}' "$name")
+[ "$code" = 0 ] || fail "exit code $code after a stop request"
+
+say "when one app dies the container ends, with an error"
+docker start "$name" >/dev/null
+wait_healthy
+sudo kill -KILL "$(pid_of dist/deploy/launch.js)"
+code=$(timeout 40 docker wait "$name") || fail "still running after the API died"
+[ "$code" = 1 ] || fail "exit code $code after the API died"
+docker rm -f "$name" >/dev/null
+
+say "a start step that fails ends the container before any port opens"
+code=0
+timeout 60 docker run --name "$name" --network host "$@" \
+  -e NODE_ENV=production -e DEPLOY_ENV=staging -e PORT=10000 -e WEB_ORIGIN="$web" \
+  -e DATABASE_APP_PASSWORD=ci-only-password-app -e DATABASE_RELAY_PASSWORD=ci-only-password-relay \
+  -e DATABASE_AUTH_PASSWORD=ci-only-password-auth -e TRUST_PROXY=1 \
+  -e BETTER_AUTH_SECRET=ci-only-secret-0123456789abcdef0123456789 \
+  -e DATABASE_MIGRATOR_URL=postgresql://nobody:wrong@localhost:5432/none "$image" \
+  >"$log" 2>&1 || code=$?
+[ "$code" = 1 ] || fail "exit code $code after a failed start step"
+# The start step's own message must be the last line: nothing ran after it.
+last=$(tail -n 1 "$log")
+[[ $last == 'free start failed: password authentication failed'* ]] || fail "it ended with: $last"
+if curl -sS -m 5 --noproxy '*' -o /dev/null "$web/healthz" 2>/dev/null; then fail "web is up"; fi
+docker rm -f "$name" >/dev/null
+say "all good"

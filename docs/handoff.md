@@ -34,7 +34,7 @@ Two key review packet: `docs/reviews/2026-12-21-two-key-review-4-8.md` (open fin
 - AAD: yes, bind encrypted customer details to their order row, built with orders core (#4) before real data.
 - Better Auth tables on their own DB login: yes. ADR to write, built with feature 10.
 - `pns_app` access to pg-boss tables: accepted for now (ids only); revisit if payloads carry more.
-- Design references: invoice and sidebar images committed in `design-refs/` (sidebar is layout only; look stays section 15). No HTML prototypes for now: go with the spec-writer's picks and approve the look on the showcase page.
+- Design references: invoice and sidebar images committed in `design-refs/` (sidebar is layout only; look stays section 15). No HTML prototypes for now: go with the spec-writer's picks and approve the look on the showcase page. Changed 22 Dec 2026: the owner wants a clickable prototype of the whole product, made to Emil Kowalski's design engineering skills (github.com/emilkowalski/skills); its approved screens guide the Phase 1 UI specs. Prototype: https://claude.ai/artifact/1t9sj49AJHur1DoEeGvEJ3 (private to the owner). **Orders layout: Calm** (owner, 22 Dec 2026): five columns, details one click away in the drawer. Not chosen: Side by side, Sheet.
 - Feature 9 round 1: ARCHITECTURE v3 nav list (Reports and Settings separate); nav per role as derived from spec 0005, no new permission; every allowed item shown from day one, unbuilt pages are placeholders naming their phase; tablet (768 px) and up fully designed, phones get a working shell; small labels `#6b6b6b` (amends section 15), `#8a8a8a` for icons, placeholders, large text; brand mark is the text "Pack&Ship" in Inter.
 
 ## Missing inputs

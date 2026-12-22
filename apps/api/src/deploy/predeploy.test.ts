@@ -76,6 +76,7 @@ function recorder(failAt?: keyof PredeploySteps) {
     return Promise.resolve({ key: "k", size: 1, sha256: "s" } as never);
   };
   const steps: PredeploySteps = {
+    lock: (_url, fn) => fn(),
     backup: step("backup"),
     migrate: step("migrate"),
     queues: step("queues"),
@@ -148,6 +149,45 @@ describe.skipIf(!baseUrl && !process.env.CI)("runPredeploy on a fresh database",
     await admin.connect();
     await admin.query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`);
     await admin.end();
+  });
+
+  it("two runs at once on an empty database take turns and both succeed (AC-17)", async () => {
+    const passwords = testPasswords();
+    const env = parse({
+      ...base,
+      DEPLOY_ENV: "staging",
+      DATABASE_MIGRATOR_URL: url,
+      DATABASE_APP_PASSWORD: passwords.appPassword,
+      DATABASE_RELAY_PASSWORD: passwords.relayPassword,
+      DATABASE_AUTH_PASSWORD: passwords.authPassword,
+    });
+    const order: string[] = [];
+    const run = (name: string) =>
+      runPredeploy(
+        env,
+        {
+          ...defaultSteps,
+          migrate: async (u) => {
+            order.push(`${name} starts`);
+            await defaultSteps.migrate(u);
+          },
+          roles: (u, p) => withRolesLock(baseUrl ?? "", () => setupRoles(u, p)),
+          seed: async (u) => {
+            await defaultSteps.seed(u);
+            order.push(`${name} ends`);
+          },
+        },
+        () => undefined,
+      );
+    await Promise.all([run("a"), run("b")]);
+    const first = order[0]!.slice(0, 1);
+    const second = first === "a" ? "b" : "a";
+    expect(order).toEqual([
+      `${first} starts`,
+      `${first} ends`,
+      `${second} starts`,
+      `${second} ends`,
+    ]);
   });
 
   it("runs twice; the second run changes nothing; pns_app and pns_auth can then log in", async () => {
