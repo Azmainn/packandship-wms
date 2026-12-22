@@ -22,12 +22,21 @@ function DialogClose(props: ComponentProps<typeof DialogPrimitive.Close>) {
   return <DialogPrimitive.Close data-slot="dialog-close" {...props} />;
 }
 
-/** The dim layer behind a dialog: a neutral dim, no blur. */
+/** The dim layer behind a dialog, drawer or menu: a neutral dim, no blur. */
+export const OVERLAY = "fixed inset-0 z-50 bg-overlay";
+
+/**
+ * The white panel of a dialog. Fixed with both sides set and auto margins: centred, and
+ * 16 px from the edges on a phone.
+ */
+export const DIALOG_PANEL =
+  "fixed inset-x-4 top-1/2 z-50 mx-auto grid max-w-md -translate-y-1/2 gap-4 rounded-sheet border border-sheet-line bg-card p-6 text-card-foreground shadow-raised";
+
 function DialogOverlay({ className, ...props }: ComponentProps<typeof DialogPrimitive.Overlay>) {
   return (
     <DialogPrimitive.Overlay
       data-slot="dialog-overlay"
-      className={cn("fixed inset-0 z-50 bg-overlay", className)}
+      className={cn(OVERLAY, className)}
       {...props}
     />
   );
@@ -59,12 +68,7 @@ function DialogContent({
       <DialogOverlay />
       <DialogPrimitive.Content
         data-slot="dialog-content"
-        className={cn(
-          // Fixed with both sides set and auto margins: centred, and 16 px from the
-          // edges on a phone.
-          "fixed inset-x-4 top-1/2 z-50 mx-auto grid max-w-md -translate-y-1/2 gap-4 rounded-sheet border border-sheet-line bg-card p-6 text-card-foreground shadow-raised",
-          className,
-        )}
+        className={cn(DIALOG_PANEL, className)}
         {...props}
       >
         {children}

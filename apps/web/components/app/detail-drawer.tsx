@@ -2,7 +2,7 @@
 
 import { Dialog as DialogPrimitive } from "radix-ui";
 import { type ReactNode, useRef } from "react";
-import { DialogCloseButton } from "@/components/ui/dialog";
+import { DialogCloseButton, OVERLAY } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { EmptyState, ErrorState } from "./states";
@@ -49,7 +49,7 @@ function DetailDrawer({
       }}
     >
       <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-overlay" />
+        <DialogPrimitive.Overlay className={OVERLAY} />
         <DialogPrimitive.Content
           data-slot="detail-drawer"
           aria-busy={state === "loading" || undefined}

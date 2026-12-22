@@ -2,7 +2,7 @@
 
 import { Dialog as DialogPrimitive } from "radix-ui";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
-import { DialogCloseButton } from "@/components/ui/dialog";
+import { DialogCloseButton, OVERLAY } from "@/components/ui/dialog";
 import { useHydrated } from "@/lib/hydrated";
 import { writeCookie } from "@/lib/context";
 import { SIDEBAR_COOKIE } from "@/lib/shell";
@@ -82,7 +82,7 @@ export function AppShell({
         </aside>
         <DialogPrimitive.Root open={menuOpen} onOpenChange={setMenuOpen}>
           <DialogPrimitive.Portal>
-            <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-overlay md:hidden" />
+            <DialogPrimitive.Overlay className={cn(OVERLAY, "md:hidden")} />
             <DialogPrimitive.Content
               aria-describedby={undefined}
               className="fixed inset-y-0 left-0 z-50 w-(--sidebar-width) bg-sidebar shadow-raised motion-safe:animate-menu-in md:hidden"

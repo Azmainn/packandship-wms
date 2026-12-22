@@ -3,6 +3,7 @@
 import { AlertDialog as AlertDialogPrimitive } from "radix-ui";
 import { type ReactNode, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { DIALOG_PANEL, OVERLAY } from "@/components/ui/dialog";
 import { FormError } from "@/components/ui/field";
 import { messageOf } from "@/lib/api";
 
@@ -83,11 +84,11 @@ function ConfirmDialog({
         <AlertDialogPrimitive.Trigger asChild>{trigger}</AlertDialogPrimitive.Trigger>
       ) : null}
       <AlertDialogPrimitive.Portal>
-        <AlertDialogPrimitive.Overlay className="fixed inset-0 z-50 bg-overlay" />
+        <AlertDialogPrimitive.Overlay className={OVERLAY} />
         <AlertDialogPrimitive.Content
           data-slot="confirm-dialog"
           data-variant={variant}
-          className="fixed inset-x-4 top-1/2 z-50 mx-auto grid max-w-md -translate-y-1/2 gap-4 rounded-sheet border border-sheet-line bg-card p-6 text-card-foreground shadow-raised"
+          className={DIALOG_PANEL}
         >
           <div className="grid gap-2">
             <AlertDialogPrimitive.Title className="text-base font-semibold">
