@@ -6,3 +6,29 @@ packages:
 # Packages allowed to run install scripts. Keep this list short and reviewed.
 allowBuilds:
   esbuild: true
+
+# Better Auth can use these, we don't. Linked in, they put Next.js, Vitest, esbuild and
+# drizzle-kit into the API's production image.
+overrides:
+  "better-auth>next": "-"
+  "better-auth>react": "-"
+  "better-auth>react-dom": "-"
+  "better-auth>vitest": "-"
+  "better-auth>drizzle-kit": "-"
+
+# Agent skills come only from skills-lock.json, never from an installed package.
+skills:
+  dirs: []
+permissions:
+  "@tanstack/react-table":
+    skills: false
+
+# Poisoned releases are mostly caught within days: wait 3 days (in minutes) before using
+# a new version, and refuse one published with less proof of origin than before. For an
+# urgent security fix, name the exact version under minimumReleaseAgeExclude.
+minimumReleaseAge: 4320
+minimumReleaseAgeExclude: # in the lockfile before this rule; remove after 23 Dec 2026
+  - "@tanstack/react-table@9.3.3"
+  - "@tanstack/table-core@9.3.3"
+  - tinyexec@1.6.0
+trustPolicy: no-downgrade
