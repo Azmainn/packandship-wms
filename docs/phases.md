@@ -58,7 +58,9 @@ Goal: decisions made, sandbox accounts open, and a deployed hello-world that alr
 | Ayaz | Hosting for web, API, Postgres and label storage (two small Render paid web services and the smallest Render Postgres, about $20 a month, and free tiers for the rest until the first paying customer, ADR 0003); dev, staging and production; sandbox accounts (carrier API, Stripe test mode, Shopify dev store); secrets in the cloud environment; CI, branch protection and CODEOWNERS |
 | Claude | Specs: stack (the blueprint's Next.js, NestJS and Postgres; jobs on pg-boss, ADR 0003), tenancy with row-level security, the six roles, audit log, schema v0. Code: monorepo scaffold, auth with MFA, RLS scaffold, audit log, staging deploy. Tests: client A can't read client B, plus one gate script per phase exit that build sessions use as their done check |
 
-**Exit check:** Ayaz runs the isolation test on staging; the owner approves the decisions list.
+**Exit check:** Ayaz runs the isolation test on staging ([runbook](runbooks/isolation-check.md)); the owner approves the decisions list.
+
+**Close out, after the exit check and before Phase 1 (owner, 22 Dec 2026):** an audit of all Phase 0 code, the fixes, then a study guide and an exam for the developers. Steps in [docs/scope/foundation.md](scope/foundation.md).
 
 ## Phase 1: OMS core
 

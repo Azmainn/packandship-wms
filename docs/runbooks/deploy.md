@@ -44,6 +44,8 @@ Mail goes to the log on staging (no domain yet).
 
 Later invites from the app are emailed to the log: Render > `pns-staging-api` > **Logs**, search `mail:log`.
 
+Once the first admin can sign in, walk the [isolation check](isolation-check.md) (about 15 minutes).
+
 ## 3. Watch a deploy
 
 - GitHub: the PR's checks must be green; after merge, the `main` commit's checks run again.

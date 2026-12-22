@@ -13,7 +13,7 @@ _After `/develop`, the closing steps (`/check verify`, `/test`, a fresh model `/
 
 | Phase | File | Features | Exit check | Status |
 |---|---|---|---|---|
-| 0 Foundation | [foundation.md](foundation.md) | 1 to 10 | Sandbox accounts and decisions approved; isolation test passes | not started |
+| 0 Foundation | [foundation.md](foundation.md) | 1 to 10 | Sandbox accounts and decisions approved; isolation test passes. Then the close out (code audit, study guide, exam) before Phase 1 | in progress |
 | 1 OMS core | [oms-core.md](oms-core.md) | 11 to 25 | No duplicate imports; orders reach Ready to Ship | not started |
 | 2 Shipping MVP | [shipping.md](shipping.md) | 26 to 36 | One real test shipment; correct debit and refund | not started |
 | 3 Warehouse | [warehouse.md](warehouse.md) | 37 to 48 | Inventory matches a physical count | not started |

@@ -2,7 +2,7 @@
 
 Decisions made, sandbox accounts open, and a deployed hello world that already has auth, tenant isolation and an audit log. The stack itself is already chosen in `ARCHITECTURE.md` section 3; the stack spec confirms it and fills the open choices.
 
-**Exit check:** sandbox accounts and decisions approved; Ayaz runs the isolation test on staging. Owner decisions that block this exit are listed in `docs/phases.md`. · not yet passed
+**Exit check:** sandbox accounts and decisions approved; Ayaz runs the isolation test on staging. Owner decisions that block this exit are listed in `docs/phases.md`. After it passes, the [close out](#phase-0-close-out--planned-owner-22-dec-2026) below comes before Phase 1. · not yet passed
 
 Back to [index](index.md).
 
@@ -121,4 +121,14 @@ spec [0009](../specs/0009-tenant-isolation-thread/index.md) (Accepted by the own
   - [x] Slice 1: auth login split, ADR 0005 (AC-14 to AC-18); code in `packages/db/migrations/0006_auth_login.sql`, `packages/db/src/database.ts`, `apps/api/src/invites/invite.service.ts`; [verify ledger](../reviews/2026-12-22-feature-10-slice-1-verify.md) PASS, [Fable review](../reviews/2026-12-22-feature-10-slice-1.md) approve with nits, 7 minors resolved
   - [x] Slice 2: clients API and API isolation test (AC-1 to AC-7, AC-11, AC-12); [verify ledger](../reviews/2026-12-22-feature-10-slice-2-verify.md) PASS, [Fable review](../reviews/2026-12-22-feature-10-slice-2.md) changes requested, the major and 5 minors resolved
   - [x] Slice 3: client screens and the browser thread (AC-8 to AC-11, AC-13); code in `apps/web/app/(app)/stores/`, `apps/web/components/app/client-drawer.tsx`, `apps/web/lib/clients.ts`, `apps/web/e2e/isolation-thread.spec.ts`; [verify ledger](../reviews/2026-12-22-feature-10-slice-3-verify.md) PASS, [Fable review](../reviews/2026-12-22-feature-10-slice-3.md) approve with nits, 4 minors resolved
-  - [ ] Slice 4: isolation runbook walked on staging by a person (AC-19); needs staging
+  - [ ] Slice 4: isolation check on staging (AC-19)
+    - [x] Runbook written: [isolation-check.md](../runbooks/isolation-check.md) (steps 1 to 16 tried on the local built app, 22 Dec 2026)
+    - [ ] A person walks it on staging and records the result; needs staging
+
+### Phase 0 close out · planned (owner, 22 Dec 2026)
+Runs once the exit check above has passed, and finishes before Phase 1 starts. The parts go in this order, so the guide describes the cleaned up code.
+**Done when:** every audit finding is fixed or recorded with a reason, no unused code is left without a reason, and the guide and exam are ready for the developers.
+- [ ] **Audit all Phase 0 code**, not only a diff: dead code, unused exports, dependencies and settings, duplicates, needless complexity, weak tests, stale docs, and the rules in `CLAUDE.md`. The `reviewer` agent (Fable 5.2) finds; a fresh Opus 5.6 agent repeats the pass without seeing its findings. Merged list in `docs/reviews/<date>-phase-0-audit.md`
+- [ ] **Fix the findings** in small PRs (main session, Opus 5.6) with no change in behaviour unless a finding is a bug; the full Autopilot loop applies, and two key areas keep their two key review
+- [ ] **Study guide** in `docs/learn/`, for developers who did not write the code: plain English, short chapters, one idea at a time, a picture and one real example per chapter, links to the code, a word list. It covers how a request travels through the system, the database and tenant isolation, sign in and two factor, roles, audit log and job queue, the web app, tests and CI, and deploys
+- [ ] **Exam** (optional to sit) in `docs/learn/`: questions per chapter plus small hands on tasks, with the answers in a separate file
