@@ -1,10 +1,9 @@
 "use client";
 
-import type { ReactNode } from "react";
-import type { PagerProps } from "@/components/app/pager";
-import { DataTable, type DataTableColumn, type DataTableState } from "./data-table";
-import { ClientStatusPill } from "./status-pill";
+import type { ComponentProps } from "react";
 import type { ClientSummary } from "@/lib/clients";
+import { DataTable, type DataTableColumn } from "./data-table";
+import { ClientStatusPill } from "./status-pill";
 
 const CLIENT_COLUMNS: DataTableColumn<ClientSummary>[] = [
   { id: "name", header: "Name", cell: (c) => <span className="font-medium">{c.name}</span> },
@@ -18,35 +17,8 @@ const CLIENT_COLUMNS: DataTableColumn<ClientSummary>[] = [
  * Screens): Name, Code, Warehouse, Status, newest first, paged by the server. A row
  * opens the read only client drawer.
  */
-export function ClientsTable({
-  rows,
-  state,
-  error,
-  onRetry,
-  onOpen,
-  pager,
-  empty,
-}: {
-  rows: readonly ClientSummary[] | undefined;
-  state: DataTableState;
-  error?: unknown;
-  onRetry: () => void;
-  onOpen: (client: ClientSummary) => void;
-  pager: PagerProps;
-  empty: { title: ReactNode; description?: ReactNode; action?: ReactNode };
-}) {
-  return (
-    <DataTable
-      label="Clients"
-      columns={CLIENT_COLUMNS}
-      rows={rows}
-      rowId={(c) => c.id}
-      state={state}
-      error={error}
-      onRetry={onRetry}
-      onRowClick={onOpen}
-      empty={empty}
-      pager={pager}
-    />
-  );
+export function ClientsTable(
+  props: Omit<ComponentProps<typeof DataTable<ClientSummary>>, "label" | "columns" | "rowId">,
+) {
+  return <DataTable label="Clients" columns={CLIENT_COLUMNS} rowId={(c) => c.id} {...props} />;
 }

@@ -10,6 +10,9 @@ const orderRow = (page: Page, n: number) =>
   orders(page)
     .getByRole("row")
     .filter({ hasText: `#${n}` });
+/** The link in a row's first cell: what a keyboard or screen reader opens the order with. */
+const orderLink = (page: Page, n: number) =>
+  orders(page).getByRole("link", { name: `#${n}`, exact: true });
 const rowBox = (page: Page, n: number) =>
   page.getByRole("checkbox", { name: `Select order #${n}` });
 
@@ -170,7 +173,7 @@ test.describe("DataTable (AC-7)", () => {
     const side = await page.locator("[data-slot=sidebar]").boundingBox();
     expect(Math.round((await bar.boundingBox())!.x)).toBe(Math.round(side!.x + side!.width));
     // Tab down through the rows; each focused element stays above the bar.
-    await orderRow(page, 1023).focus();
+    await orderLink(page, 1023).focus();
     for (let i = 0; i < 10; i++) {
       await page.keyboard.press("Tab");
       const focused = page.locator(":focus");
@@ -189,7 +192,11 @@ test.describe("DetailDrawer (AC-8)", () => {
   }) => {
     await openShowcase(page);
     const row = orderRow(page, 1023);
-    await row.focus();
+    const link = orderLink(page, 1023);
+    // The link is the row's one way in for the keyboard, and a real address.
+    await expect(link).toHaveAttribute("href", /[?&]order=o-1023$/);
+    await expect(row).not.toHaveAttribute("tabindex");
+    await link.focus();
     await page.keyboard.press("Enter");
     const drawer = page.getByRole("dialog", { name: "Order #1023" });
     await expect(drawer).toBeVisible();
@@ -203,13 +210,15 @@ test.describe("DetailDrawer (AC-8)", () => {
     await page.keyboard.press("Escape");
     await expect(drawer).toHaveCount(0);
     await expect(page).not.toHaveURL(/order=/);
-    await expect(row).toBeFocused();
+    await expect(link).toBeFocused();
 
+    // A click anywhere in the row opens it too, and focus still returns to the link.
     await row.click();
     await expect(drawer).toBeVisible();
     await page.goBack();
     await expect(drawer).toHaveCount(0);
     await expect(page).not.toHaveURL(/order=/);
+    await expect(link).toBeFocused();
 
     await row.click();
     await drawer.getByRole("button", { name: "Close" }).click();
@@ -222,11 +231,11 @@ test.describe("DetailDrawer (AC-8)", () => {
   }) => {
     await page.goto("/");
     await openShowcase(page);
-    const row = orderRow(page, 1023);
+    const link = orderLink(page, 1023);
     const drawer = page.getByRole("dialog", { name: "Order #1023" });
     const lengths: number[] = [];
     for (let i = 0; i < 3; i++) {
-      await row.focus();
+      await link.focus();
       await page.keyboard.press("Enter");
       await expect(drawer).toBeVisible();
       await page.keyboard.press("Escape");
@@ -310,7 +319,9 @@ test.describe("FilterBar and TimeRange (AC-9)", () => {
       "Lifetime",
     ]);
 
-    // A primary filter changes the rows.
+    // A primary filter changes the rows, and starts at page one also from page two.
+    await page.getByRole("button", { name: "Next" }).click();
+    await expect(orderRow(page, 1015)).toBeVisible();
     await filters.getByLabel("Status").click();
     await page.getByRole("option", { name: "Shipped", exact: true }).click();
     await expect(orders(page).getByRole("row")).toHaveCount(3); // header + 2 shipped
@@ -370,6 +381,10 @@ test.describe("ConfirmDialog (AC-10)", () => {
     await expect(failing.getByRole("alert")).toHaveText(
       "This label is on a SCAN form and cannot be voided.",
     );
+    // A retry sends the same idempotency key, so the server would run it once.
+    await failing.getByRole("button", { name: "Void label" }).click();
+    await expect(page.getByText("Sent 2 times with 1 idempotency keys")).toBeAttached();
+    await expect(failing.getByRole("alert")).toBeVisible();
     await failing.getByRole("button", { name: "Cancel" }).click();
     await expect(failing).toHaveCount(0);
 
@@ -377,6 +392,8 @@ test.describe("ConfirmDialog (AC-10)", () => {
     await section.getByRole("button", { name: "Void, with an error" }).click();
     await expect(failing).toBeVisible();
     await expect(failing.getByRole("alert")).toHaveCount(0);
+    await failing.getByRole("button", { name: "Void label" }).click();
+    await expect(page.getByText("Sent 3 times with 2 idempotency keys")).toBeAttached();
   });
 });
 

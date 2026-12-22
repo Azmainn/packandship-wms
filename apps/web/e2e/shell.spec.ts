@@ -491,14 +491,18 @@ test.describe("the shell", () => {
     await expect(cell).toHaveAttribute("data-same", "");
   });
 
-  test("Resend works once while it runs", async ({ page }) => {
+  test("Resend works once while it runs; a failed refresh keeps the loaded rows", async ({
+    page,
+  }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await signInAdmin(page);
     let calls = 0;
     let finish = () => {};
     const held = new Promise<void>((r) => (finish = r));
+    let listDown = false;
     await page.route("**/api/v1/invites?*", (route) =>
       route.fulfill({
+        ...(listDown ? { status: 503 } : {}),
         json: {
           items: [
             {
@@ -507,9 +511,10 @@ test.describe("the shell", () => {
               name: "New Person",
               role: "finance",
               kind: "invite",
+              clientIds: [],
               status: "sent",
               expiresAt: "2030-01-01T00:00:00.000Z",
-              createdAt: "2026-01-01T00:00:00.000Z",
+              sentAt: "2026-01-01T00:00:00.000Z",
             },
           ],
           nextCursor: null,
@@ -524,9 +529,20 @@ test.describe("the shell", () => {
     await page.goto("/users/invites");
     await page.getByRole("button", { name: "Resend" }).dblclick();
     await expect(page.getByRole("button", { name: "Resend" })).toHaveAttribute("aria-busy", "true");
+    listDown = true;
     finish();
     await expect(page.getByText("A new link was sent.")).toBeVisible();
     expect(calls).toBe(1);
+
+    // The list was read again and that failed: the rows stay, with a note and Retry.
+    const stale = page.getByText("This list could not be refreshed, so it may be out of date.");
+    await expect(stale).toBeVisible();
+    const row = page.getByRole("row").filter({ hasText: "new@example.com" });
+    await expect(row).toBeVisible();
+    listDown = false;
+    await page.getByRole("button", { name: "Retry" }).click();
+    await expect(stale).toHaveCount(0);
+    await expect(row).toBeVisible();
   });
 
   test("a session that ends during a write keeps what was typed; the next page is sign in", async ({

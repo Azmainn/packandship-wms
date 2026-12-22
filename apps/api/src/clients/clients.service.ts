@@ -7,10 +7,11 @@ import {
   clientListSchema,
   type ClientDetail,
   type ClientList,
+  type ClientSummary,
 } from "@pns/shared";
 import { and, asc, desc, eq, isNull, ne } from "drizzle-orm";
 import type { RequestAuth } from "../auth/request-auth";
-import { afterCursor, encodeCursor, exactTime } from "../common/cursor";
+import { afterCursor, exactTime, toPage } from "../common/cursor";
 import { ApiError } from "../common/errors";
 import { DATABASE } from "../infra.module";
 
@@ -33,7 +34,7 @@ type SummaryRow = {
   id: string;
   code: string;
   name: string;
-  status: (typeof s.CLIENT_STATUSES)[number];
+  status: ClientSummary["status"];
   createdAt: Date;
   warehouse: { id: string; code: string; name: string };
 };
@@ -162,12 +163,8 @@ export class ClientsService {
         .orderBy(desc(s.clients.createdAt), desc(s.clients.id))
         .limit(limit + 1),
     );
-    const page = rows.slice(0, limit);
-    const last = page.at(-1);
-    return clientListSchema.parse({
-      items: page.map(toSummary),
-      nextCursor: rows.length > limit && last ? encodeCursor(last.at, last.id) : null,
-    });
+    const { page, nextCursor } = toPage(rows, limit);
+    return clientListSchema.parse({ items: page.map(toSummary), nextCursor });
   }
 
   /**

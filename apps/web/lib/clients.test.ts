@@ -1,3 +1,4 @@
+import { ROLES, type Role } from "@pns/domain/browser";
 import { describe, expect, it } from "vitest";
 import { ApiFailure, ApiTimeout } from "./api";
 import {
@@ -18,7 +19,6 @@ import {
   type NewClientDraft,
   picksAfterRole,
 } from "./clients";
-import { clientListUrl } from "./clients-query";
 
 const ID = "6f1c2a4e-8b3d-4c5e-9f60-7a8b9c0d1e2f";
 const OTHER = "0b9a8c7d-6e5f-4a3b-8c2d-1e0f9a8b7c6d";
@@ -127,7 +127,7 @@ describe("invite link and prefill (AC-9)", () => {
   });
 
   const allowed = {
-    roles: ["admin", "finance", "supervisor", "operator", "client_admin", "client_viewer"],
+    roles: ROLES,
     clientIds: [ID, OTHER],
   };
 
@@ -162,8 +162,8 @@ describe("invite link and prefill (AC-9)", () => {
 });
 
 describe("inviteSelection and picksAfterRole (AC-9): the link's pick, then the person's", () => {
-  const link = { role: "client_admin", clientId: ID };
-  const pick = (role: string | null, picked: string[] | null, prefill: typeof link | null) => {
+  const link: { role: Role; clientId: string } = { role: "client_admin", clientId: ID };
+  const pick = (role: Role | null, picked: string[] | null, prefill: typeof link | null) => {
     const s = inviteSelection(
       { role, picked: picked && new Set(picked) },
       prefill,
@@ -209,21 +209,23 @@ describe("drawerStateOf (AC-9, AC-10)", () => {
     expect(drawerStateOf(ID, failed(new ApiFailure(500, "HTTP_500", "x")))).toBe("error");
     expect(drawerStateOf(ID, failed(new Error("offline")))).toBe("error");
   });
+
+  it("keeps a loaded client when a refresh fails, but not after a 404", () => {
+    const loaded = (error: unknown) => ({ ...failed(error), data: { id: ID } });
+    expect(drawerStateOf(ID, loaded(new Error("offline")))).toBe("ready");
+    expect(drawerStateOf(ID, loaded(new ApiFailure(403, "FORBIDDEN", "x")))).toBe("error");
+    expect(drawerStateOf(ID, loaded(new ApiFailure(404, "NOT_FOUND", "x")))).toBe("unavailable");
+  });
 });
 
 describe("client queries", () => {
-  it("asks for 50 a page, with the cursor when there is one", () => {
-    expect(clientListUrl(null)).toBe("/api/v1/clients?limit=50");
-    expect(clientListUrl("a b/c")).toBe("/api/v1/clients?limit=50&cursor=a+b%2Fc");
-  });
-
   it("treats only a 404 as not available", () => {
     expect(isNotFound(new ApiFailure(404, "NOT_FOUND", "Client not found"))).toBe(true);
     expect(isNotFound(new ApiFailure(500, "HTTP_500", "x"))).toBe(false);
     expect(isNotFound(new Error("x"))).toBe(false);
   });
 
-  it("refuses a detail with an extra field (strict shared schema)", () => {
+  it("drops a field the shared shape does not name, so an older web still works", () => {
     const detail = {
       id: ID,
       code: "AB",
@@ -234,7 +236,7 @@ describe("client queries", () => {
       stores: [],
       storesTruncated: false,
     };
-    expect(clientDetailSchema.safeParse(detail).success).toBe(true);
-    expect(clientDetailSchema.safeParse({ ...detail, orgId: OTHER }).success).toBe(false);
+    expect(clientDetailSchema.parse(detail)).toEqual(detail);
+    expect(clientDetailSchema.parse({ ...detail, orgId: OTHER })).toEqual(detail);
   });
 });

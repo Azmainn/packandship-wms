@@ -1,3 +1,4 @@
+import { PASSWORD_MAX, PASSWORD_MIN } from "@pns/shared/users";
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { formText } from "@/lib/api";
@@ -6,15 +7,15 @@ import { formText } from "@/lib/api";
 export function NewPasswordFields() {
   return (
     <>
-      <Field label="New password (at least 12 characters)">
+      <Field label={`New password (at least ${PASSWORD_MIN} characters)`}>
         {(control) => (
           <Input
             {...control}
             name="password"
             type="password"
             autoComplete="new-password"
-            minLength={12}
-            maxLength={128}
+            minLength={PASSWORD_MIN}
+            maxLength={PASSWORD_MAX}
             required
           />
         )}

@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   readCookie,
   selectedClientId,
+  switcherState,
   switcherView,
   writeClientCookie,
   writeCookie,
@@ -24,6 +25,23 @@ describe("selectedClientId (spec 0008 AC-18, AC-19)", () => {
     expect(selectedClientId(list, "")).toBeNull();
     expect(selectedClientId(list, null)).toBeNull();
     expect(selectedClientId([], "a")).toBeNull();
+  });
+});
+
+describe("switcherState", () => {
+  const context = ctx([c("a", "Acme"), c("b", "Bolt")]);
+
+  it("keeps the clients when a refresh fails", () => {
+    expect(switcherState({ data: context, isError: true }, "b")).toEqual({
+      kind: "ready",
+      context,
+      selectedId: "b",
+    });
+  });
+
+  it("is loading before the first answer and failed when there is none", () => {
+    expect(switcherState({ data: undefined, isError: false }, null)).toEqual({ kind: "loading" });
+    expect(switcherState({ data: undefined, isError: true }, null)).toEqual({ kind: "failed" });
   });
 });
 

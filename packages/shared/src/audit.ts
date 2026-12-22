@@ -61,3 +61,25 @@ export type AuditDetails<A extends AuditAction> = z.infer<(typeof auditActions)[
 
 export const isAuditAction = (value: unknown): value is AuditAction =>
   typeof value === "string" && Object.hasOwn(auditActions, value);
+
+export const AUDIT_ACTOR_KINDS = ["user", "system"] as const;
+
+/** `GET /api/v1/audit` (spec 0006 AC-6). Each action's own details were checked on write. */
+export const auditListSchema = z.object({
+  items: z.array(
+    z.object({
+      id: z.uuid(),
+      occurredAt: z.iso.datetime(),
+      actorKind: z.enum(AUDIT_ACTOR_KINDS),
+      actorUserId: z.uuid().nullable(),
+      clientId: z.uuid().nullable(),
+      action: z.enum(Object.keys(auditActions) as [AuditAction, ...AuditAction[]]),
+      targetType: z.string().nullable(),
+      targetId: z.uuid().nullable(),
+      changedFields: z.array(z.string()),
+      details: z.record(z.string(), z.unknown()),
+    }),
+  ),
+  nextCursor: z.string().nullable(),
+});
+export type AuditList = z.infer<typeof auditListSchema>;

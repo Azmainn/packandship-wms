@@ -13,6 +13,7 @@ import {
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
+import { INVITE_KINDS } from "@pns/shared";
 import { citext, id, inList, timestamps } from "./columns";
 import { organizations, users } from "./tenancy";
 
@@ -140,8 +141,6 @@ export const signInLockouts = auth.table("sign_in_lockouts", {
   windowStartedAt: ts("window_started_at").notNull().defaultNow(),
   lockedUntil: ts("locked_until"),
 });
-
-export const INVITE_KINDS = ["invite", "recovery"] as const;
 
 /**
  * Email invites and two factor recovery links (spec 0004). Only the SHA256 of the

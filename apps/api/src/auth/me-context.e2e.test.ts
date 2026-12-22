@@ -5,12 +5,12 @@ import { meContextSchema, type MeContext } from "@pns/shared";
 import { count, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
-  acceptLink,
   api,
-  enrollTwoFactor,
   type Harness,
-  lastLink,
+  invitePerson,
+  makeAdmin,
   makeOrg,
+  makeRoles,
   startHarness,
 } from "../testing/harness";
 
@@ -31,10 +31,9 @@ describe.skipIf(!baseUrl && !process.env.CI)("GET /api/v1/me/context (spec 0008)
   let c5: Row; // live, at W1, sorts first by name
   let c3: Row; // archived_at set
   let c4: Row; // status archived
-  const cookies = {} as Record<Role, string>;
+  let cookies: Record<Role, string>;
   let unenrolledAdmin: string;
   let bAdmin: string;
-  let n = 0;
 
   const context = async (cookie: string): Promise<MeContext> => {
     const res = await api(h, cookie).get("/api/v1/me/context").expect(200);
@@ -69,37 +68,16 @@ describe.skipIf(!baseUrl && !process.env.CI)("GET /api/v1/me/context (spec 0008)
     });
     ({ w3, w4, w5, c5, c3, c4 } = extra);
 
-    const first = await acceptLink(
-      h,
-      await h.invites.issueFirstAdmin(a.org.id, "admin@ctxa.test", "Admin"),
-    );
-    cookies.admin = (await enrollTwoFactor(h, first.cookie)).cookie;
-    const invite = async (body: Record<string, unknown>) => {
-      const email = `u${++n}@ctxa.test`;
-      await api(h, cookies.admin)
-        .post("/api/v1/invites", { name: "Person", email, ...body })
-        .expect(201);
-      return acceptLink(h, lastLink(h, email));
-    };
-    const roles: [Role, Record<string, unknown>][] = [
-      ["finance", {}],
+    ({ cookies } = await makeRoles(h, await makeAdmin(h, a.org.id, "admin@ctxa.test"), {
       // W3 has no clients: it still shows for the supervisor.
-      ["supervisor", { warehouseIds: [a.w1.id, w3.id] }],
-      ["operator", { warehouseIds: [a.w2.id] }],
-      ["client_admin", { clientIds: [a.c1.id] }],
-      ["client_viewer", { clientIds: [a.c2.id] }],
-    ];
-    for (const [role, scopes] of roles) {
-      const { cookie, body } = await invite({ role, ...scopes });
-      cookies[role] = body.mfaSetupRequired ? (await enrollTwoFactor(h, cookie)).cookie : cookie;
-    }
-    unenrolledAdmin = (await invite({ role: "admin" })).cookie;
+      supervisor: { warehouseIds: [a.w1.id, w3.id] },
+      operator: { warehouseIds: [a.w2.id] },
+      client_admin: { clientIds: [a.c1.id] },
+      client_viewer: { clientIds: [a.c2.id] },
+    }));
+    unenrolledAdmin = (await invitePerson(h, cookies.admin, { role: "admin" })).cookie;
 
-    const bFirst = await acceptLink(
-      h,
-      await h.invites.issueFirstAdmin(b.org.id, "admin@ctxb.test", "Admin B"),
-    );
-    bAdmin = (await enrollTwoFactor(h, bFirst.cookie)).cookie;
+    bAdmin = (await makeAdmin(h, b.org.id, "admin@ctxb.test")).cookie;
   }, 180_000);
 
   afterAll(async () => {
@@ -153,7 +131,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("GET /api/v1/me/context (spec 0008)
     for (const role of ROLES) {
       const res = await api(h, cookies[role]).get("/api/v1/me/context").expect(200);
       const body = res.body as { clients: object[]; warehouses: object[] };
-      // Strict schema: only clients, clientsTruncated, warehouses; rows only id, code, name.
+      // Only clients, clientsTruncated, warehouses; rows only id, code, name.
       expect(meContextSchema.safeParse(res.body).success, role).toBe(true);
       expect(Object.keys(body).sort(), role).toEqual(["clients", "clientsTruncated", "warehouses"]);
       for (const row of [...body.clients, ...body.warehouses]) {

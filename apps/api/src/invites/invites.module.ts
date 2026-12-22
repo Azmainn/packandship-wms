@@ -1,0 +1,6 @@
+import { Module } from "@nestjs/common";
+import { InviteService } from "./invite.service";
+import { InvitesController } from "./invites.controller";
+
+@Module({ controllers: [InvitesController], providers: [InviteService], exports: [InviteService] })
+export class InvitesModule {}

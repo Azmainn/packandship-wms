@@ -83,6 +83,51 @@ export default defineConfig(
     },
   },
   {
+    // Only the parts of these packages a browser needs may reach it (CLAUDE.md rule 8:
+    // never pricing). Tests and env.ts run on the server only.
+    files: ["apps/web/**/*.{ts,tsx}"],
+    ignores: ["apps/web/env.ts", "apps/web/e2e/**", "apps/web/**/*.test.{ts,tsx}"],
+    rules: {
+      "@typescript-eslint/no-restricted-imports": [
+        "error",
+        {
+          paths: [
+            {
+              name: "@pns/domain",
+              allowTypeImports: true,
+              message: "This ships the whole package to the browser: use @pns/domain/browser.",
+            },
+            {
+              name: "@pns/shared",
+              allowTypeImports: true,
+              message:
+                "This ships the whole package to the browser: import the one file, such as @pns/shared/clients.",
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    // The web loads these files, so they may not pull in the whole domain package either.
+    files: ["packages/shared/src/**/*.ts"],
+    ignores: ["packages/shared/src/audit.ts", "packages/shared/src/**/*.test.ts"],
+    rules: {
+      "@typescript-eslint/no-restricted-imports": [
+        "error",
+        {
+          paths: [
+            {
+              name: "@pns/domain",
+              allowTypeImports: true,
+              message: "The web loads this file: use @pns/domain/browser.",
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
     files: ["**/*.test.ts"],
     rules: {
       // Tests poke at results and mocks; keep the unsafe-any rules for app code.

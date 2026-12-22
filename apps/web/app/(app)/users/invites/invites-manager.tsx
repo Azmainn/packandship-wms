@@ -1,12 +1,14 @@
 "use client";
 
+import { CLIENT_ROLES, type Role, roleKind, ROLES } from "@pns/domain/browser";
+import { inviteListSchema, inviteOptionsSchema, type InviteList } from "@pns/shared/users";
 import { useQuery } from "@tanstack/react-query";
 import { useSearchParams } from "next/navigation";
-import { useEffect, useId, useState, type FormEvent } from "react";
+import { useId, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 import { z } from "zod";
 import { ConfirmDialog } from "@/components/app/confirm-dialog";
-import { DataTable, type DataTableColumn, type DataTableState } from "@/components/app/data-table";
+import { DataTable, type DataTableColumn } from "@/components/app/data-table";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Field, FormError } from "@/components/ui/field";
@@ -21,34 +23,12 @@ import {
 } from "@/components/ui/select";
 import { Tag } from "@/components/ui/tag";
 import { api, messageOf } from "@/lib/api";
-import {
-  CLIENT_ROLES,
-  invitePrefill,
-  inviteSelection,
-  isClientRole,
-  picksAfterRole,
-} from "@/lib/clients";
-import { useCursorPages } from "@/lib/cursor-pages";
+import { invitePrefill, inviteSelection, picksAfterRole } from "@/lib/clients";
 import { useHydrated } from "@/lib/hydrated";
 import { roleLabel } from "@/lib/nav";
+import { pageUrl, usePagedList } from "@/lib/paged-list";
 
-const option = z.object({ id: z.string(), code: z.string(), name: z.string() });
-const optionsSchema = z.object({ clients: z.array(option), warehouses: z.array(option) });
-const inviteSchema = z.object({
-  id: z.string(),
-  email: z.string(),
-  name: z.string(),
-  role: z.string(),
-  kind: z.string(),
-  status: z.string(),
-  expiresAt: z.string(),
-});
-const listSchema = z.object({ items: z.array(inviteSchema), nextCursor: z.string().nullable() });
-type Invite = z.infer<typeof inviteSchema>;
-const PAGE_SIZE = 50;
-
-const STAFF_ROLES = ["admin", "finance", "supervisor", "operator"] as const;
-const WAREHOUSE_ROLES = new Set(["supervisor", "operator"]);
+type Invite = InviteList["items"][number];
 
 /**
  * Invite form plus the list with resend and revoke (spec 0004 AC-12). From a client's
@@ -64,10 +44,10 @@ export function InvitesManager({
   canManage: boolean;
   canInviteStaff: boolean;
 }) {
-  const roles = canInviteStaff ? [...STAFF_ROLES, ...CLIENT_ROLES] : [...CLIENT_ROLES];
+  const roles = canInviteStaff ? ROLES : CLIENT_ROLES;
   const defaultRole = roles.at(-1)!;
   // null until the person chooses; till then the URL's prefill (if any) applies.
-  const [roleChoice, setRole] = useState<string | null>(null);
+  const [roleChoice, setRole] = useState<Role | null>(null);
   const [pickedChoice, setPicked] = useState<ReadonlySet<string> | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -78,9 +58,8 @@ export function InvitesManager({
 
   const options = useQuery({
     queryKey: ["invite-options"],
-    queryFn: () => api("/api/v1/invites/options", { schema: optionsSchema }),
+    queryFn: () => api("/api/v1/invites/options", { schema: inviteOptionsSchema }),
     enabled: canManage,
-    retry: false,
   });
   // Derived, not copied in an effect: the URL's pick holds until the person chooses.
   const prefill = options.data
@@ -94,22 +73,13 @@ export function InvitesManager({
     prefill,
     defaultRole,
   );
-  const { cursor, loaded, failed, pager } = useCursorPages();
-  const list = useQuery({
-    queryKey: ["invites", cursor],
-    queryFn: () => {
-      const query = cursor ? `&cursor=${encodeURIComponent(cursor)}` : "";
-      return api(`/api/v1/invites?limit=${PAGE_SIZE}${query}`, { schema: listSchema });
-    },
-    retry: false,
+  const { list, refetch } = usePagedList({
+    queryKey: ["invites"],
+    load: (cursor) => api(pageUrl("/api/v1/invites", cursor), { schema: inviteListSchema }),
   });
-  useEffect(() => {
-    if (list.data) loaded(list.data.nextCursor);
-    else if (list.isError) failed();
-  }, [list.data, list.isError, loaded, failed]);
 
-  const needsClients = isClientRole(role);
-  const needsWarehouses = WAREHOUSE_ROLES.has(role);
+  const needsClients = roleKind(role) === "client";
+  const needsWarehouses = roleKind(role) === "warehouse";
   const choices = needsClients
     ? (options.data?.clients ?? [])
     : needsWarehouses
@@ -118,7 +88,7 @@ export function InvitesManager({
   // Roles that are scoped to clients or warehouses cannot be invited until the
   // choices have loaded: an empty pick would only be refused by the API.
   const needsChoices = needsClients || needsWarehouses;
-  const choicesReady = !needsChoices || options.isSuccess;
+  const choicesReady = !needsChoices || options.data !== undefined;
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -141,7 +111,7 @@ export function InvitesManager({
       formEl.reset();
       setPicked(new Set());
       toast.success("Invite sent");
-      await list.refetch();
+      await refetch();
     } catch (err) {
       setError(messageOf(err));
     } finally {
@@ -154,7 +124,7 @@ export function InvitesManager({
     try {
       await api(`/api/v1/invites/${id}/resend`, { body: {}, schema: z.unknown() });
       toast.success("A new link was sent. The old one stops working.");
-      await list.refetch();
+      await refetch();
     } catch (err) {
       toast.error(messageOf(err));
     } finally {
@@ -166,7 +136,7 @@ export function InvitesManager({
   async function revoke(id: string) {
     await api(`/api/v1/invites/${id}/revoke`, { body: {}, schema: z.unknown() });
     toast.success("Invite revoked");
-    await list.refetch();
+    await refetch();
   }
 
   const columns: DataTableColumn<Invite>[] = [
@@ -216,13 +186,6 @@ export function InvitesManager({
       },
     },
   ];
-  const state: DataTableState = list.isPending
-    ? "loading"
-    : list.isError
-      ? "error"
-      : list.data.items.length === 0
-        ? "empty"
-        : "ready";
 
   return (
     <div className="grid gap-8">
@@ -240,7 +203,9 @@ export function InvitesManager({
             <Label htmlFor={roleId}>Role</Label>
             <Select
               value={role}
-              onValueChange={(r) => {
+              onValueChange={(value) => {
+                const r = roles.find((x) => x === value);
+                if (!r) return;
                 setRole(r);
                 setPicked(picksAfterRole(role, r, picked));
               }}
@@ -262,7 +227,7 @@ export function InvitesManager({
               Loading {needsClients ? "clients" : "warehouses"}…
             </p>
           ) : null}
-          {needsChoices && options.isError ? (
+          {needsChoices && options.isError && !options.data ? (
             <div className="grid justify-items-start gap-2">
               <FormError>
                 The {needsClients ? "clients" : "warehouses"} could not be loaded.{" "}
@@ -314,13 +279,9 @@ export function InvitesManager({
         <DataTable
           label="Invites"
           columns={columns}
-          rows={list.data?.items}
           rowId={(i) => i.id}
-          state={state}
-          error={list.error}
-          onRetry={() => void list.refetch()}
+          {...list}
           empty={{ title: "No invites yet" }}
-          pager={pager}
         />
       </section>
     </div>

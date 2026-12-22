@@ -5,6 +5,7 @@ import {
   envFlag,
   parseEnv,
   releaseOf,
+  pgUrlSchema,
   rolePasswordSchema,
 } from "@pns/shared";
 import { setupQueues } from "@pns/worker";
@@ -13,12 +14,10 @@ import { parsePublicKey } from "./backup-crypto";
 import { runBackup, type BackupResult } from "./backup";
 import { S3ObjectStore, type ObjectStore } from "./object-store";
 
-const pgUrl = z.url({ protocol: /^postgres(ql)?$/ });
-
 export const predeployEnvSchema = baseEnvSchema
   .extend(deployEnvSchema.shape)
   .extend({
-    DATABASE_MIGRATOR_URL: pgUrl,
+    DATABASE_MIGRATOR_URL: pgUrlSchema,
     DATABASE_APP_PASSWORD: rolePasswordSchema,
     DATABASE_RELAY_PASSWORD: rolePasswordSchema,
     DATABASE_AUTH_PASSWORD: rolePasswordSchema,

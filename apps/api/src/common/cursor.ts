@@ -66,3 +66,16 @@ export function afterCursor(createdAt: AnyColumn, id: AnyColumn, cursor?: string
   const [at, rowId] = decodeCursor(cursor);
   return sql`(${createdAt}, ${id}) < (${at}::timestamptz, ${rowId}::uuid)`;
 }
+
+/**
+ * One page from `limit + 1` rows, each with its `exactTime` as `at`: the extra row only
+ * says that there is more.
+ */
+export function toPage<R extends { id: string; at: string }>(rows: R[], limit: number) {
+  const page = rows.slice(0, limit);
+  const last = page.at(-1);
+  return {
+    page,
+    nextCursor: rows.length > limit && last ? encodeCursor(last.at, last.id) : null,
+  };
+}

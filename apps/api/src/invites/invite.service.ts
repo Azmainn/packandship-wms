@@ -8,10 +8,25 @@ import {
   type Tx,
   withBootstrapScope,
 } from "@pns/db";
-import { can, mfaRequired, roleKind, scopesFitRole, type Role, type ScopeGrant } from "@pns/domain";
+import {
+  ROLES,
+  can,
+  mfaRequired,
+  roleKind,
+  scopesFitRole,
+  type Role,
+  type ScopeGrant,
+} from "@pns/domain";
 import { EmailSendError, type Mailer } from "@pns/integrations-email";
+import {
+  inviteListSchema,
+  inviteOptionsSchema,
+  type InviteList,
+  type InviteOptions,
+  type InviteStatus,
+} from "@pns/shared";
 import { serializeSignedCookie } from "better-call";
-import { and, count, desc, eq, gt, inArray, isNull, ne, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, gt, inArray, isNull, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import { type Auth } from "../auth/auth";
 import { takeRateLimit } from "../auth/ip-limit";
@@ -19,7 +34,7 @@ import type { Lockout } from "../auth/lockout";
 import type { PasswordPolicy } from "../auth/password-policy";
 import type { RequestAuth } from "../auth/request-auth";
 import { AUTH, LOCKOUT, MAILER, PASSWORDS } from "../auth/tokens";
-import { afterCursor, encodeCursor, exactTime } from "../common/cursor";
+import { afterCursor, exactTime, toPage } from "../common/cursor";
 import { ApiError } from "../common/errors";
 import type { ApiEnv } from "../config/env";
 import { DATABASE } from "../infra.module";
@@ -57,7 +72,7 @@ const CLIENT_OPEN_INVITES = 50;
 export const inviteInputSchema = z.object({
   email: z.email().max(254),
   name: z.string().trim().min(1).max(120),
-  role: z.enum(s.USER_ROLES),
+  role: z.enum(ROLES),
   clientIds: z.array(z.uuid()).max(100).optional(),
   warehouseIds: z.array(z.uuid()).max(100).optional(),
 });
@@ -135,8 +150,6 @@ function auditClientId(clientIds: readonly string[]): string | null {
 
 const emailFailed = () =>
   new ApiError(502, "EMAIL_SEND_FAILED", "The email could not be sent. Try resending.");
-
-type InviteStatus = "pending" | "sent" | "accepted" | "revoked" | "expired";
 
 function statusOf(row: {
   sentAt: Date | null;
@@ -306,29 +319,36 @@ export class InviteService {
     }
 
     const link = `${this.#webOrigin}/invite#t=${token}`;
-    if (!opts.printOnly) {
-      try {
-        await this.mailer.send({
-          kind,
-          to: email,
-          name: input.name,
-          orgName: created.orgName,
-          link,
-        });
-      } catch (e) {
-        if (e instanceof EmailSendError) throw emailFailed();
-        throw e;
-      }
-    }
-    await this.db.withScope(inviter.scope, (tx) =>
-      tx.update(s.invites).set({ sentAt: new Date() }).where(eq(s.invites.id, created.inviteId)),
-    );
+    if (!opts.printOnly)
+      await this.#mail({
+        kind,
+        to: email,
+        name: input.name,
+        orgName: created.orgName,
+        link,
+      });
+    await this.#markSent(inviter, created.inviteId);
     this.#log.log({
       event: kind === "invite" ? "invite.created" : "invite.recovery_created",
       orgId: inviter.scope.orgId,
       userId: created.userId,
     });
     return link;
+  }
+
+  async #mail(message: Parameters<Mailer["send"]>[0]): Promise<void> {
+    try {
+      await this.mailer.send(message);
+    } catch (e) {
+      if (e instanceof EmailSendError) throw emailFailed();
+      throw e;
+    }
+  }
+
+  async #markSent(inviter: Inviter, inviteId: string): Promise<void> {
+    await this.db.withScope(inviter.scope, (tx) =>
+      tx.update(s.invites).set({ sentAt: new Date() }).where(eq(s.invites.id, inviteId)),
+    );
   }
 
   /**
@@ -498,7 +518,7 @@ export class InviteService {
   }
 
   /** `GET /invites`: open and recent invites the caller can see (RLS filtered). */
-  async list(actor: RequestAuth, cursor: string | undefined, limit: number) {
+  async list(actor: RequestAuth, cursor: string | undefined, limit: number): Promise<InviteList> {
     return this.db.withScope(actor.scope, async (tx) => {
       const rows = await tx
         .select({
@@ -519,8 +539,8 @@ export class InviteService {
         .where(afterCursor(s.invites.createdAt, s.invites.id, cursor))
         .orderBy(desc(s.invites.createdAt), desc(s.invites.id))
         .limit(limit + 1);
-      const page = rows.slice(0, limit);
-      return {
+      const { page, nextCursor } = toPage(rows, limit);
+      return inviteListSchema.parse({
         items: page.map((r) => ({
           id: r.id,
           email: r.email,
@@ -532,8 +552,32 @@ export class InviteService {
           expiresAt: r.expiresAt.toISOString(),
           sentAt: r.sentAt?.toISOString() ?? null,
         })),
-        nextCursor: rows.length > limit ? encodeCursor(page.at(-1)!.at, page.at(-1)!.id) : null,
-      };
+        nextCursor,
+      });
+    });
+  }
+
+  /**
+   * `GET /invites/options`: the clients and warehouses the caller may put on an
+   * invite, for the invite form. Row level security does the filtering: a client
+   * admin sees only their own clients and no warehouses.
+   */
+  options(actor: RequestAuth): Promise<InviteOptions> {
+    return this.db.withScope(actor.scope, async (tx) => {
+      const clients = await tx
+        .select({ id: s.clients.id, code: s.clients.code, name: s.clients.name })
+        .from(s.clients)
+        .orderBy(asc(s.clients.code))
+        .limit(500);
+      const warehouses =
+        actor.scope.clientIds === "all"
+          ? await tx
+              .select({ id: s.warehouses.id, code: s.warehouses.code, name: s.warehouses.name })
+              .from(s.warehouses)
+              .orderBy(asc(s.warehouses.code))
+              .limit(100)
+          : [];
+      return inviteOptionsSchema.parse({ clients, warehouses });
     });
   }
 
@@ -828,23 +872,15 @@ export class InviteService {
       return { inviteId: invite!.id, email: user.email, name: user.name, orgName: org?.name ?? "" };
     });
     const link = `${this.#webOrigin}/invite#t=${token}`;
-    if (inviter.userId) {
-      try {
-        await this.mailer.send({
-          kind: "recovery",
-          to: created.email,
-          name: created.name,
-          orgName: created.orgName,
-          link,
-        });
-      } catch (e) {
-        if (e instanceof EmailSendError) throw emailFailed();
-        throw e;
-      }
-    }
-    await this.db.withScope(inviter.scope, (tx) =>
-      tx.update(s.invites).set({ sentAt: new Date() }).where(eq(s.invites.id, created.inviteId)),
-    );
+    if (inviter.userId)
+      await this.#mail({
+        kind: "recovery",
+        to: created.email,
+        name: created.name,
+        orgName: created.orgName,
+        link,
+      });
+    await this.#markSent(inviter, created.inviteId);
     this.#log.log({ event: "auth.two_factor_reset", orgId: inviter.scope.orgId, userId });
     return link;
   }

@@ -123,15 +123,18 @@ export const envFlag = z
   .enum(["true", "false", "1", "0"])
   .transform((v) => v === "true" || v === "1");
 
+/** A Postgres connection string. */
+export const pgUrlSchema = z.url({ protocol: /^postgres(ql)?$/ });
+
 export const databaseEnvSchema = z.object({
-  DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
+  DATABASE_URL: pgUrlSchema,
   /** The outbox relay's login, `pns_relay` (spec 0006). Needed where the worker consumes. */
-  DATABASE_RELAY_URL: z.url({ protocol: /^postgres(ql)?$/ }).optional(),
+  DATABASE_RELAY_URL: pgUrlSchema.optional(),
   /**
    * Better Auth's login, `pns_auth` (ADR 0005). Required by the API (its schema
    * makes it so) and where the worker consumes (the daily auth sweep).
    */
-  DATABASE_AUTH_URL: z.url({ protocol: /^postgres(ql)?$/ }).optional(),
+  DATABASE_AUTH_URL: pgUrlSchema.optional(),
   DATABASE_POOL_MAX: z.coerce.number().int().min(1).max(100).default(10),
 });
 

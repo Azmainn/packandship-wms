@@ -1,3 +1,4 @@
+import type { USER_STATUSES } from "@pns/shared";
 import { createHash, randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { Client } from "pg";
@@ -79,7 +80,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("auth login split (migration 0006)"
       const b = await org("b");
       const user = async (
         orgId: string,
-        status: (typeof s.USER_STATUSES)[number],
+        status: (typeof USER_STATUSES)[number],
         withAuth: boolean,
       ) => {
         const email = `${randomUUID()}@example.com`;

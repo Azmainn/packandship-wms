@@ -17,7 +17,7 @@ majors, eight of them small fixes. Most of the rest is cleanup that is cheap now
 
 This file is the one work list. Each change to it goes in the pull request that does the work.
 
-- **Status:** `fixed` (in this branch, with a test where one is possible), `done` (PR 3), `next` (planned
+- **Status:** `fixed` (in this branch, with a test where one is possible), `done` (PR 3 and later), `next` (planned
   in the PR named by its section), `keep` (decided against, reason given),
   `left` (not done, reason and new place given).
 
@@ -80,15 +80,15 @@ This file is the one work list. Each change to it goes in the pull request that 
 
 | Finding | What | Status |
 |---|---|---|
-| OW-3 major, FW-10, OW-11 | One `usePagedList` in place of four copies; keep loaded rows when a refresh fails | next |
-| FW-1 | The browser's API helper can't send the idempotency key that money and stock commands need | next |
-| OB-8, FB-7 | One error shape for every answer | next |
-| OB-6, FB-3 | Response time must not reveal which emails have accounts | next |
-| FB-8 | Bind the encrypted ship-to address to its order row | next |
-| FB-16, FB-17, OW-12, OW-13, FW-9 | Shapes, role lists and labels defined once | next |
-| FW-4 | Only the part of `@pns/domain` a browser needs goes to the browser (pricing must never) | next |
-| FW-5, OW-22 | Clickable rows say so to a screen reader | next |
-| OB-16, FB-18, FB-20, FW-12, OW-15, OW-16 | Small repeats, and code in the wrong layer | next |
+| OW-3 major, FW-10, OW-11 | One `usePagedList` in place of four copies; keep loaded rows when a refresh fails | done. A failed refresh keeps the rows and says they may be out of date |
+| FW-1 | The browser's API helper can't send the idempotency key that money and stock commands need | part done: the helper sends the key and `/design-system` shows the wiring (same key on a retry, tested). Left for the first money or stock command: the API reading the `Idempotency-Key` header |
+| OB-8, FB-7 | One error shape for every answer | done: `common/error.filter.ts`. The health check keeps its own answer |
+| OB-6, FB-3 | Response time must not reveal which emails have accounts | done: the reset mail and the failed sign in record are made after the answer |
+| FB-8 | Bind the encrypted ship-to address to its order row | done. An address saved before this can't be read any more; no real one exists yet |
+| FB-16, FB-17, OW-12, OW-13, FW-9 | Shapes, role lists and labels defined once | done: `@pns/shared/users` holds the shapes, the API and the web both parse with them |
+| FW-4 | Only the part of `@pns/domain` a browser needs goes to the browser (pricing must never) | done: `@pns/domain/browser`; ESLint and `e2e/bundle.spec.ts` check it |
+| FW-5, OW-22 | Clickable rows say so to a screen reader | done: the first cell is a link |
+| OB-16, FB-18, FB-20, FW-12, OW-15, OW-16 | Small repeats, and code in the wrong layer | done; whether client users should see the health status on Overview is an owner question, below. Kept: `/invites/options` beside `/me/context` (another permission may read each), and the password length, which our check counts in characters and Better Auth in UTF-16 units (only a password of 65 or more emoji can tell) |
 
 ## PR 5: long files, tests and CI
 
@@ -117,9 +117,12 @@ kept both.
   "sent", but nothing is sent. Telling them would reveal the other client. Recorded in the
   handoff's open items.
 
-## Owner question from PR 3
+## Owner questions
 
-`CLAUDE.md` and `ARCHITECTURE.md` name Testcontainers in the stack. It is not installed: the
+From PR 4 (FW-12): Overview shows every role, client users too, whether the system is healthy.
+Should client users see that?
+
+From PR 3: `CLAUDE.md` and `ARCHITECTURE.md` name Testcontainers in the stack. It is not installed: the
 integration tests use the Postgres at `DATABASE_MIGRATOR_URL`, because cloud sessions can't run
 Docker. Correct the wording, or add Testcontainers for local use?
 

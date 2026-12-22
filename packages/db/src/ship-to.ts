@@ -47,19 +47,34 @@ const FIELDS = [
   ["phone", "shipToPhoneEnc"],
 ] as const;
 
-/** Associated data for one field: binds a ciphertext to its org and column. */
-const shipToContext = (orgId: string, field: string) => `${orgId}:orders.ship_to.${field}`;
+/** Whose address it is. */
+export interface ShipToOwner {
+  orgId: string;
+  orderId: string;
+}
+
+/**
+ * Associated data for one field: a ciphertext copied to another org, order or column
+ * does not decrypt.
+ */
+const shipToContext = ({ orgId, orderId }: ShipToOwner, field: string) =>
+  `${orgId}:orders:${orderId}:ship_to.${field}`;
 
 /**
  * The only way order code writes ship to fields: every `_enc` value and its `_bidx`
  * hashes come from the same input, so search never drifts from what is stored.
  */
-export function encryptShipTo(dp: DataProtection, orgId: string, shipTo: ShipTo): ShipToColumns {
+export function encryptShipTo(
+  dp: DataProtection,
+  owner: ShipToOwner,
+  shipTo: ShipTo,
+): ShipToColumns {
+  const { orgId } = owner;
   const country = (shipTo.country ?? "US").toUpperCase();
   const enc = (field: string, value: string | null | undefined) =>
     value === null || value === undefined || value === ""
       ? null
-      : dp.encryptField(value, shipToContext(orgId, field));
+      : dp.encryptField(value, shipToContext(owner, field));
   const columns = Object.fromEntries(
     FIELDS.map(([field, column]) => [column, enc(field, shipTo[field])]),
   ) as Pick<ShipToColumns, (typeof FIELDS)[number][1]>;
@@ -86,13 +101,13 @@ export function encryptShipTo(dp: DataProtection, orgId: string, shipTo: ShipTo)
 
 export function decryptShipTo(
   dp: DataProtection,
-  orgId: string,
+  owner: ShipToOwner,
   row: Pick<ShipToColumns, (typeof FIELDS)[number][1] | "shipToCountry">,
 ): Required<ShipTo> {
   const out: Record<string, string | null> = {};
   for (const [field, column] of FIELDS) {
     const stored = row[column];
-    out[field] = stored === null ? null : dp.decryptField(stored, shipToContext(orgId, field));
+    out[field] = stored === null ? null : dp.decryptField(stored, shipToContext(owner, field));
   }
   return { ...(out as Omit<Required<ShipTo>, "country">), country: row.shipToCountry };
 }

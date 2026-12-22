@@ -1,7 +1,5 @@
+import { PASSWORD_MAX, PASSWORD_MIN } from "@pns/shared";
 import { createHash } from "node:crypto";
-
-const PASSWORD_MIN = 12;
-const PASSWORD_MAX = 128;
 
 type PasswordProblem = "too_short" | "too_long" | "breached";
 

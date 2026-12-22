@@ -3,12 +3,13 @@
 import { PlusIcon, StackIcon } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
 import { useSearchParams } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Combobox } from "@/components/app/combobox";
 import { ConfirmDialog } from "@/components/app/confirm-dialog";
-import { DataTable, type DataTableColumn, type DataTableState } from "@/components/app/data-table";
+import { DataTable, type DataTableColumn } from "@/components/app/data-table";
 import { DetailDrawer, type DrawerState } from "@/components/app/detail-drawer";
 import { FilterBar, type FilterBarItem, TimeRange } from "@/components/app/filter-bar";
+import { LocalDate } from "@/components/app/local-date";
 import { Money, Weight } from "@/components/app/money";
 import { PageHeader } from "@/components/app/page-header";
 import { ProductPhoto } from "@/components/app/product-photo";
@@ -24,11 +25,9 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { ApiFailure } from "@/lib/api";
-import { useCursorPages } from "@/lib/cursor-pages";
 import { useDrawerParam } from "@/lib/drawer-param";
 import type { TimeRangeValue } from "@/lib/filters";
-import { formatDate } from "@/lib/format";
-import { useHydrated } from "@/lib/hydrated";
+import { usePagedList } from "@/lib/paged-list";
 import { ORDER_STATUS_DISPLAY, type OrderStatus } from "@/lib/status";
 import {
   clientName,
@@ -50,6 +49,7 @@ type Mode = "live" | "loading" | "empty" | "error";
 
 /** One page of made up orders after `cursor` (an index), like a cursor paged API. */
 async function fetchPage(view: string, f: Filters, cursor: string | null, mode: Mode) {
+  if (mode === "loading") return new Promise<never>(() => undefined);
   await wait(DELAY);
   if (mode === "error")
     throw new ApiFailure(503, "UNAVAILABLE", "The orders could not be loaded. Try again.");
@@ -63,17 +63,7 @@ async function fetchPage(view: string, f: Filters, cursor: string | null, mode: 
   const start = cursor ? Number(cursor) : 0;
   const page = rows.slice(start, start + PAGE_SIZE);
   const next = start + PAGE_SIZE < rows.length ? String(start + PAGE_SIZE) : null;
-  return { rows: page, nextCursor: next };
-}
-
-function PlacedDate({ iso }: { iso: string }) {
-  const hydrated = useHydrated();
-  // The browser's zone, after hydration, so server and browser never disagree.
-  return (
-    <span className="whitespace-nowrap">
-      {hydrated ? formatDate(iso, Intl.DateTimeFormat().resolvedOptions().timeZone) : ""}
-    </span>
-  );
+  return { items: page, nextCursor: next };
 }
 
 const COLUMNS: DataTableColumn<ShowcaseOrder>[] = [
@@ -87,7 +77,7 @@ const COLUMNS: DataTableColumn<ShowcaseOrder>[] = [
   { id: "items", header: "Items", align: "end", cell: (o) => o.items },
   { id: "weight", header: "Weight", align: "end", cell: (o) => <Weight ounces={o.ounces} /> },
   { id: "total", header: "Total", align: "end", cell: (o) => <Money cents={o.totalCents} /> },
-  { id: "placed", header: "Placed", cell: (o) => <PlacedDate iso={o.placedAt} /> },
+  { id: "placed", header: "Placed", cell: (o) => <LocalDate iso={o.placedAt} /> },
 ];
 
 function OrdersList({
@@ -97,7 +87,7 @@ function OrdersList({
   onRetry,
   selected,
   setSelected,
-  onOpen,
+  drawer,
 }: {
   view: string;
   filters: Filters;
@@ -105,38 +95,20 @@ function OrdersList({
   onRetry: () => void;
   selected: ReadonlySet<string>;
   setSelected: (next: ReadonlySet<string>) => void;
-  onOpen: (o: ShowcaseOrder) => void;
+  drawer: ReturnType<typeof useDrawerParam>;
 }) {
-  const { cursor, loaded, failed, pager } = useCursorPages();
-  const q = useQuery({
-    queryKey: ["showcase-orders", view, filters, cursor, mode],
-    queryFn: () => fetchPage(view, filters, cursor, mode),
-    enabled: mode !== "loading",
-    retry: false,
+  const { list } = usePagedList({
+    queryKey: ["showcase-orders", view, filters, mode],
+    load: (cursor) => fetchPage(view, filters, cursor, mode),
   });
-  useEffect(() => {
-    if (q.data) loaded(q.data.nextCursor);
-    else if (q.isError) failed();
-  }, [q.data, q.isError, loaded, failed]);
-
-  const state: DataTableState =
-    mode === "loading" || q.isPending
-      ? "loading"
-      : q.isError
-        ? "error"
-        : q.data.rows.length === 0
-          ? "empty"
-          : "ready";
 
   return (
     <DataTable
       label="Orders"
       columns={COLUMNS}
-      rows={q.data?.rows}
       rowId={(o) => o.id}
       rowLabel={(o) => `order ${o.number}`}
-      state={state}
-      error={q.error}
+      {...list}
       onRetry={onRetry}
       empty={{
         title: "No orders match",
@@ -148,8 +120,7 @@ function OrdersList({
         max: 5,
         noun: ["order", "orders"],
       }}
-      pager={pager}
-      onRowClick={onOpen}
+      drawer={drawer}
       bulkActions={
         <>
           <Button size="sm">
@@ -184,7 +155,6 @@ function OrderDrawer() {
   const q = useQuery({
     queryKey: ["showcase-order", value],
     enabled: value !== null,
-    retry: false,
     queryFn: async () => {
       await wait(DELAY);
       if (value === FAILING_ORDER && !failedOnce.current) {
@@ -273,7 +243,7 @@ const STATUSES = Object.keys(ORDER_STATUS_DISPLAY) as OrderStatus[];
 export function ShowcaseOrders() {
   const params = useSearchParams();
   const view = params.get("view") === "all" ? "all" : "ready";
-  const { open } = useDrawerParam("order");
+  const drawer = useDrawerParam("order");
   const [filters, setFilters] = useState<Filters>(DEFAULTS);
   const [range, setRange] = useState<TimeRangeValue>("week");
   const [mode, setMode] = useState<Mode>("live");
@@ -414,14 +384,13 @@ export function ShowcaseOrders() {
         </Select>
       </div>
       <OrdersList
-        key={`${view}|${JSON.stringify(filters)}|${mode}`}
         view={view}
         filters={filters}
         mode={mode}
         onRetry={() => setMode("live")}
         selected={selected}
         setSelected={setSelected}
-        onOpen={(o) => open(o.id)}
+        drawer={drawer}
       />
       <OrderDrawer />
     </div>

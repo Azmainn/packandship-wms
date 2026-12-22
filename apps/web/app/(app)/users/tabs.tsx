@@ -1,5 +1,6 @@
 import { TabLinks } from "@/components/app/tab-links";
-import { meCan, type Me } from "@/lib/api";
+import type { Me } from "@pns/shared";
+import { meCan } from "@/lib/api";
 
 /** User management's pill tabs; Invites shows only with `invites.read` (spec 0008). */
 export function UserTabs({ me, active }: { me: Me; active: "users" | "invites" }) {

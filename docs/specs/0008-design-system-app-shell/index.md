@@ -147,7 +147,7 @@ Text rules: labels are grey and sentence case; uppercase only for the small eyeb
 | Tabs | Pill tabs. Page level tabs are links with their own URL |
 | Tag | Faint grey fill, no border, dark text, optional small icon |
 | StatusPill | Tag plus one tone dot; label and tone from `lib/status.ts` |
-| DataTable, Pager, BulkBar | AC-7. Built on TanStack Table in server paged mode; reuses `lib/cursor-pages.ts`. Props: columns, rows, row id, state (`loading`, `ready`, `empty`, `error`), `onRetry`, empty content, optional selection (`selectedIds`, `onChange`, `max`), pager, `onRowClick`, bulk actions. No sorting control in this feature (lists are newest first) |
+| DataTable, Pager, BulkBar | AC-7. Built on TanStack Table in server paged mode; paged by `usePagedList` (`lib/paged-list.ts`). Props: columns, rows, row id, state (`loading`, `ready`, `empty`, `error`), `onRetry`, empty content, optional selection (`selectedIds`, `onChange`, `max`), pager, `drawer` (rows open a record), bulk actions. No sorting control in this feature (lists are newest first) |
 | FilterBar, TimeRange | AC-9. The page passes each filter marked primary or secondary, with its current value and its default; a filter counts as active when the two differ. TimeRange only reports one of `today`, `week`, `month`, `quarter`, `lifetime`; it does no date maths, and what "Today" means in time zone terms is left to the Orders spec |
 | DetailDrawer | AC-8. A `useDrawerParam(name)` helper reads and writes the search param with a history push |
 | ConfirmDialog | AC-10. Normal and danger variants |
@@ -224,7 +224,7 @@ Counts: admin 12, finance 6, supervisor 9, operator 8, client admin 8, client vi
 | Placeholder page | title, phase text | the nav table row (label, "Until built" column) |
 | Appearance | current theme | `next-themes`; `light` when nothing is stored |
 | Showcase page | whether it exists | `DEPLOY_ENV` (already validated in `apps/web/env.ts`), exposed as `webEnv.deployEnv`; hidden only for `production` |
-| DataTable | rows, next cursor | the page's query; paging state from `lib/cursor-pages.ts` |
+| DataTable | rows, next cursor | the page's query; paging state from `lib/paged-list.ts` |
 | DataTable | selection cap | the `max` the page passes |
 | Money | text | integer cents plus currency `USD`, through `Intl.NumberFormat("en-US")`; a negative amount shows a leading minus sign. Formatters take numbers only; a page decides what a missing value shows |
 | Weight | text | ounces (decimal): round to 0.1 oz first, then split into pounds (16 oz) and ounces; drop a zero part, and show `0 oz` for zero |

@@ -450,7 +450,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("data model v0", () => {
     ]) {
       for (const value of stored) expect(value).not.toContain(plain);
     }
-    expect(decryptShipTo(dp, a.org.id, order)).toMatchObject(shipTo);
+    expect(decryptShipTo(dp, { orgId: a.org.id, orderId: order.id }, order)).toMatchObject(shipTo);
   });
 
   it("AC-12: staff can find orders by name word, email, phone, postal code and city", async () => {

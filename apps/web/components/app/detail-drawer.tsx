@@ -2,17 +2,18 @@
 
 import { Dialog as DialogPrimitive } from "radix-ui";
 import { type ReactNode, useRef } from "react";
-import { DialogCloseButton } from "@/components/ui/dialog";
+import { DialogCloseButton, OVERLAY } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
-import { EmptyState, ErrorState } from "./states";
+import { EmptyState, ErrorState, StaleNote } from "./states";
 
 export type DrawerState = "loading" | "ready" | "error" | "unavailable";
 
 /**
  * The detail drawer (spec 0008, AC-8): opens from the right, its open state lives in
  * the URL (pair it with `useDrawerParam`), Esc and the close button close it, focus
- * stays inside while open and returns to the row that opened it.
+ * stays inside while open and returns to the row that opened it. `ready` with an `error`
+ * is a refresh that failed: the record stays, under a note with Retry.
  */
 function DetailDrawer({
   open,
@@ -49,7 +50,7 @@ function DetailDrawer({
       }}
     >
       <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-overlay" />
+        <DialogPrimitive.Overlay className={OVERLAY} />
         <DialogPrimitive.Content
           data-slot="detail-drawer"
           aria-busy={state === "loading" || undefined}
@@ -102,7 +103,10 @@ function DetailDrawer({
                 description="This item may have been removed, or you may not have access to it."
               />
             ) : (
-              children
+              <div className="grid gap-6">
+                {error ? <StaleNote what="record" onRetry={onRetry} /> : null}
+                {children}
+              </div>
             )}
           </div>
           {footer && state === "ready" ? (

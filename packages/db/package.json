@@ -25,6 +25,7 @@
     "db:check": "drizzle-kit generate && git diff --exit-code --stat -- migrations && test -z \"$(git ls-files --others --exclude-standard -- migrations)\""
   },
   "dependencies": {
+    "@pns/domain": "workspace:*",
     "@pns/shared": "workspace:*",
     "drizzle-orm": "0.45.4",
     "pg": "8.23.1",

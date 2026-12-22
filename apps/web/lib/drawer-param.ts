@@ -30,7 +30,7 @@ export function useDrawerParam(name: string) {
   const value = params.get(name);
 
   const href = useCallback(
-    (next: string | null) => {
+    (next: string | null): string => {
       const p = new URLSearchParams(params.toString());
       if (next === null) p.delete(name);
       else p.set(name, next);
@@ -57,5 +57,5 @@ export function useDrawerParam(name: string) {
     else window.history.replaceState(null, "", href(null));
   }, [href, name]);
 
-  return { value, open, close };
+  return { value, href, open, close };
 }

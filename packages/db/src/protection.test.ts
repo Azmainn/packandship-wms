@@ -86,6 +86,7 @@ describe("normalizers", () => {
 
 describe("ship to columns (AC-6, AC-12)", () => {
   const dp = createDataProtection({ encryptionKeys: `a:${keyA}`, indexKey });
+  const OWNER = { orgId: ORG_A, orderId: "0193b3a0-0000-7000-8000-0000000000c1" };
   const shipTo = {
     name: "Jane Smith",
     company: "Acme",
@@ -99,7 +100,7 @@ describe("ship to columns (AC-6, AC-12)", () => {
   };
 
   it("encrypts every field, keeps country plain, and decrypts back", () => {
-    const cols = encryptShipTo(dp, ORG_A, shipTo);
+    const cols = encryptShipTo(dp, OWNER, shipTo);
     const plain = JSON.stringify(cols);
     for (const v of [
       "Jane Smith",
@@ -113,11 +114,11 @@ describe("ship to columns (AC-6, AC-12)", () => {
     }
     expect(cols.shipToAddress2Enc).toBeNull();
     expect(cols.shipToCountry).toBe("US");
-    expect(decryptShipTo(dp, ORG_A, cols)).toEqual({ ...shipTo, country: "US" });
+    expect(decryptShipTo(dp, OWNER, cols)).toEqual({ ...shipTo, country: "US" });
   });
 
   it("builds search hashes that match staff search terms", () => {
-    const cols = encryptShipTo(dp, ORG_A, shipTo);
+    const cols = encryptShipTo(dp, OWNER, shipTo);
     expect(cols.shipToNameBidx).toHaveLength(2);
     expect(cols.shipToNameBidx).toContain(shipToSearch.nameWord(dp, ORG_A, "SMITH"));
     expect(cols.shipToNameBidx).toContain(shipToSearch.nameWord(dp, ORG_A, "jane"));
@@ -133,8 +134,12 @@ describe("ship to columns (AC-6, AC-12)", () => {
     );
   });
 
-  it("refuses to decrypt one org's row as another org", () => {
-    const cols = encryptShipTo(dp, ORG_A, shipTo);
-    expect(() => decryptShipTo(dp, ORG_B, cols)).toThrow(DataProtectionError);
+  it("refuses to decrypt a row as another org's or another order's", () => {
+    const cols = encryptShipTo(dp, OWNER, shipTo);
+    for (const other of [
+      { ...OWNER, orgId: ORG_B },
+      { ...OWNER, orderId: ORG_B },
+    ])
+      expect(() => decryptShipTo(dp, other, cols)).toThrow(DataProtectionError);
   });
 });

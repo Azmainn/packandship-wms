@@ -1,3 +1,5 @@
+import type { USER_STATUSES } from "@pns/shared";
+import type { Role } from "@pns/domain";
 import { randomUUID } from "node:crypto";
 import { eq, sql } from "drizzle-orm";
 import { Client, Pool } from "pg";
@@ -122,9 +124,9 @@ describe.skipIf(!baseUrl && !process.env.CI)("tenancy and row level security", (
       };
       const user = async (
         orgId: string,
-        role: (typeof s.USER_ROLES)[number],
+        role: Role,
         scopes: { warehouseId?: string; clientId?: string }[] = [],
-        status: (typeof s.USER_STATUSES)[number] = "active",
+        status: (typeof USER_STATUSES)[number] = "active",
       ) => {
         const [u] = await tx
           .insert(s.users)
@@ -663,7 +665,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("tenancy and row level security", (
         });
       return out as T;
     }
-    const newUser = (role: (typeof s.USER_ROLES)[number]) => ({
+    const newUser = (role: Role) => ({
       orgId: f.orgA.id,
       email: `${randomUUID()}@example.com`,
       name: "new",

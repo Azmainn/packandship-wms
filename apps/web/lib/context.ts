@@ -1,4 +1,4 @@
-import { meContextSchema, type MeContext } from "@pns/shared";
+import { meContextSchema, type MeContext } from "@pns/shared/me-context";
 
 /**
  * What the caller may pick from (spec 0008, `GET /api/v1/me/context`; one Zod schema
@@ -7,6 +7,7 @@ import { meContextSchema, type MeContext } from "@pns/shared";
  * (AC-18, AC-19).
  */
 export { meContextSchema, type MeContext };
+export const ME_CONTEXT_KEY = ["me-context"] as const;
 
 /** The cookie that remembers the pick on this device. One id; not a credential. */
 export const CLIENT_COOKIE = "pns_client";
@@ -23,6 +24,20 @@ export type SwitcherState =
   | { kind: "loading" }
   | { kind: "failed" }
   | { kind: "ready"; context: MeContext; selectedId: string | null };
+
+/** The switcher's state from its query. A list that loaded stays when a refresh fails. */
+export function switcherState(
+  q: { data: MeContext | undefined; isError: boolean },
+  stored: string | null,
+): SwitcherState {
+  if (q.data)
+    return {
+      kind: "ready",
+      context: q.data,
+      selectedId: selectedClientId(q.data.clients, stored),
+    };
+  return { kind: q.isError ? "failed" : "loading" };
+}
 
 export interface SwitcherView {
   label: string;

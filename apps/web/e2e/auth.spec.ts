@@ -165,6 +165,8 @@ test("forgot password: the emailed link sets a new password that then signs in",
   await page.getByRole("button", { name: "Send reset link" }).click();
   await expect(page.getByRole("heading", { name: "Check your email" })).toBeVisible();
 
+  // The mail goes out after the answer, so the answer takes the same time for any email.
+  await expect.poll(() => lastMailLink(OPERATOR)).toContain("/reset-password#t=");
   await page.goto(lastMailLink(OPERATOR));
   await expect(page).not.toHaveURL(/#t=/);
   await setPassword(page, OPERATOR_FINAL_PASSWORD);

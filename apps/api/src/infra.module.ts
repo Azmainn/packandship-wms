@@ -3,6 +3,7 @@ import { ConfigService } from "@nestjs/config";
 import { assertAuthLogin, assertRestrictedLogin, Database } from "@pns/db";
 import { startWorker, type RunningWorker } from "@pns/worker";
 import type { ApiEnv } from "./config/env";
+import { BackgroundWork } from "./common/background";
 import { reportToSentry } from "./observability/sentry";
 
 export const DATABASE = Symbol("DATABASE");
@@ -14,6 +15,7 @@ type Config = ConfigService<ApiEnv, true>;
 @Global()
 @Module({
   providers: [
+    BackgroundWork,
     {
       provide: DATABASE,
       inject: [ConfigService],
@@ -52,15 +54,18 @@ type Config = ConfigService<ApiEnv, true>;
       },
     },
   ],
-  exports: [DATABASE, WORKER],
+  exports: [DATABASE, WORKER, BackgroundWork],
 })
 export class InfraModule implements OnApplicationShutdown {
   constructor(
     @Inject(DATABASE) private readonly db: Database,
     @Inject(WORKER) private readonly worker: RunningWorker,
+    @Inject(BackgroundWork) private readonly background: BackgroundWork,
   ) {}
 
   async onApplicationShutdown(): Promise<void> {
+    // Requests have ended; what they left running still needs the database.
+    await this.background.finish();
     await this.worker.stop();
     await this.db.close();
   }

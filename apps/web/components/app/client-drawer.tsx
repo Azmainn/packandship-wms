@@ -6,17 +6,10 @@ import { Button } from "@/components/ui/button";
 import { type ClientDetail, CLIENT_PARAM, inviteLink } from "@/lib/clients";
 import { useClientDetail } from "@/lib/clients-query";
 import { useDrawerParam } from "@/lib/drawer-param";
-import { formatDate } from "@/lib/format";
-import { useHydrated } from "@/lib/hydrated";
 import { STORE_CHANNEL_LABELS } from "@/lib/status";
 import { DetailDrawer } from "./detail-drawer";
+import { LocalDate } from "./local-date";
 import { ClientStatusPill, StoreStatusPill } from "./status-pill";
-
-function CreatedDate({ iso }: { iso: string }) {
-  const hydrated = useHydrated();
-  // The browser's zone, after hydration, so server and browser never disagree.
-  return <>{hydrated ? formatDate(iso, Intl.DateTimeFormat().resolvedOptions().timeZone) : ""}</>;
-}
 
 function Detail({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -38,7 +31,7 @@ export function ClientDetailBody({ client }: { client: ClientDetail }) {
         </Detail>
         <Detail label="Warehouse">{client.warehouse.name}</Detail>
         <Detail label="Created">
-          <CreatedDate iso={client.createdAt} />
+          <LocalDate iso={client.createdAt} />
         </Detail>
       </dl>
       <section className="grid gap-3">

@@ -8,12 +8,14 @@ import {
   enrollTwoFactor,
   GOOD_PASSWORD,
   type Harness,
+  invitePerson,
   lastLink,
+  makeAdmin,
   makeOrg,
+  nextTotpCode,
   signIn,
   startHarness,
   tokenFromLink,
-  nextTotpCode,
 } from "../testing/harness";
 
 // Integration (spec 0006): business changes and security events write audit rows.
@@ -42,6 +44,13 @@ describe.skipIf(!baseUrl && !process.env.CI)("audit log (spec 0006)", () => {
         .orderBy(asc(s.auditLog.occurredAt)),
     );
 
+  /** A failed sign in is written after the answer (spec 0004 AC-10), so wait for its rows. */
+  const failures = async (targetId: string, n: number) => {
+    const read = () => rows({ action: "auth.sign_in_failed", targetId });
+    await expect.poll(async () => (await read()).length).toBe(n);
+    return read();
+  };
+
   /** No row anywhere in the log holds an email (AC-3). */
   const noEmailInLog = async () => {
     const { rows: hits } = await h.owner.transaction((tx) =>
@@ -50,23 +59,18 @@ describe.skipIf(!baseUrl && !process.env.CI)("audit log (spec 0006)", () => {
     expect(hits).toEqual([]);
   };
 
-  const invite = async (body: Record<string, unknown>) => {
-    const e = (body.email as string | undefined) ?? email("u");
-    await api(h, admin)
-      .post("/api/v1/invites", { name: "Person", ...body, email: e })
-      .expect(201);
-    return { e, ...(await acceptLink(h, lastLink(h, e))) };
+  const invite = async (person: Parameters<typeof invitePerson>[2]) => {
+    const { email: e, ...rest } = await invitePerson(h, admin, {
+      ...person,
+      email: person.email ?? email("u"),
+    });
+    return { e, ...rest };
   };
 
   beforeAll(async () => {
     h = await startHarness(baseUrl ?? "");
     o = await makeOrg(h, "audit");
-    const first = await acceptLink(
-      h,
-      await h.invites.issueFirstAdmin(o.org.id, "admin@audit.test", "Admin"),
-    );
-    adminId = first.body.userId;
-    admin = (await enrollTwoFactor(h, first.cookie)).cookie;
+    ({ cookie: admin, userId: adminId } = await makeAdmin(h, o.org.id, "admin@audit.test"));
   }, 120_000);
 
   afterAll(async () => {
@@ -137,8 +141,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("audit log (spec 0006)", () => {
     const before = (await rows()).length;
 
     expect((await signIn(h, e, "wrong password here")).res.status).toBe(401);
-    const failed = await rows({ action: "auth.sign_in_failed", targetId: body.userId });
-    expect(failed).toHaveLength(1);
+    const failed = await failures(body.userId, 1);
     expect(failed[0]).toMatchObject({
       actorKind: "system",
       details: { reason: "password", locked: false },
@@ -146,7 +149,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("audit log (spec 0006)", () => {
 
     const { cookie: pending } = await signIn(h, e);
     await api(h, pending).post("/api/auth/two-factor/verify-totp", { code: "000000" }).expect(401);
-    const codeFail = (await rows({ action: "auth.sign_in_failed", targetId: body.userId })).at(-1);
+    const codeFail = (await failures(body.userId, 2)).at(-1);
     expect(codeFail?.details).toEqual({ reason: "code", locked: false });
 
     const { cookie: again } = await signIn(h, e);
@@ -167,7 +170,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("audit log (spec 0006)", () => {
   it("AC-5: the failure that locks the email says so", async () => {
     const { e, body } = await invite({ role: "operator", warehouseIds: [o.w1.id] });
     for (let i = 0; i < 5; i++) await signIn(h, e, "wrong password here");
-    const failed = await rows({ action: "auth.sign_in_failed", targetId: body.userId });
+    const failed = await failures(body.userId, 5);
     expect(failed.map((r) => (r.details as { locked: boolean }).locked)).toEqual([
       false,
       false,

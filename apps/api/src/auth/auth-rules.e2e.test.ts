@@ -11,7 +11,9 @@ import {
   enrollTwoFactor,
   GOOD_PASSWORD,
   type Harness,
+  invitePerson,
   lastLink,
+  makeAdmin,
   makeOrg,
   nextTotpCode,
   ORIGIN,
@@ -33,24 +35,15 @@ describe.skipIf(!baseUrl && !process.env.CI)("sign in rules (spec 0004)", () => 
   beforeAll(async () => {
     h = await startHarness(baseUrl ?? "");
     o = await makeOrg(h, "rules");
-    const link = await h.invites.issueFirstAdmin(o.org.id, "boss@example.com", "Boss");
-    const { cookie } = await acceptLink(h, link);
-    adminCookie = (await enrollTwoFactor(h, cookie)).cookie;
+    adminCookie = (await makeAdmin(h, o.org.id, "boss@example.com")).cookie;
   }, 60_000);
 
   afterAll(async () => {
     await h?.close();
   });
 
-  async function invite(
-    body: { email: string; role: string; clientIds?: string[]; warehouseIds?: string[] },
-    asCookie = adminCookie,
-  ) {
-    await api(h, asCookie)
-      .post("/api/v1/invites", { name: "Person", ...body })
-      .expect(201);
-    return acceptLink(h, lastLink(h, body.email));
-  }
+  const invite = (person: Parameters<typeof invitePerson>[2], as = adminCookie) =>
+    invitePerson(h, as, person);
 
   const ageSession = (cookie: string, interval: string) => {
     const token = decodeURIComponent(
@@ -88,6 +81,42 @@ describe.skipIf(!baseUrl && !process.env.CI)("sign in rules (spec 0004)", () => 
     await api(h).get("/api/auth/get-session").set("x-forwarded-proto", "https").expect(200);
     await api(h).get("/api/health").expect(200);
   });
+
+  it("every error has our shape, also those of the framework", async () => {
+    const as = api(h, adminCookie);
+    const server = h.app.getHttpServer();
+    const json = (body: string) =>
+      request(server)
+        .post("/api/v1/invites/preview")
+        .set("origin", ORIGIN)
+        .set("sec-fetch-site", "same-origin")
+        .set("content-type", "application/json")
+        .send(body);
+    for (const [res, status, code] of [
+      [await as.get("/api/v1/nothing-here"), 404, "NOT_FOUND"],
+      [await as.get("/api/v1/clients/not-an-id"), 400, "BAD_REQUEST"],
+      [await as.get("/api/v1/clients/%E0"), 400, "BAD_REQUEST"],
+      [await json('{"token":'), 400, "BAD_REQUEST"],
+      [await json(JSON.stringify({ token: "x".repeat(1_100_000) })), 413, "PAYLOAD_TOO_LARGE"],
+    ] as const) {
+      expect([res.status, res.body.code]).toEqual([status, code]);
+      expect(Object.keys(res.body as object).sort()).toEqual(["code", "message"]);
+    }
+  });
+
+  it("AC-10: a reset or a failed sign in doesn't wait for work only a known email needs", async () => {
+    const { email } = await invite({ role: "operator", warehouseIds: [o.w1.id] });
+    const before = h.mailer.sent.length;
+    // Everything extra reads or writes one of these two tables: held, it can't finish.
+    await h.owner.transaction(async (tx) => {
+      await tx.execute(sql`lock table users, audit_log in access exclusive mode`);
+      const reset = await api(h).post("/api/auth/request-password-reset", { email });
+      expect(reset.status).toBe(200);
+      expect((await signIn(h, email, "a wrong password")).res.status).toBe(401);
+      expect(h.mailer.sent.length).toBe(before);
+    });
+    await expect.poll(() => h.mailer.sent.length).toBe(before + 1);
+  }, 10_000);
 
   it("AC-14: cross origin and headerless writes are refused; the cookie is exactly as specified", async () => {
     const server = h.app.getHttpServer();

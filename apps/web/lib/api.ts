@@ -1,4 +1,5 @@
 import type { Action } from "@pns/domain";
+import type { Me } from "@pns/shared";
 import { z } from "zod";
 
 /** Every API error body, ours and Better Auth's: `{ code, message }`. */
@@ -19,6 +20,15 @@ export class ApiFailure extends Error {
     super(message);
   }
 }
+
+/**
+ * True when what a query loaded stays on screen: a refresh that failed never hides it,
+ * unless the answer was "not allowed" or "not found", because then it is no longer
+ * theirs to see. Lists and drawers share this rule.
+ */
+export const keepsLoaded = (q: { data?: unknown; error: unknown }): boolean =>
+  q.data !== undefined &&
+  !(q.error instanceof ApiFailure && (q.error.status === 403 || q.error.status === 404));
 
 /** How long the browser waits for an answer before it gives up. */
 const TIMEOUT_MS = 30_000;
@@ -66,6 +76,11 @@ export async function api<T>(
     readOnly?: boolean;
     /** What to say when a write gets no answer, where reloading is the wrong advice. */
     unsure?: string;
+    /**
+     * For a command that changes money or stock: `ConfirmDialog` makes one per opening.
+     * The same key on a retry, so the server runs the command once.
+     */
+    idempotencyKey?: string;
   },
 ): Promise<T> {
   const method = init.method ?? (init.body === undefined ? "GET" : "POST");
@@ -77,7 +92,10 @@ export async function api<T>(
   };
   const res = await fetch(path, {
     method,
-    headers: init.body === undefined ? {} : { "content-type": "application/json" },
+    headers: {
+      ...(init.body === undefined ? {} : { "content-type": "application/json" }),
+      ...(init.idempotencyKey ? { "idempotency-key": init.idempotencyKey } : {}),
+    },
     body: init.body === undefined ? null : JSON.stringify(init.body),
     credentials: "same-origin",
     cache: "no-store",
@@ -120,20 +138,6 @@ export function formText(form: FormData, name: string): string {
   const v = form.get(name);
   return typeof v === "string" ? v : "";
 }
-
-export const meSchema = z.object({
-  id: z.string(),
-  email: z.string().nullable(),
-  name: z.string().nullable(),
-  role: z.string(),
-  orgId: z.string(),
-  clientIds: z.union([z.array(z.string()), z.literal("all")]),
-  mfa: z.object({ required: z.boolean(), enabled: z.boolean() }),
-  /** What the server lets this role do (spec 0005). The UI hides the rest; the API decides. */
-  permissions: z.array(z.string()),
-  visibility: z.object({ money: z.string(), customer: z.string() }),
-});
-export type Me = z.infer<typeof meSchema>;
 
 /** True when the signed in role holds `action`. Only hides UI: the server checks again. */
 export const meCan = (me: Pick<Me, "permissions">, action: Action): boolean =>
