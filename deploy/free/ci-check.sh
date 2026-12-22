@@ -8,6 +8,8 @@ owner_url=$2
 shift 2
 web=http://localhost:10000
 name=pns-free
+# Checks read from a file or a variable, never `command | grep -q`: grep stops at the first
+# match, and `pipefail` then turns the cut off command into a failure.
 log=$(mktemp)
 owner_password=$(sed -E 's#^[^:]+://[^:]+:([^@]+)@.*#\1#' <<<"$owner_url")
 
@@ -20,8 +22,9 @@ fail() {
 # The container's processes as "pid command", seen from outside. Not `docker exec`: its
 # own process would hold every variable given with -e.
 processes() { docker top "$name" -eo pid,args | tail -n +2; }
-pid_of() { processes | grep -- "$1" | awk '{print $1}' | head -1; }
+pid_of() { processes | awk -v name="$1" 'index($0, name) && !pid { pid = $1 } END { print pid }'; }
 environ() { sudo cat "/proc/$1/environ" | tr '\0' '\n'; }
+read_log() { docker logs "$name" >"$log" 2>&1; }
 wait_healthy() {
   for _ in $(seq 1 180); do
     curl -fsS --noproxy '*' "$web/healthz" >/dev/null 2>&1 && return
@@ -30,7 +33,7 @@ wait_healthy() {
   done
   fail "/healthz did not answer within 180 seconds"
 }
-links() { docker logs "$name" 2>&1 | grep -c '/invite#t=' || true; }
+links() { read_log; grep -c '/invite#t=' "$log" || true; }
 
 say "image: not root, no .env, no source or tests of ours, no pg_dump"
 if [ "$(docker run --rm "$@" "$image" id -u)" = 0 ]; then fail "runs as root"; fi
@@ -56,7 +59,8 @@ wait_healthy
 say "ready after $(($(date +%s) - started)) seconds"
 
 say "both apps answer, with the same version"
-curl -fsS --noproxy '*' "$web/healthz" | grep -q '"commit":"0123456"' || fail "web version"
+curl -fsS --noproxy '*' "$web/healthz" >"$log" || fail "/healthz"
+grep -q '"commit":"0123456"' "$log" || fail "web version"
 curl -fsS --noproxy '*' "$web/api/health" >"$log" || fail "/api/health"
 grep -q '"status":"ok"' "$log" || fail "api health"
 grep -q '"commit":"0123456"' "$log" || fail "api version"
@@ -75,13 +79,16 @@ api_pid=$(pid_of dist/deploy/launch.js)
 web_pid=$(pid_of next-server)
 [ -n "$api_pid" ] && [ -n "$web_pid" ] || fail "can't find the two apps"
 # First prove that this looks in the right place.
-environ "$api_pid" | grep -q '^DATABASE_URL=.*pns_app' || fail "can't read the API's environment"
+values=$(environ "$api_pid")
+grep -q '^DATABASE_URL=.*pns_app' <<<"$values" || fail "can't read the API's environment"
 for pid in $(processes | awk '{print $1}'); do
-  if environ "$pid" | grep -qE "^(DATABASE_MIGRATOR_URL|DATABASE_[A-Z]+_PASSWORD|FIRST_ADMIN_)|$owner_password@"; then
+  values=$(environ "$pid") || continue # a short lived helper that has ended
+  if grep -qE "^(DATABASE_MIGRATOR_URL|DATABASE_[A-Z]+_PASSWORD|FIRST_ADMIN_)|$owner_password@" <<<"$values"; then
     fail "process $pid holds a deploy only value"
   fi
 done
-if environ "$web_pid" | grep -qE '^(DATABASE_|BETTER_AUTH_SECRET)'; then fail "web holds a login"; fi
+values=$(environ "$web_pid")
+if grep -qE '^(DATABASE_|BETTER_AUTH_SECRET)' <<<"$values"; then fail "web holds a login"; fi
 
 say "one invite link; none more after a restart on the same database"
 [ "$(links)" = 1 ] || fail "expected one invite link, found $(links)"
@@ -89,7 +96,7 @@ curl -sS --noproxy '*' -o /dev/null "$web/sign-in"
 docker restart -t 30 "$name" >/dev/null
 wait_healthy
 [ "$(links)" = 1 ] || fail "a second start printed another link"
-docker logs "$name" 2>&1 | grep -q '^first-admin: nothing to do' || fail "second start"
+grep -q '^first-admin: nothing to do' "$log" || fail "second start"
 
 say "memory under load: 200 sign ins and 100 pages"
 container_pid=$(docker inspect -f '{{.State.Pid}}' "$name")
@@ -116,7 +123,7 @@ if [ -f "$group/memory.events" ]; then
 fi
 
 say "no password in the log"
-docker logs "$name" >"$log" 2>&1
+read_log
 if grep -qF -e "$owner_password" -e ci-only-secret -e ci-only-password "$log"; then
   fail "a password is in the log"
 fi
