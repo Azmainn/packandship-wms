@@ -1,19 +1,9 @@
 "use client";
 
-import { useRouter } from "next/navigation";
-import { z } from "zod";
-import { api } from "../lib/api";
+import { Button } from "@/components/ui/button";
+import { useSignOut } from "@/lib/sign-out";
 
 export function SignOutButton() {
-  const router = useRouter();
-  async function signOut() {
-    await api("/api/auth/sign-out", { body: {}, schema: z.unknown() }).catch(() => undefined);
-    router.replace("/sign-in");
-    router.refresh();
-  }
-  return (
-    <button type="button" onClick={() => void signOut()}>
-      Sign out
-    </button>
-  );
+  const signOut = useSignOut();
+  return <Button onClick={() => void signOut()}>Sign out</Button>;
 }

@@ -166,6 +166,9 @@ test.describe("DataTable (AC-7)", () => {
     await rowBox(page, 1023).check();
     const bar = page.getByRole("region", { name: "Selection" });
     await expect(bar).toBeVisible();
+    // It sits beside the sidebar, so the user menu at the sidebar's foot stays clear.
+    const side = await page.locator("[data-slot=sidebar]").boundingBox();
+    expect(Math.round((await bar.boundingBox())!.x)).toBe(Math.round(side!.x + side!.width));
     // Tab down through the rows; each focused element stays above the bar.
     await orderRow(page, 1023).focus();
     for (let i = 0; i < 10; i++) {

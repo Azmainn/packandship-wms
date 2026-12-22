@@ -7,6 +7,7 @@ import { runSeed } from "@pns/db";
 import { createTestDatabase } from "@pns/db/testing";
 import { setupQueues } from "@pns/worker";
 import { SESSION_FILE } from "./session";
+import { ADMIN_FILE } from "./users";
 import { E2E_API_PORT, E2E_WEB_PORT, STATE_FILE, type StackState } from "./stack";
 
 const root = resolve(__dirname, "../../..");
@@ -30,6 +31,7 @@ async function waitFor(url: string, timeoutMs = 60_000): Promise<void> {
 export default async function globalSetup(): Promise<void> {
   // A session saved by an earlier run belongs to a database that is gone.
   rmSync(SESSION_FILE, { force: true });
+  rmSync(ADMIN_FILE, { force: true });
   const baseUrl = process.env.DATABASE_MIGRATOR_URL;
   if (!baseUrl) throw new Error("Set DATABASE_MIGRATOR_URL (see README) to run the e2e tests.");
   const tdb = await createTestDatabase(baseUrl);
@@ -37,13 +39,16 @@ export default async function globalSetup(): Promise<void> {
   try {
     await setupQueues(tdb.url);
     const { orgId } = await runSeed(tdb.url);
-    // One client on the default warehouse, for the client admin story (spec 0005).
+    // Two made up clients on the default warehouse: ACME for the client admin story
+    // (spec 0005), and a second so the client switcher has a choice (spec 0008).
     const db = new Client({ connectionString: tdb.url });
     await db.connect();
     try {
       await db.query(
         `insert into clients (org_id, warehouse_id, code, name)
-         select $1, id, 'ACME', 'Acme Tees' from warehouses where org_id = $1 and is_default`,
+         select $1, id, v.code, v.name from warehouses,
+           (values ('ACME', 'Acme Tees'), ('BOLT', 'Bolt Goods')) as v(code, name)
+         where org_id = $1 and is_default`,
         [orgId],
       );
     } finally {
@@ -56,6 +61,8 @@ export default async function globalSetup(): Promise<void> {
       NODE_ENV: "production",
       PORT: String(E2E_API_PORT),
       TRUST_PROXY: "1",
+      // One run accepts six invites and a reset from one address (spec 0008 shell test).
+      PUBLIC_RATE_LIMIT_MAX: "100",
       DATABASE_URL: tdb.appUrl,
       DATABASE_RELAY_URL: tdb.relayUrl,
       DATABASE_MIGRATOR_URL: tdb.url,

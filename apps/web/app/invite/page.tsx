@@ -2,13 +2,15 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useHydrated } from "../../lib/hydrated";
 import { useEffect, useState, type FormEvent } from "react";
 import { z } from "zod";
-import { api, messageOf } from "../../lib/api";
-import { useFragmentToken } from "../../lib/fragment-token";
+import { Sheet, SheetTitle } from "@/components/app/sheet";
+import { Button } from "@/components/ui/button";
+import { FormError } from "@/components/ui/field";
+import { api, messageOf } from "@/lib/api";
+import { useFragmentToken } from "@/lib/fragment-token";
+import { useHydrated } from "@/lib/hydrated";
 import { NewPasswordFields, readNewPassword } from "../new-password";
-import { ErrorText, Sheet } from "../ui";
 
 const previewSchema = z.object({ email: z.string(), orgName: z.string(), kind: z.string() });
 const acceptSchema = z.object({ mfaSetupRequired: z.boolean() }).loose();
@@ -56,29 +58,40 @@ export default function InvitePage() {
   if (state.step === "loading") return null;
   if (state.step === "invalid") {
     return (
-      <Sheet label="Invite" title="This link doesn't work">
-        <p>
-          It may have expired, been replaced by a newer email, or been used already. Ask the person
-          who invited you to send it again.
-        </p>
-        <Link href="/sign-in">Go to sign in</Link>
-      </Sheet>
+      <main className="px-4 py-16">
+        <Sheet size="narrow">
+          <SheetTitle eyebrow="Invite">This link doesn&apos;t work</SheetTitle>
+          <div className="grid gap-4 text-sm">
+            <p>
+              It may have expired, been replaced by a newer email, or been used already. Ask the
+              person who invited you to send it again.
+            </p>
+            <Link href="/sign-in" className="w-fit underline underline-offset-4">
+              Go to sign in
+            </Link>
+          </div>
+        </Sheet>
+      </main>
     );
   }
   const recovery = state.preview.kind === "recovery";
   return (
-    <Sheet
-      label={state.preview.orgName}
-      title={recovery ? "Set up your account again" : "Join Pack and Ship"}
-    >
-      <p className="muted">{state.preview.email}</p>
-      <form method="post" onSubmit={(e) => void onSubmit(e)}>
-        <ErrorText>{error}</ErrorText>
-        <NewPasswordFields />
-        <button className="primary" type="submit" disabled={busy || !hydrated}>
-          {recovery ? "Save and continue" : "Create account"}
-        </button>
-      </form>
-    </Sheet>
+    <main className="px-4 py-16">
+      <Sheet size="narrow">
+        <SheetTitle eyebrow={state.preview.orgName}>
+          {recovery ? "Set up your account again" : "Join Pack&Ship"}
+        </SheetTitle>
+        <p className="-mt-2 mb-6 text-sm text-muted-foreground">{state.preview.email}</p>
+        <form method="post" className="grid gap-4" onSubmit={(e) => void onSubmit(e)}>
+          <FormError>{error}</FormError>
+          <NewPasswordFields />
+          <div className="mt-2 flex flex-wrap items-center gap-4">
+            <Button variant="primary" type="submit" loading={busy} disabled={!hydrated}>
+              {recovery ? "Save and continue" : "Create account"}
+            </Button>
+          </div>
+        </form>
+      </Sheet>
+    </main>
   );
 }

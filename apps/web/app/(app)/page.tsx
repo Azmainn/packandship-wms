@@ -1,11 +1,12 @@
+import { AppPage } from "@/components/app/app-page";
+import { requireNav } from "@/lib/server-api";
 import { HealthStatus } from "./health-status";
 
-export default function Home() {
+export default async function Home() {
+  await requireNav("overview");
   return (
-    <main className="sheet wide">
-      <p className="label">Overview</p>
-      <h1>Pack and Ship</h1>
+    <AppPage title="Overview">
       <HealthStatus />
-    </main>
+    </AppPage>
   );
 }

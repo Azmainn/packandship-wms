@@ -2,7 +2,7 @@
 
 Read this first in every new session, then `CLAUDE.md` (Autopilot loop), `AGENTS.md`, `docs/workflow.md`, `docs/scope/foundation.md`. Keep this file short and current: update it in place before a session ends and commit it with the work.
 
-Last updated: 21 Dec 2026, Max account session 2 (Opus 5.5): feature 9 slice 1.
+Last updated: 21 Dec 2026, Max account session 2 (Opus 5.5): feature 9 done (slices 1 to 3).
 
 ## Models and memory
 - Main session: Opus 5.5 builds, tests and fixes. Specs: `spec-writer` agent. Reviews: `reviewer` agent. Both pin Fable 5.2 in `.claude/agents/`; pass no `model` override. Never Sonnet or smaller. If Fable can't run, say so in the file and the report and fall back to a fresh Opus subagent given the same agent file.
@@ -22,7 +22,7 @@ Last updated: 21 Dec 2026, Max account session 2 (Opus 5.5): feature 9 slice 1.
 | 6 | Sign in + 2FA (PR 80, 81, spec 0004) | Merged. Two key review pending. |
 | 7 | Roles and permissions (PR 82, 83, spec 0005) | Merged. Two key review pending. |
 | 8 | Audit, outbox relay, job queue (PR 84, spec 0006) | Merged. Two key review pending (not in Alif's brief yet). |
-| 9 | Design system and app shell | Spec 0008 In Progress. Slice 1 merged (PR 90). Slice 2 (component set, full `/design-system`, axe and size e2e) built, verified, Fable reviewed (2 majors, 11 minors resolved): PR from `claude/brave-tesla-kkynf2`. Next: slice 3 (`/me/context`, shell, pages moved). |
+| 9 | Design system and app shell | Done. Spec 0008 Accepted (three build amendments, owner can overrule). Slices 1 (PR 90), 2 (PR 91) and 3 (`/me/context`, shell, pages moved; Fable review: 1 blocker, 2 majors, 9 minors resolved) merged. Two key review of `me.controller.ts` owed. |
 | 10 | Walking skeleton on staging | Spec 0009 Proposed (written on the owner's "go with recommended"; owner approval owed, one open call on migration 0006 rollback). Needs 3 (staging live) and 9. Phase 0 ends when it works. |
 
 Two key review packet: `docs/reviews/2026-12-21-two-key-review-4-8.md` (open findings per feature and the three owner calls).
@@ -78,6 +78,7 @@ Two key review packet: `docs/reviews/2026-12-21-two-key-review-4-8.md` (open fin
 ## Next step
 - Owner: sign off features 4 to 8 in the two key packet; create staging on Render (`docs/runbooks/deploy.md` section 1).
 - Owner: approve spec 0009 (or overrule any recommended answer); approve the look on `/design-system`.
-- Next session: build feature 9 slice 3 from spec 0008 (Autopilot steps 1 to 7). It touches `apps/api/src/auth/me.controller.ts`, a two key path.
-- Also owed: fold the three section 15 amendments into `ARCHITECTURE.md` at feature 9's `/sync`. ADR 0005 (Better Auth DB login) is written; issue #33's text is fixed.
+- Next: feature 10 (spec 0009) once the owner approves it and staging exists. Slices 1 and 2 (login split, clients API) need no staging and can start right after approval.
+- Owner: overrule or keep spec 0008's build amendments A1 to A3; the two factor issuer still reads "Pack and Ship" (renaming it changes what authenticator apps show).
+- e2e: the API's public rate limit is raised by the test-only `PUBLIC_RATE_LIMIT_MAX` in `global-setup.ts`; shell tests wait for `[data-shell-ready]` before clicking.
 - e2e: app specs share one signed in session (`apps/web/e2e/session.ts`); signing in per test passes the real limit of 30 sign ins in 15 minutes. Only root `pnpm e2e` rebuilds the web app; `npx playwright test` reuses the last build.

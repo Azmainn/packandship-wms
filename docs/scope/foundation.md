@@ -98,19 +98,19 @@ spec [0006](../specs/0006-audit-log-outbox-queue/index.md) · code in `packages/
 - [x] Review it (fresh Opus): `/check review audit log, outbox & job queue`
 - [ ] Two key review: Ayaz
 
-### 9. Design system & app shell · in-progress · Alif
+### 9. Design system & app shell · done · Alif
 `design.md` and the base components from `ARCHITECTURE.md` section 15 (invoice style light theme, one accent `#1F5EFF`, Inter, pill buttons and tags, Phosphor Light icons, Sonner toasts, dark mode option), plus the reusable table, detail drawer, filters, status chips, bottom bulk bar and the stable left nav that hides what a role cannot use.
 **Done when:** `design.md` covers type, colour, spacing and components; the shell renders the nav per role; components handle focus, keyboard and 44 px scan targets; empty and error states exist for table and drawer.
 spec [0008](../specs/0008-design-system-app-shell/index.md) · references in `design-refs/`
 - [x] Design it (spec): `/architect design system & app shell` (owner answers and approval 21 Dec 2026; Fable 5.2 spec writer, fresh Opus cross check)
-- [ ] Build it: `/develop design system & app shell`
+- [x] Build it: `/develop design system & app shell`
   - [x] Slice 1: tokens, theme, `design.md`, sign in page restyled (AC-1 to AC-6, AC-20, AC-21); code in `apps/web/app/globals.css`, `apps/web/components/`, `design.md`
   - [x] Slice 2: component set and full `/design-system` showcase (AC-6 to AC-12, AC-20, AC-24, AC-25); code in `apps/web/components/ui/`, `apps/web/components/app/`, `apps/web/lib/`; [verify ledger](../reviews/2026-12-21-feature-9-slice-2-verify.md) PASS, [Fable review](../reviews/2026-12-21-feature-9-slice-2.md) 2 majors and 11 minors resolved
-  - [ ] Slice 3: `/me/context`, role aware shell, placeholders, existing pages moved (AC-12 to AC-19, AC-21 to AC-23)
-- [ ] Verify it: `/check verify design system & app shell`
-- [ ] Test it: `/test design system & app shell`
-- [ ] Review it (Fable reviewer): `/check review design system & app shell`
-- [ ] Document it: `/document design system & app shell`
+  - [x] Slice 3: `/me/context`, role aware shell, placeholders, existing pages moved (AC-12 to AC-19, AC-21 to AC-23); code in `apps/api/src/auth/me.controller.ts`, `packages/shared/src/me-context.ts`, `apps/web/components/shell/`, `apps/web/lib/nav.ts`, `apps/web/app/(app)/`; [verify ledger](../reviews/2026-12-21-feature-9-slice-3-verify.md) PASS, [Fable review](../reviews/2026-12-21-feature-9-slice-3.md) 1 blocker, 2 majors and 9 minors resolved
+- [x] Verify it: `/check verify design system & app shell` (one ledger per slice; together they cover AC-1 to AC-25)
+- [x] Test it: `/test design system & app shell` (web 317 unit tests, 55 browser tests)
+- [x] Review it (Fable reviewer): `/check review design system & app shell` (one Fable review per slice)
+- [x] Document it: `/document design system & app shell` (`design.md`, PR bodies; the section 15 amendments folded into `ARCHITECTURE.md`)
 
 ### 10. Tenant isolation thread (walking skeleton) · planned
 The first real thread through every layer, on staging: an admin signs in with MFA, creates a client, invites a client user; that user signs in and sees only their own client. Every step writes an audit row.

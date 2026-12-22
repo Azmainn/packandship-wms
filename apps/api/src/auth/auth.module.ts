@@ -94,7 +94,14 @@ type Config = ConfigService<ApiEnv, true>;
         });
       },
     },
-    { provide: PUBLIC_LIMIT, useValue: { max: 10, windowMs: 15 * 60_000 } },
+    {
+      provide: PUBLIC_LIMIT,
+      inject: [ConfigService],
+      useFactory: (config: Config) => ({
+        max: config.get("PUBLIC_RATE_LIMIT_MAX", { infer: true }) ?? 10,
+        windowMs: 15 * 60_000,
+      }),
+    },
     InviteService,
     // Order matters: the origin check runs before the session is read.
     { provide: APP_GUARD, useClass: CsrfGuard },
