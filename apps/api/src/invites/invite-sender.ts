@@ -7,6 +7,7 @@ import { takeRateLimit } from "../auth/ip-limit";
 import type { Lockout } from "../auth/lockout";
 import type { RequestAuth } from "../auth/request-auth";
 import { LOCKOUT, MAILER } from "../auth/tokens";
+import { BackgroundWork } from "../common/background";
 import { ApiError } from "../common/errors";
 import type { ApiEnv } from "../config/env";
 import { DATABASE } from "../infra.module";
@@ -47,6 +48,7 @@ export class InviteSender {
     @Inject(DATABASE) private readonly db: Database,
     @Inject(MAILER) private readonly mailer: Mailer,
     @Inject(LOCKOUT) private readonly lockout: Lockout,
+    @Inject(BackgroundWork) private readonly background: BackgroundWork,
     @Inject(ConfigService) config: ConfigService<ApiEnv, true>,
   ) {
     this.#webOrigin = new URL(config.get("WEB_ORIGIN", { infer: true })).origin;
@@ -92,13 +94,22 @@ export class InviteSender {
 
     if ("pendingElsewhere" in created) {
       // No email: they have no account yet, and their first invite is still theirs to use.
+      // Our admins are told instead (spec 0010), after the answer, so it takes no longer.
       this.#log.log({ event: "invite.pending_elsewhere", orgId: inviter.scope.orgId });
+      this.background.add(this.#recordBlocked(inviter, input, created.pendingElsewhere));
       return null;
     }
     if ("existing" in created) {
-      await this.mailer
-        .send({ kind: "existing_account", to: created.existing.email, name: created.existing.name })
-        .catch(() => this.#log.warn({ event: "invite.notice_failed" }));
+      // After the answer: waiting for the mail would tell this case from the one above.
+      this.background.add(
+        this.mailer
+          .send({
+            kind: "existing_account",
+            to: created.existing.email,
+            name: created.existing.name,
+          })
+          .catch(() => this.#log.warn({ event: "invite.notice_failed" })),
+      );
       this.#log.log({ event: "invite.existing_account", orgId: inviter.scope.orgId });
       return null;
     }
@@ -195,6 +206,26 @@ export class InviteSender {
     await this.#markSent(inviter, created.inviteId);
     this.#log.log({ event: "auth.two_factor_reset", orgId: inviter.scope.orgId, userId });
     return link;
+  }
+
+  /** One audit row per client the refused invite named. A failure is logged, never shown. */
+  async #recordBlocked(inviter: Inviter, input: InviteInput, userId: string): Promise<void> {
+    const { orgId } = inviter.scope;
+    try {
+      await this.db.withScope(inviter.scope, async (tx) => {
+        for (const clientId of new Set(input.clientIds))
+          await recordAudit(tx, {
+            action: "invite.blocked",
+            orgId,
+            clientId,
+            targetId: userId,
+            details: { role: input.role },
+          });
+      });
+    } catch (e) {
+      const error = e instanceof Error ? e.name : "unknown";
+      this.#log.error({ event: "audit.write_failed", action: "invite.blocked", error });
+    }
   }
 
   async #mail(message: Parameters<Mailer["send"]>[0]): Promise<void> {
@@ -307,8 +338,8 @@ export class InviteSender {
       // Rolled back. The same answer as any existing account, so a client admin can't
       // learn that another client invited this person. Someone who sees every invite
       // can't get here, so for them it is a real error.
-      if (inviter.scope.clientIds !== "all" && isOpenInviteElsewhere(e)) {
-        return { pendingElsewhere: true } as const;
+      if (inviter.scope.clientIds !== "all" && existing && isOpenInviteElsewhere(e)) {
+        return { pendingElsewhere: existing.id } as const;
       }
       throw e;
     });

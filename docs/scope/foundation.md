@@ -68,6 +68,7 @@ spec [0004](../specs/0004-authentication-mfa/index.md) · code in `apps/api/src/
 - [x] Review it (fresh model): `/check review authentication & MFA` (2 majors fixed, [findings](../reviews/2026-12-21-feature-6-auth.md))
 - [ ] Two key review: Ayaz
 - [x] Document it: `/document pr` (PR 80 body, README)
+- [x] Admin notice for a blocked invite (owner, 22 Dec 2026: "Build with speed fix"): spec [0010](../specs/0010-blocked-invite-admin-notice/index.md), AC-1 to AC-9; code in `apps/api/src/invites/`, `packages/shared/src/audit.ts`, `packages/shared/src/users.ts`, `apps/web/app/(app)/users/invites/`; [verify note](../reviews/2026-12-22-blocked-invite-notice-verify.md)
 
 ### 7. Roles & authorization policy · in-progress · two key
 The six roles (`admin`, `finance`, `supervisor`, `operator`, `client_admin`, `client_viewer`), warehouse and client scopes, and one central deny by default policy checked on the server, including the visibility rules for carrier cost, markup and margin.

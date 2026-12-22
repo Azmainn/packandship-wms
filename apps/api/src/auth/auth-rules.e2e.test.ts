@@ -731,6 +731,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("sign in rules (spec 0004)", () => 
         .post("/api/v1/invites", { email: e, name: "Again", role: "admin" })
         .expect(201);
       expect(res.body).toEqual({ status: "sent" });
+      await h.app.get(BackgroundWork).finish(); // the notice goes out after the answer
       expect(h.mailer.lastTo(e)!.kind).toBe("existing_account");
       const me = await api(h, cookie).get("/api/v1/me").expect(200);
       expect(me.body.role).toBe("operator"); // nothing changed

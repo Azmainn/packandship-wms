@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { tabActiveClass, tabClass, tabListClass } from "@/components/ui/tabs";
+import { tabActiveClass, tabClass, tabListClass } from "@/components/ui/tab-classes";
 import { cn } from "@/lib/utils";
 
 /** Page level pill tabs: links with their own URL (spec 0008). */

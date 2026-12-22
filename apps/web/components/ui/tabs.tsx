@@ -3,6 +3,7 @@
 import { Tabs as TabsPrimitive } from "radix-ui";
 import type { ComponentProps } from "react";
 import { cn } from "@/lib/utils";
+import { tabClass, tabListClass } from "./tab-classes";
 
 /**
  * Pill tabs (shadcn/ui source, restyled) for switching views inside one page. Tabs
@@ -12,11 +13,6 @@ import { cn } from "@/lib/utils";
 function Tabs({ className, ...props }: ComponentProps<typeof TabsPrimitive.Root>) {
   return <TabsPrimitive.Root data-slot="tabs" className={cn("grid gap-4", className)} {...props} />;
 }
-
-const tabListClass = "inline-flex w-fit max-w-full flex-wrap items-center gap-1";
-const tabClass =
-  "inline-flex h-(--control-h) cursor-pointer items-center justify-center gap-2 rounded-full border border-transparent px-4 text-sm font-medium whitespace-nowrap text-muted-foreground no-underline transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-50 [&_svg]:size-4 [&_svg]:shrink-0";
-const tabActiveClass = "border-border bg-card text-foreground";
 
 function TabsList({ className, ...props }: ComponentProps<typeof TabsPrimitive.List>) {
   return (
@@ -51,4 +47,4 @@ function TabsContent({ className, ...props }: ComponentProps<typeof TabsPrimitiv
   );
 }
 
-export { Tabs, TabsContent, TabsList, TabsTrigger, tabActiveClass, tabClass, tabListClass };
+export { Tabs, TabsContent, TabsList, TabsTrigger };

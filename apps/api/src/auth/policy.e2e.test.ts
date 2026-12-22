@@ -110,6 +110,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("central policy (spec 0005)", () =>
       { action: "users.read", call: (c) => api(h, c).get("/api/v1/users") },
       { action: "invites.read", call: (c) => api(h, c).get("/api/v1/invites") },
       { action: "invites.read", call: (c) => api(h, c).get("/api/v1/invites/options") },
+      { action: "audit.read", call: (c) => api(h, c).get("/api/v1/invites/blocking") },
       {
         action: "invites.manage",
         call: (c) =>
