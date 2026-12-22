@@ -21,7 +21,7 @@ async function fetchSchema() {
       return await res.json();
     } catch (e) {
       if (attempt === 3) {
-        console.error(`could not fetch ${SCHEMA_URL}: ${e.message}`);
+        console.error(`could not fetch ${SCHEMA_URL}: ${e.message} ${e.cause?.message ?? ""}`);
         process.exit(1);
       }
       await sleep(attempt * 5_000);

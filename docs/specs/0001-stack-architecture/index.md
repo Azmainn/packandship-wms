@@ -82,7 +82,7 @@ Layers already fixed by `ARCHITECTURE.md` section 3 are marked *(fixed)*; they a
 | Feature switches | A per org settings table in Postgres with defaults from env, changed only by `admin`, every change audit logged (for example `live_bulk_labels_enabled`, CLAUDE.md rule 15) | A handful of safety switches does not need a flag vendor. The table itself is added by feature 4 (Data model v0). |
 | Observability | pino structured logs through `nestjs-pino` (with redaction of secrets and PII) and Sentry (`@sentry/nestjs`, `@sentry/nextjs`, `@sentry/node` in the worker) *(fixed)*; health and readiness through `@nestjs/terminus` | Logs and errors from day one. Metrics and alerts come in feature 60. |
 | Testing | Vitest, Testcontainers (real Postgres 16), Playwright *(fixed)* | RLS, locking and idempotency need a real database in tests. |
-| Local development | `docker compose` runs Postgres 16 and MinIO (stands in for R2); API, worker and web run natively with `pnpm dev` through Turborepo | Fast reloads and easy debugging on Windows and Mac; the services match production. |
+| Local development | `docker compose` runs Postgres 16; API, worker and web run natively with `pnpm dev` through Turborepo | Fast reloads and easy debugging on Windows and Mac; the services match production. |
 | Delivery | Docker images, GitHub Actions, dev, staging and production *(fixed)* | Details belong to features 2 and 3. |
 
 ### How the pieces fit
@@ -173,7 +173,7 @@ Each app validates only the ones it uses.
 - `DATABASE_URL`: app role connection (non owner). `DATABASE_MIGRATOR_URL`: privileged role for migrations only (feature 3 and 5).
 - `API_INTERNAL_URL`: private URL the web app proxies to. `API_PUBLIC_URL`: webhook hostname. `WEB_ORIGIN`: the one allowed browser origin.
 - `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`.
-- `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`, `S3_ENDPOINT` (set to MinIO locally).
+- `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`, `S3_ENDPOINT`.
 - `RESEND_API_KEY`, `EMAIL_FROM`.
 - `SENTRY_DSN`, `LOG_LEVEL`.
 - `NODE_ENV`, `PORT`, `TRUST_PROXY`, `DATABASE_POOL_MAX`.

@@ -61,14 +61,15 @@ export class ScopeError extends Error {
 /**
  * A lost connection (a Postgres restart, a dropped socket) must not end the process.
  * The pool listens for idle clients only and stops listening at checkout, so each
- * client gets its own listener too. The query in flight still rejects, and the next
+ * client gets its own listener, which also tells `onLost`; the pool's only keeps the
+ * process alive, or an idle client would be told twice. The query in flight still rejects, and the next
  * checkout reconnects.
  */
 export function surviveLostConnections(
   pool: Pool,
   onLost: (error: Error) => void = () => undefined,
 ): void {
-  pool.on("error", onLost);
+  pool.on("error", () => undefined);
   pool.on("connect", (client) => client.on("error", onLost));
 }
 

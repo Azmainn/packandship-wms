@@ -8,6 +8,7 @@ import { takeRateLimit } from "../ip-limit";
 import { sessionOverLimit } from "../session-policy";
 import {
   pendingTwoFactorUser,
+  idsOf,
   remember,
   TWO_FACTOR_STEPS,
   type AuthUserRef,
@@ -110,7 +111,7 @@ export function beforeHook({ db, settings, lockout, passwords }: AuthDeps): Hook
     if (waiting && (await lockout.isLocked(waiting.email))) throw tooManyAttempts();
     const me = waiting ? undefined : await signedIn(ctx);
     if (waiting) remember(ctx, { signIn: true });
-    else if (me && !me.twoFactorEnabled) remember(ctx, { enroll: me });
+    else if (me && !me.twoFactorEnabled) remember(ctx, { enroll: idsOf(me) });
 
     const userId = waiting?.id ?? me?.id;
     const code = typeof body.code === "string" ? body.code : "";
@@ -141,7 +142,7 @@ export function beforeHook({ db, settings, lockout, passwords }: AuthDeps): Hook
   const changePassword: Hook = async (ctx) => {
     const me = await signedIn(ctx);
     if (!me) return;
-    remember(ctx, { changer: me });
+    remember(ctx, { changer: idsOf(me) });
     const body = bodyOf(ctx);
     await checkPassword(body.newPassword);
     // A password change always ends the user's other sessions (AC-10).
@@ -160,13 +161,13 @@ export function beforeHook({ db, settings, lockout, passwords }: AuthDeps): Hook
 
   const newBackupCodes: Hook = async (ctx) => {
     const me = await signedIn(ctx);
-    if (me) remember(ctx, { changer: me });
+    if (me) remember(ctx, { changer: idsOf(me) });
   };
 
   const disableTwoFactor: Hook = async (ctx) => {
     const me = await signedIn(ctx);
     if (!me) return; // Better Auth answers 401
-    remember(ctx, { changer: me });
+    remember(ctx, { changer: idsOf(me) });
     const row = await loadUser(db, me.id, me.orgId);
     if (!row || mfaRequired(row.role)) {
       throw new APIError("FORBIDDEN", {

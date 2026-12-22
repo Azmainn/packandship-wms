@@ -28,7 +28,8 @@ export class S3ObjectStore implements ObjectStore {
       endpoint: options.endpoint,
       region: options.region,
       forcePathStyle: true,
-      // The SDK's own default adds a checksum trailer that R2 has refused. The backup
+      // The SDK's own default adds a checksum trailer that R2 has refused
+      // (https://www.cloudflarestatus.com/incidents/t5nrjmpxc1cj). The backup
       // is read back and compared anyway.
       requestChecksumCalculation: "WHEN_REQUIRED",
       responseChecksumValidation: "WHEN_REQUIRED",

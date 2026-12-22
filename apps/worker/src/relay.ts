@@ -147,7 +147,7 @@ export function startRelay(
 ): RunningRelay {
   const pool = new Pool({ connectionString, max: 2, application_name: "pns-relay" });
   surviveLostConnections(pool, (err) =>
-    logger.error("relay connection error", { message: err.message }),
+    logger.error("relay connection error", { error: err.message }),
   );
   const parked = new ParkedRows();
   let stopped = false;

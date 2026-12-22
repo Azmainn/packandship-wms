@@ -59,7 +59,7 @@ async function main() {
   const app = await NestFactory.createApplicationContext(AppModule, { logger: ["error"] });
   try {
     const invites = app.get(InviteService);
-    let link: string | null;
+    let link: string;
     if (command === "invite-admin") {
       const name = z.string().min(1).max(120).parse(values.name);
       link = await invites.issueFirstAdmin(orgId, email, name);

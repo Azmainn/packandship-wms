@@ -27,7 +27,7 @@ export function createAuthAudit({ db, log }: Pick<AuthDeps, "db" | "log">) {
     by: "user" | "system" = "user",
   ): Promise<void> {
     try {
-      const user = "email" in who ? await userByEmail(who.email) : who;
+      const user = "id" in who ? who : await userByEmail(who.email);
       if (!user) return;
       await db.withScope(
         { orgId: user.orgId, clientIds: "all", userId: by === "user" ? user.id : null },

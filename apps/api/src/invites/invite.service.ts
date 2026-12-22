@@ -43,12 +43,16 @@ export class InviteService {
     @Inject(InviteSender) private readonly sender: InviteSender,
   ) {}
 
+  /** The route's @Can already checked the role (spec 0005); this guards direct callers. */
+  #assertManager(actor: { role: Role }): void {
+    if (!can(actor.role, "invites.manage")) throw new ApiError(403, "FORBIDDEN", "Not allowed");
+  }
+
   /** The validation table (AC-12): who may invite which role, with which scopes. */
   authorize(actor: { role: Role; scope: TenantScope }, input: InviteInput): void {
     const clientIds = input.clientIds ?? [];
     const warehouseIds = input.warehouseIds ?? [];
-    // The route's @Can already checked the role (spec 0005); this guards direct callers.
-    if (!can(actor.role, "invites.manage")) throw new ApiError(403, "FORBIDDEN", "Not allowed");
+    this.#assertManager(actor);
     // Only staff with every client may invite staff; a client admin only into their clients.
     if (actor.scope.clientIds !== "all") {
       if (roleKind(input.role) !== "client") throw notAllowed();
@@ -179,6 +183,7 @@ export class InviteService {
 
   /** `POST /invites/:id/revoke`. Works on an expired invite too. */
   async revoke(actor: RequestAuth, id: string): Promise<{ revoked: true }> {
+    this.#assertManager(actor);
     await this.db.withScope(actor.scope, async (tx) => {
       const row = await this.#manageable(tx, id);
       const done = await tx
@@ -200,6 +205,7 @@ export class InviteService {
 
   /** `POST /invites/:id/resend`: revokes the open invite and sends a new link. */
   async resend(actor: RequestAuth, id: string): Promise<{ status: "sent"; expiresAt: string }> {
+    this.#assertManager(actor);
     const row = await this.db.withScope(actor.scope, (tx) => this.#manageable(tx, id));
     if (row.kind === "recovery") {
       await this.sender.sendRecovery({ userId: actor.userId, scope: actor.scope }, row.userId, id);

@@ -10,6 +10,9 @@ export interface AuthUserRef {
   orgId: string;
 }
 
+/** Only the ids: a whole session user also has an email, which `audit` looks up instead. */
+export const idsOf = ({ id, orgId }: AuthUserRef): AuthUserRef => ({ id, orgId });
+
 /** The two factor sign in step, and the confirmation of a new enrollment. */
 export const TWO_FACTOR_STEPS = [
   "/two-factor/verify-totp",

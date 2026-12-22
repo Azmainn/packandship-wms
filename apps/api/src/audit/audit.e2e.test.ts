@@ -2,6 +2,7 @@ import { schema as s } from "@pns/db";
 import { testBaseUrl } from "@pns/db/testing";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { BackgroundWork } from "../common/background";
 import {
   acceptLink,
   api,
@@ -176,10 +177,12 @@ describe.skipIf(!baseUrl && !process.env.CI)("audit log (spec 0006)", () => {
       expect((await deny()).status).toBe(403);
       expect((await signIn(h, e)).res.status).toBe(200);
       expect((await signIn(h, e, "wrong password here")).res.status).toBe(401);
+      await h.app.get(BackgroundWork).finish(); // the failed sign in is recorded after its answer
     } finally {
       await tell("grant insert on audit_log to pns_app");
     }
     expect(await rows({ action: "auth.sign_in", targetId: body.userId })).toEqual([]);
+    expect(await rows({ action: "auth.sign_in_failed", targetId: body.userId })).toEqual([]);
   });
 
   it("AC-5: the failure that locks the email says so", async () => {
