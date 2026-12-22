@@ -41,7 +41,7 @@ Two key review packet: `docs/reviews/2026-12-21-two-key-review-4-8.md` (open fin
 - None for feature 9: `design-refs/invoice-reference.webp` and `design-refs/sidebar-inspiration.png` are committed. The owner waived the HTML prototypes; approve the look on the showcase page.
 
 ## Decisions already made (don't reopen)
-- Hosting: Render paid (web service, private API pserv, Render Postgres), about $20.30/month. Worker in process in the API. Not Neon, not Cloudflare Containers.
+- Hosting while still developing: free staging on Render (spec 0007 amendment, approved 22 Dec 2026, being built), updated by one click. After two weeks of beta: Render paid (web service, private API pserv, Render Postgres), about $20.30/month. Made up data on both. Worker in process in the API. Not Neon, not Cloudflare Containers.
 - Backups: encrypted pg_dump to R2 before every production migration, plus Render PITR.
 - Carrier: Calatonship, no Shippo. Shipped = label bought. Delivered from tracking webhooks plus a daily poll.
 - All clients prepaid with wallets. One client, many stores, one SKU list and stock pool. Portal users can hold several clients.
@@ -66,6 +66,7 @@ Two key review packet: `docs/reviews/2026-12-21-two-key-review-4-8.md` (open fin
 - `pnpm run ci` is our check; `pnpm ci` is pnpm's install.
 
 ## Open items (close or move to a Phase 1 issue)
+- Owner to decide: inviting someone who has an open invite at another client answers "sent" and sends nothing, so as not to reveal the other client; if that invite expired unused, only an admin can free the email.
 - Idempotency-Key on `POST /invites`.
 - `/change-password` allowed before 2FA is set up.
 - `project()` trusts the caller's schema (feature 11, first money endpoint).

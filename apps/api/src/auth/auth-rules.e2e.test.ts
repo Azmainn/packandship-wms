@@ -81,6 +81,14 @@ describe.skipIf(!baseUrl && !process.env.CI)("sign in rules (spec 0004)", () => 
     }
   });
 
+  it("a malformed forwarded header is refused, never an unhandled rejection", async () => {
+    // Better Auth builds a URL from it and throws; unhandled, that ends the API process.
+    const res = await api(h).get("/api/auth/get-session").set("x-forwarded-proto", "a b");
+    expect([res.status, res.body.code]).toEqual([400, "BAD_REQUEST"]);
+    await api(h).get("/api/auth/get-session").set("x-forwarded-proto", "https").expect(200);
+    await api(h).get("/api/health").expect(200);
+  });
+
   it("AC-14: cross origin and headerless writes are refused; the cookie is exactly as specified", async () => {
     const server = h.app.getHttpServer();
     const body = { email: email("x"), name: "X", role: "finance" };

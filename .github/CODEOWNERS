@@ -9,6 +9,15 @@
 /apps/api/src/clients/         @Azmainn @ameerul-muminin
 /apps/api/src/invites/         @Azmainn @ameerul-muminin
 /apps/api/src/users/           @Azmainn @ameerul-muminin
+/apps/api/src/audit/           @Azmainn @ameerul-muminin
+/packages/domain/src/policy/   @Azmainn @ameerul-muminin
+
+# Database logins, deploys and background jobs
+/apps/api/src/infra.module.ts  @Azmainn @ameerul-muminin
+/apps/api/src/deploy/          @Azmainn @ameerul-muminin
+/apps/worker/                  @Azmainn @ameerul-muminin
+/render.yaml                   @Azmainn @ameerul-muminin
+/scripts/                      @Azmainn @ameerul-muminin
 
 # Database schema, RLS and migrations
 /packages/db/                  @Azmainn @ameerul-muminin

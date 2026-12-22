@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { Pool, type PoolClient } from "pg";
+import { surviveLostConnections } from "@pns/db";
 import type { PgBoss } from "pg-boss";
 import { events, isEventType, type EventJob } from "@pns/shared";
 import type { WorkerLogger } from "./worker";
@@ -147,7 +148,9 @@ export function startRelay(
   intervalMs = RELAY_INTERVAL_MS,
 ): RunningRelay {
   const pool = new Pool({ connectionString, max: 2, application_name: "pns-relay" });
-  pool.on("error", (err) => logger.error("relay pool error", { message: err.message }));
+  surviveLostConnections(pool, (err) =>
+    logger.error("relay connection error", { message: err.message }),
+  );
   const parked = new ParkedRows();
   let stopped = false;
   let timer: NodeJS.Timeout | undefined;

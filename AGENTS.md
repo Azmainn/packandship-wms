@@ -51,7 +51,7 @@ Local services: `docker compose up -d` (Postgres 16, MinIO; bound to 127.0.0.1).
 ## Review and merge
 
 - CI (`.github/workflows/ci.yml`): typecheck, tests against Postgres 16 (with PostgreSQL 16 client tools in `PG_BIN`), lint, format, forward-only migration check, `pnpm audit --prod --audit-level high`, gitleaks secret scan, and the images job (Render schema check, both Docker images built, the API image's pre deploy step and launcher run against Postgres 16). Actions are pinned by commit SHA; base images by digest.
-- `.github/CODEOWNERS` lists the two-key paths (auth, tenancy, policy, db, billing, pricing, wallet, stock, CI). Branch protection on `main` must require code-owner review and 2 approvals for two-key to hold.
+- `.github/CODEOWNERS` lists the two-key paths (auth, tenancy, policy, db, billing, pricing, wallet, stock, audit, deploys, the worker, `render.yaml`, `scripts/`, CI). Branch protection on `main` must require code-owner review and 2 approvals for two-key to hold.
 
 ## Agent skills
 

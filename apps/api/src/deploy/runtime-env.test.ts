@@ -1,13 +1,17 @@
 import { describe, expect, it } from "vitest";
+import { predeployEnvSchema } from "./predeploy";
 import { replaceProcessEnv, runtimeDatabaseEnv } from "./runtime-env";
 
 // Spec 0007, AC-5: the API process never holds the migrator login.
 describe("runtimeDatabaseEnv", () => {
+  // From the pre deploy step's own schema, so a new backup variable is covered too.
+  const backupVars = Object.keys(predeployEnvSchema.shape).filter((k) => k.startsWith("BACKUP_"));
   const deployed = {
     DATABASE_MIGRATOR_URL: "postgresql://owner:ownerpw@dpg-abc-a:5432/pns_staging",
     DATABASE_APP_PASSWORD: "app-password-0123456789",
     DATABASE_RELAY_PASSWORD: "relay-password-0123456789",
     DATABASE_AUTH_PASSWORD: "auth-password-0123456789",
+    ...Object.fromEntries(backupVars.map((name) => [name, "backup-value"])),
     WEB_ORIGIN: "https://web.example",
   };
 
@@ -27,6 +31,9 @@ describe("runtimeDatabaseEnv", () => {
     expect(env).not.toHaveProperty("DATABASE_APP_PASSWORD");
     expect(env).not.toHaveProperty("DATABASE_RELAY_PASSWORD");
     expect(env).not.toHaveProperty("DATABASE_AUTH_PASSWORD");
+    // The backup bucket is for the pre deploy step only.
+    expect(backupVars.length).toBeGreaterThan(0);
+    expect(Object.keys(env).filter((k) => k.startsWith("BACKUP_"))).toEqual([]);
     expect(JSON.stringify(env)).not.toContain("ownerpw");
     expect(env.WEB_ORIGIN).toBe("https://web.example");
   });

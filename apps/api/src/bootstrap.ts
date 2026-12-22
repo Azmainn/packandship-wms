@@ -33,8 +33,15 @@ export function configureApp(app: NestExpressApplication): INestApplication {
       res.status(404).json({ code: "NOT_FOUND", message: "Not found" });
       return;
     }
+    // Better Auth builds a URL from these two and throws when it can't.
+    const proto = req.headers["x-forwarded-proto"] ?? "http";
+    if (!URL.canParse(`${String(proto)}://${req.headers.host ?? ""}`)) {
+      res.status(400).json({ code: "BAD_REQUEST", message: "Malformed request" });
+      return;
+    }
     req.headers[CLIENT_IP_HEADER] = req.ip ?? "";
-    void authHandler(req, res);
+    // Whatever else it throws: unhandled, that would end the process.
+    authHandler(req, res).catch(next);
   });
   // Body size cap; rawBody is kept for webhook signature checks (CLAUDE.md rule 11).
   app.useBodyParser("json", { limit: "1mb" });

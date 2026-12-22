@@ -85,6 +85,15 @@ function isNewEmailRace(e: unknown): boolean {
 }
 
 /**
+ * The email already has an open invite. The inviter's own open invites were just
+ * revoked, so this one is outside their scope and row level security hid it.
+ */
+function isOpenInviteElsewhere(e: unknown): boolean {
+  const err = pgError(e);
+  return err?.code === "23505" && err.constraint === "invites_one_open_per_user";
+}
+
+/**
  * The `client_id` of an invite's audit rows (spec 0009 AC-11): the client when the
  * invite names exactly one, else null.
  */
@@ -200,6 +209,11 @@ export class InviteService {
       return attempt();
     });
 
+    if ("pendingElsewhere" in created) {
+      // No email: they have no account yet, and their first invite is still theirs to use.
+      this.#log.log({ event: "invite.pending_elsewhere", orgId: inviter.scope.orgId });
+      return null;
+    }
     if ("existing" in created) {
       await this.mailer
         .send({ kind: "existing_account", to: created.existing.email, name: created.existing.name })
@@ -253,7 +267,7 @@ export class InviteService {
       .select({ id: s.authUser.id, orgId: s.authUser.orgId, name: s.authUser.name })
       .from(s.authUser)
       .where(eq(s.authUser.email, email));
-    return this.db.withScope(inviter.scope, async (tx) => {
+    const write = this.db.withScope(inviter.scope, async (tx) => {
       const [org] = await tx
         .select({ name: s.organizations.name })
         .from(s.organizations)
@@ -325,6 +339,15 @@ export class InviteService {
       }
       return { inviteId: invite!.id, userId, orgName: org.name };
     });
+    return write.catch((e: unknown) => {
+      // Rolled back. The same answer as any existing account, so a client admin can't
+      // learn that another client invited this person. Someone who sees every invite
+      // can't get here, so for them it is a real error.
+      if (inviter.scope.clientIds !== "all" && isOpenInviteElsewhere(e)) {
+        return { pendingElsewhere: true } as const;
+      }
+      throw e;
+    });
   }
 
   async #checkScopesExist(tx: Tx, input: InviteInput): Promise<void> {
@@ -351,7 +374,9 @@ export class InviteService {
 
   /**
    * An existing email may be invited again only while it is still `invited` in this
-   * org, and only if its open invite (if any) is one the inviter can see.
+   * org, and only if its open invite is wholly inside the inviter's clients. Row level
+   * security may hide that invite completely; then the one open invite rule refuses the
+   * insert and `#createInvite` answers for it.
    */
   async #reusableInvited(
     tx: Tx,
@@ -665,6 +690,15 @@ export class InviteService {
         // accept waits for it and then removes the fresh credential.
         .for("update");
       if (!user) throw new ApiError(404, "NOT_FOUND", "User not found");
+      // An invited user's open invite carries their clients and warehouses; a recovery
+      // link would replace it and leave them with none.
+      if (user.status !== "active") {
+        throw new ApiError(
+          409,
+          "USER_NOT_ACTIVE",
+          "This account isn't active. If they were invited, send the invite again",
+        );
+      }
       const [org] = await tx
         .select({ name: s.organizations.name })
         .from(s.organizations)

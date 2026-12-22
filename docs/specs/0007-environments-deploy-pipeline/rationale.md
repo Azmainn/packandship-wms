@@ -16,6 +16,10 @@
 
 Because the old version keeps serving while the new one migrates and starts, every migration must work with the version before it (expand, then contract in a later release). This is already the forward only rule (CLAUDE.md rule 13).
 
+### Free staging (22 Dec 2026)
+
+The free plan has no pre deploy command, so on free staging the same steps run when the container starts. The two objections above are answered there, not waved away: an advisory lock removes the race, and a failed start never opens a port, so Render keeps the old version serving. The paid setup keeps its pre deploy command. Options and reasons: [0007-free-staging.md](0007-free-staging.md).
+
 ## Backups
 
 Render's point in time recovery is continuous and covers most mistakes. CLAUDE.md rule 13 asks for a fresh backup before every production migration; a dump taken in the same step, encrypted to a key only the owner holds and stored outside Render, is the strongest form of that and costs nothing at pilot size on R2. Encryption uses Node's own crypto (RSA-OAEP wrapping an AES-256-GCM key), so the image needs only `pg_dump`, no extra binaries.

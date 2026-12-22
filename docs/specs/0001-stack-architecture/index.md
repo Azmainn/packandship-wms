@@ -19,6 +19,8 @@ Where a skill and this spec differ, this spec wins on the stack choice (for exam
 
 ## Stage 0: the low-cost setup until the first paying customer
 
+> Revised 22 Dec 2026 (owner decision): while we are still developing, staging runs on Render's free plan, and moves to the $20 setup below after two weeks of beta testing. See [spec 0007, free staging](../0007-environments-deploy-pipeline/0007-free-staging.md) and ADR 0003. The rules below still hold on both: made up data only; real orders need production.
+
 Owner decisions: on 16 Dec 2026, pay for nothing until customers pay us; revised 20 Dec 2026, because free Render services sleep after 15 minutes, to pay for the two Render web services and the smallest Render Postgres from the start (about $20 a month, the owner's budget). Everything else stays free. The code is the same as the paid target above; only where it runs changes. Limits below were checked on the vendors' pages on 16 Dec 2026 (Render prices on 20 Dec 2026) and must be re-checked before relying on them.
 
 | Need | Stage 0 | Limits that matter | Full paid target (when it switches) |
