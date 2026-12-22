@@ -44,4 +44,4 @@ function SheetTitle({ eyebrow, children }: { eyebrow?: ReactNode; children: Reac
   );
 }
 
-export { Sheet, SheetTitle, sheetVariants };
+export { Sheet, SheetTitle };

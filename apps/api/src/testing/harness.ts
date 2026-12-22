@@ -15,13 +15,13 @@ import type { InviteService as InviteServiceType } from "../invites/invite.servi
 
 export const ORIGIN = "http://localhost:3000";
 /** Passwords the stubbed breach list knows (AC-9). */
-export const BREACHED = ["password1234", "correcthorsebatterystaple"];
+const BREACHED = ["password1234", "correcthorsebatterystaple"];
 export const GOOD_PASSWORD = "a long and unusual passphrase 7";
 
 const sha1 = (p: string) => createHash("sha1").update(p).digest("hex").toUpperCase();
 
 /** A Pwned Passwords stand in: knows `BREACHED`, can be made slow. */
-export function breachStub() {
+function breachStub() {
   const state = { down: false, calls: 0 };
   const fetch = ((url: string | URL) => {
     state.calls++;

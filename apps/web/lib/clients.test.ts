@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ApiFailure } from "./api";
+import { ApiFailure, ApiTimeout } from "./api";
 import {
   CODE_ERROR,
   CODE_TAKEN_ERROR,
@@ -88,6 +88,10 @@ describe("createErrors: a refused create under the field it names (AC-8)", () =>
     expect(createErrors(new ApiFailure(422, "VALIDATION_FAILED", "Bad", "not an object"))).toEqual({
       form: "Bad",
     });
+  });
+
+  it("a create with no answer is unknown, never failed", () => {
+    expect(createErrors(new ApiTimeout(true)).form).toContain("may or may not have gone through");
   });
 
   it("409 DEFAULT_WAREHOUSE_MISSING and other failures go on top of the form", () => {

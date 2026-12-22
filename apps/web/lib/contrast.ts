@@ -39,7 +39,7 @@ export function resolvePairColour(name: string, lookup: (token: string) => strin
 }
 
 /** Three or six digit hex to 0..255 channels; anything else is refused. */
-export function parseHex(value: string): [number, number, number] {
+function parseHex(value: string): [number, number, number] {
   const v = value.trim().toLowerCase();
   const m = /^#([0-9a-f]{3}|[0-9a-f]{6})$/.exec(v);
   if (!m?.[1]) throw new Error(`not a hex colour: ${value}`);

@@ -8,8 +8,8 @@ updates:
     # Majors we hold back on purpose. Closing a Dependabot PR only skips that one
     # version, so without these rules every new release would reopen the same PR.
     ignore:
-      # NestJS stays on 11: nestjs-zod supports only Nest 10 and 11. Move all
-      # @nestjs/* packages together, by hand, when that changes.
+      # NestJS stays on 11: nestjs-zod (spec 0001, not installed yet) supports only Nest
+      # 10 and 11. Move all @nestjs/* packages together, by hand, when that changes.
       - dependency-name: "@nestjs/*"
         update-types: ["version-update:semver-major"]
       # typescript-eslint supports TypeScript up to 6.x.

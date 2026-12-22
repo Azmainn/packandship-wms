@@ -25,8 +25,8 @@ export function scrubEvent<E extends ErrorEvent>(event: E): E {
 
 /**
  * Starts Sentry when `SENTRY_DSN` is set; otherwise errors are only logged. No
- * tracing, no default PII. Call before the Nest app is created.
- * No tracing (`tracesSampleRate: 0`), so the 512 MB instance carries no span buffers.
+ * default PII, and no tracing, so the 512 MB instance carries no span buffers. Call
+ * before the Nest app is created.
  */
 export function initSentry(
   env: {

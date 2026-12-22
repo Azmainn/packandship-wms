@@ -53,6 +53,12 @@ const SPACING_PX = new RegExp(`^(?:${SPACING_KEYS})-px$`);
 /** Durations come from the motion token, never a bare number (`duration-200`). */
 const RAW_DURATION = /^(?:duration|delay)-\d/;
 
+/** The focus ring must stay visible (AC-12), unless the same classes draw another one. */
+const HIDDEN_FOCUS = /(?:^|[\s:])outline-(?:none|hidden|0)(?=\s|$)/;
+const OWN_RING = /:outline-ring(?=\s|$)/;
+/** `outline-ring` is only a colour: without a width it draws nothing. */
+const RING_WIDTH = /:outline-[1-9](?=\s|$)/;
+
 /** Only the three breakpoints in globals.css exist; stock ones compile to nothing. */
 const MISSING_BREAKPOINT = /^(?:max-)?(?:sm|2xl)$/;
 
@@ -186,6 +192,8 @@ export function findTokenViolations(source: string, kind: "tsx" | "ts" | "css"):
     if (INLINE_STYLE.test(text)) add("inline style");
     if (kind === "tsx" && COLOUR_PROP.test(text)) add("named colour");
     for (const lit of literals) {
+      if (HIDDEN_FOCUS.test(lit) && !(OWN_RING.test(lit) && RING_WIDTH.test(lit)))
+        add("hidden focus ring");
       for (const cls of lit.split(/\s+/)) {
         if (!cls || !CLASS_LIKE.test(cls)) continue;
         for (const rule of classViolations(cls)) add(rule);

@@ -1,4 +1,3 @@
-import { sql } from "drizzle-orm";
 import {
   auditActions,
   type AuditAction,
@@ -105,10 +104,4 @@ export async function handleEventOnce(
   if (added.length === 0) return false;
   await fn();
   return true;
-}
-
-/** The scope's user, or null for a system job (for tests and logs). */
-export async function currentActor(tx: Tx): Promise<string | null> {
-  const r = await tx.execute<{ u: string | null }>(sql`select app.user_id() as u`);
-  return r.rows[0]?.u ?? null;
 }

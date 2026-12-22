@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
  * The bulk bar (spec 0008, AC-7): only when at least one row is picked, fixed to the
  * bottom of the window, with the count across every page and Clear. While it shows,
  * the page reserves its height (`data-bulk-bar` on <html> sets scroll padding and a
- * bottom margin in globals.css), so it never covers the focused row.
+ * bottom padding in globals.css), so it never covers the focused row.
  */
 function BulkBar({
   count,

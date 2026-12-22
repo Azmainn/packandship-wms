@@ -35,7 +35,7 @@ export const idempotencyKeys = pgTable(
   ],
 );
 
-/** Append only. The row id is the event id; the relay (feature 8) sets `sent_at`. */
+/** Append only. The row id is the event id; the relay sets `sent_at`. */
 export const outbox = pgTable(
   "outbox",
   {

@@ -11,7 +11,7 @@ Confirm the stack from `ARCHITECTURE.md` section 3 in a spec, settle the open it
 **Done when:** the stack decision is recorded, the empty monorepo boots locally (API, web, worker), builds in strict TypeScript, and `pnpm run ci` exists even if it only typechecks.
 spec [0001](../specs/0001-stack-architecture/index.md) · ADR 0003 · code in `apps/`, `packages/`
 - [x] Decide the stack (spec): `/architect stack & architecture`
-- [x] Scaffold from the decision: `/develop stack & architecture` (Argon2id spike passed: `spikes/better-auth-argon2`)
+- [x] Scaffold from the decision: `/develop stack & architecture` (Argon2id spike passed; its checks now live in `apps/api/src/auth/auth-rules.e2e.test.ts`)
 - [x] Verify it: `/check verify stack & architecture` (21 Dec 2026, [ledger](../reviews/2026-12-21-verify-features-1-4-5-6.md))
 - [x] Test it: `/test stack & architecture` (worker login check, env guards added 21 Dec 2026)
 - [x] Review it (fresh model): `/check review stack & architecture` (Approve with nits, [findings](../reviews/2026-12-21-feature-1-2-scaffold.md))
@@ -132,5 +132,5 @@ Runs once the exit check above has passed, and finishes before Phase 1 starts. T
 **Done when:** every audit finding is fixed or recorded with a reason, no unused code is left without a reason, and the guide and exam are ready for the developers.
 - [ ] **Audit all Phase 0 code**, not only a diff: dead code, unused exports, dependencies and settings, duplicates, needless complexity, weak tests, stale docs, and the rules in `CLAUDE.md`. The `reviewer` agent (Fable 5.2) finds; a fresh Opus 5.6 agent repeats the pass without seeing its findings. Merged list in `docs/reviews/<date>-phase-0-audit.md`
 - [ ] **Fix the findings** in small PRs (main session, Opus 5.6) with no change in behaviour unless a finding is a bug; the full Autopilot loop applies, and two key areas keep their two key review
-- [ ] **Study guide** in `docs/learn/`, for developers who did not write the code: plain English, short chapters, one idea at a time, a picture and one real example per chapter, links to the code, a word list. It covers how a request travels through the system, the database and tenant isolation, sign in and two factor, roles, audit log and job queue, the web app, tests and CI, and deploys
-- [ ] **Exam** (optional to sit) in `docs/learn/`: questions per chapter plus small hands on tasks, with the answers in a separate file
+- [x] **Study guide** in `docs/learn/`: one visual page, an overview and not a walk through the code (owner, 22 Dec 2026). What each part is, what happens, why it is there, why not something else, which API calls exist, what linting and CI are for
+- [x] **Exam**: a short quiz on the same page with the reason after each answer. The developers test themselves with it before Phase 1 starts (owner, 22 Dec 2026)

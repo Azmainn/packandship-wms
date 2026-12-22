@@ -3,7 +3,7 @@ import { cn } from "@/lib/utils";
 import { Label } from "./label";
 
 /** What a Field hands its control so the label, hint and error are tied to it. */
-export type FieldControlProps = {
+type FieldControlProps = {
   id: string;
   "aria-describedby"?: string;
   "aria-invalid"?: true;

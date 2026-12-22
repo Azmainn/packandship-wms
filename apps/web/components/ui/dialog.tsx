@@ -6,9 +6,9 @@ import type { ComponentProps } from "react";
 import { cn } from "@/lib/utils";
 
 /**
- * Dialog (shadcn/ui source, restyled), for later forms in a dialog. Focus stays
- * inside while open and returns to the trigger on close; Esc closes. DetailDrawer
- * uses its close button and overlay; ConfirmDialog is on Radix AlertDialog.
+ * Dialog (shadcn/ui source, restyled), for a form in a dialog (New client). Focus
+ * stays inside while open and returns to the trigger on close; Esc closes. DetailDrawer
+ * shares its close button; ConfirmDialog is on Radix AlertDialog.
  */
 function Dialog(props: ComponentProps<typeof DialogPrimitive.Root>) {
   return <DialogPrimitive.Root data-slot="dialog" {...props} />;
@@ -118,7 +118,6 @@ export {
   DialogDescription,
   DialogFooter,
   DialogHeader,
-  DialogOverlay,
   DialogTitle,
   DialogTrigger,
 };

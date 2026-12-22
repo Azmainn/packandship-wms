@@ -71,7 +71,7 @@ Tokens are CSS variables in one file, mapped into Tailwind. Components are shadc
 | Our composites | `apps/web/components/app/` (table, bulk bar, filter bar, drawer, confirm dialog, status pill, states, page header, money, weight, product photo, scan input, placeholder page) |
 | Shell | `apps/web/components/shell/` (app shell, sidebar, client switcher, user menu) |
 | Icons | `@phosphor-icons/react`. Set shadcn's `iconLibrary` to Phosphor if the CLI offers it; otherwise swap the generated icon imports by hand |
-| Table and data | `@tanstack/react-table` (server paged mode) and `@tanstack/react-query`, one `QueryClientProvider` in the root layout |
+| Table and data | `@tanstack/react-table` (server paged mode) and `@tanstack/react-query`, one `QueryClientProvider` |
 | Theme | `next-themes` (class on `<html>`, default `light`, system allowed), as the `shadcn` skill prescribes for Next.js |
 | Toasts | `sonner` (already installed) |
 | Font | Inter variable from `@fontsource-variable/inter`, loaded with `next/font/local`. If the file cannot be resolved inside the package under pnpm, copy the Latin variable `woff2` and its licence into `apps/web/app/fonts/` |
@@ -362,6 +362,8 @@ Made during slice 3 and its Fable review, on the owner's standing instruction to
 - **A1. Loading screen only where no guard runs.** A `loading.tsx` above a page makes Next start the response before the page runs, so a guarded page's `notFound()` would answer `200` instead of `404` (AC-16). The loading screen sits on `/design-system` only; guarded pages render with no loading screen until a later feature needs one, placed below the guard.
 - **A2. `PUBLIC_RATE_LIMIT_MAX`, test only.** One browser run accepts six invites and a reset from one address, past the public endpoints' 10 per 15 minutes. The API takes an optional `PUBLIC_RATE_LIMIT_MAX` (1 to 1000, default 10) that only the e2e stack sets; the env check refuses it when `DEPLOY_ENV` is `staging` or `production`.
 - **Later (spec 0009, 22 Dec 2026):** the Store management row is built, so its placeholder and phase note are gone.
+- **A1 changed (22 Dec 2026, Phase 0 audit FW-2):** `/design-system` has its own production check, so its loading screen made that page answer `200` too. No `loading.tsx` is left under `app/(app)/`; `apps/web/checks/loading.test.ts` keeps it so.
+- **One query cache per signed in user (22 Dec 2026, audit FW-8):** the provider is `UserQueryScope`, keyed on the user, not one for the whole app.
 - **A3. Our own sidebar cookie name.** The shell is our own component, not the shadcn sidebar, so there is no generated name to keep; it writes `pns_sidebar`, next to `pns_client`, with the same attributes.
 
 ## Rationale

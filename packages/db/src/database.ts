@@ -4,7 +4,7 @@ import { Pool } from "pg";
 import { z } from "zod";
 import * as schema from "./schema";
 
-export type Schema = typeof schema;
+type Schema = typeof schema;
 export type Db = NodePgDatabase<Schema>;
 /** An open transaction. Helpers that change several rows take one, so callers own the boundary. */
 export type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
@@ -42,7 +42,7 @@ export interface TenantScope {
   userId: string | null;
 }
 
-export const tenantScopeSchema = z.object({
+const tenantScopeSchema = z.object({
   orgId: z.uuid(),
   clientIds: z.union([z.literal("all"), z.array(z.uuid()).readonly()]),
   userId: z.uuid().nullable(),
@@ -209,21 +209,6 @@ export class Database {
       );
       return fn(tx);
     });
-  }
-
-  /**
-   * The scope settings a connection shows outside any transaction. Always empty
-   * strings: `withScope` sets them transaction local. Tests use it to prove a pooled
-   * connection carries no scope into the next checkout (AC-3).
-   */
-  async settingsOutsideScope(): Promise<{ orgId: string; clientIds: string; userId: string }> {
-    const { rows } = await this.#pool.query<{ org: string; clients: string; usr: string }>(
-      `select coalesce(current_setting('app.org_id', true), '') as org,
-              coalesce(current_setting('app.client_ids', true), '') as clients,
-              coalesce(current_setting('app.user_id', true), '') as usr`,
-    );
-    const row = rows[0];
-    return { orgId: row?.org ?? "", clientIds: row?.clients ?? "", userId: row?.usr ?? "" };
   }
 
   /**

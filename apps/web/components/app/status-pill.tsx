@@ -2,8 +2,8 @@ import { Tag } from "@/components/ui/tag";
 import {
   CLIENT_STATUS_DISPLAY,
   type ClientStatus,
+  ORDER_STATUS_DISPLAY,
   type OrderStatus,
-  orderStatusDisplay,
   STORE_STATUS_DISPLAY,
   type StoreStatus,
   type Tone,
@@ -30,7 +30,7 @@ function StatusPill({ label, tone, className }: { label: string; tone: Tone; cla
 
 /** The order status pill, label and tone from `lib/status.ts`. */
 function OrderStatusPill({ status, className }: { status: OrderStatus; className?: string }) {
-  const { label, tone } = orderStatusDisplay(status);
+  const { label, tone } = ORDER_STATUS_DISPLAY[status];
   return <StatusPill label={label} tone={tone} {...(className ? { className } : {})} />;
 }
 

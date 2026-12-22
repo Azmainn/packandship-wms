@@ -5,8 +5,7 @@ export const PGBOSS_SCHEMA = "pgboss";
 
 /**
  * Queue settings live next to the handlers. `pnpm db:migrate` creates every queue
- * listed here as the migrator; the app only checks they exist (spec 0003). Feature 8
- * adds the full queue table.
+ * listed here as the migrator; the app only checks they exist (spec 0003).
  */
 export const DEAD_LETTER_QUEUE = "system.dead-letter";
 

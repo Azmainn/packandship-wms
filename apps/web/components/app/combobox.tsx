@@ -13,7 +13,7 @@ import {
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
 
-export type ComboboxOption = { value: string; label: string };
+type ComboboxOption = { value: string; label: string };
 
 /**
  * A searchable single choice (shadcn's Combobox pattern: Popover plus Command). The

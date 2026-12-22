@@ -1,7 +1,7 @@
 import type { Role } from "./roles";
 
-export type MoneyVisibility = "full" | "client_price" | "none";
-export type CustomerVisibility = "full" | "masked";
+type MoneyVisibility = "full" | "client_price" | "none";
+type CustomerVisibility = "full" | "masked";
 export interface Visibility {
   money: MoneyVisibility;
   customer: CustomerVisibility;

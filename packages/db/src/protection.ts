@@ -44,7 +44,7 @@ function decodeKey(base64: string, what: string): Buffer {
   return key;
 }
 
-export function parseKeyring(spec: string): { activeKeyId: string; keys: Map<string, Buffer> } {
+function parseKeyring(spec: string): { activeKeyId: string; keys: Map<string, Buffer> } {
   const keys = new Map<string, Buffer>();
   let activeKeyId: string | undefined;
   for (const entry of spec

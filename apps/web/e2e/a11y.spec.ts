@@ -4,8 +4,8 @@ import { signIn } from "./session";
 
 // Spec 0008 AC-12: an axe scan (WCAG 2.2 A and AA rules) of the showcase, Overview and
 // sign in pages finds no serious or critical issue, in light and dark, at 1280 and
-// 390 px wide. Slice 3 adds the shell and reruns this on Overview; spec 0009 reruns it
-// with the "Your clients" sheet and the client drawer.
+// 390 px wide. Overview includes the shell; spec 0009 adds the
+// "Your clients" sheet and the client drawer.
 
 for (const theme of ["light", "dark"] as const) {
   for (const width of [1280, 390]) {

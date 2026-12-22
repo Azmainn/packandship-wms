@@ -13,10 +13,6 @@ function PopoverTrigger(props: ComponentProps<typeof PopoverPrimitive.Trigger>) 
   return <PopoverPrimitive.Trigger data-slot="popover-trigger" {...props} />;
 }
 
-function PopoverAnchor(props: ComponentProps<typeof PopoverPrimitive.Anchor>) {
-  return <PopoverPrimitive.Anchor data-slot="popover-anchor" {...props} />;
-}
-
 function PopoverContent({
   className,
   align = "start",
@@ -30,7 +26,7 @@ function PopoverContent({
         align={align}
         sideOffset={sideOffset}
         className={cn(
-          "z-50 w-72 max-w-(--radix-popover-content-available-width) rounded-control border border-border bg-popover p-4 text-popover-foreground shadow-raised outline-hidden",
+          "z-50 w-72 max-w-(--radix-popover-content-available-width) rounded-control border border-border bg-popover p-4 text-popover-foreground shadow-raised outline-hidden", // token-exempt: focus goes to what is inside
           className,
         )}
         {...props}
@@ -39,4 +35,4 @@ function PopoverContent({
   );
 }
 
-export { Popover, PopoverAnchor, PopoverContent, PopoverTrigger };
+export { Popover, PopoverContent, PopoverTrigger };

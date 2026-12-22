@@ -1,6 +1,6 @@
 import { schema as s } from "@pns/db";
 import { testBaseUrl } from "@pns/db/testing";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import request from "supertest";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { ALLOWED_AUTH_PATHS, SESSION_COOKIE } from "./auth";
@@ -484,6 +484,57 @@ describe.skipIf(!baseUrl && !process.env.CI)("sign in rules (spec 0004)", () => 
         .expect(200);
       await api(h, cookiesFrom(ok, a)).get("/api/v1/me").expect(200);
       await api(h, b).get("/api/v1/me").expect(401);
+    });
+
+    it("stores an Argon2id hash with our cost after accept, change and reset", async () => {
+      const e = email("hash");
+      const { body, cookie } = await invite({
+        email: e,
+        role: "operator",
+        warehouseIds: [o.w1.id],
+      });
+      const storedHash = async () => {
+        const rows = await h.owner.transaction((tx) =>
+          tx
+            .select({ password: s.authAccount.password })
+            .from(s.authAccount)
+            .where(
+              and(
+                eq(s.authAccount.userId, body.userId),
+                eq(s.authAccount.providerId, "credential"),
+              ),
+            ),
+        );
+        expect(rows).toHaveLength(1);
+        return rows[0]!.password;
+      };
+      const ours = /^\$argon2id\$v=19\$m=19456,t=2,p=1\$/;
+      const accepted = await storedHash();
+      expect(accepted).toMatch(ours);
+
+      await api(h, cookie)
+        .post("/api/auth/change-password", {
+          currentPassword: GOOD_PASSWORD,
+          newPassword: "changed passphrase number 4",
+        })
+        .expect(200);
+      const changed = await storedHash();
+      expect(changed).toMatch(ours);
+      expect(changed).not.toBe(accepted);
+
+      await api(h).post("/api/auth/request-password-reset", { email: e }).expect(200);
+      const isReset = (m: { kind: string; to: string }) =>
+        m.kind === "reset_password" && m.to === e;
+      await expect.poll(() => h.mailer.sent.some(isReset)).toBe(true);
+      await api(h)
+        .post("/api/auth/reset-password", {
+          token: tokenFromLink(lastLink(h, e)),
+          newPassword: "reset passphrase number 5",
+        })
+        .expect(200);
+      const reset = await storedHash();
+      expect(reset).toMatch(ours);
+      expect(reset).not.toBe(changed);
     });
   });
 

@@ -6,7 +6,7 @@ import { DataTable, type DataTableColumn, type DataTableState } from "./data-tab
 import { ClientStatusPill } from "./status-pill";
 import type { ClientSummary } from "@/lib/clients";
 
-export const CLIENT_COLUMNS: DataTableColumn<ClientSummary>[] = [
+const CLIENT_COLUMNS: DataTableColumn<ClientSummary>[] = [
   { id: "name", header: "Name", cell: (c) => <span className="font-medium">{c.name}</span> },
   { id: "code", header: "Code", cell: (c) => <span className="tabular-nums">{c.code}</span> },
   { id: "warehouse", header: "Warehouse", cell: (c) => c.warehouse.name },

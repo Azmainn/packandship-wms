@@ -6,8 +6,8 @@ import { events, isEventType, type EventJob } from "@pns/shared";
 import type { WorkerLogger } from "./worker";
 
 /** Rows per pass and the pause between passes (spec 0006 AC-8). */
-export const RELAY_BATCH = 100;
-export const RELAY_INTERVAL_MS = 1000;
+const RELAY_BATCH = 100;
+const RELAY_INTERVAL_MS = 1000;
 
 /** The same event and queue always give the same job id, so a resend adds no job. */
 export function jobIdFor(eventId: string, queue: string): string {
@@ -19,7 +19,7 @@ export function jobIdFor(eventId: string, queue: string): string {
 }
 
 /** How long a row that could not be sent waits before this process tries it again. */
-export const RELAY_PARK_MS = 60_000;
+const RELAY_PARK_MS = 60_000;
 
 /**
  * Rows this process could not send, with when to try again. Parked rows are left out
@@ -49,8 +49,6 @@ export class ParkedRows {
   }
 }
 
-const defaultParked = new ParkedRows();
-
 interface OutboxRow {
   id: string;
   org_id: string;
@@ -70,7 +68,7 @@ export async function relayOnce(
   pool: Pool,
   boss: PgBoss,
   logger: WorkerLogger,
-  parked: ParkedRows = defaultParked,
+  parked: ParkedRows,
 ): Promise<number> {
   const client: PoolClient = await pool.connect();
   try {

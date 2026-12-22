@@ -15,7 +15,7 @@ import { pinoHttp, type HttpLogger, type Options } from "pino-http";
  * below, which keep no headers or bodies at all; this list is the second line, for
  * objects code passes to the logger.
  */
-export const REDACTED_KEYS = [
+const REDACTED_KEYS = [
   "authorization",
   "cookie",
   "cookies",
@@ -38,14 +38,14 @@ export const REDACTED_KEYS = [
   "shipTo",
 ] as const;
 
-export const REDACT_PATHS: string[] = [
+const REDACT_PATHS: string[] = [
   ...REDACTED_KEYS.flatMap((k) => [k, `*.${k}`]),
   '["set-cookie"]',
   '*["set-cookie"]',
 ];
 
 /** Path only: query strings can carry tokens (invite and reset links use the fragment, but be safe). */
-export const pathOf = (url: string | undefined): string => (url ?? "").split("?")[0] ?? "";
+const pathOf = (url: string | undefined): string => (url ?? "").split("?")[0] ?? "";
 
 const REQUEST_ID = /^[A-Za-z0-9-]{8,64}$/;
 
@@ -119,26 +119,20 @@ export function scrubbedDestination(target: NodeJS.WritableStream = process.stdo
 }
 
 export interface LogSettings {
-  NODE_ENV: string;
   LOG_LEVEL: string;
   deployEnv: string;
   commit: string | null;
-  explicitLevel: boolean;
 }
-
-const levelOf = (env: LogSettings) =>
-  env.NODE_ENV === "test" && !env.explicitLevel ? "silent" : env.LOG_LEVEL;
 
 /**
  * `LoggerModule.forRoot` params. The request logger itself is mounted by
  * `configureApp` before Better Auth (`requestLogger`), so sign in requests are logged
  * too; `useExisting` makes Nest's logger reuse that request's child logger.
- * Tests stay quiet unless `LOG_LEVEL` is set.
  */
 export function loggerParams(env: LogSettings): Params {
   return {
     pinoHttp: [
-      pinoHttpOptions(levelOf(env), { deployEnv: env.deployEnv, commit: env.commit }),
+      pinoHttpOptions(env.LOG_LEVEL, { deployEnv: env.deployEnv, commit: env.commit }),
       scrubbedDestination(),
     ],
     useExisting: true,
@@ -148,7 +142,7 @@ export function loggerParams(env: LogSettings): Params {
 /** The pino-http middleware for every request, `/api/auth/*` included. */
 export function requestLogger(env: LogSettings): HttpLogger {
   return pinoHttp(
-    pinoHttpOptions(levelOf(env), { deployEnv: env.deployEnv, commit: env.commit }),
+    pinoHttpOptions(env.LOG_LEVEL, { deployEnv: env.deployEnv, commit: env.commit }),
     scrubbedDestination(),
   );
 }
@@ -156,9 +150,7 @@ export function requestLogger(env: LogSettings): HttpLogger {
 /** Log settings from the validated API env. */
 export function logSettings(config: ConfigService<ApiEnv, true>): LogSettings {
   return {
-    NODE_ENV: config.get("NODE_ENV", { infer: true }),
     LOG_LEVEL: config.get("LOG_LEVEL", { infer: true }),
-    explicitLevel: process.env.LOG_LEVEL !== undefined,
     ...releaseOf({
       DEPLOY_ENV: config.get("DEPLOY_ENV", { infer: true }),
       RENDER_GIT_COMMIT: config.get("RENDER_GIT_COMMIT", { infer: true }),

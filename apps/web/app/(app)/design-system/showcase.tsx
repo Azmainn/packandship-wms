@@ -15,7 +15,7 @@ import {
   WarehouseIcon,
 } from "@phosphor-icons/react";
 import { useTheme } from "next-themes";
-import { useEffect, useId, useState, type ReactNode } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Sheet, SheetTitle } from "@/components/app/sheet";
 import { ThemeChoice } from "@/components/app/theme-choice";
@@ -109,18 +109,6 @@ function useTokenValues(): Map<string, string> {
   return values;
 }
 
-function Section({ title, children }: { title: string; children: ReactNode }) {
-  const id = useId();
-  return (
-    <Sheet aria-labelledby={id}>
-      <h2 id={id} className="mb-4 text-base font-semibold">
-        {title}
-      </h2>
-      {children}
-    </Sheet>
-  );
-}
-
 /** The ratio of two tokens, or null before the values are read. */
 function measure(fg: string, bg: string, lookup: (t: string) => string): number | null {
   try {
@@ -185,7 +173,7 @@ export function Showcase() {
         <ThemeChoice />
       </Sheet>
 
-      <Section title="Colour roles">
+      <ShowcaseSection title="Colour roles">
         <ul className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
           {COLOURS.map((c) => (
             <li key={c.token} className="flex items-center gap-3">
@@ -199,17 +187,17 @@ export function Showcase() {
             </li>
           ))}
         </ul>
-      </Section>
+      </ShowcaseSection>
 
-      <Section title="Measured contrast">
+      <ShowcaseSection title="Measured contrast">
         <p className="mb-4 text-muted-foreground">
           Text needs 4.5 to 1; icons, control edges, the focus ring and status dots need 3 to 1.
           Measured live in the current theme.
         </p>
         <ContrastTable values={values} />
-      </Section>
+      </ShowcaseSection>
 
-      <Section title="Type">
+      <ShowcaseSection title="Type">
         <ul className="grid gap-4">
           {TYPE.map((t) => (
             <li key={t.cls} className="grid gap-1 border-b pb-4 last:border-b-0">
@@ -232,9 +220,9 @@ export function Showcase() {
             </span>
           </li>
         </ul>
-      </Section>
+      </ShowcaseSection>
 
-      <Section title="Spacing">
+      <ShowcaseSection title="Spacing">
         <p className="mb-4 text-muted-foreground">
           One base of 4 px. Every gap and padding is a whole step; the only fraction is the 2 px
           half step.
@@ -249,9 +237,9 @@ export function Showcase() {
             </li>
           ))}
         </ul>
-      </Section>
+      </ShowcaseSection>
 
-      <Section title="Shape and shadow">
+      <ShowcaseSection title="Shape and shadow">
         <div className="flex flex-wrap items-end gap-8">
           <figure className="grid gap-2">
             <span className="block size-24 rounded-sheet border border-sheet-line bg-card shadow-raised" />
@@ -270,9 +258,9 @@ export function Showcase() {
             </figcaption>
           </figure>
         </div>
-      </Section>
+      </ShowcaseSection>
 
-      <Section title="Icons">
+      <ShowcaseSection title="Icons">
         <p className="mb-4 text-muted-foreground">
           Phosphor, Light weight. Regular only on the active sidebar item.
         </p>
@@ -290,9 +278,9 @@ export function Showcase() {
             <span className="text-xs text-muted-foreground">Active</span>
           </li>
         </ul>
-      </Section>
+      </ShowcaseSection>
 
-      <Section title="Buttons">
+      <ShowcaseSection title="Buttons">
         <div className="grid gap-6">
           <div className="flex flex-wrap items-center gap-3">
             <Button variant="primary">Buy label</Button>
@@ -326,7 +314,7 @@ export function Showcase() {
               <GearSixIcon />
             </Button>
             <Button>
-              <TruckIcon data-icon="inline-start" />
+              <TruckIcon />
               With icon
             </Button>
           </div>
@@ -336,9 +324,9 @@ export function Showcase() {
             <Button>Skip</Button>
           </div>
         </div>
-      </Section>
+      </ShowcaseSection>
 
-      <Section title="Fields">
+      <ShowcaseSection title="Fields">
         <div className="grid max-w-105 gap-4">
           <Field label="Email">
             {(c) => <Input {...c} type="email" defaultValue="ops@example.com" />}
@@ -361,11 +349,11 @@ export function Showcase() {
             )}
           </Field>
         </div>
-      </Section>
+      </ShowcaseSection>
 
       <ComponentSections />
 
-      <Section title="Toasts">
+      <ShowcaseSection title="Toasts">
         <p className="mb-4 text-muted-foreground">
           Bottom right, one at a time. Never used to confirm money or a destructive change.
         </p>
@@ -376,7 +364,7 @@ export function Showcase() {
             Error toast
           </Button>
         </div>
-      </Section>
+      </ShowcaseSection>
 
       <ShowcaseSection title="A made up Orders screen">
         <p className="mb-4 text-sm text-muted-foreground">

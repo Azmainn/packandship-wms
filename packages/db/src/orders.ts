@@ -5,7 +5,7 @@ import { clients, orderLines, orders, orgCounters, stores } from "./schema";
 import { encryptShipTo, type ShipTo } from "./ship-to";
 import type { Tx } from "./database";
 
-export const ORDER_NUMBER_PREFIX = "PS-";
+const ORDER_NUMBER_PREFIX = "PS-";
 
 /**
  * Next order number for an org, e.g. `PS-000123` (spec 0002, AC-7). The upsert takes a
@@ -53,7 +53,7 @@ export function manualSourceId(idempotencyKey: string): string {
   return `manual:${key}`;
 }
 
-export interface NewOrderLine {
+interface NewOrderLine {
   title: string;
   quantity: number;
   skuId?: string | null;

@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Phase 0 explained</title>
+<meta name="claude:search" content="A visual overview of Phase 0 of the Pack and Ship order and warehouse system, for developers who did not write it. Click parts of a live system map, follow real requests step by step, see why each tool was chosen and not another, which API calls exist, what linting and CI do, and take a short quiz. White sheets on light grey with one blue accent. Also: architecture guide, onboarding explainer, study guide.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f4f4f4,#111);--card:light-dark(#fff,#1b1b1b);--ink:light-dark(#161616,#f1f1f1);--dim:light-dark(#5c5c5c,#a8a8a8);--line:light-dark(#dedede,#343434);--acc:light-dark(#1f5eff,#7da0ff);--fill:light-dark(#eaf0ff,#1c2849);--on:light-dark(#fff,#0c1430);--bad:light-dark(#b3261e,#ff9d94);--ok:light-dark(#1b6e3c,#7fd3a0)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+main,header,footer{max-width:1200px;margin:auto;padding-inline:max(16px,3vw)}
+header{padding-top:clamp(24px,4vw,48px)}
+h1{font-size:clamp(32px,5vw,46px);line-height:1.05;margin:0 0 12px;letter-spacing:-.03em}
+h2{font-size:clamp(24px,3.2vw,32px);line-height:1.15;margin:0 0 8px;letter-spacing:-.02em}
+h3{font-size:17px;margin:0 0 4px}
+p{margin:0 0 12px;max-width:68ch}.dim{color:var(--dim)}
+section{padding-block:clamp(32px,5vw,60px) 0}
+.scroll{overflow-x:auto}.links{display:flex;gap:6px;padding-block:12px}.links a{flex:none;color:var(--ink);text-decoration:none;padding:9px 14px;border:1px solid var(--line);border-radius:99px;background:var(--card);font-size:14px}
+@media(min-width:900px){.links{position:sticky;top:0;z-index:5;background:var(--bg)}}
+button{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:99px;min-height:44px;padding:8px 16px;cursor:pointer}
+button[aria-pressed=true]{border-color:var(--acc);background:var(--fill);color:var(--ink);font-weight:600}
+button.main{background:var(--acc);border-color:var(--acc);color:var(--on);font-weight:600}button:disabled{opacity:.4;cursor:default}
+:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin-block:12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:clamp(16px,2.2vw,24px)}
+.two{display:grid;gap:16px;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr)}
+.map{display:grid;grid-template-columns:minmax(0,1fr) 34px minmax(0,1fr) 34px minmax(0,1.45fr) 34px minmax(0,1.1fr);align-items:center;gap:6px}
+.map button{border-radius:12px;width:100%;text-align:left;padding:12px;line-height:1.25;font-size:15px;font-weight:600;transition:background .15s,border-color .15s}
+.map small{display:block;font-weight:400;color:var(--dim);font-size:13px;margin-top:3px}
+.map .ar{pointer-events:none;text-align:center;color:var(--dim);font-size:20px}
+.map .on{border-color:var(--acc);background:var(--fill);box-shadow:inset 0 0 0 1px var(--acc)}
+.api{border:1px dashed var(--dim);border-radius:14px;padding:10px;display:grid;gap:6px}.api>b{font-size:14px}
+.api button{font-size:14px;padding:8px 10px}
+.below{grid-column:5/-1;display:grid;grid-template-columns:minmax(0,1.45fr) 34px minmax(0,1.1fr);gap:6px;align-items:center;margin-top:8px}
+#panel h3{font-size:20px;margin-bottom:8px}#panel dt{font-weight:600;margin-top:10px}#panel dd{margin:2px 0 0}
+#panel .row{margin-top:18px}
+@media(max-width:860px){.two{grid-template-columns:minmax(0,1fr)}#panel{order:-1}}
+@media(max-width:640px){.map{grid-template-columns:minmax(0,1fr)}.map .ar{transform:rotate(90deg);line-height:1;width:24px;height:24px;margin:auto}.below{grid-column:auto;grid-template-columns:minmax(0,1fr)}}
+.grid{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr))}
+.grid .card p{margin:8px 0 0;font-size:15px}.grid .card b{font-weight:600}
+table{border-collapse:collapse;width:100%;font-size:15px}td,th{text-align:left;padding:9px 10px 9px 0;border-top:1px solid var(--line);vertical-align:top}th{border:0;color:var(--dim);font-weight:500;font-size:14px}
+code{font:14px/1.5 ui-monospace,Menlo,monospace;overflow-wrap:anywhere}
+.hid td{opacity:.28;text-decoration:line-through}
+.gates{display:grid;gap:8px;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr))}
+.gates button{border-radius:12px;text-align:left}
+pre{overflow-x:auto;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:12px;margin:10px 0;font:14px/1.6 ui-monospace,Menlo,monospace}
+.bar{height:8px;border-radius:9px;background:var(--line);overflow:hidden}.bar i{display:block;height:100%;background:var(--acc)}
+.q{margin-bottom:14px}.q button{display:block;width:100%;text-align:left;border-radius:12px;margin-top:8px}.q .yes{border-color:var(--ok);box-shadow:inset 0 0 0 1px var(--ok)}.q .no{border-color:var(--bad);box-shadow:inset 0 0 0 1px var(--bad)}.q button:disabled{opacity:1}
+.why{margin:12px 0 0}
+dl.words{display:grid;gap:12px 28px;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));margin:16px 0}.words dt{font-weight:600}.words dd{margin:0;color:var(--dim)}
+footer{padding-block:40px;font-size:14px;color:var(--dim)}
+@media(max-width:600px){table{font-size:14px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-top:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;color:var(--dim)}.stack td:empty{display:none}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style><script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script></head><body>
+<header>
+<h1>Phase 0 explained</h1>
+<p>We are building software for a warehouse that ships parcels for many client companies. Phase 0 is the ground floor: signing in, keeping clients apart, recording what happened, and a safe way to run it. There are no orders or stock screens yet.</p>
+</header>
+<main>
+<nav class="links scroll" aria-label="Sections"><a href="#map">The map</a><a href="#apart">Clients apart</a><a href="#tools">Tools, and why</a><a href="#calls">API calls</a><a href="#checks">Lint, tests, CI</a><a href="#runs">Where it runs</a><a href="#quiz">Quiz</a><a href="#words">Words</a></nav>
+
+<section id="map" style="padding-top:8px">
+<h2>The whole system on one map</h2>
+<p class="dim">Pick a story and press Next to follow it, or click any box to ask what it is.</p>
+<div class="row" id="stories"></div>
+<div class="two">
+<div class="card"><div class="map" id="mapbox"></div></div>
+<div class="card" id="panel" aria-live="polite"></div>
+</div>
+</section>
+
+<section id="apart">
+<h2>Keeping clients apart is the most important rule</h2>
+<p>ACME must never see Globex's data. So it is checked twice: once by the API, and again by the database itself. The database part is called row level security. Try it:</p>
+<div class="row" id="who"></div>
+<div class="row"><button id="forget" aria-pressed="false">A developer forgets the filter</button></div>
+<div class="two">
+<div class="card"><table><thead><tr><th>Client row in the database</th><th>Belongs to</th></tr></thead><tbody id="rows"></tbody></table></div>
+<div class="card"><h3 id="apartT"></h3><p id="apartP"></p></div>
+</div>
+</section>
+
+<section id="tools">
+<h2>What we use, why, and why not something else</h2>
+<p class="dim">Cards marked "written decision" come from our decision records. For the others the records name the choice but no comparison, so the reasons given are the usual ones.</p>
+<div class="grid" id="toolbox"></div>
+</section>
+
+<section id="calls">
+<h2>The API calls</h2>
+<p>An API call is one program asking another for something. <b>GET</b> means "show me", <b>POST</b> means "do this". The web app makes nearly all of these, always to our own address, and the API answers.</p>
+<div class="card" id="callbox"></div>
+</section>
+
+<section id="checks">
+<h2>What code must pass before it counts</h2>
+<p>People forget things, and so does AI. So every change goes through the same gates, by machine, every time. That is <b>CI</b> (continuous integration): GitHub starts a clean computer, runs all the gates on the change, and shows green or red. Click a gate:</p>
+<div class="gates" id="gates"></div>
+<div class="card" style="margin-top:14px" id="gate" aria-live="polite"></div>
+<div class="grid" style="margin-top:14px">
+<div class="card"><h3>Why not just run the checks on your own laptop?</h3><p>You should, it is quicker. But a laptop has old files and special settings, and people forget. CI starts clean every time and never skips one. "It works on my computer" stops being an argument.</p></div>
+<div class="card"><h3>Why not only careful reviewers?</h3><p>People are good at asking "is this the right idea?" and bad at spotting the 40th missing word. Machines are the opposite. We use both.</p></div>
+</div>
+</section>
+
+<section id="runs">
+<h2>Where it runs</h2>
+<p>The same code runs in several places. Each one is safer to break than the next.</p>
+<div class="card"><table class="stack"><thead><tr><th>Place</th><th>What it is for</th><th>Data</th><th>State today</th></tr></thead><tbody id="places"></tbody></table></div>
+<p style="margin-top:14px">On every start the server does the same steps in order: take a lock so two starts can't clash, update the database tables, set up the database logins, throw away the powerful login, then open the doors. If one step fails, it does not start. <b>Why so strict?</b> A server that is off is annoying. A server running on a half updated database can damage data.</p>
+</section>
+
+<section id="next">
+<h2>What Phase 0 hands to Phase 1</h2>
+<div class="card"><table class="stack"><thead><tr><th>Phase 1 needs</th><th>Phase 0 already has</th></tr></thead><tbody>
+<tr><td>Orders only the right client can see</td><td>The tenant scope around every query, checked again by Postgres</td></tr>
+<tr><td>"Who put this order on hold?"</td><td>The audit log</td></tr>
+<tr><td>Importing Shopify orders in the background</td><td>The outbox, the worker and the job queue</td></tr>
+<tr><td>A different screen for each role</td><td>Six roles, one permission table, the menu and page layout</td></tr>
+<tr><td>Confidence to change things</td><td>The tests and CI above</td></tr></tbody></table></div>
+</section>
+
+<section id="quiz">
+<h2>Test yourself</h2>
+<p class="dim">Twelve questions. You see the reason after each answer. Your answers stay in this browser only.</p>
+<p><b id="score"></b></p><div class="bar" style="margin-bottom:18px"><i id="prog"></i></div>
+<div id="qs"></div>
+<button id="again">Start the quiz again</button>
+</section>
+
+<section id="words">
+<h2>Words you will hear</h2>
+<dl class="words" id="wl"></dl>
+</section>
+</main>
+<footer>Written 22 December 2026 from the code itself, including the Phase 0 security fixes that are finished but still in review.</footer>
+<script>
+{
+const $=i=>document.getElementById(i);
+const P={
+browser:["Browser","what people use","The page on someone's laptop or phone.","People need no installation, and we can update everyone at once.","A phone or desktop app would mean building and updating the same screens several times. The website already works on phones."],
+web:["Web app","draws the pages","Builds the pages and passes every /api/ call on to the API, unchanged.","The browser only ever talks to one address, so the sign in cookie stays simple and safe.","It could talk to the database directly, but then the rules would live in two places, and one of them would be forgotten."],
+site:["1. From our own site?","stops trick websites","Checks that a change was sent by our own pages.","Without it, a bad website you visit could press buttons in our app using your open session.",""],
+who:["2. Who are you?","reads the session","Finds your session from the cookie, then your role and which clients you may see.","Every later step needs to know who is asking.","We never accept \"I am from ACME\" from the browser. Anyone could type that."],
+may:["3. May you do this?","checks your role","Looks up your role in one table with every action in the product.","One table is easy to read and test. If an action has no rule, the answer is no.","Rules spread over many files are how one gets forgotten."],
+input:["4. Does it make sense?","checks the input","Checks what was sent: is there a name, is the code in the right format?","Bad data is far cheaper to refuse than to clean up later.","The form checks too, but only to help the user. Anyone can skip a form."],
+work:["5. Do the work","one short service","Does the actual job, for example saving a client.","It only runs after all the checks said yes.",""],
+db:["Postgres","the database","Keeps everything we must not lose, and checks again who may see each row.","Our hard problems are money, stock and separation. A database with strict rules helps with all three.","One place for data and for the job queue means one thing to back up and watch."],
+worker:["Worker","does jobs later","Picks up things that happened and passes them on. Also a daily clean up of old sessions.","Slow work should not make someone wait at a screen.","It runs inside the API for now. A separate server would cost more and we don't need it yet."],
+mail:["Email","invites and resets","Sends invite and password reset links.","We never choose or see someone's password.","Until we have our own domain, mails are written to the server log, not sent."]};
+const S={
+"Sign in":[["browser","You type your email and password","The page sends them to /api/auth/sign-in/email."],["web","The web app passes it on","It does not read or keep your password."],["db","Is the password right?","We keep only a scrambled form of the password, called a hash. We scramble what you typed and compare. Even we can't read your password."],["who","Then a code from your phone","Admins, finance and client admins must also type a 6 digit code. A stolen password alone is not enough. Five wrong passwords in 15 minutes lock the account for a while."],["browser","You get a session","A cookie, like a coat check ticket. The browser shows it on every later call. Staff must sign in again after 12 hours. We can cancel a session at any moment because it lives in our database."]],
+"Add a client":[["browser","An admin fills in the form and clicks Create","The page sends the name and code to POST /api/v1/clients."],["web","The web app passes it on","Unchanged. It decides nothing."],["site","Did our own page send this?","Yes. A call from another website would stop here."],["who","Who is asking?","The cookie says: this admin, of our company."],["may","May an admin add clients?","Yes, and only an admin. A warehouse operator would get \"403, not allowed\" here."],["input","Is the input right?","A name, and a code in the right format. If not, \"422\", and the form shows which field."],["work","Save four things together","The client, its first store, a line in the audit log (who did it, and when), and an event for other parts of the system."],["db","All four or none","This is a transaction. If the last one fails, the first three disappear too. So we can never have a client that nobody remembers creating."],["browser","Done","The answer is \"201, created\", and the new client is in the list."]],
+"ACME looks for Globex":[["browser","An ACME user changes the address by hand","They put Globex's id in the link, to see what happens."],["who","Who is asking?","A user who may see ACME only. That comes from our database, not from the browser."],["may","May this role read clients?","Yes. The role is fine, so this check alone would not stop them."],["db","Postgres hides the row","The question runs with \"ACME only\" attached. For this person, Globex's row does not exist."],["browser","\"404, not found\"","Not \"you may not see this\". That answer would already tell them Globex is our client."]],
+"Something happened":[["work","A client was created","The event is saved in a table called the outbox, together with the client."],["db","Why save it first?","Imagine we save the client, then the server crashes before telling anyone. The news is lost for good. In the outbox it waits safely."],["worker","The worker looks every second","It finds the new event and puts jobs in the queue. If nobody needs this event yet, it just marks it as sent. That is the case today."],["worker","A job may arrive twice","After a crash we would rather do it again than lose it. So each job remembers which events it already handled and skips repeats."],["db","If a job keeps failing","It moves to a separate list where a person can look at it. It never disappears quietly."]]};
+let story=null,step=0,part="api";
+const names=Object.keys(S);
+const bt=k=>`<button data-p="${k}">${P[k][0]}<small>${P[k][1]}</small></button>`,ar='<span class="ar" aria-hidden="true">→</span>';
+$("mapbox").innerHTML=bt("browser")+ar+bt("web")+ar+`<div class="api"><b>API: the only door to the data</b>${["site","who","may","input","work"].map(bt).join("")}</div>`+ar+bt("db")+`<div class="below">${bt("mail")}<span></span>${bt("worker")}</div>`;
+$("stories").innerHTML=names.map(n=>`<button data-s="${n}">${n}</button>`).join("");
+const draw=()=>{
+ let hot=part;
+ if(story){const L=S[story],[k,t,d]=L[step];hot=k;
+  $("panel").innerHTML=`<p class="dim">${story}, step ${step+1} of ${L.length}</p><h3>${t}</h3><p>${d}</p><div class="row"><button id="bk" ${step?"":"disabled"}>Back</button><button id="nx" class="main">${step<L.length-1?"Next":"Start again"}</button></div>`;
+  $("bk").onclick=()=>{step--;draw();($("bk").disabled?$("nx"):$("bk")).focus()};$("nx").onclick=()=>{step=(step+1)%L.length;draw();$("nx").focus()};
+ }else{const p=P[part];$("panel").innerHTML=`<h3>${p[0]}</h3><p>${p[2]}</p><dl style="margin:0"><dt>Why it is there</dt><dd>${p[3]}</dd>${p[4]?`<dt>Why not another way</dt><dd>${p[4]}</dd>`:""}</dl>`}
+ document.querySelectorAll("[data-p]").forEach(b=>b.classList.toggle("on",b.dataset.p===hot));
+ document.querySelectorAll("[data-s]").forEach(b=>b.setAttribute("aria-pressed",b.dataset.s===story));
+};
+$("mapbox").onclick=e=>{const b=e.target.closest("[data-p]");if(b){story=null;part=b.dataset.p;draw()}};
+$("stories").onclick=e=>{const b=e.target.closest("[data-s]");if(b){story=b.dataset.s;step=0;draw()}};
+story="Add a client";draw();
+
+const W={"Our admin":["*","Admin sees every client","Admins of our company run the whole warehouse, so their scope is \"all clients\" of our company."],"ACME user":["ACME","ACME sees one row","The API attaches \"ACME only\" to every question it asks. Postgres then hides the other rows."],"No one signed in":["","Nothing at all","No scope means no rows. If something goes wrong, the result is an empty page, not a leak."]};
+let w="ACME user",f=false;
+$("who").innerHTML=Object.keys(W).map(k=>`<button data-w="${k}">${k}</button>`).join("");
+const ap=()=>{const[x,t,d]=W[w];$("rows").innerHTML=["ACME","Globex","Initech"].map(c=>`<tr class="${x==="*"||x===c?"":"hid"}"><td>${c}</td><td>${x==="*"||x===c?"visible":"hidden by Postgres"}</td></tr>`).join("");
+$("apartT").textContent=f?"Nothing changes. That is the point":t;$("apartP").textContent=f?"The developer wrote \"give me all clients\" and forgot \"only ACME's\". In most systems that is a data leak. Here Postgres still returns only the rows this person may see. That is why we check twice.":d;
+$("forget").setAttribute("aria-pressed",f);document.querySelectorAll("[data-w]").forEach(b=>b.setAttribute("aria-pressed",b.dataset.w===w))};
+$("who").onclick=e=>{const b=e.target.closest("[data-w]");if(b){w=b.dataset.w;ap()}};$("forget").onclick=()=>{f=!f;ap()};ap();
+
+const T=[
+["TypeScript","The language, everywhere","It is JavaScript that knows what kind of thing each value is, so many mistakes show while typing.","Plain JavaScript finds those mistakes when a user does. A second language for the server would split a two person team.",0],
+["NestJS","Builds the API","It gives every feature the same shape, so you know where to look.","Smaller tools like bare Express leave the structure to us, and each person would invent their own. NestJS uses Express underneath.",0],
+["Next.js and React","Build the web app","Pages can be prepared on the server, so they open with data already in them.","React alone would need us to add page routing and server work ourselves.",0],
+["One app, not many small ones","How the API is organised","Two people can run it, and one transaction can save everything together.","Microservices means many small servers. They would make \"all or nothing\" saving hard and give us more to run.",1],
+["PostgreSQL","The database","Strict rules, real transactions, and row level security to keep clients apart.","Databases without fixed tables, like MongoDB, are looser. Money and stock need strict.",0],
+["Drizzle","Lets TypeScript talk to the database","It stays close to SQL, and table changes are plain SQL files a person can read.","Tools that hide the SQL also hide what happens to our data.",0],
+["pg-boss","The job queue, inside Postgres","No extra server to pay for, and a job is saved together with the data.","BullMQ was the first choice, but it needs Redis, a second database that costs money.",1],
+["Better Auth","Sign in and two factor","Users and sessions stay in our own database, and we don't write password code by hand.","Clerk or WorkOS keep our users on their servers and charge per user. Fully home made is risky.",1],
+["Render","Runs the app on the internet","It does the server work for us. There is a free plan while we develop.","AWS can do more, but a big part of our time would go to setting it up. Vercel would split the app over two hosts.",1],
+["Zod","Checks data at every door","Describe the right shape once, and wrong data is refused with a clear message.","Hand written checks get forgotten, one field at a time.",0],
+["Vitest and Playwright","Run the tests","Vitest checks the code quickly. Playwright opens a real browser and clicks.","Clicking through everything by hand takes hours, so in practice nobody does it.",0],
+["Docker","Packs the app in a box","The box that passed the checks is built the same way as the one that runs.","Without it, the server slowly becomes different from what we tested.",0]];
+$("toolbox").innerHTML=T.map(t=>`<div class="card"><h3>${t[0]}</h3><span class="dim">${t[1]}${t[4]?" · written decision":""}</span><p><b>Why:</b> ${t[2]}</p><p><b>Why not others:</b> ${t[3]}</p></div>`).join("");
+
+const C={"Signing in":[["POST /api/auth/sign-in/email","Check email and password","Anyone"],["POST /api/auth/two-factor/verify-totp","Check the 6 digit code","During sign in or set up"],["POST /api/auth/two-factor/verify-backup-code","Use a backup code when the phone is lost","During sign in"],["GET /api/auth/get-session","Is my session still good?","Signed in"],["POST /api/auth/sign-out","End my session","Signed in"]],
+"My account":[["POST /api/auth/request-password-reset","Mail me a reset link","Anyone"],["POST /api/auth/reset-password","Set a new password with that link","Has the link"],["POST /api/auth/change-password","Change my password","Signed in"],["POST /api/auth/two-factor/enable, disable, generate-backup-codes","Manage my two factor","Signed in"]],
+"Every page":[["GET /api/v1/me","Who am I, and what may I do? Builds the menu","Signed in"],["GET /api/v1/me/context","Which clients and warehouses can I pick?","Signed in"],["GET /api/health","Are the API, database and queue alive?","Anyone"]],
+"Clients":[["GET /api/v1/clients","The list","All roles, own clients only"],["GET /api/v1/clients/:id","One client and its stores","All roles, own clients only"],["POST /api/v1/clients","Add a client","Admin"]],
+"Users and invites":[["GET /api/v1/users","The list","Admin, client admin"],["POST /api/v1/users/:id/two-factor/reset","Help someone who lost their phone","Admin"],["GET /api/v1/invites","Open invites","Admin, client admin"],["GET /api/v1/invites/options","What may I invite someone as?","Admin, client admin"],["POST /api/v1/invites","Invite someone","Admin, client admin"],["POST /api/v1/invites/:id/resend, revoke","Send again, or cancel","Admin, client admin"],["POST /api/v1/invites/preview, accept","Open an invite and join","Has the link"]],
+"History":[["GET /api/v1/audit","Who did what, and when. No screen shows it yet","Admin"]]};
+$("callbox").innerHTML=Object.entries(C).map(([g,r],i)=>`<h3 style="${i?"margin-top:26px":""}">${g}</h3><table class="stack" style="table-layout:fixed"><thead><tr><th style="width:44%">Call</th><th>What it does</th><th style="width:22%">Who may</th></tr></thead><tbody>${r.map(x=>`<tr><td><code>${x[0]}</code></td><td>${x[1]}</td><td>${x[2]}</td></tr>`).join("")}</tbody></table>`).join("");
+
+const G=[
+["Type check","Do the pieces fit together?","TypeScript reads all the code without running it and checks that each value is used as what it is.","clients.nmae   // it is called \"name\"","A page shows an empty space where the client's name should be."],
+["Lint","Is there a known bad habit in here?","Linting is a spell checker for code. The code may run, but the linter knows patterns that usually turn into bugs. Ours is called ESLint. It never runs the code, it only reads it.","saveClient(data)   // forgot \"await\"","The code runs on before saving has finished, or failed. The user sees \"Saved\" and nothing was saved."],
+["Format","Does all code look the same?","Prettier puts spaces and line breaks in one fixed style. It is about looks only. Linting is about mistakes.","if(a){b( )}","Every change is full of moved spaces, and the one line that matters is hard to see."],
+["Unused code","Is anything left over?","Knip looks for files, functions and packages that nobody uses.","export function oldPrice() { … }","Dead code grows. New people study it, fix it and fear deleting it."],
+["Tests","Does it do the right thing?","Small programs that use our code and compare the answer with what we expect. Many run against a real, throwaway database.","// removed: write the audit line","We tried this one: two tests went red within seconds. Without them, history would silently stop being recorded."],
+["Browser tests","Does it work for a person?","A real browser opens the app, signs in, fills in forms and clicks, like a user.","the Create button is behind another box","Every part works by itself, but nobody can press the button."],
+["Secret scan","Is there a password in the code?","Gitleaks looks through every change for keys and passwords.","API_KEY = \"sk_live_…\"","Git remembers for ever. A key that was saved once must be treated as stolen."],
+["Build and start","Does the packed app start?","CI packs the app with Docker, starts it like the server would and asks if it is healthy.","a setting is missing","All tests are green, and the live server doesn't start."],
+["Review","Is it a good idea?","Another AI reviews every change (Greptile), with a second one that did not write the code. Our rule is that both developers also look at changes to roles, separation and the database. GitHub can't force that on our current plan, so we must remember it.","the wrong role may add clients","The code does exactly what was written, and what was written is wrong."]];
+$("gates").innerHTML=G.map((g,i)=>`<button data-g="${i}">${g[0]}</button>`).join("");
+const gate=i=>{const g=G[i],p=document.createElement("pre");p.textContent=g[3];$("gate").innerHTML=`<h3 style="font-size:20px">${g[0]}: ${g[1]}</h3><p>${g[2]}</p><b>A mistake it is there to catch</b>`;$("gate").append(p);$("gate").insertAdjacentHTML("beforeend",`<p style="margin:0"><b>Without it:</b> ${g[4]}</p>`);document.querySelectorAll("[data-g]").forEach(b=>b.setAttribute("aria-pressed",b.dataset.g==i))};
+$("gates").onclick=e=>{const b=e.target.closest("[data-g]");if(b)gate(b.dataset.g)};gate(1);
+
+$("places").innerHTML=[["Your laptop","Writing code. Break anything you like","Made up","Ready"],["CI, on GitHub","Checking each change on a clean computer","Made up, thrown away after minutes","Running"],["Free staging, on Render","Trying the app together. Sleeps after 15 minutes without use","Made up only","Built, not created yet"],["$20 staging, on Render","After two weeks of beta. Always on, with backups","Made up only","Designed"],["Production","Real clients and real money","Real","Before the first real order"]].map(r=>`<tr>${r.map(c=>`<td>${c}</td>`).join("")}</tr>`).join("");
+
+const Q=[
+["Which part is the only door to the data?",["The web app","The API","The worker"],1,"Every rule is checked in the API. The web app only asks it for things."],
+["What is linting?",["Clicking through the app automatically","Reading code to find habits that cause bugs","Putting spaces and line breaks in one style"],1,"It is a spell checker for code. Fixing the style is formatting, and clicking is a browser test."],
+["All checks passed on your laptop. Why does CI run them again?",["It starts clean, so nothing special about your laptop can hide a problem","It uses a faster computer","It repairs the mistakes it finds"],0,"CI only reports. Its value is that it is the same for everyone and is never skipped."],
+["A developer forgets the \"only ACME\" filter in a query. An ACME user opens the page. What do they see?",["Every client","An error message","Only ACME"],2,"Postgres checks a second time and hides the other rows."],
+["Why do we answer \"404, not found\" when ACME asks for Globex?",["Globex was deleted","\"Not allowed\" would confirm that Globex exists","It is faster"],1,"Even the fact that a client exists is private."],
+["Saving a new client writes four things. The fourth fails. What is left?",["Nothing","The first three","The client only"],0,"One transaction: all or nothing."],
+["The menu hides \"User management\" from warehouse staff. Is that the protection?",["Yes, they can't click what they can't see","No, the API refuses the call as well","Yes, together with the password"],1,"Hiding keeps the screen simple. Anyone can type the address, so the API must say no."],
+["Why is an event saved in the outbox first?",["To make the page load faster","So users can read it","So it isn't lost if the server crashes"],2,"It is saved together with the change. The worker passes it on later."],
+["Why is our job queue inside Postgres and not in Redis?",["No extra server to run and pay for, and jobs are saved with the data","Redis can't be used for queues","Postgres is always faster"],0,"Redis is a fine choice, and was our first plan. We didn't need its cost."],
+["Someone steals our database file. Can they read the passwords?",["Yes, with an admin account","No, we only keep hashes","Only the short ones"],1,"A hash is one way. That still gives them something to guess with, so passwords need at least 12 characters."],
+["Where does the API learn which company you belong to?",["From the form you send","From the web address","From your session, in our database"],2,"Anything the browser sends can be changed by the user."],
+["Which data may be on staging?",["Made up data only","Real data, if it is only a little","Real data after the $20 upgrade"],0,"Real orders need production, both on the free plan and on the $20 one."]];
+const K="pns-phase0-quiz";let A={};try{A=JSON.parse(localStorage.getItem(K))||{}}catch{}
+const quiz=()=>{const n=Q.filter((q,i)=>i in A).length,r=Q.filter((q,i)=>A[i]===q[2]).length;
+$("score").textContent=n===Q.length?`Finished: ${r} of ${Q.length} right.${r===Q.length?" You know Phase 0.":" Look again at the ones you missed."}`:`${n} of ${Q.length} answered, ${r} right`;$("prog").style.width=n/Q.length*100+"%";
+$("qs").innerHTML=Q.map((q,i)=>{const d=i in A;return`<div class="card q" id="q${i}"><h3>${q[0]}</h3>${q[1].map((o,j)=>`<button data-q="${i}" data-o="${j}" ${d?"disabled":""} class="${d&&j===q[2]?"yes":d&&j===A[i]?"no":""}">${o}${d&&j===q[2]?" (right)":d&&j===A[i]?" (your answer)":""}</button>`).join("")}${d?`<p class="why" tabindex="-1">${q[3]}</p>`:""}</div>`}).join("")};
+const keep=()=>{try{localStorage.setItem(K,JSON.stringify(A))}catch{}};
+$("qs").onclick=e=>{const b=e.target.closest("[data-q]");if(b&&!b.disabled){A[b.dataset.q]=+b.dataset.o;keep();quiz();$("q"+b.dataset.q).querySelector(".why").focus({preventScroll:true})}};
+$("again").onclick=()=>{A={};keep();quiz();$("quiz").scrollIntoView()};quiz();
+
+$("wl").innerHTML=Object.entries({"Architecture":"Which big parts there are, and who may talk to whom.","Audit log":"A diary nobody can edit: who did what, and when.","Commit":"One saved step in the history of the code.","Pull request":"\"Please add my change.\" The place where checks and reviews happen.","Merge":"The change is accepted and becomes part of the main code.","Migration":"A file that changes the database tables. Only ever forward, never edited afterwards.","Schema":"The description of what data must look like.","Session":"The time between signing in and signing out.","Hash":"A one way scramble. Easy to make, not possible to turn back.","Tenant":"One company whose data must stay separate. For us, a client.","Scope":"Which company and which clients this person may see.","Transaction":"Several changes that all happen, or none do.","Queue":"A waiting line of jobs for the worker.","Endpoint":"One address the API answers on.","Deploy":"Putting a new version on a server.","Staging":"A practice copy of the app, for trying things."}).map(([a,b])=>`<div><dt>${a}</dt><dd>${b}</dd></div>`).join("");
+}
+</script></body></html>

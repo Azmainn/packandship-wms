@@ -13,6 +13,7 @@ import { EmptyState, ErrorState } from "./states";
 export type DataTableColumn<T extends RowData> = {
   id: string;
   header: ReactNode;
+  /** Called as a plain function: no hooks in here. A cell with state returns a component. */
   cell: (row: T) => ReactNode;
   /** Money and counts are right aligned ("end"). */
   align?: "start" | "end";
@@ -20,7 +21,7 @@ export type DataTableColumn<T extends RowData> = {
 
 export type DataTableState = "loading" | "ready" | "empty" | "error";
 
-export type DataTableSelection = {
+type DataTableSelection = {
   selectedIds: ReadonlySet<string>;
   onChange: (next: ReadonlySet<string>) => void;
   /** The cap the page gives (a batch holds 100 orders, say). */
@@ -100,15 +101,7 @@ function DataTable<T extends RowData>({
 
   const tableColumns = useMemo(() => {
     const helper = createColumnHelper<typeof features, T>();
-    return helper.columns(
-      columns.map((c) =>
-        helper.display({
-          id: c.id,
-          header: () => c.header,
-          cell: (info) => c.cell(info.row.original),
-        }),
-      ),
-    );
+    return helper.columns(columns.map((c) => helper.display({ id: c.id })));
   }, [columns]);
 
   const table = useTable({
@@ -120,7 +113,10 @@ function DataTable<T extends RowData>({
 
   const pageRows = table.getRowModel().rows;
   const pageIds = pageRows.map((r) => r.id);
-  const align = new Map(columns.map((c) => [c.id, c.align ?? "start"]));
+  // Headers and cells are called here, not handed to TanStack's FlexRender: it treats a
+  // function as a component type, so a page that builds its columns inline would lose
+  // every cell's focus and open dialog each time it renders.
+  const byId = new Map(columns.map((c) => [c.id, c]));
   const colCount = columns.length + (selection ? 1 : 0);
 
   const sel = selection?.selectedIds;
@@ -176,8 +172,9 @@ function DataTable<T extends RowData>({
                       disabled={state !== "ready" || pageIds.length === 0}
                       checked={head === "all" ? true : head === "some" ? "indeterminate" : false}
                       onCheckedChange={() => {
-                        const r = toggleHeader(selection.selectedIds, pageIds, selection.max);
-                        selection.onChange(r.next);
+                        selection.onChange(
+                          toggleHeader(selection.selectedIds, pageIds, selection.max),
+                        );
                       }}
                     />
                   </th>
@@ -188,10 +185,10 @@ function DataTable<T extends RowData>({
                     scope="col"
                     className={cn(
                       "px-3 py-2 text-xs font-normal whitespace-nowrap text-muted-foreground",
-                      align.get(h.column.id) === "end" ? "text-right" : "text-left",
+                      byId.get(h.column.id)?.align === "end" ? "text-right" : "text-left",
                     )}
                   >
-                    {h.isPlaceholder ? null : <table.FlexRender header={h} />}
+                    {byId.get(h.column.id)?.header}
                   </th>
                 ))}
               </tr>
@@ -267,8 +264,9 @@ function DataTable<T extends RowData>({
                         aria-describedby={locked ? capId : undefined}
                         title={locked ? `Up to ${selection.max} ${noun[1]} at a time` : undefined}
                         onCheckedChange={() => {
-                          const r = toggleRow(selection.selectedIds, row.id, selection.max);
-                          selection.onChange(r.next);
+                          selection.onChange(
+                            toggleRow(selection.selectedIds, row.id, selection.max),
+                          );
                         }}
                       />
                     </td>
@@ -278,12 +276,12 @@ function DataTable<T extends RowData>({
                       key={cell.id}
                       className={cn(
                         "px-3 py-2 align-middle",
-                        align.get(cell.column.id) === "end"
+                        byId.get(cell.column.id)?.align === "end"
                           ? "text-right tabular-nums"
                           : "text-left",
                       )}
                     >
-                      <table.FlexRender cell={cell} />
+                      {byId.get(cell.column.id)?.cell(row.original)}
                     </td>
                   ))}
                 </tr>

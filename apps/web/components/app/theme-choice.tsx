@@ -5,7 +5,7 @@ import { useId } from "react";
 import { useHydrated } from "@/lib/hydrated";
 import { cn } from "@/lib/utils";
 
-export const THEME_OPTIONS = [
+const THEME_OPTIONS = [
   { value: "light", label: "Light" },
   { value: "dark", label: "Dark" },
   { value: "system", label: "Match device" },

@@ -3,7 +3,7 @@ import { Test } from "@nestjs/testing";
 import type { NestExpressApplication } from "@nestjs/platform-express";
 import request from "supertest";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { Database } from "@pns/db";
+import { assertAuthLogin, assertRestrictedLogin, Database } from "@pns/db";
 import { createTestDatabase, testBaseUrl, type TestDatabase } from "@pns/db/testing";
 import { setupQueues } from "@pns/worker";
 
@@ -49,7 +49,6 @@ describe.skipIf(!baseUrl && !process.env.CI)("GET /api/health", () => {
   });
 
   it("refuses to start on a login that could skip row level security", async () => {
-    const { assertRestrictedLogin } = await import("../infra.module.js");
     // The migrator owns the tables, so it must be refused.
     const owner = new Database({ connectionString: tdb.url, poolMax: 1, applicationName: "t" });
     await expect(assertRestrictedLogin(owner)).rejects.toThrow(/must use the app login/);
@@ -66,7 +65,6 @@ describe.skipIf(!baseUrl && !process.env.CI)("GET /api/health", () => {
   });
 
   it("refuses to start when the auth pool is missing, not pns_auth, or the owner (spec 0009 AC-17)", async () => {
-    const { assertAuthLogin } = await import("../infra.module.js");
     const withAuth = (authConnectionString?: string) =>
       new Database({
         connectionString: tdb.appUrl,

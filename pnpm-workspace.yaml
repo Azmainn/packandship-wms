@@ -2,7 +2,6 @@ packages:
   - apps/*
   - packages/*
   - packages/integrations/*
-  - spikes/*
 
 # Packages allowed to run install scripts. Keep this list short and reviewed.
 allowBuilds:

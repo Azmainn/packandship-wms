@@ -4,7 +4,7 @@ import pino from "pino";
 import pinoHttp from "pino-http";
 import request from "supertest";
 import { describe, expect, it } from "vitest";
-import { loggerParams, pinoHttpOptions, scrubbedDestination } from "./logging";
+import { pinoHttpOptions, scrubbedDestination } from "./logging";
 
 // Spec 0007, AC-8: JSON lines with request facts, and no secret or customer detail.
 function capture() {
@@ -107,13 +107,5 @@ describe("request and app logs", () => {
     expect(all).not.toContain("203.0.113.9");
     expect(all).not.toContain("buyer@example.com");
     expect(all).toContain("params: [redacted]");
-  });
-
-  it("tests are silent unless LOG_LEVEL is set", () => {
-    const base = { NODE_ENV: "test", LOG_LEVEL: "info", deployEnv: "development", commit: null };
-    const level = (explicitLevel: boolean) =>
-      (loggerParams({ ...base, explicitLevel }).pinoHttp as [{ level: string }])[0].level;
-    expect(level(false)).toBe("silent");
-    expect(level(true)).toBe("info");
   });
 });

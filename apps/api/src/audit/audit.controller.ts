@@ -18,7 +18,7 @@ const TARGET_TYPES = [
   ),
 ] as [string, ...string[]];
 
-export const auditQuerySchema = pageQuerySchema.extend({
+const auditQuerySchema = pageQuerySchema.extend({
   action: z.enum(ACTION_NAMES).optional(),
   targetType: z.enum(TARGET_TYPES).optional(),
   targetId: z.uuid().optional(),

@@ -71,6 +71,7 @@ export function InvitesManager({
   const [pickedChoice, setPicked] = useState<ReadonlySet<string> | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [resending, setResending] = useState<string | null>(null);
   const hydrated = useHydrated();
   const roleId = useId();
   const params = useSearchParams();
@@ -149,12 +150,15 @@ export function InvitesManager({
   }
 
   async function resend(id: string) {
+    setResending(id);
     try {
       await api(`/api/v1/invites/${id}/resend`, { body: {}, schema: z.unknown() });
       toast.success("A new link was sent. The old one stops working.");
       await list.refetch();
     } catch (err) {
       toast.error(messageOf(err));
+    } finally {
+      setResending(null);
     }
   }
 
@@ -191,7 +195,12 @@ export function InvitesManager({
         if (!canManage || !open) return null;
         return (
           <span className="inline-flex gap-2">
-            <Button size="sm" onClick={() => void resend(i.id)}>
+            <Button
+              size="sm"
+              loading={resending === i.id}
+              disabled={resending !== null}
+              onClick={() => void resend(i.id)}
+            >
               Resend
             </Button>
             <ConfirmDialog

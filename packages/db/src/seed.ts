@@ -4,7 +4,7 @@ import { Pool } from "pg";
 import { orgSettingDefaults } from "@pns/shared";
 import { organizations, orgCounters, orgSettings, warehouses } from "./schema";
 
-export interface SeedOptions {
+interface SeedOptions {
   orgSlug?: string;
   orgName?: string;
 }

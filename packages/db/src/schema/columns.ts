@@ -15,8 +15,7 @@ export const createdAt = () =>
   timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
 
 /** Kept current by the `set_updated_at` trigger the migration attaches to every table that has it. */
-export const updatedAt = () =>
-  timestamp("updated_at", { withTimezone: true }).notNull().defaultNow();
+const updatedAt = () => timestamp("updated_at", { withTimezone: true }).notNull().defaultNow();
 
 export const archivedAt = () => timestamp("archived_at", { withTimezone: true });
 

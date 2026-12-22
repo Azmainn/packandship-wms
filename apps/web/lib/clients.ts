@@ -6,7 +6,7 @@ import {
   type ClientSummary,
 } from "@pns/shared";
 import { z } from "zod";
-import { ApiFailure } from "./api";
+import { ApiFailure, messageOf } from "./api";
 
 /**
  * The client screens' pure parts (spec 0009, Screens): the URL params, the suggested
@@ -60,7 +60,7 @@ export function inviteLink(clientId: string): string {
 }
 
 /** ASCII letters in capitals as the person types; the rest stays and the rule refuses it. */
-export const codeAsTyped = (raw: string): string => raw.replace(/[a-z]+/g, (m) => m.toUpperCase());
+const codeAsTyped = (raw: string): string => raw.replace(/[a-z]+/g, (m) => m.toUpperCase());
 
 export interface NewClientDraft {
   name: string;
@@ -131,11 +131,8 @@ export function createErrors(error: unknown): NewClientErrors {
       };
       return out.name || out.code ? out : { form: error.message };
     }
-    if (error.status === 429)
-      return { form: "Too many attempts. Wait a few minutes and try again." };
-    return { form: error.message };
   }
-  return { form: "Something went wrong. Try again." };
+  return { form: messageOf(error) };
 }
 
 /** The roles that are given clients; the invite form offers them and the URL may prefill them. */

@@ -2,7 +2,7 @@
  * Mailer port (spec 0004). The app sends a typed message; a transport delivers it.
  * Transports: `resend` (staging and production once the `mail.` domain is verified),
  * `log` (prints the message, links included, while no real customer data exists)
- * and `memory` (tests). Feature 8 may move sending onto the outbox.
+ * and `memory` (tests).
  */
 
 export type EmailMessage =

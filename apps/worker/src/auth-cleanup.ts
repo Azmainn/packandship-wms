@@ -15,7 +15,7 @@ const deletes = [
   "delete from auth.rate_limit where last_request < (extract(epoch from now()) * 1000)::bigint - 86400000",
 ] as const;
 
-export const AUTH_CLEANUP_STATEMENTS = deletes.map(
+const AUTH_CLEANUP_STATEMENTS = deletes.map(
   (d) => `with gone as (${d} returning 1) select count(*)::int as n from gone`,
 );
 

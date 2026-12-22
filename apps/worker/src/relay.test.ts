@@ -111,7 +111,10 @@ describe.skipIf(!baseUrl && !process.env.CI)("outbox relay (spec 0006)", () => {
 
     it("AC-8: two relays at once deliver each event once, a resend adds no job", async () => {
       const ids = await Promise.all(["a", "b", "c"].map((n) => emit(n)));
-      const [x, y] = await Promise.all([relayOnce(pool, boss, log), relayOnce(pool, boss, log)]);
+      const [x, y] = await Promise.all([
+        relayOnce(pool, boss, log, new ParkedRows()),
+        relayOnce(pool, boss, log, new ParkedRows()),
+      ]);
       expect(x + y).toBe(3);
       expect(await jobCount(ids)).toBe(3);
       const sent = await sql<{ n: number }>(
@@ -121,7 +124,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("outbox relay (spec 0006)", () => {
       expect(sent[0]!.n).toBe(3);
       // As if a crash lost the mark: the next pass sends again, and nothing doubles.
       await sql("update outbox set sent_at = null where id = any($1)", [ids]);
-      expect(await relayOnce(pool, boss, log)).toBe(3);
+      expect(await relayOnce(pool, boss, log, new ParkedRows())).toBe(3);
       expect(await jobCount(ids)).toBe(3);
     });
 
@@ -130,7 +133,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("outbox relay (spec 0006)", () => {
         "insert into outbox (org_id, type, payload) values ($1, 'test.unknown', '{}') returning id",
         [orgId],
       );
-      await relayOnce(pool, boss, log);
+      await relayOnce(pool, boss, log, new ParkedRows());
       const [after] = await sql<{ sent: boolean }>(
         "select sent_at is not null as sent from outbox where id = $1",
         [row!.id],

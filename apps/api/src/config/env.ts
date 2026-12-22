@@ -8,7 +8,7 @@ import {
 } from "@pns/shared";
 import { z } from "zod";
 
-export const apiEnvSchema = baseEnvSchema
+const apiEnvSchema = baseEnvSchema
   .extend(databaseEnvSchema.shape)
   .extend(deployEnvSchema.shape)
   .extend({
@@ -17,9 +17,9 @@ export const apiEnvSchema = baseEnvSchema
     PORT: z.coerce.number().int().min(1).max(65535).default(4000),
     /** Address to listen on. Unset: every address. Free staging sets 127.0.0.1 (AC-19). */
     LISTEN_HOST: z.union([z.ipv4(), z.ipv6()]).optional(),
-    /** Express `trust proxy` hop count; 1 behind one reverse proxy, 0 locally. */
+    /** Express `trust proxy` hop count; 1 behind one reverse proxy, the web app's included. */
     TRUST_PROXY: z.coerce.number().int().min(0).max(5).default(0),
-    /** The one allowed browser origin (used by the CSRF guard and Better Auth later). */
+    /** The one allowed browser origin (the CSRF guard and Better Auth check it). */
     WEB_ORIGIN: z.url(),
     /**
      * Run the queue handlers inside the API process. On by default (ADR 0003: one API

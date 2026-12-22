@@ -29,7 +29,7 @@ function CommandInput({ className, ...props }: ComponentProps<typeof CommandPrim
       <CommandPrimitive.Input
         data-slot="command-input"
         className={cn(
-          "flex h-full w-full bg-transparent text-sm outline-hidden placeholder:text-subtle pointer-coarse:text-base disabled:cursor-not-allowed disabled:opacity-50",
+          "flex h-full w-full bg-transparent text-sm outline-hidden placeholder:text-subtle pointer-coarse:text-base disabled:cursor-not-allowed disabled:opacity-50", // token-exempt: the text cursor shows focus
           className,
         )}
         {...props}

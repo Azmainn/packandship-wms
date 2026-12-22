@@ -20,29 +20,83 @@ export class ApiFailure extends Error {
   }
 }
 
+/** How long the browser waits for an answer before it gives up. */
+const TIMEOUT_MS = 30_000;
+
+/**
+ * No answer in time. For a write this means "unknown", never "failed": the server may
+ * still have done it (CLAUDE.md rule 5), so the message says to look before repeating.
+ */
+export class ApiTimeout extends Error {
+  constructor(
+    public readonly write: boolean,
+    unsure?: string,
+  ) {
+    super(
+      write
+        ? (unsure ??
+            "No answer came back, so this may or may not have gone through. Reload the page to check before you try again.")
+        : "This took too long. Try again.",
+    );
+  }
+}
+
+/**
+ * "You are no longer signed in": ours (`session.guard.ts`), and Better Auth's own for a
+ * session that is gone. No sign in step answers with any of these.
+ */
+const SIGNED_OUT = new Set(["UNAUTHENTICATED", "SESSION_EXPIRED", "UNAUTHORIZED"]);
+const ENDED_DURING_WRITE =
+  "Your session has ended, so nothing was saved. Sign in again in a new tab, then come back here and send this again.";
+
 /**
  * Browser calls to the API, through the same origin proxy (`/api/*`). The browser
  * sends the session cookie and the `Origin` / `Sec-Fetch-Site` headers the API's
- * CSRF guard checks. Returns the parsed body, or throws `ApiFailure`.
+ * CSRF guard checks. Returns the parsed body, or throws `ApiFailure` or `ApiTimeout`.
+ * When the session has ended, a read opens the sign in page (no Retry could work); a
+ * write stays, so what the user typed is not lost.
  */
 export async function api<T>(
   path: string,
-  init: { method?: "GET" | "POST"; body?: unknown; schema: z.ZodType<T> },
+  init: {
+    method?: "GET" | "POST";
+    body?: unknown;
+    schema: z.ZodType<T>;
+    /** A POST that changes nothing (it keeps a token out of the URL). */
+    readOnly?: boolean;
+    /** What to say when a write gets no answer, where reloading is the wrong advice. */
+    unsure?: string;
+  },
 ): Promise<T> {
+  const method = init.method ?? (init.body === undefined ? "GET" : "POST");
+  const write = method !== "GET" && !init.readOnly;
+  const orTimeout = (error: unknown): never => {
+    if (error instanceof DOMException && error.name === "TimeoutError")
+      throw new ApiTimeout(write, init.unsure);
+    throw error;
+  };
   const res = await fetch(path, {
-    method: init.method ?? (init.body === undefined ? "GET" : "POST"),
+    method,
     headers: init.body === undefined ? {} : { "content-type": "application/json" },
     body: init.body === undefined ? null : JSON.stringify(init.body),
     credentials: "same-origin",
     cache: "no-store",
-  });
-  const raw: unknown = await res.json().catch(() => null);
+    signal: AbortSignal.timeout(TIMEOUT_MS),
+  }).catch(orTimeout);
+  // An answer that is not JSON reads as null; one that stops halfway is a timeout.
+  const raw: unknown = await res
+    .json()
+    .catch((error: unknown) => (error instanceof SyntaxError ? null : orTimeout(error)));
   if (!res.ok) {
     const e = errorSchema.safeParse(raw);
+    const signedOut = res.status === 401 && e.success && SIGNED_OUT.has(e.data.code ?? "");
+    if (signedOut && !write) window.location.replace("/sign-in");
     throw new ApiFailure(
       res.status,
       (e.success && e.data.code) || `HTTP_${res.status}`,
-      (e.success && e.data.message) || "Something went wrong. Try again.",
+      (signedOut && write && ENDED_DURING_WRITE) ||
+        (e.success && e.data.message) ||
+        "Something went wrong. Try again.",
       e.success ? e.data.details : undefined,
     );
   }
@@ -55,6 +109,7 @@ export function messageOf(error: unknown): string {
     if (error.status === 429) return "Too many attempts. Wait a few minutes and try again.";
     return error.message;
   }
+  if (error instanceof ApiTimeout) return error.message;
   return "Something went wrong. Try again.";
 }
 
@@ -81,5 +136,3 @@ export type Me = z.infer<typeof meSchema>;
 /** True when the signed in role holds `action`. Only hides UI: the server checks again. */
 export const meCan = (me: Pick<Me, "permissions">, action: Action): boolean =>
   me.permissions.includes(action);
-
-export const okSchema = z.unknown();
