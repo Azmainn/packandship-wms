@@ -44,12 +44,12 @@ This file is the one work list. Each change to it goes in the pull request that 
 | OW-1 major | Table cells are rebuilt on every parent render, losing focus and open dialogs | fixed, tested |
 | OW-2 major | A session that ends while a page is open shows a Retry that can't work | fixed, tested |
 | OW-5, FW-3 | The web image has no `public/` folder | fixed, tested |
-| OW-6 | Old backup codes can be shown as current | fixed; its browser test comes with the security page test in PR 5 |
+| OW-6 | Old backup codes can be shown as current | fixed, tested |
 | OW-7 | Any failure on the invite page says the link is dead | fixed, tested |
 | OW-8, FW-6 | Tab panels hide their focus ring, and no check catches `outline-none` | fixed, tested |
 | OW-10, FW-11 part | Resend can be pressed twice | fixed, tested |
 | FW-2 | `/design-system` in production shows "not found" but answers 200 | fixed, tested |
-| FW-7 | Empty and error state icons are Regular weight, not Light | fixed; its test comes with the static markup tests in PR 5 |
+| FW-7 | Empty and error state icons are Regular weight, not Light | fixed, tested |
 | OW-9 | Calls have no timeout | fixed, tested |
 
 ## PR 3: dead code and stale documents
@@ -94,12 +94,17 @@ This file is the one work list. Each change to it goes in the pull request that 
 
 | Finding | What | Status |
 |---|---|---|
-| OB-13, OB-14, FB-19, OW-14 | Split `auth.ts`, `invite.service.ts` and `invites-manager.tsx` | next |
-| OW-4 major, FW-13 | Browser tests sign in about 23 times against a limit of 30; share the steps and sessions | next |
-| OB-18, FB-22 | CI: caches, less repeated work, no outside URL | done where it pays: the free image check, the slowest step (249 of about 580 seconds), waits less; Render's schema is fetched with a time limit and three tries. Not done: caches (an install takes 19 seconds), and a copy of Render's schema in the repo, which would go out of date unseen |
-| FB-21, FW-14, OW-18, OW-19, OW-20 | Missing and weak tests | next |
+| OB-13, OB-14, FB-19 | Split `auth.ts` and `invite.service.ts` | done: `auth/hooks/` and four files in `invites/`; same answers, limits and audit rows. Left: one shared "issue and mail" helper for an invite and a recovery, which differ in their checks |
+| OW-14 | Split `invites-manager.tsx` | done: `invite-form.tsx`, `invites-list.tsx` and `lib/invites.ts` |
+| OW-4 major, FW-13 | Browser tests sign in about 23 times against a limit of 30; share the steps and sessions | done: `e2e/session.ts`, with a saved session per person. Counted in the API's log: 26 password sign ins a run before, 13 after |
+| OB-18, FB-22 | CI: caches, less repeated work, no outside URL | done where it pays: the free image check, the slowest step (249 of about 580 seconds), waits less; Render's schema is fetched with a time limit and three tries. Left: caches (an install takes 19 seconds), and a copy of Render's schema in the repo, which would go out of date unseen, the browser tests as a job of their own, the Dockerfile layer order, and `postgres:16` pinned by digest |
+| FB-21 | Missing and weak tests (API) | done: a failed audit write, the backup tool, a reset link that ran out. Left: a job made by the schedule arriving, which takes a minute of waiting; checked by hand |
+| FW-14, OW-18 | Missing tests (web) | done: `api()` and sign out failures, the security page, resend and revoke, and the error page when `/me` fails |
+| OW-19 | The browser test setup accepts any server on its ports | done: it stops at once when a port is taken or a server exits. Checked by hand, no test of its own |
+| OW-20 | `shell.spec.ts` rewrites `seriousAxe` | done |
 | OB-20 | The S3 backup store has no test | done against a small server in the test. It found a real problem: the SDK's default adds a checksum to the body, which R2 has refused; turned off. The real R2 is proved by the first backup there |
-| OB-23, OB-25, OW-26, FW-24 | Small behaviour fixes left out of PR 3 | next |
+| OB-23, OB-25 | Small behaviour fixes left out of PR 3 (API) | done: lost connections are logged, and shut down always closes the database |
+| OW-26, FW-24 | Clear a used link token; one error per two factor form | done; Back to an invite or reset page also shows that page again, not only its URL |
 
 Nits: each is picked up by the PR that touches the same file; the ones in files no PR names go
 in PR 3 (OB-23, OB-25, OB-26, OB-27, FB-29, FB-32, FB-33, OW-26, FW-24). FB-24 re-checked the
