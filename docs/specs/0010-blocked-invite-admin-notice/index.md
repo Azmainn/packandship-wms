@@ -104,9 +104,9 @@ where i.kind = 'invite' and i.accepted_at is null and i.revoked_at is null
 - Both client admins read `/invites`, `/users` and `/invites/options` before and after the try: equal answers; `/audit` is `403`. Verifies **AC-8**.
 - Browser: the admin sees "Blocked invites" with the person, both clients and the count, revokes from the section, and the section goes; a client admin's page has no such section and makes no request to the route; axe passes. Verifies **AC-9**.
 
-## Build amendments (22 Dec 2026, from the review)
+## Build amendments (22 Dec 2026, from the review; A2 goes beyond the approved AC-5 and AC-6, reported to the owner, who may reverse it)
 
-- **A1, a fixed answer time.** The review measured a blocked try about 2.4 ms slower than an email with an account (10 against 7.5 ms, 400 rounds), from the rolled back write. Both now wait until `NOTHING_CREATED_MS` (250 ms) after `InviteSender.send` began. Admins don't wait. If the database takes longer than that, the difference could show again for that one answer.
+- **A1, a fixed answer time.** The review measured a blocked try about 2.4 ms slower than an email with an account (10 against 7.5 ms, 400 rounds), from the rolled back write. Both now wait until `NOTHING_CREATED_MS` (250 ms) after `InviteSender.send` began. Admins don't wait. If the database takes longer than that, the difference could show again for that one answer. It hides the answer's own time only: a real invite the same client sends at that very moment waits on the same lock, about 1.7 ms longer beside a blocked try. Accepted: each sample costs a real invite and mail, whose own time varies far more, within 5 an hour per address.
 - **A2, a client named by an invite it can't see.** After an admin invites someone for C1 and C2, the C1 admin can't see or resend that invite, and trying again is blocked. The first rule hid that try. It now shows, and a resend, which mails the person again, answers it.
 
 ## Build plan
@@ -129,7 +129,7 @@ Tracer Bullet: one thin path from a blocked try to the admin's screen, then the 
 **Negative / tradeoffs**:
 - A crash between the answer and the write loses that one row (and, since AC-4, that one notice mail). Accepted, as for the failed sign in record.
 - The notice lives only on the Invites page. An admin who never opens it does not see it.
-- An old try can show on a later invite for the same person, because the rule looks at the client, not the date. The shown date tells its age.
+- An old try can show on a later invite for the same person, because the rule keeps every try of a client the invite does not name, whatever its date. The shown date tells its age.
 - A client whose invite an admin revokes sees it as revoked in their own list, as with any admin revoke.
 - The section's wording ships in the web bundle to every signed in browser. It holds no data.
 

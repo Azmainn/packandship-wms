@@ -82,3 +82,34 @@ Process notes, not findings: the spec names invites and the audit registry as tw
 - **Minor, one row per client**: the AC-1 test now names one client twice, and fails without the `Set`.
 - **Nits**: the section's buttons now also need `invites.manage`; the failure line carries the SQLSTATE; the comment on `cardinality` names recovery invites; the spec 0006 line is ticked. Left: the query key (the shared prefix is wanted and cannot collide), and Resend on two rows at once (two different invites, harmless).
 - **Process**: the two key review of this change goes with feature 6's (Ayaz), as the scope row now says.
+
+## Recheck (22 Dec 2026, commit 16f65a9)
+
+**Rechecked by**: Fable 5.2, same reviewer, changed lines only
+**Verdict**: Approve with nits. The Major and both Minors are fixed; nothing the fixes touched is broken. One small thing is left to write down, and one to tell the owner.
+
+**The fixed answer time (A1), `apps/api/src/invites/invite-sender.ts:95`**: fixed. Measured again on a copy (220 rounds, three cases in rotating order, first 20 dropped):
+
+| Case | p10 | p50 | p90 | mean |
+|---|---|---|---|---|
+| Blocked by another client's invite | 256.76 | 258.17 | 259.69 | 258.41 ms |
+| Has an account, same org | 256.68 | 258.20 | 259.73 | 258.24 ms |
+| Has an account, another org | 256.70 | 258.03 | 259.52 | 258.15 ms |
+
+The medians are within 0.2 ms and the means within 0.3 ms, which is the noise of this measurement; the 2.4 ms gap is gone. An admin's same request took 8.8 ms, so staff do not wait. The wait starts after the transaction has ended, so it holds no connection and no lock, and the limits (30 an hour per sender) bound how many requests can sit in it. Removing the wait from either branch fails the new AC-4 test.
+
+**Left open, Minor, to record in A1**: the wait hides the answer's own time, not what another request sees. A real invite sent at the same moment by the same client user waits on the same per client lock, and on a copy it took 19.2 ms (p50) beside a blocked try and 17.5 ms beside an account try (alone 16.4 ms; 130 rounds each, memory mailer). In production each such sample costs a real invite and mail, the mail call adds far more noise than 1.7 ms, and the 5 an hour per address limit still applies, so I would not hold the merge for it. Add one sentence to A1 next to the "database slower than 250 ms" limit, so nobody reads the channel as fully closed.
+
+**The new counting rule (A2), `apps/api/src/invites/blocked-invites.service.ts:35`**: fixed, and it matches the amended AC-5 and AC-6. Both queries share the condition, so the count and "last" agree with the list. `occurred_at` and `created_at` both come from the database clock, and a blocked try can only be written after the invite that blocked it was committed, so the comparison cannot miss a real try. Dropping the date half fails the new AC-6 test; dropping the client half fails six tests. The section's wording and the spec's SQL were updated to match.
+
+**The rest**: the AC-1 test now names a client twice and fails without the `Set`. The buttons need `invites.manage`. The failure line carries the code and the test pins it (`P0001`); note that `pgError` returns any string `code` in the cause chain, so a Node code such as `ECONNRESET` can appear there too, which is fine and holds no personal data. The spec 0006 line is ticked. The study guide line for the new route (`docs/learn/phase-0.html`), uncommitted at the first review, is now in this commit and is correct.
+
+**Nits**:
+- `docs/specs/0010-blocked-invite-admin-notice/rationale.md:71` and `index.md:132` still say "the rule looks at the client, not the date". Since A2 it looks at both.
+- `apps/api/src/invites/blocked-invites.e2e.test.ts` (new AC-4 test): it proves each case waits at least the floor, not that the two are equal. That is the right trade against a flaky test; the numbers above are the proof of equality, so keep them in the verify note.
+
+**For the owner**: A1 follows the approved "speed fix". A2 changes AC-5 and AC-6, which the owner approved, and the spec records it as "from the review" with no owner go. It should be named in the report so the owner can confirm or reverse it.
+
+**Run by me on 16f65a9**: `src/invites`, `auth-rules`, `policy` and `audit` e2e files, 67 passed; `tsc --noEmit` clean for api and web; ESLint and Prettier clean on the changed files. Not run: `pnpm e2e` and the full `pnpm run ci` (the browser run was using the build and the ports), so the browser test after the wording change rests on the verify note.
+
+Both nits on the spec text and the sentence for A1 are done.

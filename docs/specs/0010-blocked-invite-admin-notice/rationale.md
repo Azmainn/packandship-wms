@@ -68,7 +68,7 @@ The calls inside the chosen option, each with its runner up:
 
 - **One row per client named**, details `{ role }`; runner up one row with a list of client ids, which the registry's safety test refuses on purpose.
 - **Written after the answer** through `BackgroundWork`, as the failed sign in record is; runner up an awaited write, which would add time on the blocked path only and so create the very signal this feature must not add.
-- **The rule looks at the client, not the date**: a try counts while the open invite leaves that client out; runner up "tries since this invite row was made", which a resend by the holding client would wipe.
+- **The rule looks at the client first, and since amendment A2 also at the date for a client the invite names**: a try counts while the open invite leaves that client out; runner up "tries since this invite row was made", which a resend by the holding client would wipe.
 - **A route of its own** behind `audit.read`; runner up a new policy action, a two key table change for the same people.
 - **A section on the Invites page**; runner up a count on the menu item as well, which touches the shell and every page load and can follow later from the same route.
 - **Every try recorded**, bounded by the existing limits; runner up one row per time window held in memory, which loses the count and differs per server.
