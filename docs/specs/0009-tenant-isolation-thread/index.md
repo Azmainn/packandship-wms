@@ -335,10 +335,18 @@ Tracer Bullet. The login split goes first because ADR 0005 sets it as this featu
 - [ ] Spec 0008 slice 3 (shell, `/me/context`, `/stores` placeholder, `/users/invites`) merges before slice 3 of this spec starts.
 - [ ] Scope row 10: add a box for the staging check by a person, beside the usual boxes.
 - [ ] `/sync`: `docs/phases.md` and `docs/workflow.md` name `pnpm run gate phase-0`, which does not exist. The staging checklist is the Phase 0 exit check; correct both files.
-- [ ] `/sync`: record in `AGENTS.md` the auth pool, the two variables, the four functions and the rule that a new auth table grants `pns_auth` in its own migration. Note in spec 0004 that its grants paragraph is amended by ADR 0005, and in spec 0008 that the Store management row is built.
+- [ ] `/sync`: record in `AGENTS.md` the auth pool, the two variables, the four functions and the rule that a new auth table grants `pns_auth` in its own migration. Note in spec 0004 that its grants paragraph is amended by ADR 0005, and in spec 0008 that the Store management row is built (that last part done, 22 Dec 2026).
 - [ ] Feature 11 (client and store management): edit, deactivate, store setup, return address, contract, an archived filter and search on the list, and whether a code can ever be renamed.
 - [ ] Feature 60 (monitoring and alerts): alert on a burst of `404` answers on client routes from one user.
 - [ ] When Render is reachable: confirm how a Blueprint sync treats a new generated secret in an existing group, and shorten the runbook step if it creates it.
+
+## Build amendments (22 Dec 2026)
+
+Made during slice 3 and its Fable review, on the owner's standing instruction to take the recommended answer; listed here so the owner can overrule them.
+
+- **A1. A store's channel shows only when its name does not already say it (AC-9).** The default store is named "Manual and CSV", which is also its channel's label, so the drawer shows that text once. A renamed manual store, or any Shopify store, shows both lines.
+- **A2. The invite link fills in client roles only, all or nothing (AC-9).** If the client or the role in the link is not one the caller may use, or the role is a staff role, the form opens as usual. The ticked client stays when the person switches between Client admin and Client viewer.
+- **A3. The New client dialog cannot be closed while it saves (AC-8).** A client cannot be deleted, so Cancel must not seem to stop a create that is already on its way.
 
 ## Rationale
 
