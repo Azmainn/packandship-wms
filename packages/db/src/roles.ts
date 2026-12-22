@@ -36,6 +36,7 @@ export async function setupRoles(migratorUrl: string, passwords: RolePasswords):
     for (const [role, password] of logins) {
       await client.query(`ALTER ROLE ${role} LOGIN PASSWORD ${escapeLiteral(password)}`);
     }
+    await repairAuthFunctionOwner(client);
   } finally {
     await client.end();
   }
@@ -47,4 +48,42 @@ export function urlForRole(url: string, role: string, password: string): string 
   u.username = role;
   u.password = password;
   return u.toString();
+}
+
+/** The four functions migration 0006 hands to `pns_auth_fn` (ADR 0005). */
+export const AUTH_FUNCTIONS = [
+  "app.auth_create_invited_user(uuid)",
+  "app.auth_set_invited_name(uuid)",
+  "app.auth_set_credential(uuid, text)",
+  "app.auth_reset_credentials(uuid)",
+] as const;
+
+/**
+ * Gives the four auth functions back to `pns_auth_fn` when something else owns them.
+ * A restore with `pg_restore --no-owner` (the backup runbook) hands every object to
+ * the restoring login, which row level security does not bind; `db:roles` runs on
+ * every pre deploy, so the next deploy puts it right. Does nothing when the owner
+ * is already right, or before migration 0006.
+ */
+async function repairAuthFunctionOwner(client: Client): Promise<void> {
+  const { rows } = await client.query<{ fn: string }>(
+    `select p.oid::regprocedure::text as fn
+       from pg_proc p
+      where p.pronamespace = 'app'::regnamespace and p.proname like 'auth\\_%'
+        and pg_get_userbyid(p.proowner) <> 'pns_auth_fn'`,
+  );
+  if (rows.length === 0) return;
+  await client.query("begin");
+  try {
+    // As in migration 0006: CREATE on schema app is lent only for the hand over.
+    await client.query("grant create on schema app to pns_auth_fn");
+    for (const fn of AUTH_FUNCTIONS) {
+      await client.query(`alter function ${fn} owner to pns_auth_fn`);
+    }
+    await client.query("revoke create on schema app from pns_auth_fn");
+    await client.query("commit");
+  } catch (e) {
+    await client.query("rollback");
+    throw e;
+  }
 }

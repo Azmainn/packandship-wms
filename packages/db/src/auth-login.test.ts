@@ -14,7 +14,8 @@ import {
   type TenantScope,
   urlForRole,
 } from "./index";
-import { createTestDatabase, testBaseUrl } from "./testing";
+import { setupRoles } from "./roles";
+import { createTestDatabase, testBaseUrl, testPasswords } from "./testing";
 
 // Integration (ADR 0005, spec 0009 AC-14, AC-15, AC-17): migration 0006 puts the
 // auth tables on their own login. pns_app reaches no auth table, pns_auth reaches
@@ -687,6 +688,37 @@ describe.skipIf(!baseUrl && !process.env.CI)("auth login split (migration 0006)"
         await run(`DROP ROLE IF EXISTS ${viaRole}`);
         await run(`DROP ROLE IF EXISTS ${bypass}`);
         await run(`DROP ROLE IF EXISTS ${tableOwner}`);
+      }
+    });
+
+    it("the app login's boot check refuses an auth role membership or a wrong function owner; db:roles repairs the owner", async () => {
+      expect(await app.checkLogin()).toEqual({ login: APP_ROLE, problems: [] });
+      // What pg_restore --no-owner leaves behind: a function owned by the restorer.
+      await asOwner((c) =>
+        c.query("ALTER FUNCTION app.auth_set_invited_name(uuid) OWNER TO current_user"),
+      );
+      expect((await app.checkLogin()).problems.join("; ")).toMatch(
+        /auth functions not owned by pns_auth_fn: auth_set_invited_name/,
+      );
+      await setupRoles(tdb.url, testPasswords());
+      expect(await app.checkLogin()).toEqual({ login: APP_ROLE, problems: [] });
+      const { rows } = await asOwner((c) =>
+        c.query<{ owners: string; create: boolean }>(
+          `select string_agg(distinct pg_get_userbyid(proowner), ',') as owners,
+                  has_schema_privilege('pns_auth_fn', 'app', 'CREATE') as create
+             from pg_proc where pronamespace = 'app'::regnamespace and proname like 'auth\\_%'`,
+        ),
+      );
+      expect(rows[0]).toEqual({ owners: AUTH_FN_ROLE, create: false });
+    });
+
+    it("the auth pool answers its own ping (health)", async () => {
+      expect(await app.pingAuth()).toBeGreaterThan(160000);
+      const bare = new Database({ connectionString: tdb.appUrl, poolMax: 1, applicationName: "t" });
+      try {
+        await expect(bare.pingAuth()).rejects.toThrow(/no auth pool/);
+      } finally {
+        await bare.close();
       }
     });
   });

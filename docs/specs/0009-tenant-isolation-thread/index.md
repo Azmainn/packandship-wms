@@ -223,7 +223,7 @@ Role table the isolation test pins (AC-12). Fixture: org A with warehouses W1 (d
 - **Tenant ids**: never taken from the body, the query or a cookie. The strict body schema refuses extra keys.
 - **Denied means not found**: `404 NOT_FOUND`, same body as a missing id, no audit row (owner answer Q3). A refused action (wrong role) stays `403` with `authz.denied`, as spec 0005 and spec 0006 set.
 - **Audit**: required here because the feature changes who can reach what. Rows hold ids only.
-- **Auth tables**: reachable only by `pns_auth` and by four narrow functions. The functions take ids, check the org and the state themselves, and cannot be called by `pns_auth`, `pns_relay` or `PUBLIC`.
+- **Auth tables**: reachable only by `pns_auth` and by four narrow functions. The functions take ids, check the org and the state themselves, and cannot be called by `pns_auth`, `pns_relay` or `PUBLIC`. This keeps auth data secret from the tenant login; it does not protect credentials against arbitrary SQL run as `pns_app`, which sets the scope the functions trust (ADR 0005, "Limit of the split").
 - **Secrets**: `DATABASE_AUTH_PASSWORD` lives only in the environment or Render's secret group, is never logged, and is dropped from the app process by the launcher.
 - **Compliance**: no regulated data is added. User emails and names stay where they are today.
 

@@ -152,7 +152,13 @@ export async function startWorker(options: StartWorkerOptions): Promise<RunningW
       const client = new Client({
         connectionString: authUrl,
         application_name: "pns-auth-cleanup",
+        connectionTimeoutMillis: 5_000,
       });
+      // A socket error mid sweep must fail the job, not end the process (the worker
+      // can run inside the API).
+      client.on("error", (err) =>
+        logger.error("auth cleanup connection error", { message: err.message }),
+      );
       await client.connect();
       try {
         const [sessions, verifications, lockouts, rateLimits] = await runAuthCleanup({

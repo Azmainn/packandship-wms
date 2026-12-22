@@ -46,3 +46,8 @@ Today the database does not enforce "only the auth path". Migration `0002_authen
 - One more pool (keep it small, about 5 connections) and one more secret.
 - Every later change to the auth tables keeps both grant sets in step; the migration review checks it (CLAUDE.md rule 13).
 - Spec 0004's statement that auth tables are "reached only by the auth path" becomes true in the database, not just by convention.
+
+## Limit of the split (recorded 22 Dec 2026, feature 10 slice 1 review)
+
+The split keeps auth data secret from the tenant login: a wrong join or an injection running as `pns_app` can read no password hash, session token or two factor secret, and reaches no auth table directly. It does not protect credentials against arbitrary SQL run as `pns_app`. The four functions trust `app.org_id()` and `app.all_clients()`, which that same login sets per transaction, so such SQL could set another org's scope, reset a user's credentials and set a password through `auth_set_credential` on a recovery invite it inserted. There is no fix inside the database while the scope is a setting the app login writes. The guards are the usual ones (parameterized queries only, Zod at every boundary, review), and every reset writes a `user.two_factor_reset` audit row; feature 60 should alert on resets with no acting user.
+

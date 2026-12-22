@@ -643,7 +643,10 @@ export class InviteService {
       const [user] = await tx
         .select({ email: s.users.email, name: s.users.name, status: s.users.status })
         .from(s.users)
-        .where(eq(s.users.id, userId));
+        .where(eq(s.users.id, userId))
+        // The same lock, in the same order, as accept: a reset that overlaps an
+        // accept waits for it and then removes the fresh credential.
+        .for("update");
       if (!user) throw new ApiError(404, "NOT_FOUND", "User not found");
       const [org] = await tx
         .select({ name: s.organizations.name })

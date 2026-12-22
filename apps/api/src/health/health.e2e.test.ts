@@ -39,7 +39,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("GET /api/health", () => {
     const res = await request(app.getHttpServer()).get("/api/health").expect(200);
     expect(res.body).toMatchObject({
       status: "ok",
-      info: { database: { status: "up" }, queue: { status: "up" } },
+      info: { database: { status: "up" }, auth: { status: "up" }, queue: { status: "up" } },
       release: { deployEnv: "development", commit: null },
     });
   });

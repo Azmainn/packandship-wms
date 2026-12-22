@@ -217,16 +217,54 @@ export class Database {
    * Checks that this pool's login can't skip row level security: not a superuser,
    * no BYPASSRLS, owns no table in `public`. The API refuses to start otherwise.
    */
-  checkLogin(): Promise<LoginCheck> {
-    return checkPoolLogin(this.#pool, "public");
+  async checkLogin(): Promise<LoginCheck> {
+    const check = await checkPoolLogin(this.#pool, "public");
+    // ADR 0005: the app login reaches no auth table, belongs to neither auth role,
+    // and the four app.auth_* functions still run as pns_auth_fn (a restore with
+    // --no-owner hands them to the restoring login, which RLS does not bind).
+    const { rows } = await this.#pool.query<{
+      auth_usage: boolean;
+      via: string | null;
+      fns: string | null;
+    }>(
+      `select has_schema_privilege(current_user, 'auth', 'USAGE') as auth_usage,
+              (select string_agg(m.rolname, ', ' order by m.rolname) from pg_roles m
+                where m.rolname in ('pns_auth', 'pns_auth_fn')
+                  and pg_has_role(current_user, m.oid, 'MEMBER')) as via,
+              (select string_agg(p.proname || ' (' || pg_get_userbyid(p.proowner) || ')', ', '
+                                 order by p.proname)
+                 from pg_proc p
+                where p.pronamespace = 'app'::regnamespace and p.proname like 'auth\\_%'
+                  and pg_get_userbyid(p.proowner) <> 'pns_auth_fn') as fns`,
+    );
+    const row = rows[0];
+    if (row?.auth_usage) check.problems.push("can use schema auth");
+    if (row?.via) check.problems.push(`is a member of an auth role (${row.via})`);
+    if (row?.fns) check.problems.push(`auth functions not owned by pns_auth_fn: ${row.fns}`);
+    return check;
+  }
+
+  /** Round trip on the auth pool (health, spec 0009). Rejects when there is none. */
+  pingAuth(): Promise<number> {
+    if (!this.#authPool) return Promise.reject(new Error("no auth pool"));
+    return ping(this.#authPool);
   }
 
   /**
    * The same check for the auth pool (spec 0009 AC-17), owning a table in any
    * schema counts. Undefined when this Database has no auth pool.
    */
-  checkAuthLogin(): Promise<LoginCheck | undefined> {
-    return this.#authPool ? checkPoolLogin(this.#authPool, null) : Promise.resolve(undefined);
+  async checkAuthLogin(): Promise<LoginCheck | undefined> {
+    if (!this.#authPool) return undefined;
+    const check = await checkPoolLogin(this.#authPool, null);
+    // pns_auth belongs to no role at all (spec 0009 AC-14).
+    const { rows } = await this.#authPool.query<{ via: string | null }>(
+      `select string_agg(m.rolname, ', ' order by m.rolname) as via
+         from pg_auth_members am join pg_roles m on m.oid = am.roleid
+        where am.member = (select oid from pg_roles where rolname = current_user)`,
+    );
+    if (rows[0]?.via) check.problems.push(`is a member of ${rows[0].via}`);
+    return check;
   }
 
   async close(): Promise<void> {

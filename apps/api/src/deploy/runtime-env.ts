@@ -14,7 +14,8 @@ export const DEPLOY_ONLY_VARS = [
  * The API's runtime database env, derived on a deployed service where Render hands
  * us only the migrator's connection string and the generated role passwords
  * (spec 0007, AC-5): `DATABASE_URL` as `pns_app`, `DATABASE_RELAY_URL` as
- * `pns_relay`, `DATABASE_AUTH_URL` as `pns_auth` (ADR 0005), same host and database. URLs set explicitly win. The migrator URL
+ * `pns_relay`, `DATABASE_AUTH_URL` as `pns_auth` (ADR 0005), same host and
+ * database. URLs set explicitly win. The migrator URL
  * and the passwords are dropped, so the app process never holds the privileged
  * login. Pure: returns a new object.
  */

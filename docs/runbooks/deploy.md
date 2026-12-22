@@ -76,6 +76,15 @@ createdb pns_restore && pg_restore --no-owner --dbname pns_restore backup.dump
 
 Restore into a new database first and check it; never restore over the live one.
 
+`--no-owner` hands every object to the login that restores, including the four `app.auth_*` functions that must run as `pns_auth_fn` (ADR 0005). `pnpm db:roles` gives them back (it runs on every pre deploy), and the API refuses to start until it has. After a restore, run `db:roles` against the restored database as the owner, then check:
+
+```sql
+select proname, pg_get_userbyid(proowner) from pg_proc
+ where pronamespace = 'app'::regnamespace and proname like 'auth\_%';   -- all pns_auth_fn
+```
+
+The owner login that migrates must have created the `pns_*` roles itself, or hold `ADMIN` on `pns_auth_fn`: migration 0006 grants that role to it (set only) to hand the functions over. On Render the one owner login creates them, so this holds; on a shared Postgres server where another login made the roles first, migration 0006 stops with `permission denied to grant role` and nothing is applied.
+
 The API image carries `pg_dump` 16, and the backup refuses to run when its major version differs from the database's. Before upgrading the database to a new PostgreSQL major version, change `postgresql-client-16` in `apps/api/Dockerfile` (and `PG_BIN` in CI) to the new version in the same change.
 
 ## 7. Create production (at the switch, before the first paying client's first order)
