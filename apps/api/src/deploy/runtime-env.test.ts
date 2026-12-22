@@ -7,18 +7,26 @@ describe("runtimeDatabaseEnv", () => {
     DATABASE_MIGRATOR_URL: "postgresql://owner:ownerpw@dpg-abc-a:5432/pns_staging",
     DATABASE_APP_PASSWORD: "app-password-0123456789",
     DATABASE_RELAY_PASSWORD: "relay-password-0123456789",
+    DATABASE_AUTH_PASSWORD: "auth-password-0123456789",
     WEB_ORIGIN: "https://web.example",
   };
 
-  it("derives pns_app and pns_relay URLs on the same host and drops every deploy only value", () => {
+  it("derives pns_app, pns_relay and pns_auth URLs on the same host and drops every deploy only value", () => {
     const env = runtimeDatabaseEnv(deployed);
     expect(new URL(env.DATABASE_URL ?? "").username).toBe("pns_app");
     expect(new URL(env.DATABASE_URL ?? "").host).toBe("dpg-abc-a:5432");
     expect(new URL(env.DATABASE_URL ?? "").pathname).toBe("/pns_staging");
     expect(new URL(env.DATABASE_RELAY_URL ?? "").username).toBe("pns_relay");
+    // ADR 0005: Better Auth's login, derived the same way (spec 0009 AC-17).
+    const auth = new URL(env.DATABASE_AUTH_URL ?? "");
+    expect(auth.username).toBe("pns_auth");
+    expect(auth.password).toBe("auth-password-0123456789");
+    expect(auth.host).toBe("dpg-abc-a:5432");
+    expect(auth.pathname).toBe("/pns_staging");
     expect(env).not.toHaveProperty("DATABASE_MIGRATOR_URL");
     expect(env).not.toHaveProperty("DATABASE_APP_PASSWORD");
     expect(env).not.toHaveProperty("DATABASE_RELAY_PASSWORD");
+    expect(env).not.toHaveProperty("DATABASE_AUTH_PASSWORD");
     expect(JSON.stringify(env)).not.toContain("ownerpw");
     expect(env.WEB_ORIGIN).toBe("https://web.example");
   });
@@ -50,6 +58,7 @@ describe("runtimeDatabaseEnv", () => {
   it("owner tools may keep the migrator while still getting the app URL", () => {
     const env = runtimeDatabaseEnv(deployed, { keepDeployVars: true });
     expect(new URL(env.DATABASE_URL ?? "").username).toBe("pns_app");
+    expect(new URL(env.DATABASE_AUTH_URL ?? "").username).toBe("pns_auth"); // auth CLI
     expect(env.DATABASE_MIGRATOR_URL).toBe(deployed.DATABASE_MIGRATOR_URL);
   });
 

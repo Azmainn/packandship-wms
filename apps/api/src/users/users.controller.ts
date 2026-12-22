@@ -9,7 +9,7 @@ import {
   Query,
 } from "@nestjs/common";
 import { schema as s, type Database } from "@pns/db";
-import { and, desc, eq, type SQL, sql } from "drizzle-orm";
+import { and, desc, inArray, type SQL, sql } from "drizzle-orm";
 import { Can } from "../auth/decorators";
 import { CurrentAuth, type RequestAuth } from "../auth/request-auth";
 import { afterCursor, encodeCursor, exactTime, pageQuerySchema } from "../common/cursor";
@@ -41,19 +41,17 @@ export class UsersController {
   @Can("users.read")
   async list(@CurrentAuth() auth: RequestAuth, @Query() query: unknown) {
     const { cursor, limit } = parseInput(pageQuerySchema, query);
-    return this.db.withScope(auth.scope, async (tx) => {
-      const rows = await tx
+    const rows = await this.db.withScope(auth.scope, (tx) =>
+      tx
         .select({
           id: s.users.id,
           name: s.users.name,
           email: s.users.email,
           role: s.users.role,
           status: s.users.status,
-          mfaEnabled: s.authUser.twoFactorEnabled,
           at: exactTime(s.users.createdAt),
         })
         .from(s.users)
-        .leftJoin(s.authUser, eq(s.authUser.id, s.users.id))
         .where(
           and(
             afterCursor(s.users.createdAt, s.users.id, cursor),
@@ -61,16 +59,24 @@ export class UsersController {
           ),
         )
         .orderBy(desc(s.users.createdAt), desc(s.users.id))
-        .limit(limit + 1);
-      const page = rows.slice(0, limit);
-      return {
-        items: page.map(({ at: _, mfaEnabled, ...r }) => ({
-          ...r,
-          mfaEnabled: mfaEnabled ?? false,
-        })),
-        nextCursor: rows.length > limit ? encodeCursor(page.at(-1)!.at, page.at(-1)!.id) : null,
-      };
-    });
+        .limit(limit + 1),
+    );
+    const page = rows.slice(0, limit);
+    // The two factor flag lives in auth.user, which only the auth login reads (ADR
+    // 0005): one query for this page's ids, after the tenant transaction.
+    const ids = page.map((r) => r.id);
+    const mfa =
+      ids.length === 0
+        ? []
+        : await this.db.authDb
+            .select({ id: s.authUser.id, enabled: s.authUser.twoFactorEnabled })
+            .from(s.authUser)
+            .where(inArray(s.authUser.id, ids));
+    const enabled = new Set(mfa.filter((m) => m.enabled).map((m) => m.id));
+    return {
+      items: page.map(({ at: _, ...r }) => ({ ...r, mfaEnabled: enabled.has(r.id) })),
+      nextCursor: rows.length > limit ? encodeCursor(page.at(-1)!.at, page.at(-1)!.id) : null,
+    };
   }
 
   @Post(":id/two-factor/reset")

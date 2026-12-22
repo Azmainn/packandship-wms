@@ -1,6 +1,6 @@
 import { Global, Inject, Logger, Module, type OnApplicationShutdown } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
-import { APP_ROLE, Database } from "@pns/db";
+import { APP_ROLE, AUTH_ROLE, Database } from "@pns/db";
 import { startWorker, type RunningWorker } from "@pns/worker";
 import type { ApiEnv } from "./config/env";
 import { reportToSentry } from "./observability/sentry";
@@ -27,6 +27,24 @@ export async function assertRestrictedLogin(db: Database): Promise<void> {
   }
 }
 
+/**
+ * Refuses to start when the auth pool (`DATABASE_AUTH_URL`, ADR 0005) is missing,
+ * is not `pns_auth`, or could reach more than the auth tables: a superuser, a
+ * BYPASSRLS role, a member of either, or a table owner (spec 0009 AC-17).
+ */
+export async function assertAuthLogin(db: Database): Promise<void> {
+  const check = await db.checkAuthLogin();
+  const login = check?.login ?? "none";
+  const found = check?.problems ?? ["is not configured"];
+  const problems = check && login !== AUTH_ROLE ? [...found, `is not ${AUTH_ROLE}`] : found;
+  if (problems.length > 0) {
+    await db.close();
+    throw new Error(
+      `DATABASE_AUTH_URL must use the auth login (pns_auth); "${login}" ${problems.join(", ")}.`,
+    );
+  }
+}
+
 /** Database pool and job queue, shared by every module. Closed on shutdown. */
 @Global()
 @Module({
@@ -39,8 +57,10 @@ export async function assertRestrictedLogin(db: Database): Promise<void> {
           connectionString: config.get("DATABASE_URL"),
           poolMax: config.get("DATABASE_POOL_MAX"),
           applicationName: "pns-api",
+          authConnectionString: config.get("DATABASE_AUTH_URL"),
         });
         await assertRestrictedLogin(db);
+        await assertAuthLogin(db);
         return db;
       },
     },
@@ -55,6 +75,8 @@ export async function assertRestrictedLogin(db: Database): Promise<void> {
           // The API only sends; apps/worker consumes, unless WORKER_IN_PROCESS is on.
           consume: config.get("WORKER_IN_PROCESS"),
           relayConnectionString: config.get("DATABASE_RELAY_URL"),
+          // The daily auth sweep opens one short lived pns_auth connection (ADR 0005).
+          authConnectionString: config.get("DATABASE_AUTH_URL"),
           // Dead letters go to Sentry as well as the log (spec 0006 AC-10, spec 0007 AC-9).
           reporter: { report: reportToSentry },
           logger: {

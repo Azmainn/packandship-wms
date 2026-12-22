@@ -65,6 +65,7 @@ export default async function globalSetup(): Promise<void> {
       PUBLIC_RATE_LIMIT_MAX: "100",
       DATABASE_URL: tdb.appUrl,
       DATABASE_RELAY_URL: tdb.relayUrl,
+      DATABASE_AUTH_URL: tdb.authUrl,
       DATABASE_MIGRATOR_URL: tdb.url,
       WEB_ORIGIN: webOrigin,
       BETTER_AUTH_URL: webOrigin,

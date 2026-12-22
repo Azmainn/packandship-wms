@@ -1,24 +1,27 @@
 import { randomBytes } from "node:crypto";
 import { Client } from "pg";
-import { APP_ROLE, RELAY_ROLE } from "./database";
+import { APP_ROLE, AUTH_ROLE, RELAY_ROLE } from "./database";
 import { runMigrations } from "./migrate";
-import { setupRoles, urlForRole } from "./roles";
+import { setupRoles, urlForRole, type RolePasswords } from "./roles";
 
 /**
- * The passwords `db:roles` uses (`DATABASE_APP_PASSWORD`, `DATABASE_RELAY_PASSWORD`).
- * Roles belong to the whole cluster, so the test helper sets the same ones a
- * developer's `.env` has, never a default that would lock their local app out.
+ * The passwords `db:roles` uses (`DATABASE_APP_PASSWORD`, `DATABASE_RELAY_PASSWORD`,
+ * `DATABASE_AUTH_PASSWORD`). Roles belong to the whole cluster, so the test helper
+ * sets the same ones a developer's `.env` has, never a default that would lock
+ * their local app out.
  */
-export function testPasswords(): { appPassword: string; relayPassword: string } {
+export function testPasswords(): RolePasswords {
   const appPassword = process.env.DATABASE_APP_PASSWORD;
   const relayPassword = process.env.DATABASE_RELAY_PASSWORD;
-  if (!appPassword || !relayPassword) {
+  const authPassword = process.env.DATABASE_AUTH_PASSWORD;
+  if (!appPassword || !relayPassword || !authPassword) {
     throw new Error(
-      "Integration tests set the pns_app and pns_relay passwords: export DATABASE_APP_PASSWORD " +
-        "and DATABASE_RELAY_PASSWORD (the same values db:roles uses, see .env.example).",
+      "Integration tests set the pns_app, pns_relay and pns_auth passwords: export " +
+        "DATABASE_APP_PASSWORD, DATABASE_RELAY_PASSWORD and DATABASE_AUTH_PASSWORD (the same " +
+        "values db:roles uses, see .env.example).",
     );
   }
-  return { appPassword, relayPassword };
+  return { appPassword, relayPassword, authPassword };
 }
 
 /** The privileged URL integration tests start from: the migrator, else `DATABASE_URL`. */
@@ -49,13 +52,15 @@ export interface TestDatabase {
   appUrl: string;
   /** `pns_relay`, as the outbox relay connects. */
   relayUrl: string;
+  /** `pns_auth`, as Better Auth and the session guard connect (ADR 0005). */
+  authUrl: string;
   drop: () => Promise<void>;
 }
 
 /**
  * A throwaway, migrated database for one test file, created next to `baseUrl`'s
  * database (the login needs CREATEDB and CREATEROLE, as in CI and local dev). Runs
- * `db:roles` too, so `appUrl` and `relayUrl` can log in. `drop()` removes it.
+ * `db:roles` too, so `appUrl`, `relayUrl` and `authUrl` can log in. `drop()` removes it.
  */
 export async function createTestDatabase(baseUrl: string): Promise<TestDatabase> {
   const passwords = testPasswords(); // before anything is created
@@ -89,6 +94,7 @@ export async function createTestDatabase(baseUrl: string): Promise<TestDatabase>
     url: url.toString(),
     appUrl: urlForRole(url.toString(), APP_ROLE, passwords.appPassword),
     relayUrl: urlForRole(url.toString(), RELAY_ROLE, passwords.relayPassword),
+    authUrl: urlForRole(url.toString(), AUTH_ROLE, passwords.authPassword),
     drop,
   };
 }

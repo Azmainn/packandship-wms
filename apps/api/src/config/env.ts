@@ -12,6 +12,8 @@ export const apiEnvSchema = baseEnvSchema
   .extend(databaseEnvSchema.shape)
   .extend(deployEnvSchema.shape)
   .extend({
+    /** Better Auth's login, `pns_auth` (ADR 0005). Required: sign in can't work without it. */
+    DATABASE_AUTH_URL: z.url({ protocol: /^postgres(ql)?$/ }),
     PORT: z.coerce.number().int().min(1).max(65535).default(4000),
     /** Express `trust proxy` hop count; 1 behind one reverse proxy, 0 locally. */
     TRUST_PROXY: z.coerce.number().int().min(0).max(5).default(0),

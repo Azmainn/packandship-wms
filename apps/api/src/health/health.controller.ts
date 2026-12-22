@@ -8,7 +8,7 @@ import type { ApiEnv } from "../config/env";
 import { Public } from "../auth/decorators";
 import { DATABASE, WORKER } from "../infra.module";
 
-/** `GET /api/health`: checks Postgres and the job queue. No auth; returns no tenant data. */
+/** `GET /api/health`: checks Postgres (app and auth logins) and the job queue. No auth; returns no tenant data. */
 @Public()
 @Controller("health")
 export class HealthController {
@@ -28,6 +28,17 @@ export class HealthController {
         const indicator = this.indicators.check("database");
         try {
           await this.db.ping();
+          return indicator.up();
+        } catch {
+          return indicator.down({ message: "unreachable" });
+        }
+      },
+      async () => {
+        // Every signed in request needs the auth login (ADR 0005), so it is checked
+        // after boot too.
+        const indicator = this.indicators.check("auth");
+        try {
+          await this.db.pingAuth();
           return indicator.up();
         } catch {
           return indicator.down({ message: "unreachable" });

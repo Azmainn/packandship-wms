@@ -18,6 +18,7 @@ const base = {
   DATABASE_MIGRATOR_URL: "postgresql://owner:pw@dpg-x:5432/pns",
   DATABASE_APP_PASSWORD: "a".repeat(20),
   DATABASE_RELAY_PASSWORD: "r".repeat(20),
+  DATABASE_AUTH_PASSWORD: "t".repeat(20),
 };
 const backupVars = {
   BACKUP_PUBLIC_KEY: generateBackupKeyPair().publicKeyEnv,
@@ -149,7 +150,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("runPredeploy on a fresh database",
     await admin.end();
   });
 
-  it("runs twice; the second run changes nothing; pns_app can then log in", async () => {
+  it("runs twice; the second run changes nothing; pns_app and pns_auth can then log in", async () => {
     const passwords = testPasswords();
     const env = parse({
       ...base,
@@ -157,6 +158,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("runPredeploy on a fresh database",
       DATABASE_MIGRATOR_URL: url,
       DATABASE_APP_PASSWORD: passwords.appPassword,
       DATABASE_RELAY_PASSWORD: passwords.relayPassword,
+      DATABASE_AUTH_PASSWORD: passwords.authPassword,
     });
     const steps: PredeploySteps = {
       ...defaultSteps,
@@ -189,5 +191,14 @@ describe.skipIf(!baseUrl && !process.env.CI)("runPredeploy on a fresh database",
     const { rows } = await c.query<{ u: string }>("select current_user u");
     await c.end();
     expect(rows[0]?.u).toBe("pns_app");
+
+    const auth = new URL(url);
+    auth.username = "pns_auth";
+    auth.password = passwords.authPassword;
+    const a = new Client({ connectionString: auth.toString() });
+    await a.connect();
+    const { rows: authRows } = await a.query<{ u: string }>("select current_user u");
+    await a.end();
+    expect(authRows[0]?.u).toBe("pns_auth");
   });
 });

@@ -1,7 +1,7 @@
 # 0009. Tenant isolation thread (walking skeleton)
 
 **Date**: 2026-12-21
-**Status**: Proposed
+**Status**: Accepted (owner, 22 Dec 2026: "accept spec 0009, start feature 10"; migration 0006's one-way revoke accepted as written)
 
 ## Summary
 
@@ -223,7 +223,7 @@ Role table the isolation test pins (AC-12). Fixture: org A with warehouses W1 (d
 - **Tenant ids**: never taken from the body, the query or a cookie. The strict body schema refuses extra keys.
 - **Denied means not found**: `404 NOT_FOUND`, same body as a missing id, no audit row (owner answer Q3). A refused action (wrong role) stays `403` with `authz.denied`, as spec 0005 and spec 0006 set.
 - **Audit**: required here because the feature changes who can reach what. Rows hold ids only.
-- **Auth tables**: reachable only by `pns_auth` and by four narrow functions. The functions take ids, check the org and the state themselves, and cannot be called by `pns_auth`, `pns_relay` or `PUBLIC`.
+- **Auth tables**: reachable only by `pns_auth` and by four narrow functions. The functions take ids, check the org and the state themselves, and cannot be called by `pns_auth`, `pns_relay` or `PUBLIC`. This keeps auth data secret from the tenant login; it does not protect credentials against arbitrary SQL run as `pns_app`, which sets the scope the functions trust (ADR 0005, "Limit of the split").
 - **Secrets**: `DATABASE_AUTH_PASSWORD` lives only in the environment or Render's secret group, is never logged, and is dropped from the app process by the launcher.
 - **Compliance**: no regulated data is added. User emails and names stay where they are today.
 
@@ -328,8 +328,8 @@ Tracer Bullet. The login split goes first because ADR 0005 sets it as this featu
 
 ## Follow-up
 
-- [ ] Owner: confirm or overrule the answers taken as "recommended" (list in [rationale.md](rationale.md), "Decision log"), including the points added while writing.
-- [ ] Owner: decide the migration 0006 compatibility point above. Recommended: accept it as written, since nothing but staging runs it. The other way is to move the revoke on `pns_app` into migration 0007, which keeps a rollback possible but leaves the hole open until slice 2.
+- [x] Owner: confirm or overrule the answers taken as "recommended" (accepted 22 Dec 2026) (list in [rationale.md](rationale.md), "Decision log"), including the points added while writing.
+- [x] Owner: decide the migration 0006 compatibility point above (accepted as written, 22 Dec 2026). Recommended: accept it as written, since nothing but staging runs it. The other way is to move the revoke on `pns_app` into migration 0007, which keeps a rollback possible but leaves the hole open until slice 2.
 - [ ] Owner: create staging on Render (feature 3's open box). Slice 4 cannot run without it.
 - [ ] Spec 0008 slice 3 (shell, `/me/context`, `/stores` placeholder, `/users/invites`) merges before slice 3 of this spec starts.
 - [ ] Scope row 10: add a box for the staging check by a person, beside the usual boxes.

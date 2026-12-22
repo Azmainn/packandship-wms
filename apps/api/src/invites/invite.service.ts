@@ -54,6 +54,36 @@ function assertScopesFit(role: Role, grant: ScopeGrant): void {
 
 const notAllowed = () => new ApiError(403, "INVITE_NOT_ALLOWED", "You can't send this invite");
 const invalidInvite = () => new ApiError(410, "INVITE_INVALID", "This invite is no longer valid");
+/** The SQLSTATE behind a query error (Drizzle wraps pg's error in `cause`). */
+function pgError(e: unknown): { code?: string; constraint?: string } | undefined {
+  for (let cur = e as { code?: unknown; constraint?: unknown; cause?: unknown } | undefined; cur;) {
+    if (typeof cur.code === "string") {
+      return {
+        code: cur.code,
+        ...(typeof cur.constraint === "string" ? { constraint: cur.constraint } : {}),
+      };
+    }
+    cur = cur.cause as typeof cur;
+  }
+  return undefined;
+}
+
+/** Refusal raised by the `app.auth_*` functions (migration 0006). */
+const AUTH_FN_REFUSED = "PA001";
+
+/**
+ * Two invites for one new email at the same moment: both looked the email up before
+ * either committed, so the second insert hits a unique email (the users row or the
+ * auth user). Worth one retry from the lookup, which then finds the account.
+ */
+function isNewEmailRace(e: unknown): boolean {
+  const err = pgError(e);
+  return (
+    err?.code === "23505" &&
+    (err.constraint === "users_email_key" || err.constraint === "user_email_key")
+  );
+}
+
 const emailFailed = () =>
   new ApiError(502, "EMAIL_SEND_FAILED", "The email could not be sent. Try resending.");
 
@@ -154,7 +184,67 @@ export class InviteService {
   ): Promise<string | null> {
     const email = input.email.trim().toLowerCase();
     const token = newToken();
-    const created = await this.db.withScope(inviter.scope, async (tx) => {
+    const attempt = () => this.#createInvite(inviter, input, kind, email, token, opts);
+    const created = await attempt().catch((e: unknown) => {
+      if (!isNewEmailRace(e)) throw e;
+      // The other invite committed first; this pass finds its account (spec 0009).
+      return attempt();
+    });
+
+    if ("existing" in created) {
+      await this.mailer
+        .send({ kind: "existing_account", to: created.existing.email, name: created.existing.name })
+        .catch(() => this.#log.warn({ event: "invite.notice_failed" }));
+      this.#log.log({ event: "invite.existing_account", orgId: inviter.scope.orgId });
+      return null;
+    }
+
+    const link = `${this.#webOrigin}/invite#t=${token}`;
+    if (!opts.printOnly) {
+      try {
+        await this.mailer.send({
+          kind,
+          to: email,
+          name: input.name,
+          orgName: created.orgName,
+          link,
+        });
+      } catch (e) {
+        if (e instanceof EmailSendError) throw emailFailed();
+        throw e;
+      }
+    }
+    await this.db.withScope(inviter.scope, (tx) =>
+      tx.update(s.invites).set({ sentAt: new Date() }).where(eq(s.invites.id, created.inviteId)),
+    );
+    this.#log.log({
+      event: kind === "invite" ? "invite.created" : "invite.recovery_created",
+      orgId: inviter.scope.orgId,
+      userId: created.userId,
+    });
+    return link;
+  }
+
+  /**
+   * One pass of an invite: the cross org email lookup on the auth login (outside
+   * the tenant transaction, ADR 0005), then one tenant transaction that writes the
+   * users row, the auth user (through the `app.auth_*` functions), the invite and
+   * its audit row.
+   */
+  async #createInvite(
+    inviter: Inviter,
+    input: InviteInput,
+    kind: "invite" | "recovery",
+    email: string,
+    token: string,
+    opts: { resentFrom?: string },
+  ) {
+    // auth.user is global (no RLS), so it finds the email in any org.
+    const [existing] = await this.db.authDb
+      .select({ id: s.authUser.id, orgId: s.authUser.orgId, name: s.authUser.name })
+      .from(s.authUser)
+      .where(eq(s.authUser.email, email));
+    return this.db.withScope(inviter.scope, async (tx) => {
       const [org] = await tx
         .select({ name: s.organizations.name })
         .from(s.organizations)
@@ -162,11 +252,6 @@ export class InviteService {
       if (!org) throw notAllowed();
       await this.#checkScopesExist(tx, input);
 
-      // auth.user is global (no RLS), so it finds the email in any org.
-      const [existing] = await tx
-        .select({ id: s.authUser.id, orgId: s.authUser.orgId, name: s.authUser.name })
-        .from(s.authUser)
-        .where(eq(s.authUser.email, email));
       let userId: string;
       if (existing) {
         const reusable = await this.#reusableInvited(tx, existing.id, existing.orgId, inviter);
@@ -176,7 +261,7 @@ export class InviteService {
           .update(s.users)
           .set({ role: input.role, name: input.name })
           .where(eq(s.users.id, userId));
-        await tx.update(s.authUser).set({ name: input.name }).where(eq(s.authUser.id, userId));
+        await tx.execute(sql`select app.auth_set_invited_name(${userId})`);
         await this.#revokeOpen(tx, userId);
       } else {
         const [u] = await tx
@@ -190,13 +275,8 @@ export class InviteService {
           })
           .returning({ id: s.users.id });
         userId = u!.id;
-        await tx.insert(s.authUser).values({
-          id: userId,
-          orgId: inviter.scope.orgId,
-          email,
-          name: input.name,
-          emailVerified: false,
-        });
+        // Copies id, org, email and name from the users row just written.
+        await tx.execute(sql`select app.auth_create_invited_user(${userId})`);
       }
       // The scopes travel on the invite and become user_scopes rows on accept.
       const [invite] = await tx
@@ -233,39 +313,6 @@ export class InviteService {
       }
       return { inviteId: invite!.id, userId, orgName: org.name };
     });
-
-    if ("existing" in created) {
-      await this.mailer
-        .send({ kind: "existing_account", to: created.existing.email, name: created.existing.name })
-        .catch(() => this.#log.warn({ event: "invite.notice_failed" }));
-      this.#log.log({ event: "invite.existing_account", orgId: inviter.scope.orgId });
-      return null;
-    }
-
-    const link = `${this.#webOrigin}/invite#t=${token}`;
-    if (!opts.printOnly) {
-      try {
-        await this.mailer.send({
-          kind,
-          to: email,
-          name: input.name,
-          orgName: created.orgName,
-          link,
-        });
-      } catch (e) {
-        if (e instanceof EmailSendError) throw emailFailed();
-        throw e;
-      }
-    }
-    await this.db.withScope(inviter.scope, (tx) =>
-      tx.update(s.invites).set({ sentAt: new Date() }).where(eq(s.invites.id, created.inviteId)),
-    );
-    this.#log.log({
-      event: kind === "invite" ? "invite.created" : "invite.recovery_created",
-      orgId: inviter.scope.orgId,
-      userId: created.userId,
-    });
-    return link;
   }
 
   async #checkScopesExist(tx: Tx, input: InviteInput): Promise<void> {
@@ -440,14 +487,10 @@ export class InviteService {
 
   /** The invite behind a token, or 410. Runs before any scope exists (`app.open_invite`). */
   async #open(token: string): Promise<{ inviteId: string; orgId: string }> {
-    const hash = hashToken(token);
-    // Any org's scope will do: the function ignores RLS and returns only id and org.
-    const { rows } = await this.db.authDb.execute<{ invite_id: string; org_id: string }>(
-      sql`select invite_id, org_id from app.open_invite(${hash})`,
-    );
-    const row = rows[0];
-    if (!row) throw invalidInvite();
-    return { inviteId: row.invite_id, orgId: row.org_id };
+    // On the app login with no scope: the function ignores RLS and returns only id and org.
+    const found = await this.db.openInvite(hashToken(token));
+    if (!found) throw invalidInvite();
+    return found;
   }
 
   /** `POST /invites/preview`. */
@@ -486,7 +529,8 @@ export class InviteService {
 
     const claimed = await withBootstrapScope(this.db, orgId, async (tx) => {
       // The user's row is locked before the invite, the same order a replacing
-      // invite uses, so the two never interleave (or deadlock).
+      // invite uses, so the two never interleave (or deadlock). A second accept of
+      // the same invite waits here, then finds it accepted.
       const [user] = await tx
         .select({ role: s.users.role, status: s.users.status })
         .from(s.users)
@@ -497,7 +541,13 @@ export class InviteService {
           ),
         )
         .for("update");
-      if (!user || user.status === "disabled" || user.status === "archived") return null;
+      if (!user || user.status === "disabled" || user.status === "archived") throw invalidInvite();
+      // The credential, through the one function that may write it (ADR 0005). It
+      // checks the invite is open and in this org itself; a refusal (PA001) rolls
+      // the transaction back and answers 410.
+      const { rows: credential } = await tx.execute<{ two_factor_enabled: boolean }>(
+        sql`select app.auth_set_credential(${inviteId}, ${passwordHash}) as two_factor_enabled`,
+      );
       const [invite] = await tx
         .update(s.invites)
         .set({ acceptedAt: new Date() })
@@ -515,22 +565,10 @@ export class InviteService {
           clientIds: s.invites.clientIds,
           warehouseIds: s.invites.warehouseIds,
         });
-      if (!invite) return null;
+      // Thrown, not returned: the credential written above must roll back too.
+      if (!invite) throw invalidInvite();
       const userId = invite.userId;
-      await tx
-        .delete(s.authAccount)
-        .where(and(eq(s.authAccount.userId, userId), eq(s.authAccount.providerId, "credential")));
-      await tx.insert(s.authAccount).values({
-        userId,
-        accountId: userId,
-        providerId: "credential",
-        password: passwordHash,
-      });
-      const [au] = await tx
-        .update(s.authUser)
-        .set({ emailVerified: true, updatedAt: new Date() })
-        .where(eq(s.authUser.id, userId))
-        .returning({ twoFactorEnabled: s.authUser.twoFactorEnabled });
+      const twoFactorEnabled = credential[0]?.two_factor_enabled === true;
       await tx.update(s.users).set({ status: "active" }).where(eq(s.users.id, userId));
       if (invite.kind === "invite") {
         const scopes = [
@@ -561,9 +599,11 @@ export class InviteService {
         changedFields: ["status"],
         details: { role: user.role },
       });
-      return { userId, role: user.role, twoFactorEnabled: au?.twoFactorEnabled ?? false };
+      return { userId, role: user.role, twoFactorEnabled };
+    }).catch((e: unknown) => {
+      if (pgError(e)?.code === AUTH_FN_REFUSED) throw invalidInvite();
+      throw e;
     });
-    if (!claimed) throw invalidInvite();
     this.#log.log({ event: "invite.accepted", orgId, userId: claimed.userId });
 
     let cookie: string | null = null;
@@ -603,21 +643,24 @@ export class InviteService {
       const [user] = await tx
         .select({ email: s.users.email, name: s.users.name, status: s.users.status })
         .from(s.users)
-        .where(eq(s.users.id, userId));
+        .where(eq(s.users.id, userId))
+        // The same lock, in the same order, as accept: a reset that overlaps an
+        // accept waits for it and then removes the fresh credential.
+        .for("update");
       if (!user) throw new ApiError(404, "NOT_FOUND", "User not found");
       const [org] = await tx
         .select({ name: s.organizations.name })
         .from(s.organizations)
         .where(eq(s.organizations.id, inviter.scope.orgId));
-      await tx.delete(s.authTwoFactor).where(eq(s.authTwoFactor.userId, userId));
-      await tx
-        .delete(s.authAccount)
-        .where(and(eq(s.authAccount.userId, userId), eq(s.authAccount.providerId, "credential")));
-      await tx
-        .update(s.authUser)
-        .set({ twoFactorEnabled: false, updatedAt: new Date() })
-        .where(eq(s.authUser.id, userId));
-      await tx.delete(s.authSession).where(eq(s.authSession.userId, userId));
+      // Two factor, password and every session, through the one function that may
+      // remove them (ADR 0005); it checks the org and the all clients scope itself.
+      // Only an admin (all clients) reaches this today; should the function still
+      // refuse, the user is answered as not found, never a 500.
+      await tx.execute(sql`select app.auth_reset_credentials(${userId})`).catch((e: unknown) => {
+        if (pgError(e)?.code === AUTH_FN_REFUSED)
+          throw new ApiError(404, "NOT_FOUND", "User not found");
+        throw e;
+      });
       await this.#revokeOpen(tx, userId);
       const [invite] = await tx
         .insert(s.invites)

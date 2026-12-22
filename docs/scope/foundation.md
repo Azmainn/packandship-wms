@@ -112,13 +112,13 @@ spec [0008](../specs/0008-design-system-app-shell/index.md) · references in `de
 - [x] Review it (Fable reviewer): `/check review design system & app shell` (one Fable review per slice)
 - [x] Document it: `/document design system & app shell` (`design.md`, PR bodies; the section 15 amendments folded into `ARCHITECTURE.md`)
 
-### 10. Tenant isolation thread (walking skeleton) · planned
+### 10. Tenant isolation thread (walking skeleton) · in-progress
 The first real thread through every layer, on staging: an admin signs in with MFA, creates a client, invites a client user; that user signs in and sees only their own client. Every step writes an audit row.
 **Done when:** the flow works on staging end to end (DB, API, UI), the cross client read is denied in both the API and the UI, and the isolation test runs in CI.
-spec [0009](../specs/0009-tenant-isolation-thread/index.md) (Proposed: written on the owner's "go with the recommended answers", 21 Dec 2026; waits for the owner's approval) · [ADR 0005](../adr/0005-better-auth-own-db-login.md)
-- [ ] Design it (spec): `/architect tenant isolation thread` (owner approval of spec 0009 owed)
+spec [0009](../specs/0009-tenant-isolation-thread/index.md) (Accepted by the owner, 22 Dec 2026) · [ADR 0005](../adr/0005-better-auth-own-db-login.md)
+- [x] Design it (spec): `/architect tenant isolation thread` (owner approved spec 0009, 22 Dec 2026)
 - [ ] Build it: `/develop tenant isolation thread`
-  - [ ] Slice 1: auth login split, ADR 0005 (AC-14 to AC-18)
+  - [x] Slice 1: auth login split, ADR 0005 (AC-14 to AC-18); code in `packages/db/migrations/0006_auth_login.sql`, `packages/db/src/database.ts`, `apps/api/src/invites/invite.service.ts`; [verify ledger](../reviews/2026-12-22-feature-10-slice-1-verify.md) PASS, [Fable review](../reviews/2026-12-22-feature-10-slice-1.md) approve with nits, 7 minors resolved
   - [ ] Slice 2: clients API and API isolation test (AC-1 to AC-7, AC-11, AC-12)
   - [ ] Slice 3: client screens and the browser thread (AC-8 to AC-10, AC-13); needs feature 9 slice 3
   - [ ] Slice 4: isolation runbook walked on staging by a person (AC-19); needs staging

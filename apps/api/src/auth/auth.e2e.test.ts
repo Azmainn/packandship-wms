@@ -133,6 +133,116 @@ describe.skipIf(!baseUrl && !process.env.CI)("authentication and two factor (spe
       expect(rows).toHaveLength(1);
     });
 
+    it("two invites for one new email at once: both answer sent, one user (spec 0009 AC-16)", async () => {
+      for (let i = 0; i < 5; i++) {
+        const e = `twin${i}@example.com`;
+        const results = await Promise.all(
+          [0, 1].map((n) =>
+            api(h, admin.cookie).post("/api/v1/invites", {
+              email: e,
+              name: `Twin ${n}`,
+              role: "finance",
+            }),
+          ),
+        );
+        expect(results.map((r) => [r.status, r.body as unknown])).toEqual([
+          [201, { status: "sent" }],
+          [201, { status: "sent" }],
+        ]);
+        const [people, open] = await h.owner.transaction(async (tx) => {
+          const u = await tx.select({ id: s.users.id }).from(s.users).where(eq(s.users.email, e));
+          const a = await tx
+            .select({ id: s.authUser.id })
+            .from(s.authUser)
+            .where(eq(s.authUser.email, e));
+          const inv = await tx
+            .select({ id: s.invites.id })
+            .from(s.invites)
+            .where(
+              and(
+                eq(s.invites.userId, u[0]!.id),
+                isNull(s.invites.acceptedAt),
+                isNull(s.invites.revokedAt),
+              ),
+            );
+          return [{ users: u.length, authUsers: a.length, same: a[0]?.id === u[0]?.id }, inv];
+        });
+        expect(people).toEqual({ users: 1, authUsers: 1, same: true });
+        expect(open).toHaveLength(1);
+      }
+    });
+
+    it("an accept and a revoke at once: a refused accept leaves no password (spec 0009 AC-16)", async () => {
+      for (let i = 0; i < 5; i++) {
+        const e = `revoke-race${i}@example.com`;
+        await api(h, admin.cookie)
+          .post("/api/v1/invites", { email: e, name: "Revoke Race", role: "finance" })
+          .expect(201);
+        const token = lastLink(h, e).split("#t=")[1];
+        const [inv] = await h.owner.transaction((tx) =>
+          tx
+            .select({ id: s.invites.id, userId: s.invites.userId })
+            .from(s.invites)
+            .innerJoin(s.users, eq(s.users.id, s.invites.userId))
+            .where(and(eq(s.users.email, e), isNull(s.invites.revokedAt))),
+        );
+        const [accept] = await Promise.all([
+          api(h).post("/api/v1/invites/accept", { token, password: GOOD_PASSWORD }),
+          api(h, admin.cookie).post(`/api/v1/invites/${inv!.id}/revoke`, {}),
+        ]);
+        const credentials = await h.owner.transaction((tx) =>
+          tx
+            .select({ id: s.authAccount.id })
+            .from(s.authAccount)
+            .where(
+              and(
+                eq(s.authAccount.userId, inv!.userId),
+                eq(s.authAccount.providerId, "credential"),
+              ),
+            ),
+        );
+        // Whichever won, the password exists exactly when the accept succeeded.
+        expect([accept.status, credentials.length]).toEqual(
+          accept.status === 200 ? [200, 1] : [410, 0],
+        );
+      }
+    });
+
+    it("a credential reset from a client scope is refused as not found, and changes nothing", async () => {
+      const e = "scoped-reset@example.com";
+      await api(h, admin.cookie)
+        .post("/api/v1/invites", {
+          email: e,
+          name: "Scoped",
+          role: "client_viewer",
+          clientIds: [o.c1.id],
+        })
+        .expect(201);
+      await acceptLink(h, lastLink(h, e));
+      const [u] = await h.owner.transaction((tx) =>
+        tx.select({ id: s.users.id }).from(s.users).where(eq(s.users.email, e)),
+      );
+      // Only an admin (all clients) reaches the reset over HTTP; the function's own
+      // refusal (PA001) must still answer 404, never a 500.
+      const refused = await h.invites
+        .resetTwoFactor(
+          { userId: null, scope: { orgId: o.org.id, clientIds: [o.c1.id], userId: null } },
+          u!.id,
+        )
+        .then(
+          () => null,
+          (e: { getStatus(): number; getResponse(): unknown }) => [e.getStatus(), e.getResponse()],
+        );
+      expect(refused).toEqual([404, { code: "NOT_FOUND", message: "User not found" }]);
+      const left = await h.owner.transaction((tx) =>
+        tx
+          .select({ id: s.authAccount.id })
+          .from(s.authAccount)
+          .where(and(eq(s.authAccount.userId, u!.id), eq(s.authAccount.providerId, "credential"))),
+      );
+      expect(left).toHaveLength(1);
+    });
+
     it("an accept and a replacing invite at once never leave the user changed after joining", async () => {
       for (let i = 0; i < 5; i++) {
         const e = `swap${i}@example.com`;

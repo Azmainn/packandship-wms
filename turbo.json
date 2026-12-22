@@ -18,6 +18,7 @@
         "DATABASE_MIGRATOR_URL",
         "DATABASE_APP_PASSWORD",
         "DATABASE_RELAY_PASSWORD",
+        "DATABASE_AUTH_PASSWORD",
         "PG_BIN",
         "CI"
       ]
@@ -29,6 +30,7 @@
       "passThroughEnv": [
         "DATABASE_URL",
         "DATABASE_RELAY_URL",
+        "DATABASE_AUTH_URL",
         "DATABASE_POOL_MAX",
         "WEB_ORIGIN",
         "PORT",

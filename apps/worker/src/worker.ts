@@ -1,3 +1,4 @@
+import { Client } from "pg";
 import { PgBoss } from "pg-boss";
 import { Database, handleEventOnce } from "@pns/db";
 import { jobs, type ErrorReporter, type JobQueue } from "@pns/shared";
@@ -25,6 +26,11 @@ export interface StartWorkerOptions {
    * the same process as the handlers.
    */
   relayConnectionString?: string | undefined;
+  /**
+   * The `pns_auth` login (ADR 0005). Required when consuming: the daily auth sweep
+   * opens one short lived connection with it and closes it after the job.
+   */
+  authConnectionString?: string | undefined;
   /** Where dead letters are reported; defaults to an error log line. */
   reporter?: ErrorReporter;
 }
@@ -83,6 +89,10 @@ export async function startWorker(options: StartWorkerOptions): Promise<RunningW
     await boss.stop({ graceful: false });
     throw new Error("DATABASE_RELAY_URL is required where the worker consumes (spec 0006)");
   }
+  if (consume && !options.authConnectionString) {
+    await boss.stop({ graceful: false });
+    throw new Error("DATABASE_AUTH_URL is required where the worker consumes (ADR 0005)");
+  }
   // The log line is always written; a reporter (Sentry, feature 3) is in addition.
   const reporter: ErrorReporter = {
     report: (message, context) => {
@@ -135,9 +145,29 @@ export async function startWorker(options: StartWorkerOptions): Promise<RunningW
       }
       return Promise.resolve();
     });
+    const authUrl = options.authConnectionString!;
     await boss.work(jobs.authCleanup.name, async () => {
-      const [sessions, verifications, lockouts, rateLimits] = await runAuthCleanup(boss.getDb());
-      logger.info("auth cleanup done", { sessions, verifications, lockouts, rateLimits });
+      // Its own connection as pns_auth, only for the job, so no pool stays open for a
+      // daily sweep (spec 0009, connection budget).
+      const client = new Client({
+        connectionString: authUrl,
+        application_name: "pns-auth-cleanup",
+        connectionTimeoutMillis: 5_000,
+      });
+      // A socket error mid sweep must fail the job, not end the process (the worker
+      // can run inside the API).
+      client.on("error", (err) =>
+        logger.error("auth cleanup connection error", { message: err.message }),
+      );
+      await client.connect();
+      try {
+        const [sessions, verifications, lockouts, rateLimits] = await runAuthCleanup({
+          executeSql: (text, values) => client.query(text, values),
+        });
+        logger.info("auth cleanup done", { sessions, verifications, lockouts, rateLimits });
+      } finally {
+        await client.end();
+      }
     });
     relay = startRelay(options.relayConnectionString!, boss, logger);
     logger.info("worker started", { queues: queueDefinitions.map((q) => q.name) });
