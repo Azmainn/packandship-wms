@@ -2,7 +2,7 @@
 
 Read this first in every new session, then `CLAUDE.md` (Autopilot loop), `AGENTS.md`, `docs/workflow.md`, `docs/scope/foundation.md`. Keep this file short and current: update it in place before a session ends and commit it with the work.
 
-Last updated: 22 Dec 2026 (Opus 5.6): feature 10 slice 3 verified, reviewed and opened as a PR. Slice 4 waits for staging.
+Last updated: 22 Dec 2026 (Opus 5.6): feature 10 slices 1 to 3 merged; the slice 4 runbook is written and waits for staging. Phase 0 close out planned.
 
 ## Models and memory
 - Main session: Opus 5.6 builds, tests and fixes (owner, 22 Dec 2026; was Opus 5.5). Specs: `spec-writer` agent. Reviews: `reviewer` agent. Both pin Fable 5.2 in `.claude/agents/`; pass no `model` override. Never Sonnet or smaller. If Fable can't run, say so in the file and the report and fall back to a fresh Opus subagent given the same agent file.
@@ -23,7 +23,7 @@ Last updated: 22 Dec 2026 (Opus 5.6): feature 10 slice 3 verified, reviewed and 
 | 7 | Roles and permissions (PR 82, 83, spec 0005) | Merged. Two key review pending. |
 | 8 | Audit, outbox relay, job queue (PR 84, spec 0006) | Merged. Two key review pending (not in Alif's brief yet). |
 | 9 | Design system and app shell | Done. Spec 0008 Accepted (three build amendments, owner can overrule). Slices 1 (PR 90), 2 (PR 91) and 3 (`/me/context`, shell, pages moved; Fable review: 1 blocker, 2 majors, 9 minors resolved) merged. Two key review of `me.controller.ts` owed. |
-| 10 | Walking skeleton on staging | Spec 0009 Accepted (owner, 22 Dec 2026). Slice 1 (auth login split, migration 0006) merged as PR 93. Slice 2 (clients API, migration 0007, isolation test) merged as PR 94. Slice 3 (screens, browser thread): verify PASS, Fable review approve with nits, 4 minors fixed; check its PR's state on GitHub. Slice 4 needs staging. |
+| 10 | Walking skeleton on staging | Spec 0009 Accepted (owner, 22 Dec 2026). Slice 1 (auth login split, migration 0006) merged as PR 93. Slice 2 (clients API, migration 0007, isolation test) merged as PR 94. Slice 3 (screens, browser thread) merged as PR 95. Slice 4: runbook written, the walk needs staging. |
 
 Two key review packet: `docs/reviews/2026-12-21-two-key-review-4-8.md` (open findings per feature and the three owner calls).
 
@@ -77,8 +77,8 @@ Two key review packet: `docs/reviews/2026-12-21-two-key-review-4-8.md` (open fin
 - The "Client created" toast covers the drawer's "Invite user" button for a few seconds.
 
 ## Next step
-- **Resume here (new session):** check that the slice 3 PR (branch `claude/brave-tesla-kkynf2`) is merged; if not, answer Greptile and CI, and merge at 5/5 with green CI.
-- Then feature 10 slice 4 (runbook `docs/runbooks/isolation-check.md`, AC-19) needs staging on Render.
+- **Resume here (new session):** feature 10 slice 4. The runbook `docs/runbooks/isolation-check.md` is written; a person walks it once staging exists on Render, then the result is recorded (AC-19).
+- **After Phase 0 passes its exit check, before Phase 1 (owner, 22 Dec 2026):** the "Phase 0 close out" in `docs/scope/foundation.md`: audit all the code, fix the findings, then an easy study guide and an exam for the developers.
 - Owner: sign off features 4 to 8 in the two key packet, and the two key review of feature 10 (auth, db, migrations); create staging on Render (`docs/runbooks/deploy.md` section 1). Before slice 1 deploys: `DATABASE_AUTH_PASSWORD` must exist in `pns-staging-api-secrets`; before slice 2 deploys: run the check in "Before migration 0007" (deploy runbook).
 - Owner: overrule or keep spec 0009's build amendments A1 to A3 (22 Dec 2026).
 - Owner: approve the look on `/design-system`; overrule or keep spec 0008's build amendments A1 to A3; the two factor issuer still reads "Pack and Ship" (renaming it changes what authenticator apps show).
