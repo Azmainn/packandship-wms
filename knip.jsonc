@@ -1,0 +1,19 @@
+{
+  // Fails on files, exports and dependencies nothing uses. Part of `pnpm run ci`.
+  // To keep an export nothing uses yet, tag it `@public` and say what will use it.
+  "$schema": "./node_modules/knip/schema-jsonc.json",
+  // Nobody outside this repo imports our packages, so check their index files too.
+  "includeEntryExports": true,
+  // Installed agent skills, not our code.
+  "ignore": [".agents/**"],
+  "workspaces": {
+    "apps/api": {
+      // The image's start command and the owner's backup tool: run by path, never imported.
+      "entry": ["src/deploy/{launch,backup-cli}.ts"],
+    },
+    "apps/web": {
+      // app/layout.tsx loads the font file by path.
+      "ignoreDependencies": ["@fontsource-variable/inter"],
+    },
+  },
+}
