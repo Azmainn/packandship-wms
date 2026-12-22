@@ -4,6 +4,9 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    # Poisoned releases are mostly caught within days. Security updates don't wait.
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 10
     # Majors we hold back on purpose. Closing a Dependabot PR only skips that one
     # version, so without these rules every new release would reopen the same PR.
@@ -36,11 +39,16 @@ updates:
     directory: /
     schedule:
       interval: weekly
-  # Base images of the API and web Dockerfiles (spec 0007), pinned by digest.
+    cooldown:
+      default-days: 7
+  # Base images of the three Dockerfiles (spec 0007), pinned by digest. Not covered, move
+  # them by hand: the `# syntax` line of each, and the gitleaks image in ci.yml.
   - package-ecosystem: docker
-    directories: ["/apps/api", "/apps/web"]
+    directories: ["/apps/api", "/apps/web", "/deploy/free"]
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
     ignore:
       # Node stays on 24 (.nvmrc, engines).
       - dependency-name: "node"
