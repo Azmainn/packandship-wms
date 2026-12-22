@@ -59,7 +59,9 @@ until (exec 3<>/dev/tcp/127.0.0.1/4000) 2>/dev/null; do
   wait $! # unlike a plain sleep, this can be interrupted by a stop request
 done
 
-# 3. The web app. `env -i` gives it only these values: it never sees a database login.
+# 3. The web app. `env -i` gives it only these values, so its own environment holds no
+#    database login. It runs as the same user as the API, though: code that broke into it
+#    could still read the API's logins from /proc. Accepted for free staging (spec 0007).
 cd /app/web || fail "no /app/web"
 env -i PATH="$PATH" NODE_ENV=production DEPLOY_ENV="$DEPLOY_ENV" \
   PORT="${PORT:-10000}" HOSTNAME=0.0.0.0 \

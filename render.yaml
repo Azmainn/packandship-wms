@@ -60,6 +60,7 @@ services:
         - apps/api/**
         - apps/worker/**
         - packages/**
+        - deploy/apt.postgresql.org.asc
         - package.json
         - pnpm-lock.yaml
         - pnpm-workspace.yaml
