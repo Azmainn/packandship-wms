@@ -1,4 +1,4 @@
-import { Database } from "@pns/db";
+import { AUTH_ROLE, Database } from "@pns/db";
 import { parseEnv } from "@pns/shared";
 import { workerEnvSchema } from "./env";
 import { startWorker } from "./worker";
@@ -16,17 +16,27 @@ async function main() {
     connectionString: env.DATABASE_URL,
     poolMax: 1,
     applicationName: "pns-worker-check",
+    authConnectionString: env.DATABASE_AUTH_URL,
   });
-  const { login, problems } = await probe.checkLogin().finally(() => probe.close());
-  if (problems.length > 0) {
+  const [app, auth] = await Promise.all([probe.checkLogin(), probe.checkAuthLogin()]).finally(() =>
+    probe.close(),
+  );
+  if (app.problems.length > 0) {
     throw new Error(
-      `DATABASE_URL must use the app login (pns_app); "${login}" ${problems.join(", ")}`,
+      `DATABASE_URL must use the app login (pns_app); "${app.login}" ${app.problems.join(", ")}`,
+    );
+  }
+  // The daily auth sweep runs as pns_auth (ADR 0005); startWorker refuses a missing URL.
+  if (auth && (auth.login !== AUTH_ROLE || auth.problems.length > 0)) {
+    throw new Error(
+      `DATABASE_AUTH_URL must use the auth login (pns_auth); "${auth.login}" ${auth.problems.join(", ")}`,
     );
   }
   const worker = await startWorker({
     connectionString: env.DATABASE_URL,
     poolMax: env.DATABASE_POOL_MAX,
     relayConnectionString: env.DATABASE_RELAY_URL,
+    authConnectionString: env.DATABASE_AUTH_URL,
     logger: { info: log("info"), error: log("error") },
   });
   const shutdown = async () => {

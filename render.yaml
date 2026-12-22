@@ -33,6 +33,10 @@ envVarGroups:
         generateValue: true
       - key: DATABASE_RELAY_PASSWORD
         generateValue: true
+      # ADR 0005: Better Auth's login. If a sync of an existing group does not create
+      # it, add a long random value by hand before deploying (docs/runbooks/deploy.md).
+      - key: DATABASE_AUTH_PASSWORD
+        generateValue: true
 
 services:
   # API with the worker inside (ADR 0003). A private service: no public address;

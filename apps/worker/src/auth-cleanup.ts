@@ -2,8 +2,8 @@
  * Daily auth sweep (spec 0004). Removes rows that can no longer do anything:
  * expired sessions (and any older than the 30 day hard cap), expired email and two
  * factor verifications, lockout windows idle for a day, and rate limit counters
- * idle for a day. Only the `auth` schema is touched, where the app login may
- * delete; no business table is.
+ * idle for a day. Runs as `pns_auth` (ADR 0005), which reaches the `auth` schema
+ * only; no business table is touched.
  */
 const deletes = [
   "delete from auth.session where expires_at < now() or created_at < now() - interval '30 days'",

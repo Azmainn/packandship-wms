@@ -216,6 +216,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("outbox relay (spec 0006)", () => {
         connectionString: tdb.appUrl,
         poolMax: 3,
         relayConnectionString: tdb.relayUrl,
+        authConnectionString: tdb.authUrl,
         logger: quiet,
         reporter: { report: (message, context) => void reports.push({ message, ...context }) },
       });

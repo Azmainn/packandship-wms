@@ -4,6 +4,7 @@ import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   APP_ROLE,
+  AUTH_ROLE,
   Database,
   MigratorDatabase,
   RELAY_ROLE,
@@ -133,7 +134,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("auth schema and invites", () => {
     }
   }
 
-  it("grants: pns_app may use every auth table (no DELETE on users), pns_relay none, PUBLIC nothing", async () => {
+  it("grants: pns_auth may use every auth table (no DELETE on users), pns_app and pns_relay none, PUBLIC nothing", async () => {
     await asOwner(async (c) => {
       const { rows } = await c.query<{ table: string; rls: boolean }>(
         `select c.relname as table, c.relrowsecurity as rls from pg_class c
@@ -147,21 +148,28 @@ describe.skipIf(!baseUrl && !process.env.CI)("auth schema and invites", () => {
             where has_table_privilege(r, $1, p) order by 1, 2`,
           [
             `auth.${t}`,
-            [APP_ROLE, RELAY_ROLE],
+            [APP_ROLE, RELAY_ROLE, AUTH_ROLE],
             ["SELECT", "INSERT", "UPDATE", "DELETE", "TRUNCATE", "REFERENCES", "TRIGGER"],
           ],
         );
-        // Spec 0005 AC-10: users are archived, never deleted, by the app login.
+        // Spec 0005 AC-10: users are archived, never deleted. ADR 0005: only pns_auth.
         const expected =
           t === "user" ? ["INSERT", "SELECT", "UPDATE"] : ["DELETE", "INSERT", "SELECT", "UPDATE"];
-        expect(privs, t).toEqual(expected.map((p) => ({ role: APP_ROLE, p })));
+        expect(privs, t).toEqual(expected.map((p) => ({ role: AUTH_ROLE, p })));
       }
-      const { rows: schema } = await c.query<{ relay: boolean; pub: boolean }>(
-        `select has_schema_privilege($1, 'auth', 'USAGE') as relay,
+      const { rows: schema } = await c.query<{
+        app: boolean;
+        relay: boolean;
+        auth: boolean;
+        pub: boolean;
+      }>(
+        `select has_schema_privilege($1, 'auth', 'USAGE') as app,
+                has_schema_privilege($2, 'auth', 'USAGE') as relay,
+                has_schema_privilege($3, 'auth', 'USAGE') as auth,
                 has_schema_privilege('public', 'auth', 'USAGE') as pub`,
-        [RELAY_ROLE],
+        [APP_ROLE, RELAY_ROLE, AUTH_ROLE],
       );
-      expect(schema[0]).toEqual({ relay: false, pub: false });
+      expect(schema[0]).toEqual({ app: false, relay: false, auth: true, pub: false });
     });
   });
 
@@ -201,7 +209,14 @@ describe.skipIf(!baseUrl && !process.env.CI)("auth schema and invites", () => {
            join pg_namespace n on n.oid = p.pronamespace
           where p.prosecdef and n.nspname in ('app', 'public', 'auth') order by 1`,
         );
-        expect(all.map((r) => r.name)).toEqual(["app.open_invite", "app.user_in_scope"]);
+        expect(all.map((r) => r.name)).toEqual([
+          "app.auth_create_invited_user",
+          "app.auth_reset_credentials",
+          "app.auth_set_credential",
+          "app.auth_set_invited_name",
+          "app.open_invite",
+          "app.user_in_scope",
+        ]);
       });
     },
   );

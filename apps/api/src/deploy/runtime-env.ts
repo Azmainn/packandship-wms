@@ -1,4 +1,4 @@
-import { APP_ROLE, RELAY_ROLE, urlForRole } from "@pns/db";
+import { APP_ROLE, AUTH_ROLE, RELAY_ROLE, urlForRole } from "@pns/db";
 
 type Env = Record<string, string | undefined>;
 
@@ -7,13 +7,14 @@ export const DEPLOY_ONLY_VARS = [
   "DATABASE_MIGRATOR_URL",
   "DATABASE_APP_PASSWORD",
   "DATABASE_RELAY_PASSWORD",
+  "DATABASE_AUTH_PASSWORD",
 ] as const;
 
 /**
  * The API's runtime database env, derived on a deployed service where Render hands
  * us only the migrator's connection string and the generated role passwords
  * (spec 0007, AC-5): `DATABASE_URL` as `pns_app`, `DATABASE_RELAY_URL` as
- * `pns_relay`, same host and database. URLs set explicitly win. The migrator URL
+ * `pns_relay`, `DATABASE_AUTH_URL` as `pns_auth` (ADR 0005), same host and database. URLs set explicitly win. The migrator URL
  * and the passwords are dropped, so the app process never holds the privileged
  * login. Pure: returns a new object.
  */
@@ -26,6 +27,9 @@ export function runtimeDatabaseEnv(env: Env, options: { keepDeployVars?: boolean
     }
     if (!out.DATABASE_RELAY_URL && env.DATABASE_RELAY_PASSWORD) {
       out.DATABASE_RELAY_URL = urlForRole(migrator, RELAY_ROLE, env.DATABASE_RELAY_PASSWORD);
+    }
+    if (!out.DATABASE_AUTH_URL && env.DATABASE_AUTH_PASSWORD) {
+      out.DATABASE_AUTH_URL = urlForRole(migrator, AUTH_ROLE, env.DATABASE_AUTH_PASSWORD);
     }
   }
   // Owner tools run from a Render shell (auth CLI) keep the migrator; the app never does.

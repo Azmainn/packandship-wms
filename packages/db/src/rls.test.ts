@@ -4,6 +4,8 @@ import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   APP_ROLE,
+  AUTH_FN_ROLE,
+  AUTH_ROLE,
   createDataProtection,
   createOrderOnce,
   Database,
@@ -215,9 +217,13 @@ describe.skipIf(!baseUrl && !process.env.CI)("tenancy and row level security", (
         expect(r.app_policies, r.table).toBeGreaterThan(0);
       }
       for (const [table, expected] of Object.entries(GRANTS)) {
+        // pns_auth and pns_auth_fn hold no table grant in public (ADR 0005); the
+        // functions' column reads are pinned in auth-login.test.ts.
         for (const [role, privs] of [
           [APP_ROLE, expected.app],
           [RELAY_ROLE, expected.relay],
+          [AUTH_ROLE, []],
+          [AUTH_FN_ROLE, []],
         ] as const) {
           const { rows: got } = await c.query<{ priv: Priv }>(
             `select p as priv from unnest($3::text[]) p
@@ -245,8 +251,9 @@ describe.skipIf(!baseUrl && !process.env.CI)("tenancy and row level security", (
                 (select count(*)::int from pg_auth_members m where m.member = r.oid) as member_of,
                 (select count(*)::int from pg_tables t where t.tableowner = r.rolname) as owned
            from pg_roles r where rolname = any($1) order by rolname`,
-        [[APP_ROLE, RELAY_ROLE]],
+        [[APP_ROLE, RELAY_ROLE, AUTH_ROLE, AUTH_FN_ROLE]],
       );
+      expect(rows).toHaveLength(4);
       for (const r of rows) {
         expect(r, r.rolname).toMatchObject({
           rolsuper: false,
@@ -792,24 +799,27 @@ describe.skipIf(!baseUrl && !process.env.CI)("tenancy and row level security", (
     const second = await runSeed(tdb.url, { orgSlug: "seed-org" });
     expect(second.orgId).toBe(first.orgId);
 
-    const { appPassword, relayPassword } = testPasswords();
+    const passwords = testPasswords();
+    const { appPassword, relayPassword, authPassword } = passwords;
     const spies = (["log", "info", "warn", "error"] as const).map((m) =>
       vi.spyOn(console, m).mockImplementation(() => undefined),
     );
     try {
       await withRolesLock(baseUrl ?? tdb.url, async () => {
-        await setupRoles(tdb.url, { appPassword, relayPassword });
-        await setupRoles(tdb.url, { appPassword, relayPassword });
+        await setupRoles(tdb.url, passwords);
+        await setupRoles(tdb.url, passwords);
       });
       const printed = spies.flatMap((spy) => spy.mock.calls.flat().map(String)).join("\n");
       expect(printed).not.toContain(appPassword);
       expect(printed).not.toContain(relayPassword);
+      expect(printed).not.toContain(authPassword);
     } finally {
       spies.forEach((spy) => spy.mockRestore());
     }
-    // Both logins still work after a re-run.
+    // The three logins still work after a re-run.
     expect(await asLogin(tdb.appUrl, (c) => c.query("select 1"))).toBeTruthy();
     expect(await asLogin(tdb.relayUrl, (c) => c.query("select 1"))).toBeTruthy();
+    expect(await asLogin(tdb.authUrl, (c) => c.query("select 1"))).toBeTruthy();
     // The seed org is invisible to the app until a scope names it.
     const n = await app.withScope({ orgId: first.orgId, clientIds: "all", userId: null }, (tx) =>
       tx.execute(sql`select count(*)::int as n from warehouses`),

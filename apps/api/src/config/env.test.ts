@@ -4,6 +4,7 @@ import { validateApiEnv } from "./env";
 describe("validateApiEnv", () => {
   const ok = {
     DATABASE_URL: "postgres://u:p@localhost/db",
+    DATABASE_AUTH_URL: "postgres://pns_auth:p@localhost/db",
     WEB_ORIGIN: "http://localhost:3000",
     BETTER_AUTH_SECRET: "s".repeat(32),
   };
@@ -11,6 +12,15 @@ describe("validateApiEnv", () => {
   it("applies defaults (worker runs inside the API)", () => {
     const env = validateApiEnv(ok);
     expect(env).toMatchObject({ PORT: 4000, TRUST_PROXY: 0, WORKER_IN_PROCESS: true });
+  });
+
+  it("refuses to boot without the auth login's URL (ADR 0005, spec 0009 AC-17)", () => {
+    expect(() => validateApiEnv({ ...ok, DATABASE_AUTH_URL: undefined })).toThrow(
+      /DATABASE_AUTH_URL: missing/,
+    );
+    expect(() => validateApiEnv({ ...ok, DATABASE_AUTH_URL: "http://x/db" })).toThrow(
+      /DATABASE_AUTH_URL/,
+    );
   });
 
   it("refuses to boot without WEB_ORIGIN", () => {

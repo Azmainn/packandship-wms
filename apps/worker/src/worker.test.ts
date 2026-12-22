@@ -14,6 +14,7 @@ const quiet = { info: () => undefined, error: () => undefined };
 
 describe.skipIf(!baseUrl && !process.env.CI)("startWorker", () => {
   const handled: unknown[] = [];
+  const cleanups: unknown[] = [];
   let tdb: TestDatabase;
   let worker: RunningWorker;
 
@@ -25,8 +26,12 @@ describe.skipIf(!baseUrl && !process.env.CI)("startWorker", () => {
       connectionString: tdb.appUrl,
       poolMax: 3,
       relayConnectionString: tdb.relayUrl,
+      authConnectionString: tdb.authUrl,
       logger: {
-        info: (message, meta) => message === "noop job handled" && handled.push(meta?.note),
+        info: (message, meta) => {
+          if (message === "noop job handled") handled.push(meta?.note);
+          if (message === "auth cleanup done") cleanups.push(meta);
+        },
         error: () => undefined,
       },
     });
@@ -45,6 +50,24 @@ describe.skipIf(!baseUrl && !process.env.CI)("startWorker", () => {
     const id = await worker.queue.send(jobs.noop, { note });
     expect(id).toBeTypeOf("string");
     await expect.poll(() => handled.includes(note), { timeout: 15_000, interval: 250 }).toBe(true);
+  });
+
+  it("runs the auth sweep on its own pns_auth connection (ADR 0005)", async () => {
+    await worker.queue.send(jobs.authCleanup, {});
+    await expect.poll(() => cleanups.length, { timeout: 15_000, interval: 250 }).toBe(1);
+    expect(cleanups[0]).toEqual({ sessions: 0, verifications: 0, lockouts: 0, rateLimits: 0 });
+  });
+
+  it("the auth login reaches nothing in pgboss (ADR 0005)", async () => {
+    const auth = new Client({ connectionString: tdb.authUrl });
+    await auth.connect();
+    try {
+      for (const q of ["select count(*) from pgboss.job", "select count(*) from pgboss.queue"]) {
+        await expect(auth.query(q), q).rejects.toMatchObject({ code: "42501" });
+      }
+    } finally {
+      await auth.end();
+    }
   });
 
   it("rejects a payload that fails its Zod schema", async () => {
@@ -90,6 +113,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("startWorker", () => {
       connectionString: tdb.appUrl,
       poolMax: 1,
       relayConnectionString: tdb.relayUrl,
+      authConnectionString: tdb.authUrl,
       logger: quiet,
     }).then(
       () => null,
@@ -110,6 +134,34 @@ describe("startWorker without a relay login", () => {
       await expect(
         startWorker({ connectionString: tdb.appUrl, poolMax: 1, logger: quiet }),
       ).rejects.toThrow(/DATABASE_RELAY_URL/);
+    } finally {
+      await tdb.drop();
+    }
+  }, 30_000);
+});
+
+describe("startWorker without an auth login", () => {
+  it("refuses to consume (the daily auth sweep runs as pns_auth, ADR 0005)", async () => {
+    if (!baseUrl && !process.env.CI) return;
+    const tdb = await createTestDatabase(baseUrl ?? "");
+    try {
+      await setupQueues(tdb.url);
+      await expect(
+        startWorker({
+          connectionString: tdb.appUrl,
+          poolMax: 1,
+          relayConnectionString: tdb.relayUrl,
+          logger: quiet,
+        }),
+      ).rejects.toThrow(/DATABASE_AUTH_URL/);
+      // A send only client (the API with WORKER_IN_PROCESS=false) needs neither.
+      const sender = await startWorker({
+        connectionString: tdb.appUrl,
+        poolMax: 1,
+        consume: false,
+        logger: quiet,
+      });
+      await sender.stop();
     } finally {
       await tdb.drop();
     }

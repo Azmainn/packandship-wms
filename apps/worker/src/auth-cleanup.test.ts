@@ -6,24 +6,28 @@ import { jobs } from "@pns/shared";
 import { runAuthCleanup } from "./auth-cleanup";
 import { setupQueues } from "./setup";
 
-// Integration (spec 0004): the daily sweep runs as the app login and removes only
-// rows that are past their use. Skipped locally without a database URL, never in CI.
+// Integration (spec 0004, ADR 0005): the daily sweep runs as the auth login and
+// removes only rows that are past their use; the app login can't run it. Skipped locally without a database URL, never in CI.
 const baseUrl = testBaseUrl();
 
 describe.skipIf(!baseUrl && !process.env.CI)("auth cleanup", () => {
   let tdb: TestDatabase;
   let owner: Client;
   let app: Client;
+  let auth: Client;
 
   beforeAll(async () => {
     tdb = await createTestDatabase(baseUrl ?? "");
     await setupQueues(tdb.url);
     owner = new Client({ connectionString: tdb.url });
     app = new Client({ connectionString: tdb.appUrl });
+    auth = new Client({ connectionString: tdb.authUrl });
     await owner.connect();
     await app.connect();
+    await auth.connect();
   }, 30_000);
   afterAll(async () => {
+    await auth?.end();
     await app?.end();
     await owner?.end();
     await tdb?.drop();
@@ -78,7 +82,11 @@ describe.skipIf(!baseUrl && !process.env.CI)("auth cleanup", () => {
         ('old', 5, ${now - 2 * 86_400_000}), ('live', 5, ${now});
     `);
 
-    const removed = await runAuthCleanup({ executeSql: (text) => app.query(text) });
+    // pns_app reaches no auth table any more (ADR 0005).
+    await expect(runAuthCleanup({ executeSql: (text) => app.query(text) })).rejects.toMatchObject({
+      code: "42501",
+    });
+    const removed = await runAuthCleanup({ executeSql: (text) => auth.query(text) });
     expect(removed).toEqual([2, 1, 2, 1]);
 
     const left = async (table: string, col: string): Promise<string[]> =>
@@ -90,6 +98,6 @@ describe.skipIf(!baseUrl && !process.env.CI)("auth cleanup", () => {
     expect(await left("sign_in_lockouts", "email_key")).toEqual(["recent", "still-locked"]);
     expect(await left("rate_limit", "key")).toEqual(["live"]);
 
-    expect(await runAuthCleanup({ executeSql: (text) => app.query(text) })).toEqual([0, 0, 0, 0]);
+    expect(await runAuthCleanup({ executeSql: (text) => auth.query(text) })).toEqual([0, 0, 0, 0]);
   });
 });

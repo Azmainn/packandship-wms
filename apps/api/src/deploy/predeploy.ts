@@ -1,4 +1,4 @@
-import { runMigrations, runSeed, setupRoles } from "@pns/db";
+import { runMigrations, runSeed, setupRoles, type RolePasswords } from "@pns/db";
 import { baseEnvSchema, deployEnvSchema, envFlag, parseEnv, releaseOf } from "@pns/shared";
 import { setupQueues } from "@pns/worker";
 import { z } from "zod";
@@ -14,6 +14,7 @@ export const predeployEnvSchema = baseEnvSchema
     DATABASE_MIGRATOR_URL: pgUrl,
     DATABASE_APP_PASSWORD: z.string().min(16),
     DATABASE_RELAY_PASSWORD: z.string().min(16),
+    DATABASE_AUTH_PASSWORD: z.string().min(16),
     /** Always on in production (refused off); a switch elsewhere. */
     BACKUP_BEFORE_MIGRATE: envFlag.default(false),
     BACKUP_PUBLIC_KEY: z.string().min(1).optional(),
@@ -50,7 +51,7 @@ export interface PredeploySteps {
   backup(env: PredeployEnv): Promise<BackupResult>;
   migrate(url: string): Promise<void>;
   queues(url: string): Promise<void>;
-  roles(url: string, passwords: { appPassword: string; relayPassword: string }): Promise<void>;
+  roles(url: string, passwords: RolePasswords): Promise<void>;
   seed(url: string): Promise<unknown>;
 }
 
@@ -105,8 +106,9 @@ export async function runPredeploy(
   await steps.roles(env.DATABASE_MIGRATOR_URL, {
     appPassword: env.DATABASE_APP_PASSWORD,
     relayPassword: env.DATABASE_RELAY_PASSWORD,
+    authPassword: env.DATABASE_AUTH_PASSWORD,
   });
-  log("predeploy: pns_app and pns_relay can log in");
+  log("predeploy: pns_app, pns_relay and pns_auth can log in");
   await steps.seed(env.DATABASE_MIGRATOR_URL);
   log("predeploy: seed done");
 }

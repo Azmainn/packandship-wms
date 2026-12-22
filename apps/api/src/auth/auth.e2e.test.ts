@@ -133,6 +133,45 @@ describe.skipIf(!baseUrl && !process.env.CI)("authentication and two factor (spe
       expect(rows).toHaveLength(1);
     });
 
+    it("two invites for one new email at once: both answer sent, one user (spec 0009 AC-16)", async () => {
+      for (let i = 0; i < 5; i++) {
+        const e = `twin${i}@example.com`;
+        const results = await Promise.all(
+          [0, 1].map((n) =>
+            api(h, admin.cookie).post("/api/v1/invites", {
+              email: e,
+              name: `Twin ${n}`,
+              role: "finance",
+            }),
+          ),
+        );
+        expect(results.map((r) => [r.status, r.body as unknown])).toEqual([
+          [201, { status: "sent" }],
+          [201, { status: "sent" }],
+        ]);
+        const [people, open] = await h.owner.transaction(async (tx) => {
+          const u = await tx.select({ id: s.users.id }).from(s.users).where(eq(s.users.email, e));
+          const a = await tx
+            .select({ id: s.authUser.id })
+            .from(s.authUser)
+            .where(eq(s.authUser.email, e));
+          const inv = await tx
+            .select({ id: s.invites.id })
+            .from(s.invites)
+            .where(
+              and(
+                eq(s.invites.userId, u[0]!.id),
+                isNull(s.invites.acceptedAt),
+                isNull(s.invites.revokedAt),
+              ),
+            );
+          return [{ users: u.length, authUsers: a.length, same: a[0]?.id === u[0]?.id }, inv];
+        });
+        expect(people).toEqual({ users: 1, authUsers: 1, same: true });
+        expect(open).toHaveLength(1);
+      }
+    });
+
     it("an accept and a replacing invite at once never leave the user changed after joining", async () => {
       for (let i = 0; i < 5; i++) {
         const e = `swap${i}@example.com`;

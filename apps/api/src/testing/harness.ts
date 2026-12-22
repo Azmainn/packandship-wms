@@ -62,6 +62,7 @@ export async function startHarness(
   await setupQueues(tdb.url);
   process.env.DATABASE_URL = tdb.appUrl;
   process.env.DATABASE_RELAY_URL = tdb.relayUrl;
+  process.env.DATABASE_AUTH_URL = tdb.authUrl;
   const { AppModule } = await import("../app.module.js");
   const { configureApp } = await import("../bootstrap.js");
   const { InviteService } = await import("../invites/invite.service.js");
