@@ -3,7 +3,7 @@
 import { CaretUpDownIcon, ShieldCheckIcon, SignOutIcon } from "@phosphor-icons/react";
 import Link from "next/link";
 import { roleLabel } from "@/lib/nav";
-import { useSignOut } from "@/lib/sign-out";
+import { signOut } from "@/lib/sign-out";
 import { cn } from "@/lib/utils";
 import {
   DropdownMenu,
@@ -20,7 +20,6 @@ export interface ShellUser {
 
 /** The user menu at the foot of the sidebar: name, role, Account security, Sign out. */
 export function UserMenu({ user, rail }: { user: ShellUser; rail: boolean }) {
-  const signOut = useSignOut();
   const who = user.name?.trim() || user.email || "Signed in";
   const role = roleLabel(user.role);
 
