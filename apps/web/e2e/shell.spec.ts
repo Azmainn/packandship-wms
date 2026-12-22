@@ -134,7 +134,6 @@ test.describe("each role sees exactly its items, in order (AC-15) and no more by
   });
 
   test("finance", async ({ page }) => {
-    // A fresh code: the admin's sign in a moment ago used this window's code.
     await signInAs(page, FINANCE, NEW_PASSWORD, financeSecret);
     expect(await sidebarItems(page)).toEqual([
       "Overview",

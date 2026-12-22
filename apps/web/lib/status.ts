@@ -25,10 +25,6 @@ export const ORDER_STATUS_DISPLAY: Record<OrderStatus, { label: string; tone: To
   CANCELLED: { label: "Cancelled", tone: "grey" },
 };
 
-export function orderStatusDisplay(status: OrderStatus): { label: string; tone: Tone } {
-  return ORDER_STATUS_DISPLAY[status];
-}
-
 /** Type only, like `OrderStatus`. */
 export type ClientStatus = (typeof schema.CLIENT_STATUSES)[number];
 export type StoreStatus = (typeof schema.STORE_STATUSES)[number];

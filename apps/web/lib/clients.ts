@@ -60,7 +60,7 @@ export function inviteLink(clientId: string): string {
 }
 
 /** ASCII letters in capitals as the person types; the rest stays and the rule refuses it. */
-export const codeAsTyped = (raw: string): string => raw.replace(/[a-z]+/g, (m) => m.toUpperCase());
+const codeAsTyped = (raw: string): string => raw.replace(/[a-z]+/g, (m) => m.toUpperCase());
 
 export interface NewClientDraft {
   name: string;

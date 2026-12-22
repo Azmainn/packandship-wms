@@ -57,5 +57,5 @@ export function useDrawerParam(name: string) {
     else window.history.replaceState(null, "", href(null));
   }, [href, name]);
 
-  return { value, open, close, href };
+  return { value, open, close };
 }

@@ -40,7 +40,7 @@ const ICONS: Record<NavKey, Icon> = {
   settings: GearSixIcon,
 };
 
-export const BRAND = "Pack&Ship";
+const BRAND = "Pack&Ship";
 
 /**
  * The sidebar's contents (spec 0008 AC-13 to AC-15): the text mark with the collapse

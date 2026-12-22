@@ -6,26 +6,25 @@
 
 export type HeaderState = "none" | "some" | "all";
 
-export type SelectionChange = {
-  next: ReadonlySet<string>;
-  /** True when the cap stopped a row from being picked. */
-  capped: boolean;
-};
-
 /** A row is disabled when the cap is reached and it is not one of the picks. */
 export function rowLocked(selected: ReadonlySet<string>, id: string, max: number): boolean {
   return !selected.has(id) && selected.size >= max;
 }
 
-export function toggleRow(selected: ReadonlySet<string>, id: string, max: number): SelectionChange {
+/** Picks or clears one row. At the cap a new pick changes nothing: the same set comes back. */
+export function toggleRow(
+  selected: ReadonlySet<string>,
+  id: string,
+  max: number,
+): ReadonlySet<string> {
   const next = new Set(selected);
   if (next.has(id)) {
     next.delete(id);
-    return { next, capped: false };
+    return next;
   }
-  if (next.size >= max) return { next: selected, capped: true };
+  if (next.size >= max) return selected;
   next.add(id);
-  return { next, capped: false };
+  return next;
 }
 
 /** What the header checkbox shows for this page. */
@@ -47,20 +46,15 @@ export function toggleHeader(
   selected: ReadonlySet<string>,
   pageIds: readonly string[],
   max: number,
-): SelectionChange {
+): ReadonlySet<string> {
   const next = new Set(selected);
   if (pageIds.length > 0 && headerState(selected, pageIds) === "all") {
     for (const id of pageIds) next.delete(id);
-    return { next, capped: false };
+    return next;
   }
-  let capped = false;
   for (const id of pageIds) {
-    if (next.has(id)) continue;
-    if (next.size >= max) {
-      capped = true;
-      break;
-    }
+    if (next.size >= max) break;
     next.add(id);
   }
-  return { next, capped };
+  return next;
 }

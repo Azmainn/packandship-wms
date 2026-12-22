@@ -71,7 +71,7 @@ Tokens are CSS variables in one file, mapped into Tailwind. Components are shadc
 | Our composites | `apps/web/components/app/` (table, bulk bar, filter bar, drawer, confirm dialog, status pill, states, page header, money, weight, product photo, scan input, placeholder page) |
 | Shell | `apps/web/components/shell/` (app shell, sidebar, client switcher, user menu) |
 | Icons | `@phosphor-icons/react`. Set shadcn's `iconLibrary` to Phosphor if the CLI offers it; otherwise swap the generated icon imports by hand |
-| Table and data | `@tanstack/react-table` (server paged mode) and `@tanstack/react-query`, one `QueryClientProvider` in the root layout |
+| Table and data | `@tanstack/react-table` (server paged mode) and `@tanstack/react-query`, one `QueryClientProvider` per signed in user (`UserQueryScope`) |
 | Theme | `next-themes` (class on `<html>`, default `light`, system allowed), as the `shadcn` skill prescribes for Next.js |
 | Toasts | `sonner` (already installed) |
 | Font | Inter variable from `@fontsource-variable/inter`, loaded with `next/font/local`. If the file cannot be resolved inside the package under pnpm, copy the Latin variable `woff2` and its licence into `apps/web/app/fonts/` |

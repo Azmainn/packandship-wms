@@ -20,7 +20,7 @@ export type DataTableColumn<T extends RowData> = {
 
 export type DataTableState = "loading" | "ready" | "empty" | "error";
 
-export type DataTableSelection = {
+type DataTableSelection = {
   selectedIds: ReadonlySet<string>;
   onChange: (next: ReadonlySet<string>) => void;
   /** The cap the page gives (a batch holds 100 orders, say). */
@@ -171,8 +171,9 @@ function DataTable<T extends RowData>({
                       disabled={state !== "ready" || pageIds.length === 0}
                       checked={head === "all" ? true : head === "some" ? "indeterminate" : false}
                       onCheckedChange={() => {
-                        const r = toggleHeader(selection.selectedIds, pageIds, selection.max);
-                        selection.onChange(r.next);
+                        selection.onChange(
+                          toggleHeader(selection.selectedIds, pageIds, selection.max),
+                        );
                       }}
                     />
                   </th>
@@ -262,8 +263,9 @@ function DataTable<T extends RowData>({
                         aria-describedby={locked ? capId : undefined}
                         title={locked ? `Up to ${selection.max} ${noun[1]} at a time` : undefined}
                         onCheckedChange={() => {
-                          const r = toggleRow(selection.selectedIds, row.id, selection.max);
-                          selection.onChange(r.next);
+                          selection.onChange(
+                            toggleRow(selection.selectedIds, row.id, selection.max),
+                          );
                         }}
                       />
                     </td>

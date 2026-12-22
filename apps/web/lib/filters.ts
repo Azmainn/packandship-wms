@@ -3,7 +3,7 @@
  * and its default; a filter is active when the two differ. Pure.
  */
 
-export type FilterValue = string | readonly string[];
+type FilterValue = string | readonly string[];
 
 export type FilterDef = {
   id: string;
@@ -34,11 +34,6 @@ export function moreActiveCount(filters: readonly FilterDef[]): number {
 
 export function anyActive(filters: readonly FilterDef[]): boolean {
   return filters.some(isActive);
-}
-
-/** Every filter's default, keyed by id (Clear all). */
-export function defaults(filters: readonly FilterDef[]): Record<string, FilterValue> {
-  return Object.fromEntries(filters.map((f) => [f.id, f.defaultValue]));
 }
 
 export const TIME_RANGES = [

@@ -1,12 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  anyActive,
-  defaults,
-  type FilterDef,
-  isActive,
-  moreActiveCount,
-  TIME_RANGES,
-} from "./filters";
+import { anyActive, type FilterDef, isActive, moreActiveCount, TIME_RANGES } from "./filters";
 
 const f = (
   id: string,
@@ -41,10 +34,6 @@ describe("filters (AC-9)", () => {
     expect(moreActiveCount(list)).toBe(2);
     expect(anyActive(list)).toBe(true);
     expect(anyActive([f("p", true, "x", "x")])).toBe(false);
-  });
-
-  it("Clear all gives every default", () => {
-    expect(defaults([f("p", true, "y", "x"), f("s", false, ["a"], [])])).toEqual({ p: "x", s: [] });
   });
 
   it("offers the five time ranges in order", () => {
