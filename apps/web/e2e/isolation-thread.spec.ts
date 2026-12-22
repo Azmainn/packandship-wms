@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 import { seriousAxe } from "./axe";
+import { dropSession } from "./session";
 import { lastMailLink, readState } from "./stack";
 import { freshCode } from "./totp";
 import { ADMIN_FILE, ADMIN_PASSWORD } from "./users";
@@ -264,7 +265,7 @@ test("the client admin of A sees only A, and B is not available (AC-10, AC-13)",
   await page.getByRole("button", { name: "Turn on two factor" }).click();
   await expect(page.getByText("Two factor is on")).toBeVisible();
   // Then a real sign in, password and code (AC-11: the client user's sign in).
-  await page.context().clearCookies();
+  await dropSession(page);
   await page.goto("/sign-in");
   await page.getByLabel("Email").fill(CLIENT_ADMIN_A);
   await page.getByLabel("Password").fill(PASSWORD);

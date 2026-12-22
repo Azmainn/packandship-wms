@@ -12,6 +12,15 @@ import { OPERATOR, OPERATOR_FINAL_PASSWORD } from "./users";
  */
 export const SESSION_FILE = join(tmpdir(), "pns-e2e-operator-session.json");
 
+/**
+ * Drops the session without signing out. Leaves the page first: one that is still
+ * loading data would see its session gone and open sign in, over the next `goto`.
+ */
+export async function dropSession(page: Page) {
+  await page.goto("about:blank");
+  await page.context().clearCookies();
+}
+
 /** Signs the operator in, reusing the saved session when it still works. Ends on `/`. */
 export async function signIn(page: Page) {
   if (existsSync(SESSION_FILE)) {
@@ -25,7 +34,7 @@ export async function signIn(page: Page) {
       await expect(page).toHaveURL(/\/$/);
       return;
     }
-    await page.context().clearCookies();
+    await dropSession(page);
   }
   await page.goto("/sign-in");
   await page.getByLabel("Email").fill(OPERATOR);

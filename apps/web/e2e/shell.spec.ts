@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
-import { signIn } from "./session";
+import { dropSession, signIn } from "./session";
 import { lastMailLink, readState } from "./stack";
 import { freshCode } from "./totp";
 import {
@@ -110,13 +110,13 @@ test("the admin invites finance, supervisor and client viewer", async ({ page })
     clientIds: [acme.id],
   });
 
-  await page.context().clearCookies();
+  await dropSession(page);
   await accept(page, SUPERVISOR);
   await expect(page).toHaveURL(/\/$/);
-  await page.context().clearCookies();
+  await dropSession(page);
   await accept(page, CLIENT_VIEWER);
   await expect(page).toHaveURL(/\/$/);
-  await page.context().clearCookies();
+  await dropSession(page);
   await accept(page, FINANCE);
   await expect(page).toHaveURL(/\/account\/security$/); // finance needs two factor
   await page.getByLabel("Password", { exact: true }).fill(NEW_PASSWORD);
@@ -236,7 +236,7 @@ test.describe("the shell", () => {
     await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible();
     await expect(page.getByRole("link", { name: "Account security" })).toBeVisible();
 
-    await page.context().clearCookies();
+    await dropSession(page);
     await signInAdmin(page);
     await page.goto("/settings/users");
     await expect(page).toHaveURL(/\/users$/);
