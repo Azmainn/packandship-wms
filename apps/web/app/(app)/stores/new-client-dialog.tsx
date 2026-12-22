@@ -4,7 +4,6 @@ import { PlusIcon } from "@phosphor-icons/react";
 import { useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useState } from "react";
 import { toast } from "sonner";
-import { ME_CONTEXT_KEY } from "@/components/shell/client-switcher";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -30,6 +29,7 @@ import {
   type NewClientDraft,
   type NewClientErrors,
 } from "@/lib/clients";
+import { ME_CONTEXT_KEY } from "@/lib/context";
 import { useDrawerParam } from "@/lib/drawer-param";
 import { useHydrated } from "@/lib/hydrated";
 
