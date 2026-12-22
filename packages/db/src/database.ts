@@ -24,6 +24,8 @@ export interface DatabaseOptions {
   poolMax: number;
   /** Shown in pg_stat_activity, e.g. "pns-api". */
   applicationName: string;
+  /** Told when a connection breaks; the pool opens a new one by itself. */
+  onConnectionLost?: (error: Error) => void;
   /**
    * The `pns_auth` login (`DATABASE_AUTH_URL`) behind `authDb`, a second pool of
    * `AUTH_POOL_MAX` connections. Only the API needs it; without it `authDb` throws.
@@ -59,14 +61,15 @@ export class ScopeError extends Error {
 /**
  * A lost connection (a Postgres restart, a dropped socket) must not end the process.
  * The pool listens for idle clients only and stops listening at checkout, so each
- * client gets its own listener too. The query in flight still rejects, and the next
+ * client gets its own listener, which also tells `onLost`; the pool's only keeps the
+ * process alive, or an idle client would be told twice. The query in flight still rejects, and the next
  * checkout reconnects.
  */
 export function surviveLostConnections(
   pool: Pool,
   onLost: (error: Error) => void = () => undefined,
 ): void {
-  pool.on("error", onLost);
+  pool.on("error", () => undefined);
   pool.on("connect", (client) => client.on("error", onLost));
 }
 
@@ -77,7 +80,7 @@ function createPool(options: DatabaseOptions): Pool {
     application_name: options.applicationName,
     connectionTimeoutMillis: 5_000,
   });
-  surviveLostConnections(pool);
+  surviveLostConnections(pool, options.onConnectionLost);
   return pool;
 }
 
@@ -151,6 +154,7 @@ export class Database {
     if (options.authConnectionString) {
       this.#authPool = createPool({
         connectionString: options.authConnectionString,
+        ...(options.onConnectionLost && { onConnectionLost: options.onConnectionLost }),
         poolMax: AUTH_POOL_MAX,
         applicationName: `${options.applicationName}-auth`,
       });

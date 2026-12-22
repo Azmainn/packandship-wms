@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { signIn } from "./session";
+import { signInAs } from "./session";
 import { OPERATOR } from "./users";
 
 // Spec 0008 slice 1: the showcase page (AC-20), no third party requests (AC-2), and the
@@ -46,7 +46,7 @@ test("the showcase loads with no request to another origin, and Inter from our o
   page,
   baseURL,
 }) => {
-  await signIn(page);
+  await signInAs(page, OPERATOR);
   const origin = new URL(baseURL ?? "").origin;
   const foreign: string[] = [];
   const fonts: string[] = [];
@@ -101,7 +101,7 @@ test("fields show the focus ring, a loading button keeps its name, errors are ti
   await page.goto("/reset-password");
   expect(await underline("Send a new link")).toBe("underline");
 
-  await signIn(page);
+  await signInAs(page, OPERATOR);
   await page.goto("/design-system");
   const loading = page.getByRole("button", { name: "Loading keeps width" });
   await expect(loading).toHaveAttribute("aria-disabled", "true");
@@ -129,7 +129,7 @@ test.describe("theme", () => {
   test("starts Light, remembers Dark with no flash, and follows the device on request", async ({
     page,
   }, testInfo) => {
-    await signIn(page);
+    await signInAs(page, OPERATOR);
     await page.goto("/design-system");
     expect(await isDark(page)).toBe(false);
     await expect(page.getByRole("radio", { name: "Light" })).toBeChecked();

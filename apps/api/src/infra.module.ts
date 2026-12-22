@@ -20,11 +20,14 @@ type Config = ConfigService<ApiEnv, true>;
       provide: DATABASE,
       inject: [ConfigService],
       useFactory: async (config: Config) => {
+        const logger = new Logger("Database");
         const db = new Database({
           connectionString: config.get("DATABASE_URL"),
           poolMax: config.get("DATABASE_POOL_MAX"),
           applicationName: "pns-api",
           authConnectionString: config.get("DATABASE_AUTH_URL"),
+          onConnectionLost: (error) =>
+            logger.warn({ message: "database connection lost", error: error.message }),
         });
         await assertRestrictedLogin(db);
         await assertAuthLogin(db);
@@ -66,7 +69,10 @@ export class InfraModule implements OnApplicationShutdown {
   async onApplicationShutdown(): Promise<void> {
     // Requests have ended; what they left running still needs the database.
     await this.background.finish();
-    await this.worker.stop();
-    await this.db.close();
+    try {
+      await this.worker.stop();
+    } finally {
+      await this.db.close();
+    }
   }
 }

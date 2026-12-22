@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { signIn } from "./session";
+import { signInAs } from "./session";
+import { OPERATOR } from "./users";
 
 // Spec 0008 slice 2: the component set on /design-system, driven like a user would.
 // The made up Orders screen has 23 orders (8 "Ready to ship", 2 "Shipped"), 8 a
@@ -27,7 +28,7 @@ async function showTableAs(page: Page, mode: "Live" | "Loading" | "Empty" | "Err
 }
 
 test.beforeEach(async ({ page }) => {
-  await signIn(page);
+  await signInAs(page, OPERATOR);
 });
 
 test.describe("DataTable (AC-7)", () => {

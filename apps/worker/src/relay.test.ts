@@ -6,7 +6,7 @@ import { Database, emitEvent, MigratorDatabase, schema as s } from "@pns/db";
 import { createTestDatabase, testBaseUrl, type TestDatabase } from "@pns/db/testing";
 import { events, jobs } from "@pns/shared";
 import { DEAD_LETTER_QUEUE, PGBOSS_SCHEMA, queueDefinitions } from "./queues";
-import { jobIdFor, ParkedRows, relayOnce } from "./relay";
+import { jobIdFor, ParkedRows, relayOnce, startRelay } from "./relay";
 import { setupQueues } from "./setup";
 import { startWorker, type RunningWorker } from "./worker";
 
@@ -92,6 +92,35 @@ describe.skipIf(!baseUrl && !process.env.CI)("outbox relay (spec 0006)", () => {
       }
     });
   });
+
+  it("keeps relaying after its database connections are cut", async () => {
+    const boss = bossFor(tdb.relayUrl);
+    boss.on("error", () => undefined);
+    await boss.start();
+    const errors: string[] = [];
+    const relay = startRelay(
+      tdb.relayUrl,
+      boss,
+      { info: () => undefined, error: (m) => void errors.push(m) },
+      50,
+    );
+    try {
+      const first = await emit("before the cut");
+      await expect.poll(() => jobCount([first])).toBe(1);
+      const cut = await sql(
+        "select pg_terminate_backend(pid) from pg_stat_activity where application_name = 'pns-relay' and datname = current_database()",
+      );
+      expect(cut.length).toBeGreaterThan(0);
+      const second = await emit("after the cut");
+      await expect.poll(() => jobCount([second]), { timeout: 5_000 }).toBe(1);
+      expect(errors.length).toBeGreaterThan(0);
+    } finally {
+      await relay.stop();
+      await boss.stop({ graceful: false });
+      // The worker below takes one job every two seconds: leave it no backlog.
+      await sql("delete from pgboss.job where name = $1", [jobs.eventProbe.name]);
+    }
+  }, 15_000);
 
   describe("relayOnce, no worker running", () => {
     let boss: PgBoss;

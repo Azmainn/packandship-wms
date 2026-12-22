@@ -21,7 +21,9 @@ import { PUBLIC_LIMIT } from "../auth/tokens";
 import { pageQuerySchema } from "../common/cursor";
 import { ApiError, parseInput } from "../common/errors";
 import { DATABASE } from "../infra.module";
-import { InviteService, inviteInputSchema } from "./invite.service";
+import { InviteAcceptService } from "./invite-accept.service";
+import { inviteInputSchema } from "./invite-rules";
+import { InviteService } from "./invite.service";
 
 const tokenSchema = z.object({ token: z.string().min(20).max(200) });
 const acceptSchema = tokenSchema.extend({ password: z.string().min(1).max(512) });
@@ -31,6 +33,7 @@ const acceptSchema = tokenSchema.extend({ password: z.string().min(1).max(512) }
 export class InvitesController {
   constructor(
     @Inject(InviteService) private readonly invites: InviteService,
+    @Inject(InviteAcceptService) private readonly accepts: InviteAcceptService,
     @Inject(DATABASE) private readonly db: Database,
     @Inject(PUBLIC_LIMIT) private readonly limit: { max: number; windowMs: number },
   ) {}
@@ -85,7 +88,7 @@ export class InvitesController {
   ) {
     res.setHeader("referrer-policy", "no-referrer");
     await this.#limit(req);
-    return this.invites.preview(parseInput(tokenSchema, body).token);
+    return this.accepts.preview(parseInput(tokenSchema, body).token);
   }
 
   @Public()
@@ -99,7 +102,7 @@ export class InvitesController {
     res.setHeader("referrer-policy", "no-referrer");
     await this.#limit(req);
     const { token, password } = parseInput(acceptSchema, body);
-    const { cookie, ...result } = await this.invites.accept(token, password);
+    const { cookie, ...result } = await this.accepts.accept(token, password);
     if (cookie) res.append("set-cookie", cookie);
     return result;
   }

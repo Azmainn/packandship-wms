@@ -72,7 +72,7 @@ export async function startWorker(options: StartWorkerOptions): Promise<RunningW
     reindex: false,
   });
   // pg-boss reports background errors through this event; without a listener they would throw.
-  boss.on("error", (err: Error) => logger.error("pg-boss error", { message: err.message }));
+  boss.on("error", (err: Error) => logger.error("pg-boss error", { error: err.message }));
 
   await boss.start();
   try {
@@ -108,8 +108,12 @@ export async function startWorker(options: StartWorkerOptions): Promise<RunningW
       connectionString: options.connectionString,
       poolMax: 2,
       applicationName: "pns-worker-consumers",
+      onConnectionLost: (error) =>
+        logger.error("worker database connection lost", { error: error.message }),
     });
     const consumers = db;
+    // pg-boss takes one job every 2 seconds unless told otherwise: fine for these test and
+    // daily queues. A queue with real traffic sets `batchSize` and `burstWhenBatchFull`.
     await boss.work(jobs.eventProbe.name, async (batch) => {
       for (const job of batch) {
         const ev = jobs.eventProbe.payload.parse(job.data);
@@ -157,7 +161,7 @@ export async function startWorker(options: StartWorkerOptions): Promise<RunningW
       // A socket error mid sweep must fail the job, not end the process (the worker
       // can run inside the API).
       client.on("error", (err) =>
-        logger.error("auth cleanup connection error", { message: err.message }),
+        logger.error("auth cleanup connection error", { error: err.message }),
       );
       await client.connect();
       try {
@@ -192,9 +196,15 @@ export async function startWorker(options: StartWorkerOptions): Promise<RunningW
     queue,
     async stop() {
       started = false;
-      await relay?.stop();
-      await boss.stop({ graceful: true, timeout: 10_000 });
-      await db?.close();
+      try {
+        await relay?.stop();
+      } finally {
+        try {
+          await boss.stop({ graceful: true, timeout: 10_000 });
+        } finally {
+          await db?.close();
+        }
+      }
     },
   };
 }

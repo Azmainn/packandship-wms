@@ -49,7 +49,7 @@ Until the switch to the $20 setup, staging runs on the free setup in [0007-free-
 
 | | Dev | Staging (now) | Production (at the switch) |
 |---|---|---|---|
-| Where | Laptop, `docker compose` (Postgres, MinIO) | Render, Virginia | Render, Virginia |
+| Where | Laptop, `docker compose` (Postgres) | Render, Virginia | Render, Virginia |
 | Database | Local Postgres 16 | Render Postgres `basic-256mb`, 3 day point in time recovery | Larger Render Postgres, at least 7 day point in time recovery (Pro workspace) |
 | Deploys | `pnpm dev` | Every green merge to `main` | Promoted by hand: deploy a commit already proven on staging |
 | Backup before migrate | No | Off (switch available) | Always, enforced |

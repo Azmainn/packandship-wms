@@ -3,6 +3,7 @@ import { testBaseUrl } from "@pns/db/testing";
 import { and, eq, sql } from "drizzle-orm";
 import request from "supertest";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { BackgroundWork } from "../common/background";
 import { ALLOWED_AUTH_PATHS, SESSION_COOKIE } from "./auth";
 import {
   acceptLink,
@@ -486,6 +487,24 @@ describe.skipIf(!baseUrl && !process.env.CI)("sign in rules (spec 0004)", () => 
         ).status,
       ).toBe(400);
       expect(h.breach.calls).toBe(before);
+
+      // A real link that ran out is no better than a made up one.
+      const e = email("late");
+      const { body } = await invite({ email: e, role: "operator", warehouseIds: [o.w1.id] });
+      const checks = h.breach.calls;
+      await api(h).post("/api/auth/request-password-reset", { email: e }).expect(200);
+      await h.app.get(BackgroundWork).finish();
+      const token = tokenFromLink(lastLink(h, e));
+      await h.owner.transaction((tx) =>
+        tx
+          .update(s.authVerification)
+          .set({ expiresAt: new Date(Date.now() - 1000) })
+          .where(eq(s.authVerification.value, body.userId)),
+      );
+      await api(h)
+        .post("/api/auth/reset-password", { token, newPassword: "some new long passphrase" })
+        .expect(400);
+      expect(h.breach.calls).toBe(checks);
     });
 
     it("an account gets at most 3 reset mails an hour, whatever the IP", async () => {

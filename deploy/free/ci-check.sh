@@ -69,6 +69,9 @@ docker run -d --name "$name" --network host --memory=512m --memory-swap=512m --c
 started=$(date +%s)
 wait_healthy
 say "ready after $(($(date +%s) - started)) seconds"
+# A tenth of a processor was for the start time. The rest is about memory and behaviour, and
+# more load at once is the harder memory test; it also saves CI minutes (spec 0007, AC-22).
+docker update --cpus=2 "$name" >/dev/null || say "one processor here, so the limit stays"
 
 say "both apps answer, with the same version"
 curl -fsS --noproxy '*' "$web/healthz" >"$log" || fail "/healthz"

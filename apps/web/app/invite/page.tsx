@@ -9,7 +9,7 @@ import { ErrorState } from "@/components/app/states";
 import { Button } from "@/components/ui/button";
 import { FormError } from "@/components/ui/field";
 import { api, ApiFailure, messageOf } from "@/lib/api";
-import { useFragmentToken } from "@/lib/fragment-token";
+import { forgetFragmentToken, useFragmentToken } from "@/lib/fragment-token";
 import { useHydrated } from "@/lib/hydrated";
 import { NewPasswordFields, readNewPassword } from "../new-password";
 
@@ -31,7 +31,8 @@ export default function InvitePage() {
   const router = useRouter();
   const token = useFragmentToken();
   const [loaded, setLoaded] = useState<State>({ step: "loading" });
-  const state: State = token === null ? { step: "invalid" } : loaded;
+  // A loaded form stays up while the app opens, though its link is used by then.
+  const state: State = token === null && loaded.step !== "ready" ? { step: "invalid" } : loaded;
   const [attempt, setAttempt] = useState(0);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -64,6 +65,7 @@ export default function InvitePage() {
         unsure:
           "No answer came back. Try to sign in with this password. If that doesn't work, open the link in your email again.",
       });
+      forgetFragmentToken();
       router.replace(res.mfaSetupRequired ? "/account/security" : "/");
       router.refresh();
     } catch (err) {

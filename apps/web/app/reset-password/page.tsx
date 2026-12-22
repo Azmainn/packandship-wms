@@ -7,7 +7,7 @@ import { Sheet, SheetTitle } from "@/components/app/sheet";
 import { Button } from "@/components/ui/button";
 import { FormError } from "@/components/ui/field";
 import { api, messageOf } from "@/lib/api";
-import { useFragmentToken } from "@/lib/fragment-token";
+import { forgetFragmentToken, useFragmentToken } from "@/lib/fragment-token";
 import { useHydrated } from "@/lib/hydrated";
 import { NewPasswordFields, readNewPassword } from "../new-password";
 
@@ -31,6 +31,7 @@ export default function ResetPasswordPage() {
         unsure:
           "No answer came back. Try to sign in with the new password. If that doesn't work, open the link in your email again.",
       });
+      forgetFragmentToken();
       setDone(true);
     } catch (err) {
       setError(messageOf(err));
@@ -39,6 +40,21 @@ export default function ResetPasswordPage() {
     }
   }
 
+  if (done) {
+    return (
+      <main className="px-4 py-16">
+        <Sheet size="narrow">
+          <SheetTitle eyebrow="Password">Password changed</SheetTitle>
+          <div className="grid gap-4 text-sm">
+            <p>You were signed out everywhere. Sign in with your new password.</p>
+            <Link href="/sign-in" className="w-fit underline underline-offset-4">
+              Sign in
+            </Link>
+          </div>
+        </Sheet>
+      </main>
+    );
+  }
   if (token === undefined) return null;
   if (token === null) {
     return (
@@ -49,21 +65,6 @@ export default function ResetPasswordPage() {
             <p>Ask for a new link and use the newest email.</p>
             <Link href="/forgot-password" className="w-fit underline underline-offset-4">
               Send a new link
-            </Link>
-          </div>
-        </Sheet>
-      </main>
-    );
-  }
-  if (done) {
-    return (
-      <main className="px-4 py-16">
-        <Sheet size="narrow">
-          <SheetTitle eyebrow="Password">Password changed</SheetTitle>
-          <div className="grid gap-4 text-sm">
-            <p>You were signed out everywhere. Sign in with your new password.</p>
-            <Link href="/sign-in" className="w-fit underline underline-offset-4">
-              Sign in
             </Link>
           </div>
         </Sheet>

@@ -1,9 +1,12 @@
-import { readFileSync } from "node:fs";
+import { spawn, type ChildProcess } from "node:child_process";
+import { openSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 
 export const E2E_WEB_PORT = 3100;
 export const E2E_API_PORT = 4100;
+/** A second web app, for the test where the API is down (`api-down.spec.ts`). */
+export const API_DOWN_WEB_PORT = 3101;
 export const STATE_FILE = join(tmpdir(), "pns-e2e-state.json");
 
 export interface StackState {
@@ -11,12 +14,64 @@ export interface StackState {
   baseUrl: string;
   apiLog: string;
   firstAdminLink: string;
-  firstAdminEmail: string;
   pids: number[];
 }
 
 export const readState = (): StackState =>
   JSON.parse(readFileSync(STATE_FILE, "utf8")) as StackState;
+
+export const root = resolve(__dirname, "../../..");
+
+export interface Server {
+  name: string;
+  child: ChildProcess;
+  log: string;
+}
+
+/** Starts one built app, with its output in a file. */
+export function startServer(
+  name: string,
+  cwd: string,
+  script: string,
+  env: NodeJS.ProcessEnv,
+): Server {
+  const log = join(tmpdir(), `pns-e2e-${name}-${Date.now()}.log`);
+  const fd = openSync(log, "a");
+  const child = spawn(process.execPath, [script], { cwd, env, stdio: ["ignore", fd, fd] });
+  return { name, child, log };
+}
+
+/** The same server and files as the web image (global setup copies the static files in). */
+export const WEB_DIR = join(root, "apps/web/.next/standalone/apps/web");
+export const startWeb = (port: number, apiPort: number): Server =>
+  startServer("web", WEB_DIR, "server.js", {
+    ...process.env,
+    NODE_ENV: "production",
+    DEPLOY_ENV: "development",
+    PORT: String(port),
+    HOSTNAME: "0.0.0.0",
+    API_INTERNAL_URL: `http://localhost:${apiPort}`,
+  });
+
+/** Waits until `server` answers on `url`; a server that stops first fails at once. */
+export async function waitFor(url: string, server: Server, timeoutMs = 60_000): Promise<void> {
+  const end = Date.now() + timeoutMs;
+  while (Date.now() < end) {
+    const { exitCode, signalCode } = server.child;
+    if (exitCode !== null || signalCode !== null)
+      throw new Error(
+        `The e2e ${server.name} server stopped (${signalCode ?? `exit code ${exitCode}`}) before it was ready. Its output: ${server.log}`,
+      );
+    try {
+      const res = await fetch(url);
+      if (res.status < 500) return;
+    } catch {
+      // not up yet
+    }
+    await new Promise((r) => setTimeout(r, 300));
+  }
+  throw new Error(`${url} did not come up. The ${server.name} server's output: ${server.log}`);
+}
 
 /** The newest emailed link for `to`, from the API's log mail lines (MAIL_TRANSPORT=log). */
 export function lastMailLink(to: string): string {
