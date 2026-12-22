@@ -22,7 +22,6 @@ swap, 0.1 CPU. The image itself is proven by the CI images job, which runs the s
 
 `pnpm run ci` passes (domain 63, db 88, api 179, worker 26, web 353, shared 10, email 5, spike 5).
 
-**On the real image** (CI, commit `7b3887d`): ready after 57 seconds, at most 197 MB in use of 512,
-exit 0 on a stop request, exit 1 when the API is killed. That run still had the sign in limit
-on; later runs turn it off, so all 200 sign ins do the password work, and also check that a
-start step that fails ends the container before any port opens.
+**On the real image** (CI, commit `21a39c9`, sign in limit off so all 200 sign ins do the
+password work): ready after 55 seconds, at most 221 MB in use of 512, exit 0 on a stop
+request, exit 1 when the API is killed, and exit 1 with no port open when the start step fails.

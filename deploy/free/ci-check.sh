@@ -155,10 +155,14 @@ code=0
 timeout 60 docker run --name "$name" --network host "$@" \
   -e NODE_ENV=production -e DEPLOY_ENV=staging -e PORT=10000 -e WEB_ORIGIN="$web" \
   -e DATABASE_APP_PASSWORD=ci-only-password-app -e DATABASE_RELAY_PASSWORD=ci-only-password-relay \
-  -e DATABASE_AUTH_PASSWORD=ci-only-password-auth \
+  -e DATABASE_AUTH_PASSWORD=ci-only-password-auth -e TRUST_PROXY=1 \
+  -e BETTER_AUTH_SECRET=ci-only-secret-0123456789abcdef0123456789 \
   -e DATABASE_MIGRATOR_URL=postgresql://nobody:wrong@localhost:5432/none "$image" \
   >"$log" 2>&1 || code=$?
 [ "$code" = 1 ] || fail "exit code $code after a failed start step"
+# The start step's own message must be the last line: nothing ran after it.
+last=$(tail -n 1 "$log")
+[[ $last == 'free start failed: password authentication failed'* ]] || fail "it ended with: $last"
 if curl -sS -m 5 --noproxy '*' -o /dev/null "$web/healthz" 2>/dev/null; then fail "web is up"; fi
 docker rm -f "$name" >/dev/null
 say "all good"

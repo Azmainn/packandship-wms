@@ -64,3 +64,13 @@ Covered: the lock (timeout, lost connection, error pass through, two runs at onc
 ## After the review
 
 All five minors fixed: the changed AC-22 text carries a dated note and is named in the report to the owner; the memory check fails in CI when it has no numbers; the runbook searches for `/invite#`, says which save deploys, where the address is, and what a locked out admin does; every failure while waiting names the deploy lock (with a test); CI starts the image with a login that fails. Of the start paths still without automated proof, the reviewer ran eight cases by hand and all were right. Nits fixed: the invite revoke guard, the heading, the empty address, the health poll limit. Left: the file name rule, the 15 second wait when nothing has started, the final `select 1` without a limit, and the paid image's extra source files (paid image: audit PR 5).
+
+## Reviewer's follow up on `21a39c9`
+
+Read by the same reviewer (Fable 5.2), fixes only, not a second full review. The five minors are answered as the section above says: the lock message and its new test (`deploy-lock.test.ts`, 4 pass here), the guarded revoke (`free-start.test.ts`, 9 pass here), the memory check that fails in CI without numbers, the runbook lines, the dated note on AC-22, and the failing start case in `ci-check.sh`. The verdict stays Approve with nits.
+
+Still open:
+- The image check has not passed in CI in its present form. The last green run was on `7b3887d`, before the sign in limit was turned off; the run on `2efb8e3` was cancelled before that step. So "all 200 sign ins answer 401 at 0.1 CPU" and the new failing start case are unproven until the run on `21a39c9` finishes. Do not merge before it is green, and put its memory number in the verify record.
+- `deploy/free/ci-check.sh:153`, the failing start case accepts any exit 1. A missing variable would pass it as well as the wrong login it means to test. Also check that the output names the database login. Nit.
+- `packages/db/src/migrate.ts:58`, every failure of the lock query other than the timeout now reads "connection was lost while waiting", also one that is not a lost connection (the cause is attached, but `predeploy.ts` prints only the message). Nit.
+- The runbook's Render steps (log search, which save button deploys, day 25) are still unwalked; the first real walk corrects them.

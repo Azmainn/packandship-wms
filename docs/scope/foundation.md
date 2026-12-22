@@ -33,7 +33,7 @@ spec [0007](../specs/0007-environments-deploy-pipeline/index.md) · `render.yaml
 - [x] Test it: `/test environments & deploy pipeline`
 - [x] Review it (fresh model): `/check review environments & deploy pipeline` ([findings](../reviews/2026-12-21-feature-3-deploy.md), 2 blockers and 1 major fixed)
 - [x] Document it: `/document pr` (PR 85, runbooks)
-- [ ] Free staging first (owner, 22 Dec 2026): [amendment](../specs/0007-environments-deploy-pipeline/0007-free-staging.md), AC-13 to AC-24
+- [x] Free staging first (owner, 22 Dec 2026), built in PR 98: [amendment](../specs/0007-environments-deploy-pipeline/0007-free-staging.md), AC-13 to AC-24
 - [ ] Owner: create free staging on Render (`docs/runbooks/staging-free.md` section 1)
 - [ ] Owner, after two weeks of beta: move to the $20 setup (same runbook, section 6); only then does a merge deploy by itself
 
