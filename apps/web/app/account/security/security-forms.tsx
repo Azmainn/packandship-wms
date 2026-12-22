@@ -39,12 +39,58 @@ function PasswordField({ label, name = "password" }: { label: string; name?: str
   );
 }
 
-/** A form's actions, under its fields. */
-function Actions({ children }: { children: ReactNode }) {
-  return <div className="mt-2 flex flex-wrap items-center gap-4">{children}</div>;
-}
+/**
+ * One form of this page, with a busy and error state of its own, so an error only ever
+ * shows on the form it came from. `submit` returns a message when it refuses the input.
+ */
+function SecurityForm({
+  action,
+  primary = false,
+  submit,
+  children,
+}: {
+  action: string;
+  primary?: boolean;
+  submit: (form: FormData) => Promise<string | void>;
+  children: ReactNode;
+}) {
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const hydrated = useHydrated();
 
-const formClass = "grid max-w-105 gap-4";
+  async function onSubmit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const formEl = e.currentTarget;
+    setBusy(true);
+    setError("");
+    try {
+      const refused = await submit(new FormData(formEl));
+      if (refused) setError(refused);
+      else formEl.reset();
+    } catch (err) {
+      setError(messageOf(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form method="post" className="grid max-w-105 gap-4" onSubmit={(e) => void onSubmit(e)}>
+      <FormError>{error}</FormError>
+      {children}
+      <div className="mt-2">
+        <Button
+          variant={primary ? "primary" : "secondary"}
+          type="submit"
+          loading={busy}
+          disabled={!hydrated}
+        >
+          {action}
+        </Button>
+      </div>
+    </form>
+  );
+}
 
 function BackupCodes({ codes }: { codes: string[] }) {
   return (
@@ -67,74 +113,44 @@ export function TwoFactor({ enabled, required }: { enabled: boolean; required: b
   const router = useRouter();
   const [setup, setSetup] = useState<Setup | null>(null);
   const [codes, setCodes] = useState<string[] | null>(null);
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-  const hydrated = useHydrated();
 
-  async function run(work: () => Promise<void>) {
-    setBusy(true);
-    setError("");
-    try {
-      await work();
-    } catch (err) {
-      setError(messageOf(err));
-    } finally {
-      setBusy(false);
-    }
+  async function start(form: FormData) {
+    const res = await api("/api/auth/two-factor/enable", {
+      body: { password: formText(form, "password") },
+      schema: enableSchema,
+    });
+    // The QR is drawn here in the browser: the secret never goes to another service.
+    const qr = await QRCode.toDataURL(res.totpURI, { margin: 1, width: 192 });
+    const secret = new URL(res.totpURI).searchParams.get("secret") ?? "";
+    setCodes(null);
+    setSetup({ qr, secret, backupCodes: res.backupCodes });
   }
 
-  const password = (e: FormEvent<HTMLFormElement>) =>
-    formText(new FormData(e.currentTarget), "password");
-
-  function start(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    const pw = password(e);
-    void run(async () => {
-      const res = await api("/api/auth/two-factor/enable", {
-        body: { password: pw },
-        schema: enableSchema,
-      });
-      // The QR is drawn here in the browser: the secret never goes to another service.
-      const qr = await QRCode.toDataURL(res.totpURI, { margin: 1, width: 192 });
-      const secret = new URL(res.totpURI).searchParams.get("secret") ?? "";
-      setCodes(null);
-      setSetup({ qr, secret, backupCodes: res.backupCodes });
-    });
+  async function confirm(form: FormData) {
+    const code = formText(form, "code").trim();
+    await api("/api/auth/two-factor/verify-totp", { body: { code }, schema: z.unknown() });
+    toast.success("Two factor is on");
+    setSetup(null);
+    router.refresh();
   }
 
-  function confirm(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    const code = formText(new FormData(e.currentTarget), "code").trim();
-    void run(async () => {
-      await api("/api/auth/two-factor/verify-totp", { body: { code }, schema: z.unknown() });
-      toast.success("Two factor is on");
-      setSetup(null);
-      router.refresh();
+  async function newCodes(form: FormData) {
+    const res = await api("/api/auth/two-factor/generate-backup-codes", {
+      body: { password: formText(form, "password") },
+      schema: codesSchema,
     });
+    setCodes(res.backupCodes);
+    toast.success("New backup codes made. The old ones no longer work.");
   }
 
-  function newCodes(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    const pw = password(e);
-    void run(async () => {
-      const res = await api("/api/auth/two-factor/generate-backup-codes", {
-        body: { password: pw },
-        schema: codesSchema,
-      });
-      setCodes(res.backupCodes);
-      toast.success("New backup codes made. The old ones no longer work.");
+  async function turnOff(form: FormData) {
+    await api("/api/auth/two-factor/disable", {
+      body: { password: formText(form, "password") },
+      schema: z.unknown(),
     });
-  }
-
-  function turnOff(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    const pw = password(e);
-    void run(async () => {
-      await api("/api/auth/two-factor/disable", { body: { password: pw }, schema: z.unknown() });
-      setCodes(null); // they no longer work
-      toast.success("Two factor is off");
-      router.refresh();
-    });
+    setCodes(null); // they no longer work
+    toast.success("Two factor is off");
+    router.refresh();
   }
 
   if (enabled) {
@@ -143,25 +159,16 @@ export function TwoFactor({ enabled, required }: { enabled: boolean; required: b
         <p className="flex flex-wrap items-center gap-2">
           <Tag>On</Tag> You enter a code from your authenticator app at every sign in.
         </p>
-        <FormError>{error}</FormError>
         {codes && <BackupCodes codes={codes} />}
-        <form method="post" className={formClass} onSubmit={newCodes}>
+        <SecurityForm action="New backup codes" submit={newCodes}>
           <PasswordField label="Password, to make new backup codes" />
-          <Actions>
-            <Button type="submit" loading={busy} disabled={!hydrated}>
-              New backup codes
-            </Button>
-          </Actions>
-        </form>
+        </SecurityForm>
         {!required && (
-          <form method="post" className={`${formClass} mt-4`} onSubmit={turnOff}>
-            <PasswordField label="Password, to turn two factor off" />
-            <Actions>
-              <Button type="submit" loading={busy} disabled={!hydrated}>
-                Turn off
-              </Button>
-            </Actions>
-          </form>
+          <div className="mt-4">
+            <SecurityForm action="Turn off" submit={turnOff}>
+              <PasswordField label="Password, to turn two factor off" />
+            </SecurityForm>
+          </div>
         )}
       </SecuritySection>
     );
@@ -180,25 +187,21 @@ export function TwoFactor({ enabled, required }: { enabled: boolean; required: b
           </code>
         </p>
         <BackupCodes codes={setup.backupCodes} />
-        <form method="post" className={`${formClass} mt-4`} onSubmit={confirm}>
-          <FormError>{error}</FormError>
-          <Field label="Six digit code">
-            {(control) => (
-              <Input
-                {...control}
-                name="code"
-                inputMode="numeric"
-                autoComplete="one-time-code"
-                required
-              />
-            )}
-          </Field>
-          <Actions>
-            <Button variant="primary" type="submit" loading={busy} disabled={!hydrated}>
-              Turn on two factor
-            </Button>
-          </Actions>
-        </form>
+        <div className="mt-4">
+          <SecurityForm action="Turn on two factor" primary submit={confirm}>
+            <Field label="Six digit code">
+              {(control) => (
+                <Input
+                  {...control}
+                  name="code"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  required
+                />
+              )}
+            </Field>
+          </SecurityForm>
+        </div>
       </SecuritySection>
     );
   }
@@ -208,59 +211,31 @@ export function TwoFactor({ enabled, required }: { enabled: boolean; required: b
       <p className="flex flex-wrap items-center gap-2">
         <Tag>Off</Tag> {required ? "Required for your role." : "Recommended."}
       </p>
-      <form method="post" className={formClass} onSubmit={start}>
-        <FormError>{error}</FormError>
+      <SecurityForm action="Set up two factor" primary submit={start}>
         <PasswordField label="Password" />
-        <Actions>
-          <Button variant="primary" type="submit" loading={busy} disabled={!hydrated}>
-            Set up two factor
-          </Button>
-        </Actions>
-      </form>
+      </SecurityForm>
     </SecuritySection>
   );
 }
 
 /** Change password; the API ends every other session (spec 0004). */
 export function ChangePassword() {
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-  const hydrated = useHydrated();
-
-  async function onSubmit(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    const formEl = e.currentTarget;
-    const form = new FormData(formEl);
+  async function change(form: FormData) {
     const read = readNewPassword(form);
-    if ("error" in read) return setError(read.error);
-    setBusy(true);
-    setError("");
-    try {
-      await api("/api/auth/change-password", {
-        body: { currentPassword: form.get("current"), newPassword: read.password },
-        schema: z.unknown(),
-      });
-      formEl.reset();
-      toast.success("Password changed. Other devices were signed out.");
-    } catch (err) {
-      setError(messageOf(err));
-    } finally {
-      setBusy(false);
-    }
+    if ("error" in read) return read.error;
+    await api("/api/auth/change-password", {
+      body: { currentPassword: form.get("current"), newPassword: read.password },
+      schema: z.unknown(),
+    });
+    toast.success("Password changed. Other devices were signed out.");
   }
 
   return (
     <SecuritySection title="Password">
-      <form method="post" className={formClass} onSubmit={(e) => void onSubmit(e)}>
-        <FormError>{error}</FormError>
+      <SecurityForm action="Change password" submit={change}>
         <PasswordField label="Current password" name="current" />
         <NewPasswordFields />
-        <Actions>
-          <Button type="submit" loading={busy} disabled={!hydrated}>
-            Change password
-          </Button>
-        </Actions>
-      </form>
+      </SecurityForm>
     </SecuritySection>
   );
 }
