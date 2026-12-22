@@ -45,6 +45,21 @@ describe("scrubEvent", () => {
     expect(event.exception?.values?.[0]?.stacktrace?.frames?.[0]?.vars).toBeUndefined();
   });
 
+  it("cleans tags, and passwords in messages", () => {
+    const event = scrubEvent({
+      type: undefined,
+      message: "can't reach postgresql://pns_app:DB-PW@db:5432/pns",
+      tags: { queue: "events.probe", attempt: 3, reason: "no buyer@example.com", token: "T-1" },
+    });
+    expect(event.message).toBe("can't reach postgresql://[redacted]@db:5432/pns");
+    expect(event.tags).toEqual({
+      queue: "events.probe",
+      attempt: 3,
+      reason: "no [email]",
+      token: "[redacted]",
+    });
+  });
+
   it("does not start without a DSN", () => {
     expect(initSentry({ DEPLOY_ENV: "staging" })).toBe(false);
   });
