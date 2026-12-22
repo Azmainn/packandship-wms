@@ -1,10 +1,7 @@
-import { readFileSync } from "node:fs";
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 import { seriousAxe } from "./axe";
-import { dropSession } from "./session";
-import { lastMailLink, readState } from "./stack";
-import { freshCode } from "./totp";
-import { ADMIN_FILE, ADMIN_PASSWORD } from "./users";
+import { acceptInvite, dropSession, signInFresh } from "./session";
+import { ADMIN } from "./users";
 
 // Spec 0009 AC-13, the tenant isolation thread in a real browser: the admin creates
 // clients A and B on Store management, invites a client admin for A from A's drawer;
@@ -24,8 +21,6 @@ let adminContext: BrowserContext;
 let admin: Page;
 const ids = { a: "", b: "", adminUser: "", clientAdmin: "", viewer: "" };
 
-const secrets = () => JSON.parse(readFileSync(ADMIN_FILE, "utf8")) as { secret: string };
-
 /** A JSON GET from the page's own session, as the browser's code would make it. */
 async function getJson(page: Page, path: string) {
   return page.evaluate(async (p) => {
@@ -36,13 +31,6 @@ async function getJson(page: Page, path: string) {
 
 async function ready(page: Page) {
   await expect(page.locator("[data-shell-ready]")).toHaveCount(1);
-}
-
-async function accept(page: Page, email: string) {
-  await page.goto(lastMailLink(email));
-  await page.getByLabel("New password (at least 12 characters)").fill(PASSWORD);
-  await page.getByLabel("Type it again").fill(PASSWORD);
-  await page.getByRole("button", { name: "Create account" }).click();
 }
 
 const yourClients = (page: Page) => page.getByTestId("your-clients");
@@ -71,14 +59,7 @@ async function refusedOutside(page: Page, otherId: string) {
 test.beforeAll(async ({ browser }) => {
   adminContext = await browser.newContext();
   admin = await adminContext.newPage();
-  await admin.goto("/sign-in");
-  await admin.getByLabel("Email").fill(readState().firstAdminEmail);
-  await admin.getByLabel("Password").fill(ADMIN_PASSWORD);
-  await admin.getByRole("button", { name: "Sign in" }).click();
-  await expect(admin).toHaveURL(/\/sign-in\/code$/);
-  await admin.getByLabel(/Six digit code/).fill(await freshCode(secrets().secret));
-  await admin.getByRole("button", { name: "Continue" }).click();
-  await expect(admin.getByRole("heading", { name: "Overview" })).toBeVisible();
+  await signInFresh(admin, ADMIN); // a real sign in: the last test finds its audit row
   ids.adminUser = String((await getJson(admin, "/api/v1/me")).body.id);
 });
 
@@ -270,24 +251,10 @@ test("an invite link naming a client outside the options opens the form as usual
 test("the client admin of A sees only A, and B is not available (AC-10, AC-13)", async ({
   page,
 }) => {
-  await accept(page, CLIENT_ADMIN_A);
-  await expect(page).toHaveURL(/\/account\/security$/); // client admins need two factor
-  await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
-  await page.getByRole("button", { name: "Set up two factor" }).click();
-  const secret = (await page.getByTestId("totp-secret").textContent()) ?? "";
-  await page.getByLabel("Six digit code").fill(await freshCode(secret));
-  await page.getByRole("button", { name: "Turn on two factor" }).click();
-  await expect(page.getByText("Two factor is on")).toBeVisible();
+  await acceptInvite(page, CLIENT_ADMIN_A, PASSWORD, { needsTwoFactor: true });
   // Then a real sign in, password and code (AC-11: the client user's sign in).
   await dropSession(page);
-  await page.goto("/sign-in");
-  await page.getByLabel("Email").fill(CLIENT_ADMIN_A);
-  await page.getByLabel("Password").fill(PASSWORD);
-  await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page).toHaveURL(/\/sign-in\/code$/);
-  await page.getByLabel(/Six digit code/).fill(await freshCode(secret));
-  await page.getByRole("button", { name: "Continue" }).click();
-  await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
+  await signInFresh(page, CLIENT_ADMIN_A);
   await ready(page);
   ids.clientAdmin = String((await getJson(page, "/api/v1/me")).body.id);
 
@@ -341,8 +308,7 @@ test("a client viewer invited for B sees only B, and A is not available (AC-13)"
   await admin.getByRole("button", { name: "Send invite" }).click();
   await expect(admin.getByText("Invite sent")).toBeVisible();
 
-  await accept(page, VIEWER_B);
-  await expect(page).toHaveURL(/\/$/);
+  await acceptInvite(page, VIEWER_B, PASSWORD);
   await ready(page);
   ids.viewer = String((await getJson(page, "/api/v1/me")).body.id);
   expect(await listedClients(page)).toEqual([B.name]);

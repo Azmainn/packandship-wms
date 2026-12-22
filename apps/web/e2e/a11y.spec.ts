@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { seriousAxe } from "./axe";
-import { signIn } from "./session";
+import { signInAs } from "./session";
+import { OPERATOR } from "./users";
 
 // Spec 0008 AC-12: an axe scan (WCAG 2.2 A and AA rules) of the showcase, Overview and
 // sign in pages finds no serious or critical issue, in light and dark, at 1280 and
@@ -26,7 +27,7 @@ for (const theme of ["light", "dark"] as const) {
       });
 
       test("Overview and the showcase have no serious or critical axe issue", async ({ page }) => {
-        await signIn(page);
+        await signInAs(page, OPERATOR);
         // With the "Your clients" sheet loaded (spec 0009 AC-10; the operator holds
         // clients.read), then with a client's drawer open.
         const sheet = page.getByTestId("your-clients");
@@ -63,7 +64,7 @@ for (const theme of ["light", "dark"] as const) {
 test.describe("open overlays", () => {
   test.beforeEach(async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
-    await signIn(page);
+    await signInAs(page, OPERATOR);
     await page.goto("/design-system");
     await expect(page.getByRole("table", { name: "Orders" }).getByRole("row").nth(1)).toBeVisible();
   });

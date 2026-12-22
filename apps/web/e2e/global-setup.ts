@@ -1,41 +1,51 @@
-import { execFileSync, spawn, type ChildProcess } from "node:child_process";
-import { cpSync, openSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { execFileSync } from "node:child_process";
+import { cpSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
+import { join } from "node:path";
 import { Client } from "pg";
 import { runSeed } from "@pns/db";
 import { createTestDatabase } from "@pns/db/testing";
 import { setupQueues } from "@pns/worker";
-import { SESSION_FILE } from "./session";
-import { ADMIN_FILE } from "./users";
-import { E2E_API_PORT, E2E_WEB_PORT, STATE_FILE, type StackState } from "./stack";
+import { SESSIONS_DIR } from "./session";
+import {
+  API_DOWN_WEB_PORT,
+  E2E_API_PORT,
+  E2E_WEB_PORT,
+  root,
+  startServer,
+  startWeb,
+  STATE_FILE,
+  waitFor,
+  WEB_DIR,
+  type Server,
+  type StackState,
+} from "./stack";
+import { ADMIN } from "./users";
 
-const root = resolve(__dirname, "../../..");
-const FIRST_ADMIN = "owner@example.com";
-
-async function waitFor(url: string, timeoutMs = 60_000): Promise<void> {
-  const end = Date.now() + timeoutMs;
-  while (Date.now() < end) {
-    try {
-      const res = await fetch(url);
-      if (res.status < 500) return;
-    } catch {
-      // not up yet
-    }
-    await new Promise((r) => setTimeout(r, 300));
-  }
-  throw new Error(`${url} did not come up`);
+/** Fails when something listens on `port`: the tests would talk to it, not to this run. */
+async function mustBeFree(port: number): Promise<void> {
+  await new Promise<void>((resolve, reject) => {
+    const probe = createServer();
+    probe.once("error", (error) =>
+      reject(
+        new Error(
+          `The e2e tests need port ${port}, and it can't be used (${error.message}). An earlier run with E2E_KEEP=1 may still be up: its process ids are in ${STATE_FILE}. Stop it, then run again.`,
+        ),
+      ),
+    );
+    probe.listen(port, () => probe.close(() => resolve()));
+  });
 }
 
 /** Fresh database, first admin link, then the built API and web app on e2e ports. */
 export default async function globalSetup(): Promise<void> {
+  for (const port of [E2E_WEB_PORT, E2E_API_PORT, API_DOWN_WEB_PORT]) await mustBeFree(port);
   // A session saved by an earlier run belongs to a database that is gone.
-  rmSync(SESSION_FILE, { force: true });
-  rmSync(ADMIN_FILE, { force: true });
+  rmSync(SESSIONS_DIR, { recursive: true, force: true });
   const baseUrl = process.env.DATABASE_MIGRATOR_URL;
   if (!baseUrl) throw new Error("Set DATABASE_MIGRATOR_URL (see README) to run the e2e tests.");
   const tdb = await createTestDatabase(baseUrl);
-  const children: ChildProcess[] = [];
+  const servers: Server[] = [];
   try {
     await setupQueues(tdb.url);
     const { orgId } = await runSeed(tdb.url);
@@ -62,7 +72,7 @@ export default async function globalSetup(): Promise<void> {
       DEPLOY_ENV: "development",
       PORT: String(E2E_API_PORT),
       TRUST_PROXY: "1",
-      // One run accepts six invites and a reset from one address (spec 0008 shell test).
+      // One run opens and accepts more invites from one address than the real limit allows.
       PUBLIC_RATE_LIMIT_MAX: "100",
       DATABASE_URL: tdb.appUrl,
       DATABASE_RELAY_URL: tdb.relayUrl,
@@ -77,51 +87,31 @@ export default async function globalSetup(): Promise<void> {
     };
     const out = execFileSync(
       process.execPath,
-      ["dist/scripts/auth-cli.js", "invite-admin", "--email", FIRST_ADMIN, "--name", "Owner"],
+      ["dist/scripts/auth-cli.js", "invite-admin", "--email", ADMIN, "--name", "Owner"],
       { cwd: join(root, "apps/api"), env: apiEnv, encoding: "utf8" },
     );
     const firstAdminLink = out.match(/https?:\/\/\S+#t=\S+/)?.[0];
     if (!firstAdminLink) throw new Error("auth:invite-admin printed no link");
 
-    const apiLog = join(tmpdir(), `pns-e2e-api-${Date.now()}.log`);
-    const logFd = openSync(apiLog, "a");
-    const api: ChildProcess = spawn(process.execPath, ["dist/main.js"], {
-      cwd: join(root, "apps/api"),
-      env: apiEnv,
-      stdio: ["ignore", logFd, logFd],
-    });
-    children.push(api);
-    // The same server and files as the web image (apps/web/Dockerfile).
-    const standalone = join(root, "apps/web/.next/standalone/apps/web");
+    const api = startServer("api", join(root, "apps/api"), "dist/main.js", apiEnv);
+    servers.push(api);
     for (const dir of [".next/static", "public"])
-      cpSync(join(root, "apps/web", dir), join(standalone, dir), { recursive: true });
-    const web: ChildProcess = spawn(process.execPath, ["server.js"], {
-      cwd: standalone,
-      env: {
-        ...process.env,
-        NODE_ENV: "production",
-        DEPLOY_ENV: "development",
-        PORT: String(E2E_WEB_PORT),
-        HOSTNAME: "0.0.0.0",
-        API_INTERNAL_URL: `http://localhost:${E2E_API_PORT}`,
-      },
-      stdio: "ignore",
-    });
-    children.push(web);
+      cpSync(join(root, "apps/web", dir), join(WEB_DIR, dir), { recursive: true });
+    const web = startWeb(E2E_WEB_PORT, E2E_API_PORT);
+    servers.push(web);
     const state: StackState = {
       dbName: new URL(tdb.url).pathname.slice(1),
       baseUrl,
-      apiLog,
+      apiLog: api.log,
       firstAdminLink,
-      firstAdminEmail: FIRST_ADMIN,
-      pids: [api.pid!, web.pid!],
+      pids: [api.child.pid!, web.child.pid!],
     };
     writeFileSync(STATE_FILE, JSON.stringify(state));
-    await waitFor(`http://localhost:${E2E_API_PORT}/api/health`);
-    await waitFor(`${webOrigin}/sign-in`);
+    await waitFor(`http://localhost:${E2E_API_PORT}/api/health`, api);
+    await waitFor(`${webOrigin}/sign-in`, web);
   } catch (error) {
     // Playwright skips teardown when setup fails, so clean up here.
-    for (const child of children) child.kill("SIGTERM");
+    for (const { child } of servers) child.kill("SIGTERM");
     await tdb.drop();
     throw error;
   }

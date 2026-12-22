@@ -182,4 +182,5 @@ Every one is shown in every state on `/design-system`.
 - `apps/web/e2e/a11y.spec.ts`: axe (WCAG 2.2 A and AA) on sign in, Overview and the showcase, light and dark, 1280 and 390 px; no serious or critical issue.
 - `apps/web/e2e/shell.spec.ts`: the sidebar and pages per role, the rail and slide over, the client switcher, the user menu and sign out, the not found page.
 - `apps/web/e2e/auth.spec.ts` and `isolation-thread.spec.ts`: the sign in screens, and the clients, stores and invite screens for two clients.
+- `apps/web/e2e/account-security.spec.ts`, `invites.spec.ts` and `api-down.spec.ts`: the security page's forms, resend and revoke, and the error page with Retry when `/me` fails.
 - `apps/web/checks/design-doc.test.ts`: this file names every component in the spec 0008 set.
