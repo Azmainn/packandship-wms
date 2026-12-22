@@ -1,22 +1,13 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { healthSchema, type Health } from "../health-schema";
+import { useQuery } from "@tanstack/react-query";
+import { loadHealth } from "@/lib/health";
 
-/** Calls the API through the same origin proxy, exactly as every later screen will. */
+/** Whether the API, its database and its queue are up. */
 export function HealthStatus() {
-  const [health, setHealth] = useState<Health | null>(null);
-  const [failed, setFailed] = useState(false);
+  const { data: health, isError } = useQuery({ queryKey: ["health"], queryFn: loadHealth });
 
-  useEffect(() => {
-    fetch("/api/health", { cache: "no-store" })
-      .then((res) => res.json())
-      // Validate the boundary (CLAUDE.md rule 10); a bad body shows the failure state.
-      .then((body: unknown) => setHealth(healthSchema.parse(body)))
-      .catch(() => setFailed(true));
-  }, []);
-
-  if (failed) return <p data-testid="health">API unreachable</p>;
+  if (isError) return <p data-testid="health">API unreachable</p>;
   if (!health) return <p data-testid="health">Checking…</p>;
   return (
     <div data-testid="health">
