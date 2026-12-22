@@ -379,6 +379,20 @@ describe.skipIf(!baseUrl && !process.env.CI)("blocked invites (spec 0010)", () =
     expect(await notice(email)).toBeUndefined();
   });
 
+  it("AC-6: a try made while the admin's invite is on its way counts as answered", async () => {
+    const { email, userId } = await held();
+    const send = h.mailer.send.bind(h.mailer);
+    vi.spyOn(h.mailer, "send").mockImplementationOnce(async (message) => {
+      // The invite is saved and its mail is not out yet.
+      await invite(blocked, email, [o.c1.id]).expect(201);
+      await settled();
+      await send(message);
+    });
+    await invite(admin, email, [o.c1.id, o.c2.id]).expect(201);
+    expect(await rowsFor(userId)).toHaveLength(1);
+    expect(await notice(email)).toBeUndefined();
+  });
+
   it("AC-7, AC-8: the two clients read the same before and after, and never the notice", async () => {
     const { email } = await held();
     const paths = [

@@ -257,7 +257,10 @@ export class InviteSender {
 
   async #markSent(inviter: Inviter, inviteId: string): Promise<void> {
     await this.db.withScope(inviter.scope, (tx) =>
-      tx.update(s.invites).set({ sentAt: new Date() }).where(eq(s.invites.id, inviteId)),
+      tx
+        .update(s.invites)
+        .set({ sentAt: sql`now()` })
+        .where(eq(s.invites.id, inviteId)),
     );
   }
 

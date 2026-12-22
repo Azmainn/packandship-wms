@@ -23,7 +23,7 @@ Builds on specs [0004](../0004-authentication-mfa/index.md) (invites), [0005](..
 - **AC-2**: The audit write never delays or changes the answer. It runs after the answer through `BackgroundWork`. If it fails, the answer is the same and one log line `audit.write_failed` (action, error name and SQLSTATE only) is written.
 - **AC-3**: Every blocked try is recorded; none is merged or skipped. A try stopped earlier by a limit (`429 TOO_MANY_INVITES`) writes no row. An admin (all clients scope) is never blocked: their invite replaces the open one, is sent, and writes no `invite.blocked` row.
 - **AC-4**: When the email already has an account, the "someone tried to invite you" mail is sent after the answer through `BackgroundWork`. The answer does not wait for the mailer and is the same when the mail fails (log line `invite.notice_failed`, as today). For a client user, an answer that created nothing (an account, or a blocked try) comes a fixed 250 ms after the work began, so the database work of the two cases can't be told apart either (amendment A1).
-- **AC-5**: `GET /api/v1/invites/blocking` returns every holding invite of the caller's org that names at least one client and has at least one counting row. A row counts when it is an `invite.blocked` row whose target is the holding invite's user and whose `client_id` is not among the holding invite's clients, or which was written after the holding invite was made (amendment A2). Each item carries the fields in the API table, with the tries grouped by the client that tried. Items come newest try first, at most 50, with `truncated: true` when more exist.
+- **AC-5**: `GET /api/v1/invites/blocking` returns every holding invite of the caller's org that names at least one client and has at least one counting row. A row counts when it is an `invite.blocked` row whose target is the holding invite's user and whose `client_id` is not among the holding invite's clients, or which was written after the holding invite's mail went out (amendment A2). Each item carries the fields in the API table, with the tries grouped by the client that tried. Items come newest try first, at most 50, with `truncated: true` when more exist.
 - **AC-6**: The notice ends by itself. An item is gone once its holding invite is accepted or revoked, and a client's tries are gone once the email's open invite includes that client; a try that client makes after that shows until the invite is sent again, accepted or revoked (A2). A resend of the holding invite (by its client or by an admin) keeps the tries. An expired holding invite still shows, with status `expired`.
 - **AC-7**: The route needs `audit.read` (admin only today). The other five roles get `403 FORBIDDEN` and the usual `authz.denied` row. An admin of another org sees none of these items.
 - **AC-8**: A client role can read nothing new. For the client admin who holds the email and for the one who was blocked, `GET /invites`, `GET /users` and `GET /invites/options` answer the same before and after a blocked try (same items, same keys), and `inviteListSchema` is unchanged. `GET /audit` stays `403` for them.
@@ -62,7 +62,7 @@ join audit_log a on a.org_id = i.org_id and a.target_type = 'user'
                 and a.target_id = i.user_id and a.action = 'invite.blocked'
 where i.kind = 'invite' and i.accepted_at is null and i.revoked_at is null
   and cardinality(i.client_ids) > 0
-  and (not (a.client_id = any (i.client_ids)) or a.occurred_at > i.created_at)
+  and (not (a.client_id = any (i.client_ids)) or a.occurred_at > coalesce(i.sent_at, i.created_at))
 ```
 
 **Value sourcing**:
@@ -107,7 +107,7 @@ where i.kind = 'invite' and i.accepted_at is null and i.revoked_at is null
 ## Build amendments (22 Dec 2026, from the review; A2 goes beyond the approved AC-5 and AC-6, reported to the owner, who may reverse it)
 
 - **A1, a fixed answer time.** The review measured a blocked try about 2.4 ms slower than an email with an account (10 against 7.5 ms, 400 rounds), from the rolled back write. Both now wait until `NOTHING_CREATED_MS` (250 ms) after `InviteSender.send` began. Admins don't wait. If the database takes longer than that, the difference could show again for that one answer. It hides the answer's own time only: a real invite the same client sends at that very moment waits on the same lock, about 1.7 ms longer beside a blocked try. Accepted: each sample costs a real invite and mail, whose own time varies far more, within 5 an hour per address.
-- **A2, a client named by an invite it can't see.** After an admin invites someone for C1 and C2, the C1 admin can't see or resend that invite, and trying again is blocked. The first rule hid that try. It now shows, and a resend, which mails the person again, answers it.
+- **A2, a client named by an invite it can't see.** After an admin invites someone for C1 and C2, the C1 admin can't see or resend that invite, and trying again is blocked. The first rule hid that try. It now shows, and a resend, which mails the person again, answers it. The time compared is when the mail went out, so a try at the same moment as the admin's invite counts as answered.
 
 ## Build plan
 

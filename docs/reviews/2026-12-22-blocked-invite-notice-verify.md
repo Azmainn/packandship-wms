@@ -14,7 +14,7 @@ Verdict: PASS. "Ran" means seen working on this branch against a real Postgres 1
 | AC-8 | Test: both client admins read the same `/invites`, `/users` and `/invites/options` before and after | Ran |
 | AC-9 | `apps/web/e2e/blocked-invites.spec.ts` (admin, client admin, Resend, Revoke, failed load, axe); looked at on 1280 and 390 px | Ran |
 
-Whole suite: `pnpm run ci` exit 0, 847 tests. `pnpm e2e` exit 0, 74 passed.
+Whole suite: `pnpm run ci` exit 0, 848 tests. `pnpm e2e` exit 0, 74 passed.
 
 Found on the way and fixed here: the Users and Invites tabs had lost their pill style on the built app, because a server component read the class names from a client file. The new axe check on that page caught it.
 

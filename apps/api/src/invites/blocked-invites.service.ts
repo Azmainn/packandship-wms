@@ -30,11 +30,11 @@ export class BlockedInvitesService {
       eq(s.invites.kind, "invite"),
       // A staff or recovery invite names no client, so no client is waiting for its answer.
       sql`cardinality(${s.invites.clientIds}) > 0`,
-      // An open invite that includes the client answers its earlier tries. One made since
-      // then still shows: a client can't see an invite it shares with another client.
+      // An open invite that includes the client answers the tries made before its mail went
+      // out. A later one still shows: a client can't see an invite it shares with another.
       or(
         not(sql`${s.auditLog.clientId} = any (${s.invites.clientIds})`),
-        gt(s.auditLog.occurredAt, s.invites.createdAt),
+        gt(s.auditLog.occurredAt, sql`coalesce(${s.invites.sentAt}, ${s.invites.createdAt})`),
       ),
     );
     return this.db.withScope(actor.scope, async (tx) => {
