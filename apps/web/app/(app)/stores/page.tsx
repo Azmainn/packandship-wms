@@ -1,9 +1,9 @@
 import { Suspense } from "react";
 import { AppPage } from "@/components/app/app-page";
+import { ClientsPanel } from "@/components/app/clients-panel";
 import { meCan } from "@/lib/api";
 import { requireNav } from "@/lib/server-api";
 import { NewClientDialog } from "./new-client-dialog";
-import { StoresClients } from "./stores-clients";
 
 /**
  * Store management (spec 0009 AC-8): the clients in the caller's scope with the one
@@ -23,7 +23,14 @@ export default async function StoresPage() {
       }
     >
       <Suspense>
-        <StoresClients canInvite={meCan(me, "invites.manage")} />
+        <ClientsPanel
+          canInvite={meCan(me, "invites.manage")}
+          empty={{
+            title: "No clients yet",
+            description: "A client is a brand you ship for. Each gets its own orders and stock.",
+            action: <NewClientDialog />,
+          }}
+        />
       </Suspense>
     </AppPage>
   );

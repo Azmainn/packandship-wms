@@ -1,10 +1,15 @@
-import { clientCreateInputSchema, suggestClientCode } from "@pns/domain";
+import {
+  clientCreateInputSchema,
+  type Role,
+  roleKind,
+  suggestClientCode,
+} from "@pns/domain/browser";
 import {
   type ClientDetail,
   clientDetailSchema,
   clientListSchema,
   type ClientSummary,
-} from "@pns/shared";
+} from "@pns/shared/dist/clients";
 import { z } from "zod";
 import { ApiFailure, messageOf } from "./api";
 
@@ -17,12 +22,11 @@ export { clientDetailSchema, clientListSchema, type ClientDetail, type ClientSum
 
 /** The drawer's search param: `?client=<id>` (spec 0008 AC-8). */
 export const CLIENT_PARAM = "client";
-export const CLIENTS_PAGE_SIZE = 50;
 
 /** Query keys, all under the per user cache (`UserQueryScope`). */
 export const clientKeys = {
   all: ["clients"] as const,
-  list: (cursor: string | null) => ["clients", "list", cursor] as const,
+  lists: ["clients", "list"] as const,
   detail: (id: string) => ["clients", "detail", id] as const,
 };
 
@@ -135,11 +139,6 @@ export function createErrors(error: unknown): NewClientErrors {
   return { form: messageOf(error) };
 }
 
-/** The roles that are given clients; the invite form offers them and the URL may prefill them. */
-export const CLIENT_ROLES = ["client_admin", "client_viewer"] as const;
-export const isClientRole = (role: string): boolean =>
-  (CLIENT_ROLES as readonly string[]).includes(role);
-
 /**
  * What the invite form opens with when it came from a client's drawer (AC-9): the
  * `clientId` and `role` params, kept only when the client is in the caller's invite
@@ -148,13 +147,11 @@ export const isClientRole = (role: string): boolean =>
  */
 export function invitePrefill(
   params: { clientId: string | null; role: string | null },
-  allowed: { roles: readonly string[]; clientIds: readonly string[] },
-): { role: string; clientId: string } | null {
+  allowed: { roles: readonly Role[]; clientIds: readonly string[] },
+): { role: Role; clientId: string } | null {
   const clientId = clientIdParam(params.clientId);
-  const role = params.role;
-  if (!clientId || !role) return null;
-  if (!allowed.roles.includes(role)) return null;
-  if (!isClientRole(role)) return null;
+  const role = allowed.roles.find((r) => r === params.role);
+  if (!clientId || !role || roleKind(role) !== "client") return null;
   const match = allowed.clientIds.find((id) => id.toLowerCase() === clientId);
   return match ? { role, clientId: match } : null;
 }
@@ -166,10 +163,10 @@ const NONE: ReadonlySet<string> = new Set();
  * until then), else the URL's prefill, else the default role with nothing ticked.
  */
 export function inviteSelection(
-  choice: { role: string | null; picked: ReadonlySet<string> | null },
-  prefill: { role: string; clientId: string } | null,
-  defaultRole: string,
-): { role: string; picked: ReadonlySet<string> } {
+  choice: { role: Role | null; picked: ReadonlySet<string> | null },
+  prefill: { role: Role; clientId: string } | null,
+  defaultRole: Role,
+): { role: Role; picked: ReadonlySet<string> } {
   return {
     role: choice.role ?? prefill?.role ?? defaultRole,
     picked: choice.picked ?? (prefill && choice.role === null ? new Set([prefill.clientId]) : NONE),
@@ -178,9 +175,9 @@ export function inviteSelection(
 
 /** The ticks after a role change: kept between two client roles (same list), else cleared. */
 export function picksAfterRole(
-  from: string,
-  to: string,
+  from: Role,
+  to: Role,
   picked: ReadonlySet<string>,
 ): ReadonlySet<string> {
-  return isClientRole(from) && isClientRole(to) ? picked : NONE;
+  return roleKind(from) === "client" && roleKind(to) === "client" ? picked : NONE;
 }

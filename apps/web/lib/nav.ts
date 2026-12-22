@@ -1,4 +1,4 @@
-import type { Action } from "@pns/domain";
+import type { Action, Role } from "@pns/domain";
 
 /**
  * The one nav table (spec 0008, "Nav table, routes and role matrix"). An item shows
@@ -110,7 +110,7 @@ export const placeholderText = (phase: string) =>
   `This screen is not built yet. It arrives in ${phase}.`;
 
 /** Display only: never used to decide access. An unknown role is shown as is. */
-const ROLE_LABELS: Record<string, string> = {
+const ROLE_LABELS: Record<Role, string> = {
   admin: "Admin",
   finance: "Finance",
   supervisor: "Supervisor",
@@ -118,4 +118,5 @@ const ROLE_LABELS: Record<string, string> = {
   client_admin: "Client admin",
   client_viewer: "Client viewer",
 };
-export const roleLabel = (role: string): string => ROLE_LABELS[role] ?? role;
+export const roleLabel = (role: string): string =>
+  (ROLE_LABELS as Partial<Record<string, string>>)[role] ?? role;

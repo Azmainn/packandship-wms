@@ -84,7 +84,7 @@ describe("ClientsTable (spec 0009 AC-8, AC-10)", () => {
         state={state}
         error={new Error("x")}
         onRetry={() => undefined}
-        onOpen={() => undefined}
+        drawer={{ href: (id) => `/stores?client=${id}`, open: () => undefined }}
         pager={pager}
         empty={{ title: "No clients yet" }}
       />,
@@ -96,6 +96,24 @@ describe("ClientsTable (spec 0009 AC-8, AC-10)", () => {
     expect(headers).toEqual(["Name", "Code", "Warehouse", "Status"]);
     expect(html.match(/data-row-id=/g)).toHaveLength(2);
     expect(text(html)).toContain("Bolt Goods BOLT Main warehouse Active");
+  });
+
+  it("opens a client by a link in the first cell, which a screen reader announces", () => {
+    const html = render("ready");
+    const links = [...html.matchAll(/<a [^>]*href="([^"]+)"[^>]*>(.*?)<\/a>/g)];
+    expect(links.map((m) => [m[1], text(m[2]!).trim()])).toEqual(
+      rows.map((r) => [`/stores?client=${r.id}`, r.name]),
+    );
+    // One way in for the keyboard: the row itself takes no focus.
+    expect(html).not.toMatch(/<tr[^>]*tabindex/);
+  });
+
+  it("keeps the rows after a failed refresh, with a note and Retry", () => {
+    const stale = "This list could not be refreshed, so it may be out of date.";
+    expect(text(render("ready"))).toContain(`${stale} Retry`);
+    expect(text(render("ready"))).toContain("Bolt Goods BOLT");
+    // A first load that failed says so in the table, once.
+    expect(text(render("error"))).not.toContain(stale);
   });
 
   it("shows the empty and error states", () => {

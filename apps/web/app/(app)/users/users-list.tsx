@@ -1,16 +1,14 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
-import { useEffect } from "react";
 import { toast } from "sonner";
 import { z } from "zod";
 import { ConfirmDialog } from "@/components/app/confirm-dialog";
-import { DataTable, type DataTableColumn, type DataTableState } from "@/components/app/data-table";
+import { DataTable, type DataTableColumn } from "@/components/app/data-table";
 import { Tag } from "@/components/ui/tag";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
-import { useCursorPages } from "@/lib/cursor-pages";
 import { roleLabel } from "@/lib/nav";
+import { pageUrl, usePagedList } from "@/lib/paged-list";
 
 const userSchema = z.object({
   id: z.string(),
@@ -22,29 +20,19 @@ const userSchema = z.object({
 });
 const listSchema = z.object({ items: z.array(userSchema), nextCursor: z.string().nullable() });
 type User = z.infer<typeof userSchema>;
-const PAGE_SIZE = 50;
 
 /** Users the caller may see, with the admin's two factor reset (spec 0004 AC-13). */
 export function UsersList({ myId, canReset }: { myId: string; canReset: boolean }) {
-  const { cursor, loaded, failed, pager } = useCursorPages();
-  const q = useQuery({
-    queryKey: ["users", cursor],
-    queryFn: () => {
-      const query = cursor ? `&cursor=${encodeURIComponent(cursor)}` : "";
-      return api(`/api/v1/users?limit=${PAGE_SIZE}${query}`, { schema: listSchema });
-    },
-    retry: false,
+  const { list, refetch } = usePagedList({
+    queryKey: ["users"],
+    load: (cursor) => api(pageUrl("/api/v1/users", cursor), { schema: listSchema }),
   });
-  useEffect(() => {
-    if (q.data) loaded(q.data.nextCursor);
-    else if (q.isError) failed();
-  }, [q.data, q.isError, loaded, failed]);
 
   // A failure stays in the dialog (ConfirmDialog shows it); success closes it.
   async function reset(u: User) {
     await api(`/api/v1/users/${u.id}/two-factor/reset`, { body: {}, schema: z.unknown() });
     toast.success(`Two factor reset. ${u.email} got a link to set up again.`);
-    await q.refetch();
+    await refetch();
   }
 
   const columns: DataTableColumn<User>[] = [
@@ -79,25 +67,13 @@ export function UsersList({ myId, canReset }: { myId: string; canReset: boolean 
     },
   ];
 
-  const state: DataTableState = q.isPending
-    ? "loading"
-    : q.isError
-      ? "error"
-      : q.data.items.length === 0
-        ? "empty"
-        : "ready";
-
   return (
     <DataTable
       label="Users"
       columns={columns}
-      rows={q.data?.items}
       rowId={(u) => u.id}
-      state={state}
-      error={q.error}
-      onRetry={() => void q.refetch()}
+      {...list}
       empty={{ title: "No users yet" }}
-      pager={pager}
     />
   );
 }

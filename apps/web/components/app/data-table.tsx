@@ -1,9 +1,12 @@
 "use client";
 
 import { createColumnHelper, type RowData, tableFeatures, useTable } from "@tanstack/react-table";
+import Link from "next/link";
 import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
+import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Skeleton } from "@/components/ui/skeleton";
+import { opensRow } from "@/lib/row-click";
 import { headerState, rowLocked, toggleHeader, toggleRow } from "@/lib/selection";
 import { cn } from "@/lib/utils";
 import { BulkBar } from "./bulk-bar";
@@ -56,7 +59,7 @@ const NO_ROWS: never[] = [];
 /**
  * The list table (spec 0008, AC-7), built on TanStack Table in server paged mode:
  * the page fetches one page at a time and passes it in; Previous and Next run over
- * the cursor (`lib/cursor-pages.ts`). Four states: loading, ready, empty, error.
+ * the cursor (`usePagedList`). Four states: loading, ready, empty, error.
  * Selection is by row id, so it survives paging; the header checkbox acts on this
  * page only. No sorting control (lists are newest first).
  */
@@ -71,7 +74,7 @@ function DataTable<T extends RowData>({
   empty,
   selection,
   pager,
-  onRowClick,
+  drawer,
   rowLabel,
   bulkActions,
   loadingRows = 5,
@@ -82,13 +85,18 @@ function DataTable<T extends RowData>({
   rows: readonly T[] | undefined;
   rowId: (row: T) => string;
   state: DataTableState;
+  /** With rows on screen (a refresh that failed), a note above them. */
   error?: unknown;
   onRetry?: () => void;
   empty: { title: ReactNode; description?: ReactNode; action?: ReactNode };
   selection?: DataTableSelection;
   pager?: PagerProps;
-  /** Opens the row (a drawer, say); the row is then reachable with Tab and Enter. */
-  onRowClick?: (row: T) => void;
+  /**
+   * What `useDrawerParam` returns: a row opens its record. The first cell becomes the
+   * link, for the keyboard, screen readers and a new tab; a click elsewhere in the row
+   * does the same.
+   */
+  drawer?: { href: (id: string) => string; open: (id: string) => void };
   /** Names a row for its checkbox ("Order #1001"). */
   rowLabel?: (row: T) => string;
   bulkActions?: ReactNode;
@@ -147,6 +155,16 @@ function DataTable<T extends RowData>({
         <p id={capId} role="status" className="text-sm text-muted-foreground">
           You can select up to {selection.max} {selection.max === 1 ? noun[0] : noun[1]} at a time.
         </p>
+      ) : null}
+      {error && (state === "ready" || state === "empty") ? (
+        <div role="status" className="flex flex-wrap items-center gap-3 text-sm">
+          This list could not be refreshed, so it may be out of date.
+          {onRetry ? (
+            <Button size="sm" onClick={onRetry}>
+              Retry
+            </Button>
+          ) : null}
+        </div>
       ) : null}
       {/* A wide table scrolls sideways inside its own box; the page does not (AC-22). */}
       <div
@@ -234,25 +252,19 @@ function DataTable<T extends RowData>({
                   key={row.id}
                   data-row-id={row.id}
                   data-selected={picked || undefined}
-                  tabIndex={onRowClick ? 0 : undefined}
-                  onClick={onRowClick ? () => onRowClick(row.original) : undefined}
-                  onKeyDown={
-                    onRowClick
+                  onClick={
+                    drawer
                       ? (e) => {
-                          if (
-                            e.target === e.currentTarget &&
-                            (e.key === "Enter" || e.key === " ")
-                          ) {
-                            e.preventDefault();
-                            onRowClick(row.original);
-                          }
+                          if (!opensRow(e.currentTarget, e.target as Element)) return;
+                          // The drawer gives focus back to the link when it closes.
+                          e.currentTarget.querySelector("a")?.focus();
+                          drawer.open(row.id);
                         }
                       : undefined
                   }
                   className={cn(
                     "h-(--row-h) border-b border-border transition-colors data-selected:bg-selected",
-                    onRowClick &&
-                      "cursor-pointer hover:bg-accent focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring data-selected:hover:bg-selected",
+                    drawer && "cursor-pointer hover:bg-accent data-selected:hover:bg-selected",
                   )}
                 >
                   {selection ? (
@@ -271,7 +283,7 @@ function DataTable<T extends RowData>({
                       />
                     </td>
                   ) : null}
-                  {row.getAllCells().map((cell) => (
+                  {row.getAllCells().map((cell, i) => (
                     <td
                       key={cell.id}
                       className={cn(
@@ -281,7 +293,22 @@ function DataTable<T extends RowData>({
                           : "text-left",
                       )}
                     >
-                      {byId.get(cell.column.id)?.cell(row.original)}
+                      {drawer && i === 0 ? (
+                        <Link
+                          href={drawer.href(row.id)}
+                          prefetch={false}
+                          onNavigate={(e) => {
+                            // Only the URL changes; the page is not loaded again.
+                            e.preventDefault();
+                            drawer.open(row.id);
+                          }}
+                          className="inline-flex min-h-6 min-w-6 items-center rounded-control focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                        >
+                          {byId.get(cell.column.id)?.cell(row.original)}
+                        </Link>
+                      ) : (
+                        byId.get(cell.column.id)?.cell(row.original)
+                      )}
                     </td>
                   ))}
                 </tr>
