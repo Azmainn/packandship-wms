@@ -24,6 +24,7 @@ Local services: `docker compose up -d` (Postgres 16, MinIO; bound to 127.0.0.1).
 - `packages/shared`: Zod env helpers (`parseEnv` never prints values), job names and payload schemas, the `JobQueue` port.
 - `packages/db`: owns the pg pool; the raw `Pool` is never exported. Tenant queries run in `Database.withScope(scope, fn)` as `pns_app`, filtered by row level security (spec 0003); `MigratorDatabase` is for seed, roles and test setup only. A new table enables RLS, adds its `pns_app` policy and lists its grants in the same migration; the catalog test in `src/rls.test.ts` fails otherwise.
 - `packages/domain`: pure. Only relative imports and `zod` (ESLint rule plus `boundary.test.ts`).
+- `packages/integrations/email`: the mailer port and its transports. There is no package yet for channels, payments or shipping: create `packages/integrations/<name>` with its first adapter.
 - Internal packages compile to `dist` (CommonJS). Turbo builds dependencies before `typecheck`, `test` and `dev`.
 
 ## Conventions
