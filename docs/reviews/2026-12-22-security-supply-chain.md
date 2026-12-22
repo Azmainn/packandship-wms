@@ -216,3 +216,25 @@ Render:
 5. SC-12 when the backup bucket is created.
 
 Reviewed by Fable 5.2.
+
+## Fixed, 22 December 2026
+
+"Red first" means the new test was run against the old code and failed. Docker Hub limits this session, so no real image was built here. The free staging check and the paid image's new step ran on a stand in: the same `/app` folder, mounted into a container. The first real proof is the CI images job.
+
+| Finding | What was done, or why not | Test |
+|---|---|---|
+| SC-1 | `launch.ts` becomes `dist/main.js` through `process.execve` with a clean environment. `ci-check.sh` looks for the new name. A malformed owner URL gives a fixed message (`urlForRole`), for the launcher, `db:roles` and the auth CLI. | `launch.test.ts` runs the real launcher and reads `/proc/self/environ`; `roles.test.ts`; both red first. New CI step for the paid image, tried on the stand in: passes, and fails with the old launcher. |
+| SC-2 | `parseEnv` refuses `NODE_ENV=production` without `DEPLOY_ENV`, and `development` when `RENDER` is set, for every app and the pre deploy step. The web Dockerfile no longer falls back to `staging`. `pnpm e2e` and `.env.example` say `development`. | `env.test.ts` (shared, API, web), `predeploy.test.ts`; red first |
+| SC-3, SC-12, SC-14 | Not done: owner settings (SC-12 also needs the bucket). | |
+| SC-4 | Better Auth's five unused optional peers are dropped with `overrides` in `pnpm-workspace.yaml`, not with the suggested `.pnpmfile.cjs`: Dependabot does not read that file, so CI would refuse its lockfiles (tried). No package version changed. API folder: 606 MB to 173 MB, 313 to 238 packages; `pnpm audit --prod` reports nothing now. | CI refuses Next.js, Vitest, esbuild, Playwright and drizzle-kit in the API and free images |
+| SC-5 | `setupRoles` sends a SCRAM-SHA-256 verifier made in Node. Role passwords must be plain ASCII. | `roles.test.ts` reads every statement sent and logs in as all three roles; red first |
+| SC-6 | `observability/redact.ts`: by field name at any depth and spelling, passwords in URLs, `token=...` in text. Used by the log and Sentry. | `logging.test.ts` has every case of the finding; red first |
+| SC-7, app audit S-10 | Staging and production refuse `AUTH_RATE_LIMIT=false` and any `TEST` variable. The load check of `ci-check.sh` keeps the limit on and gives each of its 200 sign ins its own `X-Forwarded-For` address. S-10's `disableOriginCheck` is in `auth.ts`, handled with the app audit. | `env.test.ts`, red first. `ci-check.sh`: 200 of 200 reach the password check, and a 31st from one address gets `429`. |
+| SC-8 | A literal value is refused unless the name is one of eight plain settings. Both Blueprints pass. | `scripts/render-yaml-rules.test.mjs` in `pnpm run ci`; the old check accepted `DATA_ENCRYPTION_KEYS` |
+| SC-9 | `.dockerignore` covers every depth; both Dockerfiles also delete `/out/.env*`. | `scripts/check-docker-context.sh` in CI, red first |
+| SC-10 | The `# syntax` image is pinned to 1.29.0 by the digest Docker Hub gives (pulled and used here). The PostgreSQL key is now a file in the repo. Its fingerprint equals the one on PostgreSQL's download page, read in the source of their website (`postgres/pgweb`), because the site itself is closed to this session. (c), exact apt versions, is left as the finding says. | CI builds with both |
+| SC-11 | `parsePublicKey` refuses a private key and says to make a new pair. | `backup-crypto.test.ts`, red first |
+| SC-13 | `trustPolicy: no-downgrade` and a wait of 3 days, with exact exceptions for the three locked versions that are younger. 7 days would refuse 153 locked versions today; raise it after 27 December. Dependabot waits 7 days. | pnpm checks the whole lockfile on every install |
+| SC-15 | A catch-all line. Binds once SC-3 is done. | |
+| SC-16 | The pending request is denied, and pnpm may not install skills at all (`skills.dirs: []`). `AGENTS.md` and the Shopify skill carry the two warnings. | `pnpm approve` has nothing pending |
+| Nits | Done: https and one proxy hop when deployed (staging on `localhost` may use http, for CI), Sentry tags, `packageManager` hash, Dependabot for `deploy/free`, web files owned by root except `.next/cache`, the `start.sh` comment. Also `apps/web/Dockerfile` now copies `public/`. Left: the backup key fingerprint in the header, the advisory lock, old branches. The gitleaks and `# syntax` images are still moved by hand; `dependabot.yml` says so. | `env.test.ts`, `sentry.test.ts` (red first); CI checks the file rights in both web images |

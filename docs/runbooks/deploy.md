@@ -79,7 +79,7 @@ pnpm --filter @pns/api build
 node apps/api/dist/deploy/backup-cli.js keygen ~/pns-backup-private.pem
 ```
 
-Keep the `.pem` file offline (password manager or an encrypted USB drive, plus a second copy). Put the printed `BACKUP_PUBLIC_KEY=...` value into Render. Losing the private key makes our backups unreadable; Render's own backups still work.
+Keep the `.pem` file offline (password manager or an encrypted USB drive, plus a second copy). Put the printed `BACKUP_PUBLIC_KEY=...` value into Render. Never the private key: the deploy refuses it, and a private key that was in Render once is no longer secret, so make a new pair. Losing the private key makes our backups unreadable; Render's own backups still work.
 
 Restore:
 
@@ -103,10 +103,24 @@ The owner login that migrates must have created the `pns_*` roles itself, or hol
 
 The API image carries `pg_dump` 16, and the backup refuses to run when its major version differs from the database's. Before upgrading the database to a new PostgreSQL major version, change `postgresql-client-16` in `apps/api/Dockerfile` (and `PG_BIN` in CI) to the new version in the same change.
 
+The key that signs those PostgreSQL packages is in the repo, `deploy/apt.postgresql.org.asc`, so no build trusts a key it has just downloaded. Its fingerprint is `B97B 0AFC AA1A 47F0 44F2 44A0 7FCC 7D46 ACCC 4CF8`, as printed on [postgresql.org's download page](https://www.postgresql.org/download/linux/debian/). If PostgreSQL ever changes the key, builds stop at `apt-get update`: take the new file from there, compare it with `gpg --show-keys --with-fingerprint <file>` and commit it.
+
+### The API or a build refuses to start
+
+These settings are checked on staging and production, and the log names the one that is wrong:
+
+| It says | Why |
+|---|---|
+| `DEPLOY_ENV: missing` or `must be staging or production on Render` | Every production rule depends on it, so nothing guesses it. |
+| `AUTH_RATE_LIMIT`, `PUBLIC_RATE_LIMIT_MAX`, `TEST` | Switches for tests that weaken sign in. Remove the variable. |
+| `TRUST_PROXY: must be 1` | One proxy (the web app) stands in front of the API. More would let a visitor choose the address its limits count. |
+| `WEB_ORIGIN` or `BETTER_AUTH_URL: must be https` | Sign in cookies and mailed links need it. |
+| `DATABASE_..._PASSWORD: must hold plain ASCII characters only` | Letters, digits and signs of an English keyboard. |
+
 ## 7. Create production (at the switch, before the first paying client's first order)
 
 1. Upgrade the Render workspace to Pro (7 day point in time recovery).
 2. Cloudflare: create a private R2 bucket `pns-backups` and an API token with Object Read and Write on that bucket only.
 3. Make the backup key pair (section 6).
-4. Copy the staging blocks in `render.yaml` to `pns-production-*` names, with: a larger database plan, `DEPLOY_ENV=production`, `autoDeployTrigger: "off"` (production deploys by hand, a commit already proven on staging), `BACKUP_BEFORE_MIGRATE=true`, `BACKUP_PUBLIC_KEY`, `BACKUP_S3_ENDPOINT` (`https://<account id>.r2.cloudflarestorage.com`), `BACKUP_S3_BUCKET`, and the two `BACKUP_S3_*` keys as `sync: false`. Resend mail and the domain are required there (the API refuses `MAIL_TRANSPORT=log` in production).
+4. Copy the staging blocks in `render.yaml` to `pns-production-*` names, with: a larger database plan, `DEPLOY_ENV=production` (in every service; without it the pre deploy step, the API and the web build all refuse), `autoDeployTrigger: "off"` (production deploys by hand, a commit already proven on staging), `BACKUP_BEFORE_MIGRATE=true`, `BACKUP_PUBLIC_KEY`, `BACKUP_S3_ENDPOINT` (`https://<account id>.r2.cloudflarestorage.com`), `BACKUP_S3_BUCKET`, and the two `BACKUP_S3_*` keys as `sync: false`. Resend mail and the domain are required there (the API refuses `MAIL_TRANSPORT=log` in production), and `WEB_ORIGIN` must be `https`.
 5. Deploy. The pre deploy step refuses to run in production without the backup settings, so a missing value stops the deploy before any migration.
