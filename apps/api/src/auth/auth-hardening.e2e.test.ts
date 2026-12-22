@@ -277,6 +277,24 @@ describe.skipIf(!baseUrl && !process.env.CI)("sign in hardening (security audit)
       expect((await send(adminCookie, email)).status).toBe(429);
     });
 
+    it("admins who share a client share its count for an address", async () => {
+      const wide = "wide.admin@example.com";
+      await api(h, adminCookie)
+        .post("/api/v1/invites", {
+          name: "Person",
+          email: wide,
+          role: "client_admin",
+          clientIds: [o.c1.id, o.c2.id],
+        })
+        .expect(201);
+      const { cookie } = await acceptLink(h, lastLink(h, wide));
+      const both = (await enrollTwoFactor(h, cookie)).cookie;
+      const one = (await enrollTwoFactor(h, (await join("client_admin")).cookie)).cookie;
+      for (let i = 0; i < 5; i++) await send(i % 2 ? both : one, "shared@example.com").expect(201);
+      expect((await send(both, "shared@example.com")).status).toBe(429);
+      expect((await send(one, "shared@example.com")).status).toBe(429);
+    });
+
     it("a client admin sends at most 30 invites an hour; staff are not held up by it", async () => {
       const { cookie } = await join("client_admin");
       const session = (await enrollTwoFactor(h, cookie)).cookie;
@@ -291,6 +309,8 @@ describe.skipIf(!baseUrl && !process.env.CI)("sign in hardening (security audit)
     it("a client admin can leave at most 50 invites open", async () => {
       const { cookie } = await join("client_admin");
       const session = (await enrollTwoFactor(h, cookie)).cookie;
+      await owner(sql`update invites set revoked_at = now()
+        where accepted_at is null and revoked_at is null`);
       await owner(sql`
         with people as (
           insert into users (org_id, email, name, role, status)
@@ -298,9 +318,21 @@ describe.skipIf(!baseUrl && !process.env.CI)("sign in hardening (security audit)
           from generate_series(1, 50) i returning id)
         insert into invites (org_id, kind, user_id, client_ids, token_hash, expires_at)
         select ${o.org.id}, 'invite', id, array[${o.c1.id}]::uuid[], 'open-' || id, now() + interval '1 day' from people`);
+      await owner(sql`insert into auth."user" (id, org_id, email, name, email_verified)
+        select id, org_id, email, name, false from users where email like 'open%@example.com'`);
       const res = await send(session, "one.more@example.com");
       expect(res.status).toBe(429);
       expect(res.body.message).toContain("Revoke");
+      // The same answer for an address with an account, so it tells nothing.
+      expect((await send(session, "boss@example.com")).status).toBe(429);
+      // Replacing an open one is fine; a new link for one that ran out is a 51st.
+      const [ranOut] = await owner<{ id: string }>(sql`
+        update invites set expires_at = now()
+         where user_id = (select id from users where email = 'open1@example.com') returning id`);
+      await send(session, "open2@example.com").expect(201);
+      const last = ["last.a@example.com", "last.b@example.com"].map((e) => send(session, e));
+      expect((await Promise.all(last)).map((r) => r.status).sort()).toEqual([201, 429]);
+      await api(h, session).post(`/api/v1/invites/${ranOut!.id}/resend`).expect(429);
       await send(adminCookie, "one.more@example.com").expect(201);
       // A link that ran out no longer counts.
       await owner(sql`update invites set expires_at = now() where token_hash like 'open-%'`);

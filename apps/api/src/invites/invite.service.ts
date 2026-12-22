@@ -11,7 +11,7 @@ import {
 import { can, mfaRequired, roleKind, scopesFitRole, type Role, type ScopeGrant } from "@pns/domain";
 import { EmailSendError, type Mailer } from "@pns/integrations-email";
 import { serializeSignedCookie } from "better-call";
-import { and, count, desc, eq, gt, inArray, isNull, sql } from "drizzle-orm";
+import { and, count, desc, eq, gt, inArray, isNull, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import { type Auth } from "../auth/auth";
 import { takeRateLimit } from "../auth/ip-limit";
@@ -195,37 +195,46 @@ export class InviteService {
   async create(actor: RequestAuth, input: InviteInput): Promise<{ status: "sent" }> {
     this.authorize(actor, input);
     assertPlainName(input.name);
-    await this.#assertRoomToInvite(actor);
-    await this.#takeMail(actor, input.email);
+    await this.#takeMail(actor, input.email, input.clientIds ?? []);
     await this.#send({ userId: actor.userId, scope: actor.scope }, input, "invite");
     return { status: "sent" };
   }
 
-  /** A client user may not fill our user list with addresses that aren't theirs. */
-  async #assertRoomToInvite(actor: RequestAuth): Promise<void> {
-    if (actor.scope.clientIds === "all") return;
-    const [open] = await this.db.withScope(actor.scope, (tx) =>
-      tx
-        .select({ n: count() })
-        .from(s.invites)
-        .where(
-          and(
-            isNull(s.invites.acceptedAt),
-            isNull(s.invites.revokedAt),
-            gt(s.invites.expiresAt, new Date()),
-          ),
+  /**
+   * A client user may not fill our user list with addresses that aren't theirs. Runs
+   * inside the transaction that writes the invite, with one lock per client, so two
+   * invites at the same moment count one after the other. An invite this one replaces
+   * is left out. Checked before anything is known about the address, so the answer
+   * never tells whether it has an account.
+   */
+  async #assertRoomToInvite(tx: Tx, inviter: Inviter, replaces?: string): Promise<void> {
+    const { orgId, clientIds } = inviter.scope;
+    if (clientIds === "all") return;
+    for (const id of [...clientIds].sort())
+      await tx.execute(
+        sql`select pg_advisory_xact_lock(hashtextextended(${`invites|${orgId}|${id}`}, 0))`,
+      );
+    const [open] = await tx
+      .select({ n: count() })
+      .from(s.invites)
+      .where(
+        and(
+          isNull(s.invites.acceptedAt),
+          isNull(s.invites.revokedAt),
+          gt(s.invites.expiresAt, new Date()),
+          replaces ? ne(s.invites.userId, replaces) : undefined,
         ),
-    );
+      );
     if ((open?.n ?? 0) >= CLIENT_OPEN_INVITES)
       throw tooManyInvites("Too many invites are still open. Revoke some first.");
   }
 
   /**
    * Counts one invite mail, against the sender (client users) and against the address.
-   * Each org's staff and each client has its own count per address: a shared one would let
-   * a client use up everyone else's, and tell them that others invited that person.
+   * Each org's staff and each invited client has its own count per address: a shared one
+   * would let a client use up everyone else's, and tell them that others invited that person.
    */
-  async #takeMail(actor: RequestAuth, email: string): Promise<void> {
+  async #takeMail(actor: RequestAuth, email: string, invitedTo: readonly string[]): Promise<void> {
     const take = (key: string, max: number) => takeRateLimit(this.db.authDb, key, max, 3_600_000);
     if (
       actor.scope.clientIds !== "all" &&
@@ -233,10 +242,11 @@ export class InviteService {
     )
       throw tooManyInvites("Too many invites in the last hour. Try again later.");
     const { orgId, clientIds } = actor.scope;
-    const from = clientIds === "all" ? "staff" : [...clientIds].sort().join(",");
-    const to = this.lockout.keyFor(`${orgId}:${from}:${email.trim().toLowerCase()}`);
-    if (!(await take(`pns-invites-to:${to}`, MAILS_PER_ADDRESS)))
-      throw tooManyInvites("This address got several invites already. Try again in an hour.");
+    for (const from of clientIds === "all" ? ["staff"] : new Set(invitedTo)) {
+      const to = this.lockout.keyFor(`${orgId}:${from}:${email.trim().toLowerCase()}`);
+      if (!(await take(`pns-invites-to:${to}`, MAILS_PER_ADDRESS)))
+        throw tooManyInvites("This address got several invites already. Try again in an hour.");
+    }
   }
 
   /**
@@ -346,6 +356,7 @@ export class InviteService {
         .from(s.organizations)
         .where(eq(s.organizations.id, inviter.scope.orgId));
       if (!org) throw notAllowed();
+      await this.#assertRoomToInvite(tx, inviter, existing?.id);
       await this.#checkScopesExist(tx, input);
 
       let userId: string;
@@ -582,7 +593,7 @@ export class InviteService {
     if (row.kind === "recovery") {
       await this.#sendRecovery({ userId: actor.userId, scope: actor.scope }, row.userId, id);
     } else {
-      await this.#takeMail(actor, row.email);
+      await this.#takeMail(actor, row.email, row.clientIds);
       assertScopesFit(row.role, { clientIds: row.clientIds, warehouseIds: row.warehouseIds });
       await this.#send(
         { userId: actor.userId, scope: actor.scope },

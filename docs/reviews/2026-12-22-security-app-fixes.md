@@ -149,3 +149,4 @@ No new endpoint was added, so no new tenant isolation or role visibility test is
 - **Minors fixed**: repeated codes (409, not counted), a POST without a body, expired invites in the cap, the name rules, owner repair before migrations, the second scrub pattern, the half address at the cut, old trust device rows. The first commit is no longer merged alone: both parts go in one pull request.
 - **Recorded, owner to decide**: the blocking case of S-8.
 - **Nits**: the spec table is corrected; the others are left.
+- **Greptile, both fixed with tests**: the count per address follows the clients invited to, so admins who share a client share its count; the 50 link cap is checked inside the transaction that writes the invite, one at a time per client, also for "send again".
