@@ -20,13 +20,31 @@ export function parseEnv<S extends z.ZodObject>(
   // and Docker turns an unset build argument promoted to ENV into "" (spec 0007).
   const present = Object.fromEntries(Object.entries(source).filter(([, v]) => v !== ""));
   const result = schema.safeParse(present);
-  if (result.success) return result.data;
-  const problems = result.error.issues.map((issue) => {
+  const problems = "DEPLOY_ENV" in schema.shape ? deployEnvGiven(present) : [];
+  if (result.success && problems.length === 0) return result.data;
+  for (const issue of result.error?.issues ?? []) {
     const name = issue.path.map(String).join(".") || "(root)";
     const missing = issue.code === "invalid_type" && present[name] === undefined;
-    return { name, problem: missing ? "missing" : describe(issue) };
-  });
+    problems.push({ name, problem: missing ? "missing" : describe(issue) });
+  }
   throw new EnvError(problems);
+}
+
+/**
+ * Every production rule hangs on `DEPLOY_ENV`, so a production build must be told which
+ * one it is, and nothing on Render (which sets `RENDER`) may call itself development.
+ * Checked on the raw values: a schema's default would hide a missing one.
+ */
+function deployEnvGiven(
+  env: Record<string, string | undefined>,
+): Array<{ name: string; problem: string }> {
+  if (env.NODE_ENV === "production" && env.DEPLOY_ENV === undefined) {
+    return [{ name: "DEPLOY_ENV", problem: "missing (required when NODE_ENV is production)" }];
+  }
+  if (env.RENDER !== undefined && (env.DEPLOY_ENV ?? "development") === "development") {
+    return [{ name: "DEPLOY_ENV", problem: "must be staging or production on Render" }];
+  }
+  return [];
 }
 
 function describe(issue: z.core.$ZodIssue): string {
@@ -49,6 +67,15 @@ function describe(issue: z.core.$ZodIssue): string {
       return "invalid value";
   }
 }
+
+/**
+ * A database login's password. Plain ASCII only: Postgres normalises other characters
+ * before hashing, and we hash it ourselves (`setupRoles`).
+ */
+export const rolePasswordSchema = z
+  .string()
+  .min(16)
+  .refine((v) => /^[\x20-\x7e]*$/.test(v), "must hold plain ASCII characters only");
 
 /** Common env fields. Apps extend this with only the variables they use. */
 export const baseEnvSchema = z.object({
