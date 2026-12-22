@@ -21,7 +21,8 @@
     "lint": "pnpm run build:packages && eslint . --max-warnings=0",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "ci": "turbo run typecheck test && pnpm run knip && pnpm run lint && pnpm run format:check",
+    "test:scripts": "node --test scripts/*.test.mjs",
+    "ci": "turbo run typecheck test && pnpm run test:scripts && pnpm run knip && pnpm run lint && pnpm run format:check",
     "prepare": "husky",
     "e2e": "DEPLOY_ENV=development API_INTERNAL_URL=http://localhost:4100 turbo run build --filter=@pns/api... --filter=@pns/web... --output-logs=errors-only && pnpm --filter @pns/web e2e"
   },
