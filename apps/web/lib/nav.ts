@@ -109,7 +109,7 @@ export function activeNav(pathname: string, items: readonly NavItem[]): NavKey |
 export const placeholderText = (phase: string) =>
   `This screen is not built yet. It arrives in ${phase}.`;
 
-/** Display only: never used to decide access. An unknown role is shown as is. */
+/** Display only: never used to decide access. */
 const ROLE_LABELS: Record<Role, string> = {
   admin: "Admin",
   finance: "Finance",

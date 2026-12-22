@@ -65,9 +65,9 @@ export const isAuditAction = (value: unknown): value is AuditAction =>
 export const AUDIT_ACTOR_KINDS = ["user", "system"] as const;
 
 /** `GET /api/v1/audit` (spec 0006 AC-6). Each action's own details were checked on write. */
-export const auditListSchema = z.strictObject({
+export const auditListSchema = z.object({
   items: z.array(
-    z.strictObject({
+    z.object({
       id: z.uuid(),
       occurredAt: z.iso.datetime(),
       actorKind: z.enum(AUDIT_ACTOR_KINDS),

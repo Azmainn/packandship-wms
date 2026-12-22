@@ -384,7 +384,6 @@ export function ShowcaseOrders() {
         </Select>
       </div>
       <OrdersList
-        key={`${view}|${JSON.stringify(filters)}|${mode}`}
         view={view}
         filters={filters}
         mode={mode}

@@ -141,8 +141,8 @@ Every one is shown in every state on `/design-system`.
 ### DataTable, Pager and BulkBar
 
 - TanStack Table in server paged mode; columns are `{ id, header, cell, align }`. `align: "end"` for money and counts. A wide table scrolls inside its own box.
-- States: `loading` (skeleton rows), `ready`, `empty` (message, optional action), `error` (message, Retry). A refresh that fails keeps the loaded rows, with a note and Retry above them.
-- Paging: Previous and Next over the cursor (`usePagedList` in `lib/paged-list.ts`; spread its `list` onto the table), no page numbers or totals. Both stay focused while a page loads (`aria-disabled`), and Previous stays when a later page comes back empty.
+- States: `loading` (skeleton rows), `ready`, `empty` (message, optional action), `error` (message, Retry). A refresh that fails keeps the loaded rows, with a note and Retry above them; a 403 or 404 replaces them (`keepsLoaded` in `lib/api.ts`, the drawer follows it too).
+- Paging: Previous and Next over the cursor (`usePagedList` in `lib/paged-list.ts`; spread its `list` onto the table), no page numbers or totals. A new filter or view (`queryKey`) starts at the first page. Both stay focused while a page loads (`aria-disabled`), and Previous stays when a later page comes back empty.
 - Selection (`lib/selection.ts`): by row id up to the page's `max`, kept across pages. At the cap the other boxes are disabled and point at the cap notice. The header checkbox acts on the current page only. Clearing the selection from anywhere puts focus on the header checkbox if it would drop to the page.
 - Bulk bar: fixed at the bottom, only with a selection. It shows the count over every page and Clear, reserves its height so it never covers the focused row, and sits beside the sidebar (`--shell-inset`) so it never covers the user menu.
 - `drawer` (what `useDrawerParam` returns) lets a row open its record. The first cell becomes a link, so a keyboard and a screen reader find it and it opens in a new tab; put the record's name there and no other control. A click elsewhere in the row does the same, except on a control or in the checkbox cell.

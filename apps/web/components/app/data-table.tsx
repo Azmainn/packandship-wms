@@ -297,6 +297,8 @@ function DataTable<T extends RowData>({
                         <Link
                           href={drawer.href(row.id)}
                           prefetch={false}
+                          // Safari does not focus a clicked link; the drawer gives focus back to it.
+                          onClick={(e) => e.currentTarget.focus()}
                           onNavigate={(e) => {
                             // Only the URL changes; the page is not loaded again.
                             e.preventDefault();

@@ -21,6 +21,15 @@ export class ApiFailure extends Error {
   }
 }
 
+/**
+ * True when what a query loaded stays on screen: a refresh that failed never hides it,
+ * unless the answer was "not allowed" or "not found", because then it is no longer
+ * theirs to see. Lists and drawers share this rule.
+ */
+export const keepsLoaded = (q: { data?: unknown; error: unknown }): boolean =>
+  q.data !== undefined &&
+  !(q.error instanceof ApiFailure && (q.error.status === 403 || q.error.status === 404));
+
 /** How long the browser waits for an answer before it gives up. */
 const TIMEOUT_MS = 30_000;
 

@@ -131,7 +131,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("GET /api/v1/me/context (spec 0008)
     for (const role of ROLES) {
       const res = await api(h, cookies[role]).get("/api/v1/me/context").expect(200);
       const body = res.body as { clients: object[]; warehouses: object[] };
-      // Strict schema: only clients, clientsTruncated, warehouses; rows only id, code, name.
+      // Only clients, clientsTruncated, warehouses; rows only id, code, name.
       expect(meContextSchema.safeParse(res.body).success, role).toBe(true);
       expect(Object.keys(body).sort(), role).toEqual(["clients", "clientsTruncated", "warehouses"]);
       for (const row of [...body.clients, ...body.warehouses]) {

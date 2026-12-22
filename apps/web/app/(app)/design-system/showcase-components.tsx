@@ -438,6 +438,7 @@ function StatesDemo() {
 
 function DialogsDemo() {
   const [voided, setVoided] = useState(0);
+  const [keys, setKeys] = useState<string[]>([]);
   return (
     <div className="flex flex-wrap items-center gap-3">
       <ConfirmDialog
@@ -468,8 +469,10 @@ function DialogsDemo() {
         title="Void this label?"
         description="Shows how an error stays inside the dialog."
         actionLabel="Void label"
-        onConfirm={() =>
-          new Promise((_, reject) =>
+        onConfirm={(idempotencyKey) => {
+          // The real thing: api("/api/v1/...", { idempotencyKey, ... }).
+          setKeys((sent) => [...sent, idempotencyKey]);
+          return new Promise((_, reject) =>
             setTimeout(
               () =>
                 reject(
@@ -481,11 +484,16 @@ function DialogsDemo() {
                 ),
               600,
             ),
-          )
-        }
+          );
+        }}
       />
       {voided > 0 ? (
         <p className="text-sm text-muted-foreground">Voided {voided} times (made up).</p>
+      ) : null}
+      {keys.length > 0 ? (
+        <p className="text-sm text-muted-foreground">
+          Sent {keys.length} times with {new Set(keys).size} idempotency keys (made up).
+        </p>
       ) : null}
     </div>
   );

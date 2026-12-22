@@ -9,6 +9,7 @@
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
+    "./index": null,
     "./*": {
       "types": "./dist/*.d.ts",
       "default": "./dist/*.js"

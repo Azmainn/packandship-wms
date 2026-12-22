@@ -319,7 +319,9 @@ test.describe("FilterBar and TimeRange (AC-9)", () => {
       "Lifetime",
     ]);
 
-    // A primary filter changes the rows.
+    // A primary filter changes the rows, and starts at page one also from page two.
+    await page.getByRole("button", { name: "Next" }).click();
+    await expect(orderRow(page, 1015)).toBeVisible();
     await filters.getByLabel("Status").click();
     await page.getByRole("option", { name: "Shipped", exact: true }).click();
     await expect(orders(page).getByRole("row")).toHaveCount(3); // header + 2 shipped
@@ -379,6 +381,10 @@ test.describe("ConfirmDialog (AC-10)", () => {
     await expect(failing.getByRole("alert")).toHaveText(
       "This label is on a SCAN form and cannot be voided.",
     );
+    // A retry sends the same idempotency key, so the server would run it once.
+    await failing.getByRole("button", { name: "Void label" }).click();
+    await expect(page.getByText("Sent 2 times with 1 idempotency keys")).toBeAttached();
+    await expect(failing.getByRole("alert")).toBeVisible();
     await failing.getByRole("button", { name: "Cancel" }).click();
     await expect(failing).toHaveCount(0);
 
@@ -386,6 +392,8 @@ test.describe("ConfirmDialog (AC-10)", () => {
     await section.getByRole("button", { name: "Void, with an error" }).click();
     await expect(failing).toBeVisible();
     await expect(failing.getByRole("alert")).toHaveCount(0);
+    await failing.getByRole("button", { name: "Void label" }).click();
+    await expect(page.getByText("Sent 3 times with 2 idempotency keys")).toBeAttached();
   });
 });
 

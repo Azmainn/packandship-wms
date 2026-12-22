@@ -209,6 +209,13 @@ describe("drawerStateOf (AC-9, AC-10)", () => {
     expect(drawerStateOf(ID, failed(new ApiFailure(500, "HTTP_500", "x")))).toBe("error");
     expect(drawerStateOf(ID, failed(new Error("offline")))).toBe("error");
   });
+
+  it("keeps a loaded client when a refresh fails, but not after a 404", () => {
+    const loaded = (error: unknown) => ({ ...failed(error), data: { id: ID } });
+    expect(drawerStateOf(ID, loaded(new Error("offline")))).toBe("ready");
+    expect(drawerStateOf(ID, loaded(new ApiFailure(403, "FORBIDDEN", "x")))).toBe("error");
+    expect(drawerStateOf(ID, loaded(new ApiFailure(404, "NOT_FOUND", "x")))).toBe("unavailable");
+  });
 });
 
 describe("client queries", () => {
@@ -218,7 +225,7 @@ describe("client queries", () => {
     expect(isNotFound(new Error("x"))).toBe(false);
   });
 
-  it("refuses a detail with an extra field (strict shared schema)", () => {
+  it("drops a field the shared shape does not name, so an older web still works", () => {
     const detail = {
       id: ID,
       code: "AB",
@@ -229,7 +236,7 @@ describe("client queries", () => {
       stores: [],
       storesTruncated: false,
     };
-    expect(clientDetailSchema.safeParse(detail).success).toBe(true);
-    expect(clientDetailSchema.safeParse({ ...detail, orgId: OTHER }).success).toBe(false);
+    expect(clientDetailSchema.parse(detail)).toEqual(detail);
+    expect(clientDetailSchema.parse({ ...detail, orgId: OTHER })).toEqual(detail);
   });
 });

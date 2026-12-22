@@ -204,7 +204,8 @@ export function InvitesManager({
             <Select
               value={role}
               onValueChange={(value) => {
-                const r = value as Role; // the items below are roles
+                const r = roles.find((x) => x === value);
+                if (!r) return;
                 setRole(r);
                 setPicked(picksAfterRole(role, r, picked));
               }}

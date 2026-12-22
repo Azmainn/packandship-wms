@@ -4,8 +4,12 @@ import { ROLES } from "@pns/domain/browser";
 
 /**
  * Shapes of `GET /api/v1/me`, `/users`, `/invites` and `/invites/options` (specs 0004
- * and 0005). The API parses its answer with them and the web parses it again. Strict,
- * so an extra field fails on both sides.
+ * and 0005). The API parses its answer with them and the web parses it again.
+ *
+ * Every answer's shape is a plain `z.object`: parsing drops a field the shape does not
+ * name. So in the API an unnamed field never leaves, and a web app older than the API
+ * (they deploy one after the other) does not fail on a new field. A new role or status is
+ * different: the older web refuses it, so ship the web that knows it first.
  */
 const role = z.enum(ROLES);
 
@@ -17,28 +21,28 @@ export const INVITE_KINDS = ["invite", "recovery"] as const;
 export const PASSWORD_MIN = 12;
 export const PASSWORD_MAX = 128;
 
-export const meSchema = z.strictObject({
+export const meSchema = z.object({
   id: z.uuid(),
   email: z.string().nullable(),
   name: z.string().nullable(),
   role,
   orgId: z.uuid(),
   clientIds: z.union([z.array(z.uuid()), z.literal("all")]),
-  mfa: z.strictObject({ required: z.boolean(), enabled: z.boolean() }),
+  mfa: z.object({ required: z.boolean(), enabled: z.boolean() }),
   /**
    * What the server lets this role do (spec 0005). The UI hides the rest; the API decides.
    * Any name, because a web app older than the API must not fail on a new one.
    */
   permissions: z.array(z.string()),
-  visibility: z.strictObject({
+  visibility: z.object({
     money: z.enum(["full", "client_price", "none"]),
     customer: z.enum(["full", "masked"]),
   }),
 });
 
-export const userListSchema = z.strictObject({
+export const userListSchema = z.object({
   items: z.array(
-    z.strictObject({
+    z.object({
       id: z.uuid(),
       name: z.string(),
       email: z.string(),
@@ -52,9 +56,9 @@ export const userListSchema = z.strictObject({
 
 const inviteStatusSchema = z.enum(["pending", "sent", "accepted", "revoked", "expired"]);
 
-export const inviteListSchema = z.strictObject({
+export const inviteListSchema = z.object({
   items: z.array(
-    z.strictObject({
+    z.object({
       id: z.uuid(),
       email: z.string(),
       name: z.string(),
@@ -69,8 +73,8 @@ export const inviteListSchema = z.strictObject({
   nextCursor: z.string().nullable(),
 });
 
-const option = z.strictObject({ id: z.uuid(), code: z.string(), name: z.string() });
-export const inviteOptionsSchema = z.strictObject({
+const option = z.object({ id: z.uuid(), code: z.string(), name: z.string() });
+export const inviteOptionsSchema = z.object({
   clients: z.array(option),
   warehouses: z.array(option),
 });

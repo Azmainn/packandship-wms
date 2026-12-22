@@ -11,12 +11,12 @@ import {
   type ClientSummary,
 } from "@pns/shared/clients";
 import { z } from "zod";
-import { ApiFailure, messageOf } from "./api";
+import { ApiFailure, messageOf, keepsLoaded } from "./api";
 
 /**
  * The client screens' pure parts (spec 0009, Screens): the URL params, the suggested
  * code, the form's field errors and the invite link. The API shapes are the shared
- * Zod schemas the API itself answers with (strict, so an extra field fails here too).
+ * Zod schemas the API itself answers with (a field they do not name is dropped).
  */
 export { clientDetailSchema, clientListSchema, type ClientDetail, type ClientSummary };
 
@@ -49,11 +49,13 @@ export const isNotFound = (error: unknown): boolean =>
  */
 export function drawerStateOf(
   rawId: string | null,
-  lookup: { isPending: boolean; isError: boolean; error: unknown },
+  lookup: { data?: unknown; isPending: boolean; isError: boolean; error: unknown },
 ): "closed" | "unavailable" | "error" | "loading" | "ready" {
   if (rawId === null) return "closed";
   if (clientIdParam(rawId) === null) return "unavailable";
-  if (lookup.isError) return isNotFound(lookup.error) ? "unavailable" : "error";
+  if (isNotFound(lookup.error)) return "unavailable";
+  if (keepsLoaded(lookup)) return "ready";
+  if (lookup.isError) return "error";
   return lookup.isPending ? "loading" : "ready";
 }
 

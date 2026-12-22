@@ -109,6 +109,25 @@ export default defineConfig(
     },
   },
   {
+    // The web loads these files, so they may not pull in the whole domain package either.
+    files: ["packages/shared/src/**/*.ts"],
+    ignores: ["packages/shared/src/audit.ts", "packages/shared/src/**/*.test.ts"],
+    rules: {
+      "@typescript-eslint/no-restricted-imports": [
+        "error",
+        {
+          paths: [
+            {
+              name: "@pns/domain",
+              allowTypeImports: true,
+              message: "The web loads this file: use @pns/domain/browser.",
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
     files: ["**/*.test.ts"],
     rules: {
       // Tests poke at results and mocks; keep the unsafe-any rules for app code.
