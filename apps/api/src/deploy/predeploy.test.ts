@@ -43,6 +43,13 @@ describe("predeploy env", () => {
     ).toBe(true);
   });
 
+  it("refuses a production image that doesn't say where it runs, so no backup is skipped", () => {
+    expect(() => parse(base)).toThrow(/DEPLOY_ENV: missing/);
+    expect(() => parse({ ...base, DEPLOY_ENV: "development", RENDER: "true" })).toThrow(
+      /DEPLOY_ENV: must be staging or production/,
+    );
+  });
+
   it("names every missing backup setting, never a value", () => {
     try {
       parse({

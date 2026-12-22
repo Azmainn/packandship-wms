@@ -9,6 +9,7 @@ const load = async (env: Record<string, string | undefined>) => {
     "API_INTERNAL_URL",
     "API_INTERNAL_HOSTPORT",
     "RENDER_GIT_COMMIT",
+    "RENDER",
   ]) {
     vi.stubEnv(k, env[k] as string);
   }
@@ -43,7 +44,12 @@ describe("webEnv", () => {
 
   it("a production build without either refuses, so localhost is never baked in", async () => {
     await expect(
-      load({ NODE_ENV: "production", API_INTERNAL_URL: "", API_INTERNAL_HOSTPORT: "" }),
+      load({
+        NODE_ENV: "production",
+        DEPLOY_ENV: "staging",
+        API_INTERNAL_URL: "",
+        API_INTERNAL_HOSTPORT: "",
+      }),
     ).rejects.toThrow(/API_INTERNAL_URL: missing/);
   });
 
@@ -51,6 +57,15 @@ describe("webEnv", () => {
     await expect(
       load({ NODE_ENV: "production", API_INTERNAL_HOSTPORT: "http://x:1/a" }),
     ).rejects.toThrow(/API_INTERNAL_HOSTPORT/);
+  });
+
+  it("a production build must say which DEPLOY_ENV it is for", async () => {
+    const env = { NODE_ENV: "production", API_INTERNAL_URL: "http://localhost:4000" };
+    await expect(load(env)).rejects.toThrow(/DEPLOY_ENV: missing/);
+    await expect(load({ ...env, DEPLOY_ENV: "development", RENDER: "true" })).rejects.toThrow(
+      /DEPLOY_ENV: must be staging or production/,
+    );
+    expect((await load({ ...env, DEPLOY_ENV: "development" })).deployEnv).toBe("development");
   });
 
   it("a deployed env must run as production", async () => {

@@ -59,6 +59,7 @@ export default async function globalSetup(): Promise<void> {
     const apiEnv: NodeJS.ProcessEnv = {
       ...process.env,
       NODE_ENV: "production",
+      DEPLOY_ENV: "development",
       PORT: String(E2E_API_PORT),
       TRUST_PROXY: "1",
       // One run accepts six invites and a reset from one address (spec 0008 shell test).
@@ -99,6 +100,7 @@ export default async function globalSetup(): Promise<void> {
       env: {
         ...process.env,
         NODE_ENV: "production",
+        DEPLOY_ENV: "development",
         PORT: String(E2E_WEB_PORT),
         HOSTNAME: "0.0.0.0",
         API_INTERNAL_URL: `http://localhost:${E2E_API_PORT}`,

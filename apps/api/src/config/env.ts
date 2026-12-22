@@ -8,6 +8,9 @@ import {
 } from "@pns/shared";
 import { z } from "zod";
 
+const LOCAL_HOSTS = ["localhost", "127.0.0.1"];
+const httpUrl = z.url({ protocol: /^https?$/ });
+
 const apiEnvSchema = baseEnvSchema
   .extend(databaseEnvSchema.shape)
   .extend(deployEnvSchema.shape)
@@ -20,7 +23,7 @@ const apiEnvSchema = baseEnvSchema
     /** Express `trust proxy` hop count; 1 behind one reverse proxy, the web app's included. */
     TRUST_PROXY: z.coerce.number().int().min(0).max(5).default(0),
     /** The one allowed browser origin (the CSRF guard and Better Auth check it). */
-    WEB_ORIGIN: z.url(),
+    WEB_ORIGIN: httpUrl,
     /**
      * Run the queue handlers inside the API process. On by default (ADR 0003: one API
      * service until the first real order). Set false once apps/worker runs as its own
@@ -32,12 +35,17 @@ const apiEnvSchema = baseEnvSchema
     /** Signs session cookies, keys the lockout HMAC and encrypts two factor secrets. */
     BETTER_AUTH_SECRET: z.string().min(32),
     /** Public origin of the auth routes; the web origin behind the same origin proxy. */
-    BETTER_AUTH_URL: z.url().optional(),
+    BETTER_AUTH_URL: httpUrl.optional(),
     ARGON2_MEMORY_KIB: z.coerce.number().int().min(19_456).default(19_456),
     ARGON2_ITERATIONS: z.coerce.number().int().min(2).default(2),
     ARGON2_PARALLELISM: z.coerce.number().int().min(1).max(8).default(1),
-    /** Better Auth's own rate limits. On everywhere except tests, which turn it on per file. */
+    /**
+     * Better Auth's own rate limits. On everywhere except tests, which turn it on per
+     * file; can't be turned off on staging and production.
+     */
     AUTH_RATE_LIMIT: envFlag.optional(),
+    /** Any true value makes Better Auth skip its origin checks, so never when deployed. */
+    TEST: z.string().optional(),
     /**
      * Requests per 15 minutes per address on the public invite and reset endpoints
      * (default 10). Only the browser test stack raises it, because one run signs up
@@ -62,11 +70,23 @@ const apiEnvSchema = baseEnvSchema
     if (env.DEPLOY_ENV === "staging" && env.REAL_CUSTOMER_DATA) {
       ctx.addIssue({ code: "custom", path: ["REAL_CUSTOMER_DATA"], message: "not on staging" });
     }
-    if (
-      env.PUBLIC_RATE_LIMIT_MAX !== undefined &&
-      (env.DEPLOY_ENV === "staging" || env.DEPLOY_ENV === "production")
-    ) {
-      ctx.addIssue({ code: "custom", path: ["PUBLIC_RATE_LIMIT_MAX"], message: "tests only" });
+    if (env.DEPLOY_ENV !== "development") {
+      const refuse = (name: string, message: string) =>
+        ctx.addIssue({ code: "custom", path: [name], message });
+      if (env.PUBLIC_RATE_LIMIT_MAX !== undefined) refuse("PUBLIC_RATE_LIMIT_MAX", "tests only");
+      if (env.AUTH_RATE_LIMIT === false) refuse("AUTH_RATE_LIMIT", "can't be off when deployed");
+      if (env.TEST !== undefined) refuse("TEST", "must not be set when deployed");
+      // The web app is the one proxy in front. A higher number would let a caller choose
+      // the address its rate limits count.
+      if (env.TRUST_PROXY > 1) refuse("TRUST_PROXY", "must be 1 when deployed");
+      for (const name of ["WEB_ORIGIN", "BETTER_AUTH_URL"] as const) {
+        const value = env[name];
+        if (!value) continue;
+        const { protocol, hostname } = new URL(value);
+        // CI runs the staging images on its own machine, without a certificate.
+        const local = env.DEPLOY_ENV === "staging" && LOCAL_HOSTS.includes(hostname);
+        if (protocol !== "https:" && !local) refuse(name, "must be https when deployed");
+      }
     }
     if (env.DEPLOY_ENV === "production" && env.MAIL_TRANSPORT !== "resend") {
       ctx.addIssue({ code: "custom", path: ["MAIL_TRANSPORT"], message: "must be resend" });
