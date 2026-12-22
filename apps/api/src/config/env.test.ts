@@ -47,7 +47,14 @@ describe("validateApiEnv", () => {
 
   it("production needs TRUST_PROXY, or every request shares one rate limit bucket", () => {
     expect(() => validateApiEnv({ ...ok, NODE_ENV: "production" })).toThrow(/TRUST_PROXY/);
-    expect(validateApiEnv({ ...ok, NODE_ENV: "production", TRUST_PROXY: "1" }).TRUST_PROXY).toBe(1);
+    expect(
+      validateApiEnv({
+        ...ok,
+        NODE_ENV: "production",
+        DEPLOY_ENV: "development",
+        TRUST_PROXY: "1",
+      }).TRUST_PROXY,
+    ).toBe(1);
   });
 
   it("lets only a test stack raise the public rate limit", () => {
@@ -76,8 +83,19 @@ describe("validateApiEnv", () => {
     );
   });
 
+  it("a production start must say which DEPLOY_ENV it is", () => {
+    expect(() => validateApiEnv({ ...ok, NODE_ENV: "production", TRUST_PROXY: "1" })).toThrow(
+      /DEPLOY_ENV: missing/,
+    );
+  });
+
   it("staging refuses real customer data; production refuses log mail (AC-11)", () => {
-    const prod = { ...ok, NODE_ENV: "production", TRUST_PROXY: "1" };
+    const prod = {
+      ...ok,
+      NODE_ENV: "production",
+      TRUST_PROXY: "1",
+      WEB_ORIGIN: "https://app.example.com",
+    };
     const resend = {
       MAIL_TRANSPORT: "resend",
       EMAIL_FROM: "Pack and Ship <no-reply@mail.example.com>",
@@ -90,6 +108,47 @@ describe("validateApiEnv", () => {
     expect(validateApiEnv({ ...prod, ...resend, DEPLOY_ENV: "production" }).DEPLOY_ENV).toBe(
       "production",
     );
+  });
+
+  describe("staging and production", () => {
+    const deployed = {
+      ...ok,
+      NODE_ENV: "production",
+      TRUST_PROXY: "1",
+      WEB_ORIGIN: "https://app.example.com",
+      MAIL_TRANSPORT: "resend",
+      EMAIL_FROM: "Pack and Ship <no-reply@mail.example.com>",
+      RESEND_API_KEY: "re_x",
+    };
+
+    it.each(["staging", "production"])("%s refuses weaker sign in checks", (DEPLOY_ENV) => {
+      const env = { ...deployed, DEPLOY_ENV };
+      expect(validateApiEnv({ ...env, AUTH_RATE_LIMIT: "true" }).AUTH_RATE_LIMIT).toBe(true);
+      expect(() => validateApiEnv({ ...env, AUTH_RATE_LIMIT: "false" })).toThrow(/AUTH_RATE_LIMIT/);
+      expect(() => validateApiEnv({ ...env, TEST: "1" })).toThrow(/TEST: must not be set/);
+      expect(() => validateApiEnv({ ...env, TRUST_PROXY: "2" })).toThrow(/TRUST_PROXY: must be 1/);
+    });
+
+    it.each(["staging", "production"])("%s needs https addresses", (DEPLOY_ENV) => {
+      const env = { ...deployed, DEPLOY_ENV };
+      expect(() => validateApiEnv({ ...env, WEB_ORIGIN: "http://app.example.com" })).toThrow(
+        /WEB_ORIGIN: must be https/,
+      );
+      expect(() =>
+        validateApiEnv({ ...env, BETTER_AUTH_URL: "http://localhost.evil.test" }),
+      ).toThrow(/BETTER_AUTH_URL: must be https/);
+    });
+
+    it("only staging may run on this machine without https (CI)", () => {
+      const env = { ...deployed, WEB_ORIGIN: "http://localhost:10000" };
+      expect(validateApiEnv({ ...env, DEPLOY_ENV: "staging" }).WEB_ORIGIN).toBe(env.WEB_ORIGIN);
+      expect(() => validateApiEnv({ ...env, DEPLOY_ENV: "production" })).toThrow(/WEB_ORIGIN/);
+    });
+
+    it("development keeps its freedom, but an origin is always http or https", () => {
+      expect(validateApiEnv({ ...ok, AUTH_RATE_LIMIT: "false" }).AUTH_RATE_LIMIT).toBe(false);
+      expect(() => validateApiEnv({ ...ok, WEB_ORIGIN: "ftp://x.example" })).toThrow(/WEB_ORIGIN/);
+    });
   });
 
   it("commit must look like a git sha; a DSN must be a URL", () => {

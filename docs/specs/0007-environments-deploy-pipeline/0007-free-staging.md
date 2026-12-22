@@ -207,7 +207,7 @@ Unit and integration (Vitest):
 CI images job, on a second, fresh database owned by the non superuser owner (the job's `pns` one is already migrated), with `--network host` (the job's Postgres is on the runner's localhost), giving the container only what Render gives it (no `DATABASE_URL`, no `WEB_ORIGIN`; `RENDER_EXTERNAL_URL`, `RENDER_GIT_COMMIT` and the first admin values set), with `--memory=512m --memory-swap=512m --cpus=0.1` (**AC-23**):
 - `node scripts/check-render-yaml.mjs render.free.yaml` passes, and so does the assertion of its AC-13 values, verifies **AC-13**.
 - The image runs as a non root user, has no `.env`, no `src` (top level or under `node_modules/@pns/*`), no `pg_dump`, and serves `/design-system/sample-product.webp` from `public/`, verifies **AC-14**.
-- `/healthz` answers within 180 seconds; `/api/health` through the web port says ok; both commit values are equal; the sign in page (`/sign-in`) loads; the container still runs, its `memory.events` shows `oom_kill 0`, and `anon` stayed at or below 400 MB under 200 sign ins and 100 page loads, verifies **AC-15**, **AC-22**.
+- `/healthz` answers within 180 seconds; `/api/health` through the web port says ok; both commit values are equal; the sign in page (`/sign-in`) loads; the container still runs, its `memory.events` shows `oom_kill 0`, and `anon` stayed at or below 400 MB under 200 sign ins (each from its own `X-Forwarded-For` address, so the sign in limit can stay on) and 100 page loads, and a 31st sign in from one address is refused, verifies **AC-15**, **AC-22**.
 - `127.0.0.1:4000` answers and the same port on the runner's other address refuses, verifies **AC-19**.
 - The owner password and `DATABASE_MIGRATOR_URL` appear in no log line and in no `/proc/<pid>/environ`; the web process's environment has no `DATABASE_` or `BETTER_AUTH_SECRET` entry. Read from the runner (`docker top` for the process ids, `sudo` for the files), never through `docker exec`, whose own process gets every `-e` value. `DATABASE_URL` must be found in the API's environment first, so the check is known to look in the right place, verifies **AC-16**.
 - The log has exactly one invite link after a first start and still one after `docker restart`, which keeps the same log and database, verifies **AC-15**, **AC-21**.
@@ -250,7 +250,7 @@ One slice, one PR (the pieces only prove themselves together). It touches two ke
 ## Follow-up
 
 - [ ] Main session: sync `docs/phases.md`, `docs/handoff.md`, `AGENTS.md` and scope row 3 (its "Done when" and the open owner checkbox point at the paid setup).
-- [ ] Audit fix, separate from this work: `apps/web/Dockerfile` does not copy `public/`.
+- [x] Audit fix, separate from this work: `apps/web/Dockerfile` does not copy `public/`. Done with the supply chain fixes, 22 Dec 2026.
 - [ ] At the switch: the removal PR above, and mark this file retired in `index.md`.
 - [ ] At the switch: set a build spend limit, because with a card on file Render buys extra build minutes by itself.
 

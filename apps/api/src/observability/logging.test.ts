@@ -3,7 +3,7 @@ import express from "express";
 import pino from "pino";
 import pinoHttp from "pino-http";
 import request from "supertest";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { pinoHttpOptions, scrubbedDestination } from "./logging";
 
 // Spec 0007, AC-8: JSON lines with request facts, and no secret or customer detail.
@@ -107,5 +107,47 @@ describe("request and app logs", () => {
     expect(all).not.toContain("203.0.113.9");
     expect(all).not.toContain("buyer@example.com");
     expect(all).toContain("params: [redacted]");
+  });
+
+  it("redacts by field name at any depth and spelling, and passwords inside text", async () => {
+    const { lines, stream } = capture();
+    const logger = pino(
+      pinoHttpOptions("info", { deployEnv: "staging", commit: null }),
+      scrubbedDestination(stream),
+    );
+    logger.info({
+      shopify: { access_token: "HIDE-1", refresh_token: "HIDE-2" },
+      stripe: { client_secret: "HIDE-3" },
+      headers: { Authorization: "Bearer HIDE-4", "x-api-key": "HIDE-5", "Set-Cookie": ["HIDE-6"] },
+      job: { payload: { password: "HIDE-7", order: { shipTo: { address1: "HIDE-8" } } } },
+      items: [{ token: "HIDE-9" }],
+      DATABASE_URL: "postgresql://pns_app:HIDE-10/+=@db:5432/pns",
+      CARRIER_CREDENTIALS: { user: "HIDE-11" },
+      buyer_email: "HIDE-12",
+    });
+    logger.info("retry with token=HIDE-13&page=2, or postgresql://pns_app:HIDE-14@db/pns");
+    await vi.waitFor(() => expect(lines).toHaveLength(2)); // the second line is queued
+    const all = lines.join("\n");
+    expect(all.match(/HIDE-\d+/g) ?? []).toEqual([]);
+    expect(all).toContain("postgresql://[redacted]@db:5432/pns");
+    expect(all).toContain("&page=2");
+  });
+
+  it("keeps what logs are for: ids, paths, counts, and the log mail's link", () => {
+    const { lines, stream } = capture();
+    const logger = pino(
+      pinoHttpOptions("info", { deployEnv: "staging", commit: null }),
+      scrubbedDestination(stream),
+    );
+    const mail =
+      '[mail:log] kind=reset_password to=op@example.com subject="Reset your password" link=http://localhost:3000/reset-password#t=abc';
+    logger.info({ event: "auth.sign_in", userId: "u-1", queue: "events.probe", tries: 2 }, mail);
+    expect(JSON.parse(lines[0]!)).toMatchObject({
+      event: "auth.sign_in",
+      userId: "u-1",
+      queue: "events.probe",
+      tries: 2,
+      msg: mail,
+    });
   });
 });

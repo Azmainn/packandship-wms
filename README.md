@@ -42,7 +42,7 @@ Then http://localhost:3000 shows the API, database and queue status through the 
 
 The app connects as `pns_app`, which row level security filters (spec 0003). Outside `withScope` it sees empty tables; that's on purpose. To look around in `psql`, use the migrator login from `DATABASE_MIGRATOR_URL`.
 
-`API_INTERNAL_URL` is read when Next.js builds, so set it before `pnpm build` too.
+`API_INTERNAL_URL` and `DEPLOY_ENV` are read when Next.js builds, so set them before `pnpm build` too.
 
 ## Checks
 

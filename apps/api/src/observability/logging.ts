@@ -5,6 +5,7 @@ import type { ConfigService } from "@nestjs/config";
 import { releaseOf } from "@pns/shared";
 import type { Params } from "nestjs-pino";
 import type { ApiEnv } from "../config/env";
+import { redact, redactText } from "./redact";
 import { scrubText } from "./scrub";
 import type { LoggerOptions } from "pino";
 import { pinoHttp, type HttpLogger, type Options } from "pino-http";
@@ -13,7 +14,7 @@ import { pinoHttp, type HttpLogger, type Options } from "pino-http";
  * Keys whose values never reach a log line (spec 0007, AC-8; CLAUDE.md rule 12),
  * at the top level and one level down. Requests are logged through the serializers
  * below, which keep no headers or bodies at all; this list is the second line, for
- * objects code passes to the logger.
+ * objects code passes to the logger. Deeper fields: `scrubbedDestination`.
  */
 const REDACTED_KEYS = [
   "authorization",
@@ -85,20 +86,13 @@ export function pinoHttpOptions(
 }
 
 /**
- * The last line of defence (spec 0007, AC-8): every JSON log line is parsed and each
- * string in it scrubbed (`scrubText`) before it is written. Messages can reach pino
+ * The last line of defence (spec 0007, AC-8): every JSON log line is parsed and
+ * redacted (`redact`: by field name at any depth, and inside every string) before it is
+ * written. Messages can reach pino
  * by paths no serializer sees (pino copies an error's raw message into `msg`), so
  * the scrub runs on the finished line, not on the arguments.
  */
 export function scrubbedDestination(target: NodeJS.WritableStream = process.stdout): Writable {
-  const clean = (value: unknown): unknown => {
-    if (typeof value === "string") return scrubText(value);
-    if (Array.isArray(value)) return value.map(clean);
-    if (value && typeof value === "object") {
-      return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, clean(v)]));
-    }
-    return value;
-  };
   return new Writable({
     write(chunk: Buffer, _enc, done) {
       const out = chunk
@@ -107,9 +101,9 @@ export function scrubbedDestination(target: NodeJS.WritableStream = process.stdo
         .map((line) => {
           if (!line) return line;
           try {
-            return JSON.stringify(clean(JSON.parse(line)));
+            return JSON.stringify(redact(JSON.parse(line)));
           } catch {
-            return scrubText(line);
+            return redactText(line);
           }
         })
         .join("\n");

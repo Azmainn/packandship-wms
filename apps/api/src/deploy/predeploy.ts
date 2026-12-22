@@ -1,5 +1,12 @@
 import { runMigrations, runSeed, setupRoles, withDeployLock, type RolePasswords } from "@pns/db";
-import { baseEnvSchema, deployEnvSchema, envFlag, parseEnv, releaseOf } from "@pns/shared";
+import {
+  baseEnvSchema,
+  deployEnvSchema,
+  envFlag,
+  parseEnv,
+  releaseOf,
+  rolePasswordSchema,
+} from "@pns/shared";
 import { setupQueues } from "@pns/worker";
 import { z } from "zod";
 import { parsePublicKey } from "./backup-crypto";
@@ -12,9 +19,9 @@ export const predeployEnvSchema = baseEnvSchema
   .extend(deployEnvSchema.shape)
   .extend({
     DATABASE_MIGRATOR_URL: pgUrl,
-    DATABASE_APP_PASSWORD: z.string().min(16),
-    DATABASE_RELAY_PASSWORD: z.string().min(16),
-    DATABASE_AUTH_PASSWORD: z.string().min(16),
+    DATABASE_APP_PASSWORD: rolePasswordSchema,
+    DATABASE_RELAY_PASSWORD: rolePasswordSchema,
+    DATABASE_AUTH_PASSWORD: rolePasswordSchema,
     /** Always on in production (refused off); a switch elsewhere. */
     BACKUP_BEFORE_MIGRATE: envFlag.default(false),
     BACKUP_PUBLIC_KEY: z.string().min(1).optional(),

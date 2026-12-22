@@ -43,11 +43,22 @@ docker run --rm "$@" "$image" bash -c '
   test -z "$(find /app -path "*/@pns/*" -name "*.test.*" -print -quit)" &&
   test -z "$(find /app -maxdepth 5 -name ".env*" -print -quit)"' || fail "unwanted files"
 
-# AUTH_RATE_LIMIT=false is for the load test below: every sign in must do the password work.
-say "start with the free plan's limits and Render's values (and no sign in limit, for the load test)"
+say "image: no build or test tools among the API's packages"
+docker run --rm "$@" "$image" ls /app/api/node_modules/.pnpm >"$log"
+grep -q '^better-auth@' "$log" || fail "can't read the API's packages"
+if grep -E '^(next|vitest|esbuild|playwright|playwright-core|drizzle-kit)@' "$log"; then
+  fail "build or test tools in the image"
+fi
+
+say "image: the app can write to the web app's cache only"
+docker run --rm "$@" "$image" bash -c '
+  cd /app/web/apps/web && test -w .next/cache && test ! -w server.js && test ! -w .next' ||
+  fail "file permissions"
+
+say "start with the free plan's limits and only what Render gives"
 docker run -d --name "$name" --network host --memory=512m --memory-swap=512m --cpus=0.1 "$@" \
   -e NODE_ENV=production -e DEPLOY_ENV=staging -e LOG_LEVEL=info -e PORT=10000 \
-  -e TRUST_PROXY=1 -e AUTH_RATE_LIMIT=false -e WORKER_IN_PROCESS=true -e DATABASE_POOL_MAX=8 -e MAIL_TRANSPORT=log \
+  -e TRUST_PROXY=1 -e WORKER_IN_PROCESS=true -e DATABASE_POOL_MAX=8 -e MAIL_TRANSPORT=log \
   -e BETTER_AUTH_SECRET=ci-only-secret-0123456789abcdef0123456789 \
   -e DATABASE_APP_PASSWORD="${DATABASE_APP_PASSWORD:-pns-app-ci-only-password}" \
   -e DATABASE_RELAY_PASSWORD="${DATABASE_RELAY_PASSWORD:-pns-relay-ci-only-password}" \
@@ -77,7 +88,7 @@ if curl -sS --noproxy '*' -m 5 -o /dev/null "http://$outside:4000/api/health" 2>
 fi
 
 say "no process holds the owner login; the web app holds no login at all"
-api_pid=$(pid_of dist/deploy/launch.js)
+api_pid=$(pid_of dist/main.js)
 web_pid=$(pid_of next-server)
 [ -n "$api_pid" ] && [ -n "$web_pid" ] || fail "can't find the two apps"
 # First prove that this looks in the right place.
@@ -109,10 +120,18 @@ most=$(mktemp)
 (while sleep 1; do awk '/^anon /{print $2}' "$group/memory.stat" 2>/dev/null >>"$most"; done) &
 sampler=$!
 answers=$(mktemp)
-seq 200 | xargs -P 10 -I{} curl -s --noproxy '*' -m 60 -o /dev/null -w '%{http_code}\n' \
-  -H "origin: $web" -H 'sec-fetch-site: same-origin' -H 'content-type: application/json' \
-  -d '{"email":"nobody{}@example.com","password":"a wrong password {}"}' \
-  "$web/api/auth/sign-in/email" >"$answers" || true
+# sign_ins <how many> <address, {} is the number>: every one for another account. The web app
+# passes X-Forwarded-For on. What Render itself puts there is checked on staging
+# (docs/runbooks/isolation-check.md).
+sign_ins() {
+  seq "$1" | xargs -P 10 -I{} curl -s --noproxy '*' -m 60 -o /dev/null -w '%{http_code}\n' \
+    -H "x-forwarded-for: $2" \
+    -H "origin: $web" -H 'sec-fetch-site: same-origin' -H 'content-type: application/json' \
+    -d '{"email":"nobody{}@example.com","password":"a wrong password {}"}' \
+    "$web/api/auth/sign-in/email" >"$answers" || true
+}
+# Each from its own address, so no sign in limit stops one before the password work.
+sign_ins 200 '198.51.100.{}'
 [ "$(grep -c '^401$' "$answers")" = 200 ] || fail "sign ins: $(sort "$answers" | uniq -c | xargs)"
 seq 100 | xargs -P 10 -I{} curl -s --noproxy '*' -m 60 -o /dev/null -w '%{http_code}\n' \
   "$web/sign-in" >"$answers" || true
@@ -131,6 +150,11 @@ else
   say "SKIPPED the memory numbers: this machine has no cgroup v2"
 fi
 
+say "the sign in limit is on: 30 from one address, then no more"
+sign_ins 40 203.0.113.7
+[ "$(grep -c '^401$' "$answers")" = 30 ] && [ "$(grep -c '^429$' "$answers")" = 10 ] ||
+  fail "one address: $(sort "$answers" | uniq -c | xargs)"
+
 say "no password in the log"
 read_log
 if grep -qF -e "$owner_password" -e ci-only-secret -e ci-only-password "$log"; then
@@ -145,7 +169,7 @@ code=$(docker inspect -f '{{.State.ExitCode}}' "$name")
 say "when one app dies the container ends, with an error"
 docker start "$name" >/dev/null
 wait_healthy
-sudo kill -KILL "$(pid_of dist/deploy/launch.js)"
+sudo kill -KILL "$(pid_of dist/main.js)"
 code=$(timeout 40 docker wait "$name") || fail "still running after the API died"
 [ "$code" = 1 ] || fail "exit code $code after the API died"
 docker rm -f "$name" >/dev/null

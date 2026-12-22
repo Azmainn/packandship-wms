@@ -90,6 +90,14 @@ describe("backup encryption", () => {
     expect((await readFile(file)).equals(before)).toBe(true);
   });
 
+  it("refuses a private key, as a PEM or one line base64, without printing it", () => {
+    for (const value of [pair.privatePem, Buffer.from(pair.privatePem).toString("base64")]) {
+      expect(() => parsePublicKey(value)).toThrow(
+        /^BACKUP_PUBLIC_KEY holds a private key\. Remove/,
+      );
+    }
+  });
+
   it("accepts a PEM or one line base64, and refuses small or non RSA keys", () => {
     const pem = Buffer.from(pair.publicKeyEnv, "base64").toString("utf8");
     expect(parsePublicKey(pem).asymmetricKeyType).toBe("rsa");

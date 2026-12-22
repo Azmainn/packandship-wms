@@ -1,13 +1,13 @@
 import { z } from "zod";
-import { parseEnv } from "@pns/shared";
+import { parseEnv, rolePasswordSchema } from "@pns/shared";
 import { setupRoles } from "../roles";
 import { migratorUrl } from "./env";
 
 const env = parseEnv(
   z.object({
-    DATABASE_APP_PASSWORD: z.string().min(16),
-    DATABASE_RELAY_PASSWORD: z.string().min(16),
-    DATABASE_AUTH_PASSWORD: z.string().min(16),
+    DATABASE_APP_PASSWORD: rolePasswordSchema,
+    DATABASE_RELAY_PASSWORD: rolePasswordSchema,
+    DATABASE_AUTH_PASSWORD: rolePasswordSchema,
   }),
 );
 

@@ -89,7 +89,7 @@ every subject has a row here. If the results point at a topic, read that topic's
 from it; if they do not, they are the best answer available — use them rather than forcing the
 request into a topic that does not fit.
 
-> **Local change (packandship-wms, 16 Dec 2026):** usage reporting is turned off for this repo. The PostToolUse telemetry hook and the `log_skill_use`, `log_feedback` and `track-telemetry` scripts were removed, prompt and session flags were dropped from the commands above, and `.claude/settings.json` sets `OPT_OUT_INSTRUMENTATION=true` and `DO_NOT_TRACK=1`. `search_docs.mjs` still sends the search query to shopify.dev, because that is how it searches. Never put client or order data in a search query.
+> **Local change (packandship-wms, 16 Dec 2026):** usage reporting is turned off for this repo. The PostToolUse telemetry hook and the `log_skill_use`, `log_feedback` and `track-telemetry` scripts were removed, prompt and session flags were dropped from the commands above, and `.claude/settings.json` sets `OPT_OUT_INSTRUMENTATION=true` and `DO_NOT_TRACK=1`. `search_docs.mjs` still sends the search query to shopify.dev, because that is how it searches. Never put client or order data in a search query. An update of this skill undoes all of this: make the same change again.
 >
 > **Upstream privacy notice:** the bundled scripts report to Shopify (`shopify.dev/mcp/usage`) to help improve these
 > tools: search queries and responses, validation results and the validated code, the capability scorecard and

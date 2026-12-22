@@ -3,6 +3,12 @@
 # to hold, because GitHub accepts any one listed owner by default.
 # @Azmainn = Ayaz (money, stock, integrations), @ameerul-muminin = Alif (UI).
 
+# Everything else, so that no path can be approved by a bot alone. It covers what gets
+# installed (package.json, pnpm-lock.yaml, pnpm-workspace.yaml), built (Dockerfiles,
+# .dockerignore, turbo.json) and obeyed by coding agents (CLAUDE.md, AGENTS.md, .claude/,
+# .agents/, skills-lock.json). The last matching line wins, so this one comes first.
+*                              @Azmainn @ameerul-muminin
+
 # Auth, tenancy, roles
 # (the policy guard and @Can live in auth/; the tenant scope in packages/db)
 /apps/api/src/auth/            @Azmainn @ameerul-muminin

@@ -5,7 +5,7 @@ import { parseEnv } from "@pns/shared";
 import { and, eq, gt, isNull, ne } from "drizzle-orm";
 import { z } from "zod";
 import { predeployEnvSchema, runPredeploy, type PredeployEnv } from "./predeploy";
-import { runtimeDatabaseEnv } from "./runtime-env";
+import { handOverEnv } from "./runtime-env";
 
 /**
  * The first program in the free staging container (spec 0007 amendment). Render's free
@@ -35,15 +35,6 @@ export function webOrigin(env: Env): string {
     WEB_ORIGIN: env.WEB_ORIGIN || env.RENDER_EXTERNAL_URL,
   });
   return WEB_ORIGIN;
-}
-
-/** What the running apps get: no owner login, no role passwords, no first admin (AC-16). */
-export function handOverEnv(env: Env): Record<string, string> {
-  const out: Record<string, string> = {};
-  for (const [key, value] of Object.entries(runtimeDatabaseEnv(env))) {
-    if (value !== undefined && !key.startsWith("FIRST_ADMIN_")) out[key] = value;
-  }
-  return out;
 }
 
 export interface FirstAdmin {

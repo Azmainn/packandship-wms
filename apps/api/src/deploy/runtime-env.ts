@@ -45,6 +45,15 @@ export function runtimeDatabaseEnv(env: Env, options: { keepDeployVars?: boolean
   return out;
 }
 
+/** What a running app gets: no owner login, no role passwords, no first admin (AC-5, AC-16). */
+export function handOverEnv(env: Env): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [key, value] of Object.entries(runtimeDatabaseEnv(env))) {
+    if (value !== undefined && !key.startsWith("FIRST_ADMIN_")) out[key] = value;
+  }
+  return out;
+}
+
 /** Replace `process.env`'s contents in place with `next` (keys missing from `next` go). */
 export function replaceProcessEnv(next: Env, target: NodeJS.ProcessEnv = process.env): void {
   for (const key of Object.keys(target)) if (!(key in next)) delete target[key];
@@ -52,4 +61,17 @@ export function replaceProcessEnv(next: Env, target: NodeJS.ProcessEnv = process
     if (value === undefined) delete target[key];
     else target[key] = value;
   }
+}
+
+/**
+ * A deployed API that was started without the launcher would hold the owner login
+ * (AC-5), so it refuses to start. Names variables only.
+ */
+export function assertNoDeployVars(env: Env): void {
+  if ((env.DEPLOY_ENV ?? "development") === "development") return;
+  const held = DEPLOY_ONLY_VARS.filter((name) => env[name]);
+  if (held.length > 0)
+    throw new Error(
+      `Start the API with dist/deploy/launch.js: it must not hold ${held.join(", ")}`,
+    );
 }

@@ -19,9 +19,12 @@ function shorten(text: string): string {
   return `${text.slice(0, end)} [cut]`;
 }
 
-/** Remove values that can hold customer details from an error message or stack (spec 0007). */
-export function scrubText(text: string): string {
-  const out = shorten(text).replace(QUERY_PARAMS, "\nparams: [redacted]");
+/**
+ * Remove values that can hold customer details from an error message or stack (spec 0007).
+ * `clean` runs on the shortened text, before the addresses go.
+ */
+export function scrubText(text: string, clean = (t: string) => t): string {
+  const out = clean(shorten(text).replace(QUERY_PARAMS, "\nparams: [redacted]"));
   // The log mail transport's own line keeps its address: it exists to show who the
   // mail went to, and the API refuses it once real customer data exists (spec 0004).
   return out.startsWith("[mail:log] ") ? out : out.replace(EMAIL, "[email]");

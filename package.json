@@ -1,7 +1,7 @@
 {
   "name": "packandship-wms",
   "private": true,
-  "packageManager": "pnpm@12.30.1",
+  "packageManager": "pnpm@12.30.1+sha512.d097715d3b7b03933428fe0674dbcebd8feba73d08a05d9e0280138846b4aefecf56d8bf809fca0cd7e7362f28e16cb5fdd5fcd9effd5b44269da9895d4ac7a9",
   "engines": {
     "node": ">=24 <25"
   },
@@ -21,9 +21,10 @@
     "lint": "pnpm run build:packages && eslint . --max-warnings=0",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "ci": "turbo run typecheck test && pnpm run knip && pnpm run lint && pnpm run format:check",
+    "test:scripts": "node --test scripts/*.test.mjs",
+    "ci": "turbo run typecheck test && pnpm run test:scripts && pnpm run knip && pnpm run lint && pnpm run format:check",
     "prepare": "husky",
-    "e2e": "API_INTERNAL_URL=http://localhost:4100 turbo run build --filter=@pns/api... --filter=@pns/web... --output-logs=errors-only && pnpm --filter @pns/web e2e"
+    "e2e": "DEPLOY_ENV=development API_INTERNAL_URL=http://localhost:4100 turbo run build --filter=@pns/api... --filter=@pns/web... --output-logs=errors-only && pnpm --filter @pns/web e2e"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

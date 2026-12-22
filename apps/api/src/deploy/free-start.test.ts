@@ -7,11 +7,10 @@ import {
   firstAdminNeedsInvite,
   firstAdminStep,
   freeStartEnvSchema,
-  handOverEnv,
   readFirstAdmin,
   webOrigin,
 } from "./free-start";
-import { DEPLOY_ONLY_VARS } from "./runtime-env";
+import { DEPLOY_ONLY_VARS, handOverEnv } from "./runtime-env";
 
 const deployed = {
   NODE_ENV: "production",
