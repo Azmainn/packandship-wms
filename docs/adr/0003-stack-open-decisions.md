@@ -2,6 +2,7 @@
 
 - Status: accepted in principle by the owner, 16 Dec 2026, with one condition: **$0 until the first paying customer**. Revised the same day to add the free Stage 0 setup and replace BullMQ/Redis with pg-boss.
 - Revised 20 Dec 2026 (owner decision): free Render services sleep after 15 minutes, so the API and web run on **Render paid web services from the start**, with the smallest **Render Postgres** (Neon free can't stay up for an always-on worker: its 100 compute hours a month run out), about **$20 a month**, the owner's budget until the first paying customer. Everything else stays free.
+- Revised 22 Dec 2026 (owner decision): while we are still developing, staging runs on **Render's free plan** (one free web service holding both apps, one free Postgres, updated by one click), about **$0 a month**. After two weeks of beta testing it moves to the $20 setup of the 20 Dec revision, which stays as designed in `render.yaml`. Known costs of free, accepted: it sleeps after 15 minutes, the database expires after 30 days and has no backups, and jobs pause while asleep. Both the free and the $20 setup hold made up data only; real orders need production. Design: [spec 0007, free staging](../specs/0007-environments-deploy-pipeline/0007-free-staging.md).
 - Full decision and reasoning: [docs/specs/0001-stack-architecture/](../specs/0001-stack-architecture/index.md) (see "Stage 0")
 
 ## Decisions

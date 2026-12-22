@@ -1,7 +1,12 @@
 # 0007. Environments and deploy pipeline
 
 **Date**: 2026-12-21
-**Status**: In Progress (owner answers recorded 21 Dec 2026: Q1 API private, Q2 our encrypted backup plus Render)
+**Status**: In Progress (owner answers recorded 21 Dec 2026: Q1 API private, Q2 our encrypted backup plus Render; amended 22 Dec 2026: free staging, AC-13 to AC-24 in [0007-free-staging.md](0007-free-staging.md), proposed and not built yet)
+
+## Structure
+
+- This file: the paid design in `render.yaml` (AC-1 to AC-12), built. It is the target of the switch.
+- [0007-free-staging.md](0007-free-staging.md): the free setup staging runs on while we are still developing (owner, 22 Dec 2026), AC-13 to AC-24. Temporary; retired at the switch to the $20 setup. It changes nothing in this file's design except that `runPredeploy` gains an advisory lock (AC-17).
 
 ## Summary
 
@@ -39,6 +44,8 @@ Rejected: GitHub Actions building images and pushing to a registry, then calling
 ## Feature design
 
 ### Environments
+
+Until the switch to the $20 setup, staging runs on the free setup in [0007-free-staging.md](0007-free-staging.md); the Staging column below describes the $20 setup. Both hold made up data only; real orders need production.
 
 | | Dev | Staging (now) | Production (at the switch) |
 |---|---|---|---|
@@ -110,6 +117,7 @@ Rejected: GitHub Actions building images and pushing to a registry, then calling
 - [ ] Feature 9: browser Sentry in the web app.
 - [ ] Feature 60: uptime checks and alerts, dead letter count alert.
 - [ ] At the switch: production environment in `render.yaml`, R2 backup bucket, worker service.
+- [ ] At the move from free staging to the $20 setup: the removal PR listed in [0007-free-staging.md](0007-free-staging.md), and mark that file retired in Structure above.
 
 ## Rationale
 
