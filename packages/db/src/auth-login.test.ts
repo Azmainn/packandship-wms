@@ -15,7 +15,7 @@ import {
   urlForRole,
 } from "./index";
 import { setupRoles } from "./roles";
-import { createTestDatabase, testBaseUrl, testPasswords } from "./testing";
+import { createTestDatabase, testBaseUrl, testPasswords, withRolesLock } from "./testing";
 
 // Integration (ADR 0005, spec 0009 AC-14, AC-15, AC-17): migration 0006 puts the
 // auth tables on their own login. pns_app reaches no auth table, pns_auth reaches
@@ -700,7 +700,9 @@ describe.skipIf(!baseUrl && !process.env.CI)("auth login split (migration 0006)"
       expect((await app.checkLogin()).problems.join("; ")).toMatch(
         /auth functions not owned by pns_auth_fn: auth_set_invited_name/,
       );
-      await setupRoles(tdb.url, testPasswords());
+      // Roles are cluster wide: the same lock createTestDatabase takes, or a parallel
+      // file's setupRoles can fail with "tuple concurrently updated".
+      await withRolesLock(baseUrl ?? tdb.url, () => setupRoles(tdb.url, testPasswords()));
       expect(await app.checkLogin()).toEqual({ login: APP_ROLE, problems: [] });
       const { rows } = await asOwner((c) =>
         c.query<{ owners: string; create: boolean }>(
