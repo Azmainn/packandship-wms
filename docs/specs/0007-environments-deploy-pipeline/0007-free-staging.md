@@ -32,16 +32,16 @@ Measured on the production builds (22 Dec 2026): the start step costs 0.5 CPU se
 
 **Acceptance criteria**:
 - **AC-13**: `render.free.yaml` at the repo root defines exactly one free web service `pns-staging-free` (Docker, `deploy/free/Dockerfile`, Virginia, `healthCheckPath: /healthz`, `autoDeployTrigger: "off"`) and one free Postgres 16 `pns-staging-free-db` (`ipAllowList: []`, so no public access). No secret value is in the file. It passes `scripts/check-render-yaml.mjs`. `render.yaml` and both existing Dockerfiles are unchanged.
-- **AC-14**: The image holds both built apps and `start.sh`. The web part includes the standalone server, `.next/static` and the web app's `public/` folder. It runs as a non root user and contains no `.env` file, source or test files, and no PostgreSQL client tools.
-- **AC-15**: On every container start, `start.sh` runs in this order: the start step (migrations, queue setup, logins, seed, as the owner login), then the API on `127.0.0.1:4000`, then, only once that port accepts connections, the web app on `0.0.0.0:$PORT`. A failing start step exits non zero before any port opens. A second start on the same database changes nothing.
+- **AC-14**: The image holds both built apps and `start.sh`. The web part includes the standalone server, `.next/static` and the web app's `public/` folder. It runs as a non root user and contains no `.env` file, none of our own source or test files (also not under `node_modules/@pns/*/src`), and no PostgreSQL client tools.
+- **AC-15**: On every container start, this runs in order: the start step (migrations, queue setup, logins, seed, as the owner login), then the API on `127.0.0.1:4000`, then, only once that port accepts connections, the web app on `0.0.0.0:$PORT`. A failing start step exits non zero before any port opens. A second start on the same database changes nothing.
 - **AC-16**: Once the start step has finished, no process in the container holds any deploy only variable (the list `DEPLOY_ONLY_VARS` in `runtime-env.ts`: the owner URL, the three role passwords and whatever that list holds when this is built), neither in its live environment nor in `/proc/<pid>/environ`. The web process holds only its allow list (see the design). The API still passes the AC-5 boot check as `pns_app`.
-- **AC-17**: `runPredeploy` holds one Postgres advisory lock (a named lock two sessions cannot hold at once) around all of its steps, in every environment. Two runs started together on a fresh database both succeed, one after the other.
-- **AC-18**: If the API or the web process exits, `start.sh` sends `SIGTERM` to the other and exits non zero, so Render starts a new instance. On `SIGTERM` to `start.sh`, both processes receive `SIGTERM` and the script exits 0 once both have ended.
+- **AC-17**: `runPredeploy` holds one Postgres advisory lock (a named lock two sessions cannot hold at once) around all of its steps, in every environment. Two runs started together on a fresh database both succeed, one after the other. A run that cannot get the lock within 5 minutes, or loses the lock's connection, fails with a message that names the deploy lock.
+- **AC-18**: Once `start.sh` runs: if the API or the web process exits, the script sends `SIGTERM` to the other, waits at most 15 seconds, kills it if it is still there, and exits 1, so Render starts a new instance. On `SIGTERM` to the script, both processes receive `SIGTERM` and the script exits 0 once both have ended. A `SIGTERM` during the start step has no effect until that step ends; the lock and Render's 30 second force stop make that safe.
 - **AC-19**: The API is reachable only from inside the container. A new optional `LISTEN_HOST` sets the address the API binds to (unset keeps today's behaviour, all interfaces); the free image sets `127.0.0.1`. Browsers reach `/api/*` only through the web app's rewrite, built with `API_INTERNAL_URL=http://127.0.0.1:4000`. `TRUST_PROXY` stays `1`.
-- **AC-20**: When `WEB_ORIGIN` or `BETTER_AUTH_URL` is not set, the start step fills it from Render's `RENDER_EXTERNAL_URL`. A value set by hand wins. If none of them is set, the start step fails and names `WEB_ORIGIN`.
-- **AC-21**: When `FIRST_ADMIN_EMAIL` and `FIRST_ADMIN_NAME` are set, the start step issues the first admin invite only if the organisation has no active admin and no open, unexpired invite for that email, and the link appears in the service log. A later start with nothing changed prints no new link. A failed invite is logged and does not stop the start. The start step refuses to run unless `DEPLOY_ENV=staging`.
-- **AC-22**: Both app processes run with an explicit heap cap (`--max-old-space-size`), set by the measurement rule in the design. Run with a 512 MB memory limit and 0.1 CPU, the container answers `/healthz` within 180 seconds of a first start and is not killed for memory.
-- **AC-23**: The CI images job proves all of the above on every PR: it checks `render.free.yaml`, builds the image, and runs it the way Render does (list under Critical test scenarios).
+- **AC-20**: When `WEB_ORIGIN` is not set (or empty), the start step fills it from Render's `RENDER_EXTERNAL_URL`. A value set by hand wins. If neither is set, the start step fails and names `WEB_ORIGIN`. `BETTER_AUTH_URL` is left alone: the API already falls back to `WEB_ORIGIN`, so the two can never differ by accident.
+- **AC-21**: When `FIRST_ADMIN_EMAIL` and `FIRST_ADMIN_NAME` are set, the start step issues the first admin invite only if the organisation has no active admin and no open, unexpired invite for that email, and the link appears in the service log. A later start with nothing changed prints no new link. If the address was changed before anyone accepted, the invite sent to the old address is revoked, so a mistyped address never keeps a working admin link. A failed invite, a value that is not an email, or only one of the two values is logged and does not stop the start. Two starts at once still issue one link. The start step refuses to run unless `DEPLOY_ENV=staging`.
+- **AC-22**: Both app processes run with an explicit heap cap (`--max-old-space-size`), set by the measurement rule in the design. Run with 512 MB of memory, no swap and 0.1 CPU, the container answers `/healthz` within 180 seconds of a first start, has no memory kill in its cgroup's `memory.events`, and stays at or below 450 MB (`memory.peak`) under the load the design names.
+- **AC-23**: The CI images job proves all of the above on every PR: it checks `render.free.yaml` (the schema, and the exact AC-13 values, so a paid plan, automatic deploys or an open database fail), builds the image, and runs it the way Render does (list under Critical test scenarios).
 - **AC-24**: `docs/runbooks/staging-free.md` lets a person who is not a developer create free staging, become the first admin, update it with one click, handle day 25 of the database, and switch to the $20 setup. It states the made up data rule. `deploy.md`, `isolation-check.md` and `connection-budget.md` point to it or carry the free values.
 
 **Out of scope**: any change to `render.yaml` or the paid design; carrying data over at the switch; a keep awake pinger; automatic deploys on free; backups on free (the image has no `pg_dump`, so `BACKUP_BEFORE_MIGRATE` must stay off); signing off anything that needs a clock or inbound webhooks (Shopify, Stripe, tracking) on free staging.
@@ -60,9 +60,9 @@ Owner's answer (22 Dec 2026): updates happen by one click, because automatic bui
 |---|---|
 | `render.free.yaml` | The free Blueprint (AC-13). In Render it is chosen through the **Blueprint Path** field. |
 | `deploy/free/Dockerfile` | The combined image (AC-14). |
-| `deploy/free/start.sh` | Process 1 in the container: start order, hand over, shutdown (AC-15, AC-16, AC-18). Bash, short, commented for a developer new to the code. |
-| `apps/api/src/deploy/free-start.ts` | The start step as code: address defaults, `runPredeploy`, first admin, the runtime environment file (AC-15, AC-16, AC-20, AC-21). |
-| `packages/db/src/migrate.ts` | Gains `withDeployLock(url, fn)` (AC-17); `runPredeploy` wraps its steps in it. |
+| `deploy/free/start.sh` | Process 1 once the start step is done: starts and stops the two apps (AC-15, AC-18). Bash, short, commented for a developer new to the code. |
+| `apps/api/src/deploy/free-start.ts` | The start step as code: address default, `runPredeploy`, first admin, then hands process 1 to `start.sh` (AC-15, AC-16, AC-20, AC-21). |
+| `packages/db/src/migrate.ts` | Gains `withDeployLock(url, fn)` (AC-17); `runPredeploy` wraps its steps in it, through a new member of `PredeploySteps`, so its unit tests keep running without a database. |
 | `apps/api/src/config/env.ts`, `apps/api/src/main.ts` | `LISTEN_HOST` (AC-19). |
 
 ### Blueprint (`render.free.yaml`)
@@ -86,58 +86,65 @@ Owner's answer (22 Dec 2026): updates happen by one click, because automatic bui
 | `FIRST_ADMIN_EMAIL`, `FIRST_ADMIN_NAME` | `sync: false` (typed once by the owner) |
 | `SENTRY_DSN` | `sync: false` (optional, may stay empty) |
 
-`WEB_ORIGIN` and `BETTER_AUTH_URL` are not in the file (AC-20). The names differ from the paid file on purpose: when a second Blueprint matches existing resource names, Render adds a suffix to the new ones.
+`WEB_ORIGIN` and `BETTER_AUTH_URL` are not in the file (AC-20). CI checks the AC-13 values with a short assertion; the day 25 path that pays for the database changes that assertion in the same PR. The names differ from the paid file on purpose: when a second Blueprint matches existing resource names, Render adds a suffix to the new ones.
 
 ### Image (`deploy/free/Dockerfile`)
 
 Same pinned base image as the two existing Dockerfiles. Two stages:
 
-- **Build**: one `pnpm install --frozen-lockfile`, then one `pnpm turbo run build` with both filters (`@pns/api...` and `@pns/web...`), with `NODE_ENV=production`, `DEPLOY_ENV=staging` and `API_INTERNAL_URL=http://127.0.0.1:4000` set for the web build, then the same `pnpm --filter @pns/api deploy --prod` step and prune as `apps/api/Dockerfile`. These are the repo's existing build commands; no build logic is new.
-- **Runtime**: `/app/api` (the deploy output), `/app/web` (the standalone output, with `.next/static` and `apps/web/public` copied beside `server.js`, as Next's standalone mode expects), `/app/start.sh`. `USER node`. `CMD ["/app/start.sh"]`.
+- **Build**: one `pnpm install --frozen-lockfile`, (with `NODE_ENV=development` for that step only, as in `apps/web/Dockerfile`, or the build tools are skipped), then one `pnpm turbo run build` with both filters (`@pns/api...` and `@pns/web...`), with `NODE_ENV=production`, `DEPLOY_ENV=staging` and `API_INTERNAL_URL=http://127.0.0.1:4000` set for the web build, then the same `pnpm --filter @pns/api deploy --prod` step and prune as `apps/api/Dockerfile`, plus `node_modules/@pns/*/src`, which that prune misses. These are the repo's existing build commands; no build logic is new.
+- **Runtime**: `/app/api` (the deploy output), `/app/web` (the standalone output, with `.next/static` and `apps/web/public` copied beside `server.js`, as Next's standalone mode expects), `/app/start.sh` (copied with `--chmod=755`). `USER node`. `CMD ["node", "/app/api/dist/deploy/free-start.js"]`.
 
 The PostgreSQL client block of `apps/api/Dockerfile` is not repeated: free has no backup. The only lines repeated from another Dockerfile are the short prune of the API output, marked with a comment naming their source. A shared script would mean editing the paid image for a file that is deleted at the switch.
 
+### Hand over
+
+The container starts `node dist/deploy/free-start.js`, which holds everything Render gave the service. When its work is done it calls `process.execve("/app/start.sh", ["/app/start.sh"], runtimeEnv)`. That replaces the program inside process 1 and its environment, so nothing of the owner login is left, not even in `/proc/1/environ`, and no secret is written to disk. Tried on Node 24.24 (22 Dec 2026): same process id, only the new values visible, the script's `SIGTERM` trap works. Node marks the call experimental and the image pins the Node version; CI proves it on every PR. If it ever breaks, `env -i` with a temporary file is the way back.
+
 ### Start script (`deploy/free/start.sh`)
 
-Two stages in one file.
-
-**Stage 1** (holds everything Render gave the service):
-1. Run `node dist/deploy/free-start.js <file>` in `/app/api`, where `<file>` comes from `mktemp`. If it exits non zero, exit non zero.
-2. Read `<file>` (entries `KEY=value`, separated by NUL bytes, so any value is safe), delete it, and start itself again as `exec env -i <those entries> /app/start.sh serve`. From here process 1 has only the runtime environment.
-
-**Stage 2** (`serve`):
-1. Trap `SIGTERM` and `SIGINT`: forward `SIGTERM` to both children, wait for them, exit 0. No timer of its own: Render force stops after its 30 second default.
+1. Trap `SIGTERM` and `SIGINT`: forward `SIGTERM` to both children, wait for them (`wait … || true`: both exit 143 on `SIGTERM`), exit 0. No timer of its own here: Render force stops after its 30 second default.
 2. Start the API: `LISTEN_HOST=127.0.0.1 PORT=4000 node --max-old-space-size=<cap> dist/deploy/launch.js` in `/app/api` (the same launcher as paid; the role URLs are already set, so it derives nothing).
-3. Wait until `127.0.0.1:4000` accepts a connection (bash `/dev/tcp`, once a second). If the API exits while waiting, exit non zero.
+3. Wait until `127.0.0.1:4000` accepts a connection (bash `/dev/tcp`, once a second). If the API exits while waiting, or 150 seconds pass, stop what runs and exit 1.
 4. Start the web with `env -i` and only its allow list: `PATH`, `NODE_ENV`, `DEPLOY_ENV`, `PORT`, `HOSTNAME=0.0.0.0`, `RENDER_GIT_COMMIT`, `API_INTERNAL_URL=http://127.0.0.1:4000`, `NEXT_TELEMETRY_DISABLED=1`, `NODE_OPTIONS=--max-old-space-size=<cap>`; command `node apps/web/server.js` in `/app/web`.
-5. `wait -n`: when either child exits, send `SIGTERM` to the other and exit non zero.
+5. `wait -n`: when either child exits, send `SIGTERM` to the other, wait up to 15 seconds (the worker's own stop takes up to 10), `SIGKILL` it if needed, exit 1.
 
 Because the web starts last, the public port opens only when the API is up. So `/healthz` (web only, no database) is a safe health check: Render never sees "healthy" before the API can answer, and a database blip never makes Render restart the service.
 
 ### Start step (`free-start.ts`)
 
 In order:
-1. Parse the environment with `predeployEnvSchema` plus `FIRST_ADMIN_EMAIL` (email, optional), `FIRST_ADMIN_NAME` (1 to 120 characters, optional), `RENDER_EXTERNAL_URL` (URL, optional), `SEED_ORG_SLUG` (default `pack-and-ship`). Refuse unless `DEPLOY_ENV=staging`, and refuse `BACKUP_BEFORE_MIGRATE=true`. Refuse when only one of the two first admin values is set.
-2. Fill `WEB_ORIGIN` and `BETTER_AUTH_URL` from `RENDER_EXTERNAL_URL` where unset, in `process.env`, so the invite command and the runtime environment both carry them. If `WEB_ORIGIN` is still unset, fail naming `WEB_ORIGIN` (AC-20).
+1. Parse the environment with `predeployEnvSchema` plus `RENDER_EXTERNAL_URL` (URL, optional). Refuse unless `DEPLOY_ENV=staging`, and refuse `BACKUP_BEFORE_MIGRATE=true`.
+2. Fill `WEB_ORIGIN` from `RENDER_EXTERNAL_URL` where unset or empty, in `process.env`, so the invite command and the apps both get it. If it is still unset, fail naming `WEB_ORIGIN` (AC-20).
 3. `runPredeploy(env)`, unchanged apart from the lock.
-4. First admin (AC-21), only when both values are set. As the owner login, one query: does the organisation with slug `SEED_ORG_SLUG` have a user with `role = 'admin'` and `status = 'active'`; and is there an invite with `kind = 'invite'`, `accepted_at is null`, `revoked_at is null`, `expires_at > now()` whose user has that email. If neither exists, run the existing command as a child process, `node dist/scripts/auth-cli.js invite-admin --email <email> --name <name>`, with its output going to the container's output. Before it, log `first-admin: invite link follows`. If the child fails, log `first-admin: failed` with its exit code and carry on. If nothing is needed, log `first-admin: nothing to do`.
-5. Write the runtime environment to `<file>` (mode 600): the result of the existing `runtimeDatabaseEnv(process.env)` (role URLs derived, every `DEPLOY_ONLY_VARS` entry dropped), without the two `FIRST_ADMIN_*` values.
+4. First admin (AC-21). Trim `FIRST_ADMIN_EMAIL` and `FIRST_ADMIN_NAME` (1 to 120 characters). Both empty: do nothing. One missing or not valid: log `first-admin: skipped` with the reason, never the value, and carry on. Otherwise, inside a second `withDeployLock` taken after `runPredeploy` has returned (never around it: the inner lock would wait for the outer one forever), as the owner login, for the seed's organisation (`SEED_DEFAULTS.orgSlug`):
+   - An active admin exists: log `first-admin: nothing to do`.
+   - Otherwise revoke every open invite made from the terminal (`invited_by is null`, `kind = 'invite'`) for an admin with another email.
+   - An open, unexpired invite for this email exists: log `first-admin: nothing to do`.
+   - Otherwise log `first-admin: invite link follows` and run the existing command as a child process, `node dist/scripts/auth-cli.js invite-admin --email <email> --name <name>`, with its output going to the container's output. If it fails, log `first-admin: failed` with its exit code and carry on.
+5. Hand over with the runtime environment: the result of the existing `runtimeDatabaseEnv(process.env)` (role URLs derived, every `DEPLOY_ONLY_VARS` entry dropped), without the two `FIRST_ADMIN_*` values.
 
 ### Advisory lock
 
-`withDeployLock(url, fn)` in `@pns/db` opens one connection as the given login, runs `select pg_advisory_lock(hashtextextended('pns:predeploy', 0))`, runs `fn`, and closes the connection (which releases the lock) whether `fn` succeeds or throws. A second caller waits. `runPredeploy` calls every step inside it, backup included.
+`withDeployLock(url, fn)` in `@pns/db` opens one connection as the given login, sets `lock_timeout` to 5 minutes and short TCP keepalives on that session (so a vanished container frees the lock in about a minute), runs `select pg_advisory_lock(hashtextextended('pns:predeploy', 0))`, runs `fn`, and closes the connection (which releases the lock) whether `fn` succeeds or throws. A second caller waits. If the lock connection is lost while `fn` runs, the call fails once `fn` ends, even if `fn` succeeded: another run may have started. `runPredeploy` calls every step inside it, backup included.
 
 ### Heap caps (AC-22)
 
-During the build, measure `process.memoryUsage().heapUsed` of the API and of the web process after the CI smoke run, without caps (a temporary log line is enough; nothing permanent is added to the apps). Set each cap to 1.5 times its measured value, rounded up to the next 16 MB. Write the measured numbers and the date beside the caps in `start.sh`. The two caps together may not pass 320 MB. If they would, stop and report: the image does not fit the free plan as designed, and that is a decision for `/architect`.
+How much memory a process shows depends on when it last cleaned up, so the rule fixes both the load and the reading. In the built image, on the production builds:
+- **Load**: 400 failed sign ins for unknown addresses, 20 at a time (password hashing is the heaviest thing the API does; the sign in limit is off for this run), and 300 loads of `/sign-in`.
+- **Reading**: heap used after a forced clean up (`--expose-gc`), in a throwaway run. Nothing for it is added to the apps, and `SIGUSR2` is not used (the API shuts down on it).
+- **Caps**: 1.5 times the reading, rounded up to the next 16 MB, and at least 128 MB for the API and 96 MB for the web.
+- **Accept** on the whole container, with the caps on and the same load: `memory.peak` at or below 450 MB and no memory kill. If it does not fit, stop and report: the image does not fit the free plan as designed, and that is a decision for `/architect`.
+
+Write the measured numbers and the date beside the caps in `start.sh`. A trial on 22 Dec 2026 (outside Docker) gave 56 MB for the API's reading and 46 MB for the web's, and the API ran the load with a 128 MB cap.
 
 ### Value sourcing
 
 | Action | Value | Source |
 |---|---|---|
-| Start step | `WEB_ORIGIN`, `BETTER_AUTH_URL` | Set by hand, else `RENDER_EXTERNAL_URL` (Render sets it on every web service) |
+| Start step | `WEB_ORIGIN` | Set by hand, else `RENDER_EXTERNAL_URL` (Render sets it on every web service) |
 | Start step | `DATABASE_URL`, `DATABASE_RELAY_URL`, `DATABASE_AUTH_URL` | `runtimeDatabaseEnv`: `DATABASE_MIGRATOR_URL` plus the three generated passwords |
-| Start step | Organisation for the first admin | `SEED_ORG_SLUG`, default `pack-and-ship` (the seed's organisation, as in `auth-cli.ts`) |
+| Start step | Organisation for the first admin | `SEED_DEFAULTS.orgSlug` (the only organisation `runPredeploy` creates) |
 | Start step | First admin email and name | `FIRST_ADMIN_EMAIL`, `FIRST_ADMIN_NAME`, typed in Render |
 | Start step | Invite link | Printed by `auth-cli invite-admin` (`WEB_ORIGIN` plus the new token) |
 | Start step | Lock key | `hashtextextended('pns:predeploy', 0)` |
@@ -172,7 +179,7 @@ During the build, measure `process.memoryUsage().heapUsed` of the API and of the
 
 `docs/runbooks/staging-free.md`, in plain words, numbered steps:
 1. **Create**: New > Blueprint, this repo, branch `main`, **Blueprint Path** `render.free.yaml` (the default path would create the paid services). Type the two first admin values, leave `SENTRY_DSN` empty. Note the creation date in `docs/handoff.md` and set a calendar reminder for day 25.
-2. **First admin**: service > Logs, find the line after `first-admin: invite link follows`, open the link, set a password and two factor. A lost link: wait until it expires (7 days) or use another email address.
+2. **First admin**: service > Logs, find the line after `first-admin: invite link follows`, open the link, set a password and two factor. A lost link: change the address in Render (this also cancels the old link), or wait 7 days until it expires. The same goes for a mistyped address.
 3. **Update staging**: check that the newest commit on `main` is green on GitHub, then Manual Deploy > Deploy latest commit. Done when `/healthz` and `/api/health` show the same new commit.
 4. **What to expect**: sleep after 15 minutes and about a minute to wake; a page left open may show an error after a break, reload it; jobs pause while asleep and resume on wake; logs are kept 7 days; a locked out only admin means recreating the database (no shell, so no `auth-cli recover`).
 5. **Data rule**: made up data only, on free and on the $20 setup alike; real orders need production.
@@ -190,24 +197,25 @@ Other runbooks: `deploy.md` gets one pointer at the top; `isolation-check.md` ge
 
 Unit and integration (Vitest):
 - Two `runPredeploy` calls started together on a fresh database both succeed, verifies **AC-17**.
-- `free-start`: defaults from `RENDER_EXTERNAL_URL`, a hand set value wins, nothing set fails by name, verifies **AC-20**.
-- `free-start`: refuses `DEPLOY_ENV=production`, refuses one first admin value without the other, verifies **AC-21**.
-- First admin check on a real database: needed on a fresh organisation; not needed with an open invite; needed again once that invite has expired; not needed with an active admin, verifies **AC-21**.
-- The runtime environment file has the three role URLs and no `DEPLOY_ONLY_VARS` entry or first admin value, verifies **AC-16**.
+- A run that cannot get the lock in time, or loses the lock's connection, fails with the named message, verifies **AC-17**.
+- `free-start`: default from `RENDER_EXTERNAL_URL`, a hand set value wins, an empty one counts as unset, nothing set fails by name, verifies **AC-20**.
+- `free-start`: refuses `DEPLOY_ENV=production`; one first admin value without the other, or a bad address, is skipped and logged without the value, verifies **AC-21**.
+- First admin check on a real database: needed on a fresh organisation; not needed with an open invite; needed again once that invite has expired; not needed with an active admin; a changed address revokes the old invite and leaves invites made in the app alone; two at once give one link, verifies **AC-21**.
+- The environment handed over has the three role URLs and no `DEPLOY_ONLY_VARS` entry or first admin value, verifies **AC-16**.
 - With `LISTEN_HOST=127.0.0.1` the API answers on loopback only; unset, it listens as today, verifies **AC-19**.
 
-CI images job, on a fresh database owned by the non superuser owner, giving the container only what Render gives it (no `DATABASE_URL`, no `WEB_ORIGIN`; `RENDER_EXTERNAL_URL`, `RENDER_GIT_COMMIT` and the first admin values set), with `--memory=512m --cpus=0.1` (**AC-23**):
-- `node scripts/check-render-yaml.mjs render.free.yaml` passes, verifies **AC-13**.
-- The image runs as a non root user, has no `.env`, no `src`, no `pg_dump`, and serves a file from `public/`, verifies **AC-14**.
-- `/healthz` answers within 180 seconds; `/api/health` through the web port says ok; both commit values are equal; the sign in page (`/sign-in`) loads; the container was not killed for memory, verifies **AC-15**, **AC-22**.
-- The API port does not answer on the runner's non loopback address, verifies **AC-19**.
-- The owner password and `DATABASE_MIGRATOR_URL` appear in no log line and in no `/proc/<pid>/environ`; the web process's environment has no `DATABASE_` or `BETTER_AUTH_SECRET` entry, verifies **AC-16**.
-- The log has exactly one invite link after a first start and still one after a second start on the same database, verifies **AC-15**, **AC-21**.
-- Stopping the API process ends the container with a non zero code; `SIGTERM` to a fresh container ends it with 0, verifies **AC-18**.
+CI images job, on a second, fresh database owned by the non superuser owner (the job's `pns` one is already migrated), with `--network host` (the job's Postgres is on the runner's localhost), giving the container only what Render gives it (no `DATABASE_URL`, no `WEB_ORIGIN`; `RENDER_EXTERNAL_URL`, `RENDER_GIT_COMMIT` and the first admin values set), with `--memory=512m --memory-swap=512m --cpus=0.1` (**AC-23**):
+- `node scripts/check-render-yaml.mjs render.free.yaml` passes, and so does the assertion of its AC-13 values, verifies **AC-13**.
+- The image runs as a non root user, has no `.env`, no `src` (top level or under `node_modules/@pns/*`), no `pg_dump`, and serves `/design-system/sample-product.webp` from `public/`, verifies **AC-14**.
+- `/healthz` answers within 180 seconds; `/api/health` through the web port says ok; both commit values are equal; the sign in page (`/sign-in`) loads; the container still runs, its `memory.events` shows `oom_kill 0`, and `memory.peak` is printed and at or below 450 MB, verifies **AC-15**, **AC-22**.
+- `127.0.0.1:4000` answers and the same port on the runner's other address refuses, verifies **AC-19**.
+- The owner password and `DATABASE_MIGRATOR_URL` appear in no log line and in no `/proc/<pid>/environ`; the web process's environment has no `DATABASE_` or `BETTER_AUTH_SECRET` entry. Read from the runner (`docker top` for the process ids, `sudo` for the files), never through `docker exec`, whose own process gets every `-e` value. `DATABASE_URL` must be found in the API's environment first, so the check is known to look in the right place, verifies **AC-16**.
+- The log has exactly one invite link after a first start and still one after `docker restart`, which keeps the same log and database, verifies **AC-15**, **AC-21**.
+- After `/healthz` answers, stopping the API process ends the container with a non zero code; `SIGTERM` to a fresh container ends it with 0, verifies **AC-18**.
 
 ## Build plan
 
-One slice, one PR (the pieces only prove themselves together). It touches two key paths (`.github/` and `packages/db/` today), so the two key review applies. If `.github/CODEOWNERS` lists `/render.yaml` when this is built, add `/render.free.yaml` and `/deploy/` beside it.
+One slice, one PR (the pieces only prove themselves together). It touches two key paths (`.github/`, `packages/db/`, `apps/api/src/deploy/`), so the two key review applies. Add `/render.free.yaml` and `/deploy/` to `.github/CODEOWNERS` beside `/render.yaml`.
 
 1. `withDeployLock` in `@pns/db` and its use in `runPredeploy`, with the concurrency test, satisfies **AC-17**
 2. `LISTEN_HOST` in the API env schema and `main.ts`, with its test, satisfies **AC-19**
@@ -261,10 +269,14 @@ No migration plan is needed: staging does not exist on Render yet, so nothing li
 Smaller calls and their runner up:
 - Bash start script, not a third Node process: a Node supervisor costs about 40 MB that the 512 MB do not have.
 - Web starts after the API and `/healthz` stays the health check, not a parallel start with a new `/api/health/live` route: no new endpoint, and the health check never depends on the database.
-- Hand over by starting the script again with a reduced environment, not the launcher alone: with the launcher alone the public facing web process could read the owner login from `/proc`.
+- Hand over by replacing process 1 with a reduced environment, not the launcher alone: with the launcher alone the public facing web process could read the owner login from `/proc`.
 - First admin through two typed values and the existing command, not a one time secret setup page: no new public surface.
 - Fresh start at the switch, not an upgrade in place: the in place path depends on Render behaviour we cannot test here, and the data is made up.
 - No keep awake pinger: it would work around the plan's intent, and nothing on free staging needs to stay awake.
+
+## Cross check
+
+Read by a second model (Opus 5.6) on 22 Dec 2026, after the owner approved the plan with this check. It found the design sound and asked for seven technical details to be settled; all seven are now in the text: the memory check without swap, reading `/proc` from outside, the CI network and database, the first admin step inside the lock, the lock's limits, shutdown after a crash, and a heap measurement that can be repeated. Its simpler hand over (`process.execve`) was adopted. One point was a security choice: an admin invite to a mistyped address would have stayed usable for 7 days. The safer answer was taken, so changing the address revokes it.
 
 ## References
 
