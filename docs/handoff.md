@@ -2,13 +2,14 @@
 
 Read this first in every new session, then `CLAUDE.md` (Autopilot loop), `AGENTS.md`, `docs/workflow.md`, `docs/scope/foundation.md`. Keep this file short and current: update it in place before a session ends and commit it with the work.
 
-Last updated: 22 Dec 2026 (Opus 5.6): feature 10 slices 1 to 3 merged; the slice 4 runbook is written and waits for staging. Phase 0 close out planned.
+Last updated: 22 Dec 2026 (Opus 5.6): free staging merged (PR 98), ready for the owner to create on Render with `docs/runbooks/staging-free.md`. Phase 0 close out running: web fixes and clean up, then the security fixes (app, migration 0008, deploys). The overview page and quiz are `docs/learn/phase-0.html`.
 
 ## Models and memory
 - Main session: Opus 5.6 builds, tests and fixes (owner, 22 Dec 2026; was Opus 5.5). Specs: `spec-writer` agent. Reviews: `reviewer` agent. Both pin Fable 5.2 in `.claude/agents/`; pass no `model` override. Never Sonnet or smaller. If Fable can't run, say so in the file and the report and fall back to a fresh Opus subagent given the same agent file.
 - No project memory on this account. This file is the memory. One fresh session per feature.
 
 ## Owner standing rules
+- **Phase 1 is not ours to start** (owner, 22 Dec 2026): a teammate builds it, and only after the developers have studied Phase 0 with the guide in `docs/learn/` and tested themselves. In this session: no Phase 1 code and no Phase 1 specs. The guide and exam come first, with the last Phase 0 fixes.
 - Don't wait for the owner (21 Dec 2026). Run the whole Autopilot loop without stopping for a go-ahead: open the PR, answer Greptile, and merge as soon as Greptile scores 5/5 and CI is green. Only spec decisions that are the owner's alone, and outside actions only they can do (Render, two key sign off), wait for them.
 
 ## Where things stand (main after PR 88)
@@ -41,7 +42,7 @@ Two key review packet: `docs/reviews/2026-12-21-two-key-review-4-8.md` (open fin
 - None for feature 9: `design-refs/invoice-reference.webp` and `design-refs/sidebar-inspiration.png` are committed. The owner waived the HTML prototypes; approve the look on the showcase page.
 
 ## Decisions already made (don't reopen)
-- Hosting while still developing: free staging on Render (spec 0007 amendment, approved 22 Dec 2026, being built), updated by one click. After two weeks of beta: Render paid (web service, private API pserv, Render Postgres), about $20.30/month. Made up data on both. Worker in process in the API. Not Neon, not Cloudflare Containers.
+- Hosting while still developing: free staging on Render (spec 0007 amendment, approved 22 Dec 2026, merged as PR 98), updated by one click. After two weeks of beta: Render paid (web service, private API pserv, Render Postgres), about $20.30/month. Made up data on both. Worker in process in the API. Not Neon, not Cloudflare Containers.
 - Backups: encrypted pg_dump to R2 before every production migration, plus Render PITR.
 - Carrier: Calatonship, no Shippo. Shipped = label bought. Delivered from tracking webhooks plus a daily poll.
 - All clients prepaid with wallets. One client, many stores, one SKU list and stock pool. Portal users can hold several clients.
