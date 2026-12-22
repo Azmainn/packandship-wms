@@ -10,7 +10,6 @@ import { ApiFailure, messageOf, keepsLoaded } from "./api";
 
 /**
  * The client screens' pure parts (spec 0009, Screens): the URL params, the suggested
- * The client screens' pure parts (spec 0009, Screens): the URL params, the suggested
  * code and the form's field errors. The API shapes are the shared Zod schemas the API
  * itself answers with (a field they do not name is dropped).
  */

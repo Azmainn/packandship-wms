@@ -97,11 +97,22 @@ test("new backup codes replace the old ones, sign in once, and two factor turns 
   await page.getByRole("button", { name: "Continue" }).click();
   await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
 
+  // Codes on screen go when two factor is turned off, and do not come back when it is
+  // set up again: they no longer work (OW-6).
+  const turnItOff = async () => {
+    await turnOff.getByLabel(/^Password/).fill(NEW_PASSWORD);
+    await turnOff.getByRole("button").click();
+    await expect(page.getByText("Off", { exact: true })).toBeVisible();
+  };
   await page.goto("/account/security");
-  await turnOff.getByLabel(/^Password/).fill(NEW_PASSWORD);
-  await turnOff.getByRole("button").click();
+  await newCodes.getByLabel(/^Password/).fill(NEW_PASSWORD);
+  await newCodes.getByRole("button").click();
+  await expect(page.getByTestId("backup-codes")).toBeVisible();
+  await turnItOff();
   await expect(page.getByText("Two factor is off")).toBeVisible();
-  await expect(page.getByText("Off", { exact: true })).toBeVisible();
+  await setUpTwoFactor(page, NEW_PASSWORD);
+  await expect(page.getByTestId("backup-codes")).toHaveCount(0);
+  await turnItOff();
 
   // The password alone signs in again.
   await dropSession(page);
