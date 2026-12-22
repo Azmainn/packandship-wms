@@ -1,7 +1,7 @@
 # 0009. Tenant isolation thread (walking skeleton)
 
 **Date**: 2026-12-21
-**Status**: Proposed
+**Status**: Accepted (owner, 22 Dec 2026: "accept spec 0009, start feature 10"; migration 0006's one-way revoke accepted as written)
 
 ## Summary
 
@@ -328,8 +328,8 @@ Tracer Bullet. The login split goes first because ADR 0005 sets it as this featu
 
 ## Follow-up
 
-- [ ] Owner: confirm or overrule the answers taken as "recommended" (list in [rationale.md](rationale.md), "Decision log"), including the points added while writing.
-- [ ] Owner: decide the migration 0006 compatibility point above. Recommended: accept it as written, since nothing but staging runs it. The other way is to move the revoke on `pns_app` into migration 0007, which keeps a rollback possible but leaves the hole open until slice 2.
+- [x] Owner: confirm or overrule the answers taken as "recommended" (accepted 22 Dec 2026) (list in [rationale.md](rationale.md), "Decision log"), including the points added while writing.
+- [x] Owner: decide the migration 0006 compatibility point above (accepted as written, 22 Dec 2026). Recommended: accept it as written, since nothing but staging runs it. The other way is to move the revoke on `pns_app` into migration 0007, which keeps a rollback possible but leaves the hole open until slice 2.
 - [ ] Owner: create staging on Render (feature 3's open box). Slice 4 cannot run without it.
 - [ ] Spec 0008 slice 3 (shell, `/me/context`, `/stores` placeholder, `/users/invites`) merges before slice 3 of this spec starts.
 - [ ] Scope row 10: add a box for the staging check by a person, beside the usual boxes.
