@@ -108,8 +108,16 @@ export async function firstAdminNeedsInvite(migratorUrl: string, email: string):
         // `invited_by` is null only for an invite made from a terminal, as this one is.
         .where(and(openAdminInvite, isNull(s.invites.invitedBy), ne(s.users.email, email)));
       for (const { id } of stale) {
-        await tx.update(s.invites).set({ revokedAt: new Date() }).where(eq(s.invites.id, id));
-        await recordAudit(tx, { action: "invite.revoked", orgId: org.id, targetId: id });
+        // Again only while it is open: someone may have accepted it a moment ago.
+        const [revoked] = await tx
+          .update(s.invites)
+          .set({ revokedAt: new Date() })
+          .where(
+            and(eq(s.invites.id, id), isNull(s.invites.acceptedAt), isNull(s.invites.revokedAt)),
+          )
+          .returning({ id: s.invites.id });
+        if (revoked)
+          await recordAudit(tx, { action: "invite.revoked", orgId: org.id, targetId: id });
       }
       const open = await tx
         .select({ id: s.invites.id })

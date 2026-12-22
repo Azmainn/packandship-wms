@@ -27,7 +27,7 @@ environ() { sudo cat "/proc/$1/environ" | tr '\0' '\n'; }
 read_log() { docker logs "$name" >"$log" 2>&1; }
 wait_healthy() {
   for _ in $(seq 1 180); do
-    curl -fsS --noproxy '*' "$web/healthz" >/dev/null 2>&1 && return
+    curl -fsS -m 10 --noproxy '*' "$web/healthz" >/dev/null 2>&1 && return
     [ "$(docker inspect -f '{{.State.Running}}' "$name")" = true ] || fail "the container stopped"
     sleep 1
   done
@@ -44,7 +44,7 @@ docker run --rm "$@" "$image" bash -c '
   test -z "$(find /app -maxdepth 5 -name ".env*" -print -quit)"' || fail "unwanted files"
 
 # AUTH_RATE_LIMIT=false is for the load test below: every sign in must do the password work.
-say "start with the free plan's limits and only what Render gives"
+say "start with the free plan's limits and Render's values (and no sign in limit, for the load test)"
 docker run -d --name "$name" --network host --memory=512m --memory-swap=512m --cpus=0.1 "$@" \
   -e NODE_ENV=production -e DEPLOY_ENV=staging -e LOG_LEVEL=info -e PORT=10000 \
   -e TRUST_PROXY=1 -e AUTH_RATE_LIMIT=false -e WORKER_IN_PROCESS=true -e DATABASE_POOL_MAX=8 -e MAIL_TRANSPORT=log \
@@ -71,6 +71,7 @@ curl -fsS --noproxy '*' -o /dev/null "$web/design-system/sample-product.webp" ||
 say "the API answers inside the container only"
 curl -fsS --noproxy '*' -o /dev/null http://127.0.0.1:4000/api/health || fail "the API inside"
 outside=$(hostname -I | awk '{print $1}')
+[ -n "$outside" ] || fail "this machine has no other address to test with"
 if curl -sS --noproxy '*' -m 5 -o /dev/null "http://$outside:4000/api/health" 2>/dev/null; then
   fail "the API answers on $outside"
 fi
@@ -117,12 +118,17 @@ seq 100 | xargs -P 10 -I{} curl -s --noproxy '*' -m 60 -o /dev/null -w '%{http_c
   "$web/sign-in" >"$answers" || true
 [ "$(grep -c '^200$' "$answers")" = 100 ] || fail "pages: $(sort "$answers" | uniq -c | xargs)"
 kill "$sampler" 2>/dev/null || true # gone already where there is no cgroup v2
+[ "$(docker inspect -f '{{.State.OOMKilled}}' "$name")" = false ] || fail "killed for memory"
 if [ -f "$group/memory.events" ]; then
   [ -s "$most" ] || fail "no memory reading"
   used=$(($(sort -n "$most" | tail -1) / 1048576))
   say "at most ${used} MB in use, of 512"
   [ "$used" -le 400 ] || fail "too close to the free plan's limit"
   grep -q '^oom_kill 0$' "$group/memory.events" || fail "a process was killed for memory"
+elif [ -n "${CI:-}" ]; then
+  fail "no memory numbers for the container"
+else
+  say "SKIPPED the memory numbers: this machine has no cgroup v2"
 fi
 
 say "no password in the log"
@@ -142,5 +148,17 @@ wait_healthy
 sudo kill -KILL "$(pid_of dist/deploy/launch.js)"
 code=$(timeout 40 docker wait "$name") || fail "still running after the API died"
 [ "$code" = 1 ] || fail "exit code $code after the API died"
+docker rm -f "$name" >/dev/null
+
+say "a start step that fails ends the container before any port opens"
+code=0
+timeout 60 docker run --name "$name" --network host "$@" \
+  -e NODE_ENV=production -e DEPLOY_ENV=staging -e PORT=10000 -e WEB_ORIGIN="$web" \
+  -e DATABASE_APP_PASSWORD=ci-only-password-app -e DATABASE_RELAY_PASSWORD=ci-only-password-relay \
+  -e DATABASE_AUTH_PASSWORD=ci-only-password-auth \
+  -e DATABASE_MIGRATOR_URL=postgresql://nobody:wrong@localhost:5432/none "$image" \
+  >"$log" 2>&1 || code=$?
+[ "$code" = 1 ] || fail "exit code $code after a failed start step"
+if curl -sS -m 5 --noproxy '*' -o /dev/null "$web/healthz" 2>/dev/null; then fail "web is up"; fi
 docker rm -f "$name" >/dev/null
 say "all good"

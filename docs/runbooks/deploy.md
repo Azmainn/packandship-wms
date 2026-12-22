@@ -56,6 +56,8 @@ Once the first admin can sign in, walk the [isolation check](isolation-check.md)
 
 A failed pre deploy step (for example a broken migration) stops the deploy and the old version keeps serving. Fix forward with a new PR.
 
+**"deploy lock: another deploy still holds it"** or **"deploy lock: its database connection was lost"**: two deploys ran at the same moment, or the database restarted. Nothing is half done; run the deploy again.
+
 ## 4. Roll back
 
 Render > the service > **Deploys** > pick the last good deploy > **Rollback** (or **Redeploy** that commit). Migrations are forward only and never undone: a rollback runs the old code on the new schema, which is why every migration must work with the version before it (add first, remove in a later release).

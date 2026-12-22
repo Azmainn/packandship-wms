@@ -41,6 +41,22 @@ describe.skipIf(!url && !process.env.CI)("withDeployLock", () => {
     ).rejects.toThrow(/deploy lock: its database connection was lost/);
   });
 
+  it("names the lock when the connection is lost while waiting for it", async () => {
+    await withDeployLock(url ?? "", async () => {
+      const waiting = withDeployLock(url ?? "", () => Promise.resolve());
+      const refused = expect(waiting).rejects.toThrow(/deploy lock: .* lost while waiting/);
+      const admin = new Client({ connectionString: url });
+      await admin.connect();
+      const endWaiter = `select pg_terminate_backend(pid) from pg_stat_activity
+        where application_name = 'pns-deploy-lock' and datname = current_database()
+          and wait_event_type = 'Lock'`;
+      while ((await admin.query(endWaiter)).rowCount === 0)
+        await new Promise((r) => setTimeout(r, 20));
+      await admin.end();
+      await refused;
+    });
+  });
+
   it("passes the work's own error on and frees the lock", async () => {
     await expect(
       withDeployLock(url ?? "", () => Promise.reject(new Error("step broke"))),

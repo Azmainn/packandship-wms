@@ -16,11 +16,11 @@ Staging runs free on Render while we are still developing. This page is written 
 
 ## 2. Become the first admin
 
-- [ ] **1.** Open the service `pns-staging-free` > **Logs** and search for `first-admin`. The line right after `first-admin: invite link follows` is your link.
+- [ ] **1.** Open the service `pns-staging-free` > **Logs** and search for `/invite#`. The line that comes up is your link.
 - [ ] **2.** Open the link. Choose a password of at least 12 characters, then set up two factor with an authenticator app. Keep the backup codes: nobody can reset the only admin on the free plan.
 - [ ] **3.** You are in. Now walk the [isolation check](isolation-check.md) (about 15 minutes).
 
-**No link in the log?** Look at the `first-admin` line:
+**No link in the log?** Search for `first-admin` and look at that line:
 
 | It says | Do this |
 |---|---|
@@ -28,7 +28,9 @@ Staging runs free on Render while we are still developing. This page is written 
 | `nothing to do` | A link was already made (scroll up, or widen the time range), or an admin already exists. |
 | `failed` | Send that line to the developers. |
 
-**Typed the wrong email, or lost the link?** Change `FIRST_ADMIN_EMAIL` under **Environment** and save. The service restarts and prints a new link, and the old link stops working.
+**Typed the wrong email, or lost the link?** Change `FIRST_ADMIN_EMAIL` under **Environment** and choose the save button that also **deploys** (if there is only a plain save, click **Manual Deploy > Deploy latest commit** after it). Once the service is live again the log has a new link, and the old one no longer works. To keep the same email, wait 7 days for the old link to expire, then click **Manual Deploy**.
+
+**Locked out later** (lost phone and backup codes)? Start again with an empty database: section 5, choice A.
 
 Later invites, made inside the app, are also in the log: search `mail:log`.
 
@@ -36,7 +38,7 @@ Later invites, made inside the app, are also in the log: search `mail:log`.
 
 - [ ] **1.** On GitHub, the newest commit on `main` has a green tick.
 - [ ] **2.** Render > `pns-staging-free` > **Manual Deploy > Deploy latest commit**.
-- [ ] **3.** Done when `<address>/healthz` and `<address>/api/health` show the same, new `commit`.
+- [ ] **3.** The address is at the top of the service's page and ends in `onrender.com`. Done when `<address>/healthz` and `<address>/api/health` show the same, new `commit`.
 
 If a new version can't start, Render keeps the old one running.
 

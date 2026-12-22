@@ -55,10 +55,13 @@ export async function withDeployLock<T>(
     await client
       .query("select pg_advisory_lock(hashtextextended('pns:predeploy', 0))")
       .catch((error: unknown) => {
-        if ((error as { code?: string }).code !== "55P03") throw error;
-        throw new Error(`deploy lock: another deploy still holds it after ${waitMs / 1000} s`, {
-          cause: error,
-        });
+        const tooLong = (error as { code?: string }).code === "55P03";
+        throw new Error(
+          tooLong
+            ? `deploy lock: another deploy still holds it after ${waitMs / 1000} s`
+            : "deploy lock: its database connection was lost while waiting",
+          { cause: error },
+        );
       });
     const result = await fn();
     // Without the lock another deploy may have run at the same time: don't call it done.
