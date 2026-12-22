@@ -54,7 +54,7 @@ export const NAV = [
     label: "Store management",
     href: "/stores",
     actions: ["clients.manage"],
-    phase: "Phase 1: OMS core",
+    phase: null,
   },
   { key: "users", label: "User management", href: "/users", actions: ["users.read"], phase: null },
   {

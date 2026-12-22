@@ -86,7 +86,6 @@ describe("nav (spec 0008 AC-15 to AC-17)", () => {
       "Warehouse",
       "Shipments",
       "Returns",
-      "Store management",
       "Billing",
       "Reports",
     ]);

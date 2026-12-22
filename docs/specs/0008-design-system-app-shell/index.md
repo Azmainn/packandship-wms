@@ -361,6 +361,7 @@ Made during slice 3 and its Fable review, on the owner's standing instruction to
 
 - **A1. Loading screen only where no guard runs.** A `loading.tsx` above a page makes Next start the response before the page runs, so a guarded page's `notFound()` would answer `200` instead of `404` (AC-16). The loading screen sits on `/design-system` only; guarded pages render with no loading screen until a later feature needs one, placed below the guard.
 - **A2. `PUBLIC_RATE_LIMIT_MAX`, test only.** One browser run accepts six invites and a reset from one address, past the public endpoints' 10 per 15 minutes. The API takes an optional `PUBLIC_RATE_LIMIT_MAX` (1 to 1000, default 10) that only the e2e stack sets; the env check refuses it when `DEPLOY_ENV` is `staging` or `production`.
+- **Later (spec 0009, 22 Dec 2026):** the Store management row is built, so its placeholder and phase note are gone.
 - **A3. Our own sidebar cookie name.** The shell is our own component, not the shadcn sidebar, so there is no generated name to keep; it writes `pns_sidebar`, next to `pns_client`, with the same attributes.
 
 ## Rationale

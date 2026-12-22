@@ -2,10 +2,10 @@
 
 Read this first in every new session, then `CLAUDE.md` (Autopilot loop), `AGENTS.md`, `docs/workflow.md`, `docs/scope/foundation.md`. Keep this file short and current: update it in place before a session ends and commit it with the work.
 
-Last updated: 22 Dec 2026, Max account session 2 (Opus 5.5): feature 10 slice 1 (auth login split).
+Last updated: 22 Dec 2026 (Opus 5.6): feature 10 slice 3 verified, reviewed and opened as a PR. Slice 4 waits for staging.
 
 ## Models and memory
-- Main session: Opus 5.5 builds, tests and fixes. Specs: `spec-writer` agent. Reviews: `reviewer` agent. Both pin Fable 5.2 in `.claude/agents/`; pass no `model` override. Never Sonnet or smaller. If Fable can't run, say so in the file and the report and fall back to a fresh Opus subagent given the same agent file.
+- Main session: Opus 5.6 builds, tests and fixes (owner, 22 Dec 2026; was Opus 5.5). Specs: `spec-writer` agent. Reviews: `reviewer` agent. Both pin Fable 5.2 in `.claude/agents/`; pass no `model` override. Never Sonnet or smaller. If Fable can't run, say so in the file and the report and fall back to a fresh Opus subagent given the same agent file.
 - No project memory on this account. This file is the memory. One fresh session per feature.
 
 ## Owner standing rules
@@ -23,7 +23,7 @@ Last updated: 22 Dec 2026, Max account session 2 (Opus 5.5): feature 10 slice 1 
 | 7 | Roles and permissions (PR 82, 83, spec 0005) | Merged. Two key review pending. |
 | 8 | Audit, outbox relay, job queue (PR 84, spec 0006) | Merged. Two key review pending (not in Alif's brief yet). |
 | 9 | Design system and app shell | Done. Spec 0008 Accepted (three build amendments, owner can overrule). Slices 1 (PR 90), 2 (PR 91) and 3 (`/me/context`, shell, pages moved; Fable review: 1 blocker, 2 majors, 9 minors resolved) merged. Two key review of `me.controller.ts` owed. |
-| 10 | Walking skeleton on staging | Spec 0009 Accepted (owner, 22 Dec 2026). Slice 1 (auth login split, migration 0006) merged as PR 93. Slice 2 (clients API, migration 0007, isolation test) built, verified and Fable reviewed (the major and 5 minors resolved). Next: slice 3 (screens, browser thread). Slice 4 needs staging. |
+| 10 | Walking skeleton on staging | Spec 0009 Accepted (owner, 22 Dec 2026). Slice 1 (auth login split, migration 0006) merged as PR 93. Slice 2 (clients API, migration 0007, isolation test) merged as PR 94. Slice 3 (screens, browser thread): verify PASS, Fable review approve with nits, 4 minors fixed; check its PR's state on GitHub. Slice 4 needs staging. |
 
 Two key review packet: `docs/reviews/2026-12-21-two-key-review-4-8.md` (open findings per feature and the three owner calls).
 
@@ -54,7 +54,7 @@ Two key review packet: `docs/reviews/2026-12-21-two-key-review-4-8.md` (open fin
 - Credit PRs to Alif. Merge on Greptile 5/5 plus green CI.
 
 ## Version pins and gotchas
-- Cloud container: use Node 24 (`export PATH=/opt/node24/bin:$PATH`). If turbo says `Exec format error`, the pnpm 12 shim at `~/.local/share/pnpm/.tools/pnpm/12.30.1/bin/pnpm` is a placeholder: replace it with a script that runs `node .../node_modules/pnpm/bin/pnpm.mjs "$@"`. Unset `NODE_ENV` before `pnpm e2e` or `next build`. Chromium for e2e: `PW_CHROMIUM_PATH=/opt/pw-browsers/chromium-1243/chrome-linux64/chrome`.
+- Cloud container: use Node 24 (`export PATH=/opt/node24/bin:$PATH`). If turbo says `Exec format error`, the pnpm 12 shim at `~/.local/share/pnpm/.tools/pnpm/12.30.1/bin/pnpm` is a placeholder: delete that link and put a script there that runs `node .../node_modules/pnpm/bin/pnpm.mjs "$@"`. Unset `NODE_ENV` before `pnpm e2e` or `next build`. Chromium for e2e: `PW_CHROMIUM_PATH=/opt/pw-browsers/chromium-1243/chrome-linux64/chrome`.
 - ui.shadcn.com is not reachable from cloud sessions; take shadcn sources from `raw.githubusercontent.com/shadcn-ui/ui/main/apps/v4/registry/new-york-v4/ui/`.
 - Node 24, pnpm 12, Turborepo 2, TypeScript 6.0.3, NestJS 11, Next 16, pg-boss 12, Drizzle 0.45, Zod 4, Vitest 5, Better Auth 1.7.x.
 - pnpm 12 blocks packages under a day old; pick the previous version.
@@ -69,16 +69,18 @@ Two key review packet: `docs/reviews/2026-12-21-two-key-review-4-8.md` (open fin
 - Idempotency-Key on `POST /invites`.
 - `/change-password` allowed before 2FA is set up.
 - `project()` trusts the caller's schema (feature 11, first money endpoint).
-- Audit `client_id` null on invites.
 - No test forces an audit write to fail.
 - API image about 600 MB.
 - Better Auth 5xx logged but not sent to Sentry.
 - Unknown routes return the framework's default error shape.
+- `@pns/domain` now loads in the browser (the client code rule) and exports everything from one entry. Give it a browser entry before pricing code lands (Phase 2).
+- The "Client created" toast covers the drawer's "Invite user" button for a few seconds.
 
 ## Next step
-- Owner: sign off features 4 to 8 in the two key packet; create staging on Render (`docs/runbooks/deploy.md` section 1).
-- Owner: approve spec 0009 (or overrule any recommended answer); approve the look on `/design-system`.
-- Next: feature 10 slice 3 (spec 0009 screens and browser thread). Before slice 1 deploys to staging: `DATABASE_AUTH_PASSWORD` must exist in `pns-staging-api-secrets` (deploy runbook).
-- Owner: overrule or keep spec 0008's build amendments A1 to A3; the two factor issuer still reads "Pack and Ship" (renaming it changes what authenticator apps show).
+- **Resume here (new session):** check that the slice 3 PR (branch `claude/brave-tesla-kkynf2`) is merged; if not, answer Greptile and CI, and merge at 5/5 with green CI.
+- Then feature 10 slice 4 (runbook `docs/runbooks/isolation-check.md`, AC-19) needs staging on Render.
+- Owner: sign off features 4 to 8 in the two key packet, and the two key review of feature 10 (auth, db, migrations); create staging on Render (`docs/runbooks/deploy.md` section 1). Before slice 1 deploys: `DATABASE_AUTH_PASSWORD` must exist in `pns-staging-api-secrets`; before slice 2 deploys: run the check in "Before migration 0007" (deploy runbook).
+- Owner: overrule or keep spec 0009's build amendments A1 to A3 (22 Dec 2026).
+- Owner: approve the look on `/design-system`; overrule or keep spec 0008's build amendments A1 to A3; the two factor issuer still reads "Pack and Ship" (renaming it changes what authenticator apps show).
 - e2e: the API's public rate limit is raised by the test-only `PUBLIC_RATE_LIMIT_MAX` in `global-setup.ts`; shell tests wait for `[data-shell-ready]` before clicking.
-- e2e: app specs share one signed in session (`apps/web/e2e/session.ts`); signing in per test passes the real limit of 30 sign ins in 15 minutes. Only root `pnpm e2e` rebuilds the web app; `npx playwright test` reuses the last build.
+- e2e: app specs share one signed in session (`apps/web/e2e/session.ts`); signing in per test passes the real limit of 30 sign ins in 15 minutes. Only root `pnpm e2e` rebuilds the web app; `npx playwright test` reuses the last build. Load the env with `set -a; . ./.env; set +a; unset NODE_ENV` (copy `.env.example` to `.env` in a fresh container and fill the local values; `.env` is never committed).

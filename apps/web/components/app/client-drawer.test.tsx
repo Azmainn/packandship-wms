@@ -1,0 +1,106 @@
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it } from "vitest";
+import type { ClientDetail, ClientSummary } from "@/lib/clients";
+import { ClientDetailBody } from "./client-drawer";
+import { ClientsTable } from "./clients-table";
+
+const client: ClientDetail = {
+  id: "6f1c2a4e-8b3d-4c5e-9f60-7a8b9c0d1e2f",
+  code: "ACMETE",
+  name: "Acme Tees",
+  status: "onboarding",
+  warehouse: { id: "0b9a8c7d-6e5f-4a3b-8c2d-1e0f9a8b7c6d", code: "W1", name: "Main warehouse" },
+  createdAt: "2026-12-22T10:00:00.000Z",
+  stores: [
+    {
+      id: "11111111-2222-4333-8444-555555555555",
+      channel: "manual",
+      name: "Manual and CSV",
+      status: "active",
+    },
+    {
+      id: "21111111-2222-4333-8444-555555555555",
+      channel: "shopify",
+      name: "acme.shop",
+      status: "disconnected",
+    },
+  ],
+  storesTruncated: false,
+};
+
+const text = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+
+describe("ClientDetailBody (spec 0009 AC-9)", () => {
+  it("shows code, status, warehouse and every store with its channel and status", () => {
+    const t = text(renderToStaticMarkup(<ClientDetailBody client={client} />));
+    for (const s of [
+      "Code ACMETE",
+      "Status Onboarding",
+      "Warehouse Main warehouse",
+      "Created",
+      "Manual and CSV Active",
+      "acme.shop Shopify Disconnected",
+    ]) {
+      expect(t).toContain(s);
+    }
+    expect(t).not.toContain("Showing the first");
+    // The manual store's channel label equals its name, so it is shown once.
+    expect(t).not.toContain("Manual and CSV Manual and CSV");
+  });
+
+  it("is read only: no input, button or form", () => {
+    const html = renderToStaticMarkup(<ClientDetailBody client={client} />);
+    expect(html).not.toMatch(/<(input|button|form|select|textarea)\b/);
+  });
+
+  it("says when stores were cut off, and when there are none", () => {
+    expect(
+      text(
+        renderToStaticMarkup(<ClientDetailBody client={{ ...client, storesTruncated: true }} />),
+      ),
+    ).toContain("Showing the first 2 stores.");
+    expect(
+      text(renderToStaticMarkup(<ClientDetailBody client={{ ...client, stores: [] }} />)),
+    ).toContain("No stores yet.");
+  });
+});
+
+describe("ClientsTable (spec 0009 AC-8, AC-10)", () => {
+  const rows: ClientSummary[] = [
+    client,
+    {
+      ...client,
+      id: "31111111-2222-4333-8444-555555555555",
+      name: "Bolt Goods",
+      code: "BOLT",
+      status: "active",
+    },
+  ];
+  const pager = { hasPrevious: false, hasNext: false, onPrevious() {}, onNext() {} };
+  const render = (state: "loading" | "ready" | "empty" | "error") =>
+    renderToStaticMarkup(
+      <ClientsTable
+        rows={rows}
+        state={state}
+        error={new Error("x")}
+        onRetry={() => undefined}
+        onOpen={() => undefined}
+        pager={pager}
+        empty={{ title: "No clients yet" }}
+      />,
+    );
+
+  it("has the columns Name, Code, Warehouse and Status, and one row per client", () => {
+    const html = render("ready");
+    const headers = [...html.matchAll(/<th[^>]*>(.*?)<\/th>/g)].map((m) => text(m[1]!).trim());
+    expect(headers).toEqual(["Name", "Code", "Warehouse", "Status"]);
+    expect(html.match(/data-row-id=/g)).toHaveLength(2);
+    expect(text(html)).toContain("Bolt Goods BOLT Main warehouse Active");
+  });
+
+  it("shows the empty and error states", () => {
+    expect(text(render("empty"))).toContain("No clients yet");
+    expect(render("error")).toContain('data-slot="error-state"');
+    expect(render("loading")).toContain('aria-busy="true"');
+  });
+});

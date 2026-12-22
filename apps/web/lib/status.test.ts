@@ -1,8 +1,14 @@
 import { schema } from "@pns/db";
 import { describe, expect, it } from "vitest";
-import { ORDER_STATUS_DISPLAY, TONES } from "./status";
+import {
+  CLIENT_STATUS_DISPLAY,
+  ORDER_STATUS_DISPLAY,
+  STORE_CHANNEL_LABELS,
+  STORE_STATUS_DISPLAY,
+  TONES,
+} from "./status";
 
-const { ORDER_STATUSES } = schema;
+const { ORDER_STATUSES, CLIENT_STATUSES, STORE_STATUSES, STORE_CHANNELS } = schema;
 
 describe("order status table (AC-25)", () => {
   it("labels every status in the database list, and nothing else", () => {
@@ -26,5 +32,36 @@ describe("order status table (AC-25)", () => {
 
   it("keeps red for failures, not order statuses", () => {
     expect(Object.values(ORDER_STATUS_DISPLAY).map((d) => d.tone)).not.toContain("red");
+  });
+});
+
+describe("client and store status tables (spec 0009, Screens)", () => {
+  it("labels every client status in the database list, and nothing else", () => {
+    expect(Object.keys(CLIENT_STATUS_DISPLAY).sort()).toEqual([...CLIENT_STATUSES].sort());
+  });
+
+  it("labels every store status in the database list, and nothing else", () => {
+    expect(Object.keys(STORE_STATUS_DISPLAY).sort()).toEqual([...STORE_STATUSES].sort());
+  });
+
+  it("names every store channel, and nothing else", () => {
+    expect(Object.keys(STORE_CHANNEL_LABELS).sort()).toEqual([...STORE_CHANNELS].sort());
+    expect(STORE_CHANNEL_LABELS.manual).toBe("Manual and CSV");
+    expect(STORE_CHANNEL_LABELS.shopify).toBe("Shopify");
+  });
+
+  it("matches the spec's tones", () => {
+    expect(CLIENT_STATUS_DISPLAY).toEqual({
+      onboarding: { label: "Onboarding", tone: "grey" },
+      active: { label: "Active", tone: "green" },
+      paused: { label: "Paused", tone: "amber" },
+      archived: { label: "Archived", tone: "grey" },
+    });
+    expect(STORE_STATUS_DISPLAY).toEqual({
+      active: { label: "Active", tone: "green" },
+      paused: { label: "Paused", tone: "amber" },
+      disconnected: { label: "Disconnected", tone: "red" },
+      archived: { label: "Archived", tone: "grey" },
+    });
   });
 });

@@ -1,5 +1,13 @@
 import { Tag } from "@/components/ui/tag";
-import { type OrderStatus, orderStatusDisplay, type Tone } from "@/lib/status";
+import {
+  CLIENT_STATUS_DISPLAY,
+  type ClientStatus,
+  type OrderStatus,
+  orderStatusDisplay,
+  STORE_STATUS_DISPLAY,
+  type StoreStatus,
+  type Tone,
+} from "@/lib/status";
 import { cn } from "@/lib/utils";
 
 const DOT: Record<Tone, string> = {
@@ -26,4 +34,16 @@ function OrderStatusPill({ status, className }: { status: OrderStatus; className
   return <StatusPill label={label} tone={tone} {...(className ? { className } : {})} />;
 }
 
-export { OrderStatusPill, StatusPill };
+/** A client's status (spec 0009), label and tone from `lib/status.ts`. */
+function ClientStatusPill({ status }: { status: ClientStatus }) {
+  const { label, tone } = CLIENT_STATUS_DISPLAY[status];
+  return <StatusPill label={label} tone={tone} />;
+}
+
+/** A store's status (spec 0009), label and tone from `lib/status.ts`. */
+function StoreStatusPill({ status }: { status: StoreStatus }) {
+  const { label, tone } = STORE_STATUS_DISPLAY[status];
+  return <StatusPill label={label} tone={tone} />;
+}
+
+export { ClientStatusPill, OrderStatusPill, StatusPill, StoreStatusPill };

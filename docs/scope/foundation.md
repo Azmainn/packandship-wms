@@ -120,5 +120,5 @@ spec [0009](../specs/0009-tenant-isolation-thread/index.md) (Accepted by the own
 - [ ] Build it: `/develop tenant isolation thread`
   - [x] Slice 1: auth login split, ADR 0005 (AC-14 to AC-18); code in `packages/db/migrations/0006_auth_login.sql`, `packages/db/src/database.ts`, `apps/api/src/invites/invite.service.ts`; [verify ledger](../reviews/2026-12-22-feature-10-slice-1-verify.md) PASS, [Fable review](../reviews/2026-12-22-feature-10-slice-1.md) approve with nits, 7 minors resolved
   - [x] Slice 2: clients API and API isolation test (AC-1 to AC-7, AC-11, AC-12); [verify ledger](../reviews/2026-12-22-feature-10-slice-2-verify.md) PASS, [Fable review](../reviews/2026-12-22-feature-10-slice-2.md) changes requested, the major and 5 minors resolved
-  - [ ] Slice 3: client screens and the browser thread (AC-8 to AC-10, AC-13); needs feature 9 slice 3
+  - [x] Slice 3: client screens and the browser thread (AC-8 to AC-11, AC-13); code in `apps/web/app/(app)/stores/`, `apps/web/components/app/client-drawer.tsx`, `apps/web/lib/clients.ts`, `apps/web/e2e/isolation-thread.spec.ts`; [verify ledger](../reviews/2026-12-22-feature-10-slice-3-verify.md) PASS, [Fable review](../reviews/2026-12-22-feature-10-slice-3.md) approve with nits, 4 minors resolved
   - [ ] Slice 4: isolation runbook walked on staging by a person (AC-19); needs staging

@@ -388,7 +388,7 @@ test.describe("the shell", () => {
     await signInAdmin(page);
     for (const width of [390, 768]) {
       await page.setViewportSize({ width, height: 844 });
-      for (const url of ["/users", "/users/invites"]) {
+      for (const url of ["/users", "/users/invites", "/stores"]) {
         await page.goto(url);
         await expect(page.getByRole("table").first().getByRole("row").nth(1)).toBeVisible();
         const wide = await page.evaluate(() => document.documentElement.scrollWidth);
