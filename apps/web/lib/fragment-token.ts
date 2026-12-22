@@ -13,7 +13,9 @@ function snapshot(): string | null {
   const t = new URLSearchParams(window.location.hash.slice(1)).get("t");
   if (t !== null) {
     taken = t.length >= 20 ? t : null;
-    window.history.replaceState(null, "", window.location.pathname + window.location.search);
+    // Keep the router's own state: without it, Back to this page changes only the URL.
+    const { pathname, search } = window.location;
+    window.history.replaceState(window.history.state, "", pathname + search);
   }
   return taken;
 }
