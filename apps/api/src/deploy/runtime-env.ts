@@ -45,6 +45,15 @@ export function runtimeDatabaseEnv(env: Env, options: { keepDeployVars?: boolean
   return out;
 }
 
+/** What a running app gets: no owner login, no role passwords, no first admin (AC-5, AC-16). */
+export function handOverEnv(env: Env): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [key, value] of Object.entries(runtimeDatabaseEnv(env))) {
+    if (value !== undefined && !key.startsWith("FIRST_ADMIN_")) out[key] = value;
+  }
+  return out;
+}
+
 /** Replace `process.env`'s contents in place with `next` (keys missing from `next` go). */
 export function replaceProcessEnv(next: Env, target: NodeJS.ProcessEnv = process.env): void {
   for (const key of Object.keys(target)) if (!(key in next)) delete target[key];

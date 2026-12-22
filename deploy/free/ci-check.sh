@@ -77,7 +77,7 @@ if curl -sS --noproxy '*' -m 5 -o /dev/null "http://$outside:4000/api/health" 2>
 fi
 
 say "no process holds the owner login; the web app holds no login at all"
-api_pid=$(pid_of dist/deploy/launch.js)
+api_pid=$(pid_of dist/main.js)
 web_pid=$(pid_of next-server)
 [ -n "$api_pid" ] && [ -n "$web_pid" ] || fail "can't find the two apps"
 # First prove that this looks in the right place.
@@ -145,7 +145,7 @@ code=$(docker inspect -f '{{.State.ExitCode}}' "$name")
 say "when one app dies the container ends, with an error"
 docker start "$name" >/dev/null
 wait_healthy
-sudo kill -KILL "$(pid_of dist/deploy/launch.js)"
+sudo kill -KILL "$(pid_of dist/main.js)"
 code=$(timeout 40 docker wait "$name") || fail "still running after the API died"
 [ "$code" = 1 ] || fail "exit code $code after the API died"
 docker rm -f "$name" >/dev/null

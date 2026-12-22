@@ -1,8 +1,12 @@
-import { replaceProcessEnv, runtimeDatabaseEnv } from "./runtime-env";
+import path from "node:path";
+import { handOverEnv } from "./runtime-env";
 
-// The container's start command (spec 0007, AC-5). Derive the app, relay and auth logins,
-// drop the migrator login, then load the API. Nothing else may be imported first:
-// `main` reads the env when its modules load.
-replaceProcessEnv(runtimeDatabaseEnv(process.env));
-// eslint-disable-next-line @typescript-eslint/no-require-imports -- must load after the env swap
-require("../main");
+// The container's start command (spec 0007, AC-5): derive the app, relay and auth logins,
+// then become the API. Same process, new program and new environment, so the owner login is
+// not even left in /proc, where deleting it from `process.env` would leave it readable.
+const main = path.resolve(__dirname, "../main.js");
+process.execve!(
+  process.execPath,
+  [process.execPath, ...process.execArgv, main],
+  handOverEnv(process.env),
+);
