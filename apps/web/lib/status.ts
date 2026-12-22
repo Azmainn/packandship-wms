@@ -28,3 +28,30 @@ export const ORDER_STATUS_DISPLAY: Record<OrderStatus, { label: string; tone: To
 export function orderStatusDisplay(status: OrderStatus): { label: string; tone: Tone } {
   return ORDER_STATUS_DISPLAY[status];
 }
+
+/** Type only, like `OrderStatus`. */
+export type ClientStatus = (typeof schema.CLIENT_STATUSES)[number];
+export type StoreStatus = (typeof schema.STORE_STATUSES)[number];
+export type StoreChannel = (typeof schema.STORE_CHANNELS)[number];
+
+/** Client statuses (spec 0009, Screens); the test compares the keys with CLIENT_STATUSES. */
+export const CLIENT_STATUS_DISPLAY: Record<ClientStatus, { label: string; tone: Tone }> = {
+  onboarding: { label: "Onboarding", tone: "grey" },
+  active: { label: "Active", tone: "green" },
+  paused: { label: "Paused", tone: "amber" },
+  archived: { label: "Archived", tone: "grey" },
+};
+
+/** Store statuses (spec 0009, Screens); red only for a store that lost its connection. */
+export const STORE_STATUS_DISPLAY: Record<StoreStatus, { label: string; tone: Tone }> = {
+  active: { label: "Active", tone: "green" },
+  paused: { label: "Paused", tone: "amber" },
+  disconnected: { label: "Disconnected", tone: "red" },
+  archived: { label: "Archived", tone: "grey" },
+};
+
+/** How a store's channel reads (spec 0009, client drawer). */
+export const STORE_CHANNEL_LABELS: Record<StoreChannel, string> = {
+  manual: "Manual and CSV",
+  shopify: "Shopify",
+};

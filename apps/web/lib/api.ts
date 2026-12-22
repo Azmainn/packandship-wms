@@ -2,13 +2,19 @@ import type { Action } from "@pns/domain";
 import { z } from "zod";
 
 /** Every API error body, ours and Better Auth's: `{ code, message }`. */
-const errorSchema = z.object({ code: z.string().optional(), message: z.string().optional() });
+const errorSchema = z.object({
+  code: z.string().optional(),
+  message: z.string().optional(),
+  details: z.unknown().optional(),
+});
 
 export class ApiFailure extends Error {
   constructor(
     public readonly status: number,
     public readonly code: string,
     message: string,
+    /** The body's `details`, unparsed: read it with a Zod schema (field errors, say). */
+    public readonly details?: unknown,
   ) {
     super(message);
   }
@@ -37,6 +43,7 @@ export async function api<T>(
       res.status,
       (e.success && e.data.code) || `HTTP_${res.status}`,
       (e.success && e.data.message) || "Something went wrong. Try again.",
+      e.success ? e.data.details : undefined,
     );
   }
   return init.schema.parse(raw);

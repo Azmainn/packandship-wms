@@ -4,7 +4,8 @@ import { signIn } from "./session";
 
 // Spec 0008 AC-12: an axe scan (WCAG 2.2 A and AA rules) of the showcase, Overview and
 // sign in pages finds no serious or critical issue, in light and dark, at 1280 and
-// 390 px wide. Slice 3 adds the shell and reruns this on Overview.
+// 390 px wide. Slice 3 adds the shell and reruns this on Overview; spec 0009 reruns it
+// with the "Your clients" sheet and the client drawer.
 
 const TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22a", "wcag22aa"];
 
@@ -39,6 +40,16 @@ for (const theme of ["light", "dark"] as const) {
 
       test("Overview and the showcase have no serious or critical axe issue", async ({ page }) => {
         await signIn(page);
+        // With the "Your clients" sheet loaded (spec 0009 AC-10; the operator holds
+        // clients.read), then with a client's drawer open.
+        const sheet = page.getByTestId("your-clients");
+        await expect(sheet.locator("[data-row-id]").first()).toBeVisible();
+        expect(await serious(page)).toEqual([]);
+        await expect(page.locator("[data-shell-ready]")).toHaveCount(1);
+        await sheet.locator("[data-row-id]").first().click();
+        await expect(
+          page.getByRole("dialog").getByRole("heading", { name: "Stores" }),
+        ).toBeVisible();
         expect(await serious(page)).toEqual([]);
 
         await page.goto("/design-system");

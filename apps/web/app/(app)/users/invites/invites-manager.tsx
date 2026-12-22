@@ -1,6 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
+import { useSearchParams } from "next/navigation";
 import { useEffect, useId, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 import { z } from "zod";
@@ -20,6 +21,7 @@ import {
 } from "@/components/ui/select";
 import { Tag } from "@/components/ui/tag";
 import { api, messageOf } from "@/lib/api";
+import { invitePrefill } from "@/lib/clients";
 import { useCursorPages } from "@/lib/cursor-pages";
 import { useHydrated } from "@/lib/hydrated";
 import { roleLabel } from "@/lib/nav";
@@ -42,8 +44,15 @@ const PAGE_SIZE = 50;
 const STAFF_ROLES = ["admin", "finance", "supervisor", "operator"] as const;
 const CLIENT_ROLES = ["client_admin", "client_viewer"] as const;
 const WAREHOUSE_ROLES = new Set(["supervisor", "operator"]);
+const NONE: ReadonlySet<string> = new Set();
 
-/** Invite form plus the list with resend and revoke (spec 0004 AC-12). */
+/**
+ * Invite form plus the list with resend and revoke (spec 0004 AC-12). From a client's
+ * drawer the URL carries `clientId` and `role` (spec 0009 AC-9): once the options
+ * load, the form ticks that client and picks that role, only when both are among
+ * the caller's own choices, until the person picks a role. Only a prefill: the
+ * server checks the invite again.
+ */
 export function InvitesManager({
   canManage,
   canInviteStaff,
@@ -52,12 +61,15 @@ export function InvitesManager({
   canInviteStaff: boolean;
 }) {
   const roles = canInviteStaff ? [...STAFF_ROLES, ...CLIENT_ROLES] : [...CLIENT_ROLES];
-  const [role, setRole] = useState<string>(roles.at(-1)!);
-  const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
+  const defaultRole = roles.at(-1)!;
+  // null until the person chooses; till then the URL's prefill (if any) applies.
+  const [roleChoice, setRole] = useState<string | null>(null);
+  const [pickedChoice, setPicked] = useState<ReadonlySet<string> | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const hydrated = useHydrated();
   const roleId = useId();
+  const params = useSearchParams();
 
   const options = useQuery({
     queryKey: ["invite-options"],
@@ -65,6 +77,16 @@ export function InvitesManager({
     enabled: canManage,
     retry: false,
   });
+  // Derived, not copied in an effect: the URL's pick holds until the person chooses.
+  const prefill = options.data
+    ? invitePrefill(
+        { clientId: params.get("clientId"), role: params.get("role") },
+        { roles, clientIds: options.data.clients.map((c) => c.id) },
+      )
+    : null;
+  const role = roleChoice ?? prefill?.role ?? defaultRole;
+  const picked: ReadonlySet<string> =
+    pickedChoice ?? (prefill && roleChoice === null ? new Set([prefill.clientId]) : NONE);
   const { cursor, loaded, failed, pager } = useCursorPages();
   const list = useQuery({
     queryKey: ["invites", cursor],
