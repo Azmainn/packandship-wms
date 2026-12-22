@@ -13,6 +13,7 @@ import { EmptyState, ErrorState } from "./states";
 export type DataTableColumn<T extends RowData> = {
   id: string;
   header: ReactNode;
+  /** Called as a plain function: no hooks in here. A cell with state returns a component. */
   cell: (row: T) => ReactNode;
   /** Money and counts are right aligned ("end"). */
   align?: "start" | "end";

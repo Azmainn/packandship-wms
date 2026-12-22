@@ -529,7 +529,9 @@ test.describe("the shell", () => {
     expect(calls).toBe(1);
   });
 
-  test("a session that ends while a page is open goes to sign in", async ({ page }) => {
+  test("a session that ends during a write keeps what was typed; the next page is sign in", async ({
+    page,
+  }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await signInAdmin(page);
     await page.goto("/users/invites");
@@ -539,6 +541,9 @@ test.describe("the shell", () => {
     await page.getByLabel("Name").fill("Someone");
     await page.getByRole("group", { name: "Clients" }).getByRole("checkbox").first().click();
     await page.getByRole("button", { name: "Send invite" }).click();
+    await expect(page.getByText("Your session has ended, so nothing was saved.")).toBeVisible();
+    await expect(page.getByLabel("Email")).toHaveValue("someone@example.com");
+    await page.goto("/users");
     await expect(page).toHaveURL(/\/sign-in$/);
   });
 });

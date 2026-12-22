@@ -39,7 +39,7 @@ export default function InvitePage() {
 
   useEffect(() => {
     if (!token) return;
-    api("/api/v1/invites/preview", { body: { token }, schema: previewSchema })
+    api("/api/v1/invites/preview", { body: { token }, schema: previewSchema, readOnly: true })
       .then((preview) => setLoaded({ step: "ready", preview }))
       .catch((error: unknown) =>
         setLoaded(
@@ -61,6 +61,8 @@ export default function InvitePage() {
       const res = await api("/api/v1/invites/accept", {
         body: { token, password: read.password },
         schema: acceptSchema,
+        unsure:
+          "No answer came back. Try to sign in with this password. If that doesn't work, open the link in your email again.",
       });
       router.replace(res.mfaSetupRequired ? "/account/security" : "/");
       router.refresh();
@@ -75,8 +77,9 @@ export default function InvitePage() {
     return (
       <main className="px-4 py-16">
         <Sheet size="narrow">
+          <SheetTitle eyebrow="Invite">Your invite could not be loaded</SheetTitle>
           <ErrorState
-            title="Your invite could not be loaded"
+            title="Try again in a moment"
             error={state.error}
             onRetry={() => {
               setLoaded({ step: "loading" });

@@ -28,6 +28,8 @@ export default function ResetPasswordPage() {
       await api("/api/auth/reset-password", {
         body: { token, newPassword: read.password },
         schema: z.unknown(),
+        unsure:
+          "No answer came back. Try to sign in with the new password. If that doesn't work, open the link in your email again.",
       });
       setDone(true);
     } catch (err) {

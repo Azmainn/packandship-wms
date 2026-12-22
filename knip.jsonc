@@ -8,8 +8,8 @@
   "ignore": [".agents/**"],
   "workspaces": {
     "apps/api": {
-      // The image's start command and the owner's backup tool: run by path, never imported.
-      "entry": ["src/deploy/{launch,backup-cli}.ts"],
+      // The image's start commands, the pre deploy step and the owner's backup tool: run by path, never imported.
+      "entry": ["src/deploy/{launch,predeploy,free-start,backup-cli}.ts"],
     },
     "apps/web": {
       // app/layout.tsx loads the font file by path.

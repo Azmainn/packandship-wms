@@ -41,16 +41,16 @@ This file is the one work list. Each change to it goes in the pull request that 
 
 | Finding | What is wrong | Status |
 |---|---|---|
-| OW-1 major | Table cells are rebuilt on every parent render, losing focus and open dialogs | next |
-| OW-2 major | A session that ends while a page is open shows a Retry that can't work | next |
-| OW-5, FW-3 | The web image has no `public/` folder | next |
-| OW-6 | Old backup codes can be shown as current | next |
-| OW-7 | Any failure on the invite page says the link is dead | next |
-| OW-8, FW-6 | Tab panels hide their focus ring, and no check catches `outline-none` | next |
-| OW-10, FW-11 part | Resend can be pressed twice | next |
-| FW-2 | `/design-system` in production shows "not found" but answers 200 | next |
-| FW-7 | Empty and error state icons are Regular weight, not Light | next |
-| OW-9 | Calls have no timeout | next |
+| OW-1 major | Table cells are rebuilt on every parent render, losing focus and open dialogs | fixed, tested |
+| OW-2 major | A session that ends while a page is open shows a Retry that can't work | fixed, tested |
+| OW-5, FW-3 | The web image has no `public/` folder | fixed, tested |
+| OW-6 | Old backup codes can be shown as current | fixed; its browser test comes with the security page test in PR 5 |
+| OW-7 | Any failure on the invite page says the link is dead | fixed, tested |
+| OW-8, FW-6 | Tab panels hide their focus ring, and no check catches `outline-none` | fixed, tested |
+| OW-10, FW-11 part | Resend can be pressed twice | fixed, tested |
+| FW-2 | `/design-system` in production shows "not found" but answers 200 | fixed, tested |
+| FW-7 | Empty and error state icons are Regular weight, not Light | fixed; its test comes with the static markup tests in PR 5 |
+| OW-9 | Calls have no timeout | fixed, tested |
 
 ## PR 3: dead code and stale documents
 

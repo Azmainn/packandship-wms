@@ -2,6 +2,8 @@
 
 Multi-client 3PL platform: OMS first, then WMS. Read `CLAUDE.md` and `ARCHITECTURE.md` before working; the stack is in `docs/specs/0001-stack-architecture/`.
 
+New here? Open `docs/learn/phase-0.html` in a browser: Phase 0 on one page, with pictures, the reasons behind each choice, and a short quiz.
+
 ## Layout
 
 ```

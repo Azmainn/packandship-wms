@@ -121,7 +121,10 @@ describe("findTokenViolations (spec 0008 AC-1)", () => {
     ]);
     expect(cls("p-px")).toEqual(["1 px spacing p-px"]);
     expect(cls("focus:outline-none")).toEqual(["hidden focus ring"]);
-    expect(cls("outline-hidden data-highlighted:outline-ring")).toEqual([]);
+    expect(cls("outline-hidden data-highlighted:outline-ring")).toEqual(["hidden focus ring"]);
+    expect(cls("outline-hidden data-highlighted:outline-2 data-highlighted:outline-ring")).toEqual(
+      [],
+    );
   });
 
   it("rejects bare durations", () => {

@@ -11,7 +11,7 @@ Confirm the stack from `ARCHITECTURE.md` section 3 in a spec, settle the open it
 **Done when:** the stack decision is recorded, the empty monorepo boots locally (API, web, worker), builds in strict TypeScript, and `pnpm run ci` exists even if it only typechecks.
 spec [0001](../specs/0001-stack-architecture/index.md) · ADR 0003 · code in `apps/`, `packages/`
 - [x] Decide the stack (spec): `/architect stack & architecture`
-- [x] Scaffold from the decision: `/develop stack & architecture` (Argon2id spike passed: `spikes/better-auth-argon2`)
+- [x] Scaffold from the decision: `/develop stack & architecture` (Argon2id spike passed; its checks now live in `apps/api/src/auth/auth-rules.e2e.test.ts`)
 - [x] Verify it: `/check verify stack & architecture` (21 Dec 2026, [ledger](../reviews/2026-12-21-verify-features-1-4-5-6.md))
 - [x] Test it: `/test stack & architecture` (worker login check, env guards added 21 Dec 2026)
 - [x] Review it (fresh model): `/check review stack & architecture` (Approve with nits, [findings](../reviews/2026-12-21-feature-1-2-scaffold.md))
