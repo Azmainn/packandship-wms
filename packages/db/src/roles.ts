@@ -51,7 +51,7 @@ export function urlForRole(url: string, role: string, password: string): string 
 }
 
 /** The four functions migration 0006 hands to `pns_auth_fn` (ADR 0005). */
-export const AUTH_FUNCTIONS = [
+const AUTH_FUNCTIONS = [
   "app.auth_create_invited_user(uuid)",
   "app.auth_set_invited_name(uuid)",
   "app.auth_set_credential(uuid, text)",

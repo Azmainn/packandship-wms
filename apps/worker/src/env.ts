@@ -1,5 +1,4 @@
 import { baseEnvSchema, databaseEnvSchema, deployEnvIssues, deployEnvSchema } from "@pns/shared";
-import type { z } from "zod";
 
 export const workerEnvSchema = baseEnvSchema
   .extend(databaseEnvSchema.shape)
@@ -10,4 +9,3 @@ export const workerEnvSchema = baseEnvSchema
       ctx.addIssue({ code: "custom", path: [issue.path], message: issue.message });
     }
   });
-export type WorkerEnv = z.infer<typeof workerEnvSchema>;

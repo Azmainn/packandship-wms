@@ -1,13 +1,10 @@
-import { isStaff, mfaRequired, type Role } from "@pns/domain";
-
-// Roles, their kind and the two factor rule live in the policy module (spec 0005).
-export { isStaff, mfaRequired, type Role };
+import { isStaff, type Role } from "@pns/domain";
 
 const HOUR = 3_600_000;
 /** Staff sessions end this long after sign in, whatever the activity (AC-7). */
-export const STAFF_SESSION_MS = 12 * HOUR;
+const STAFF_SESSION_MS = 12 * HOUR;
 /** No session lives longer than this after sign in, renewals included (AC-7). */
-export const MAX_SESSION_MS = 30 * 24 * HOUR;
+const MAX_SESSION_MS = 30 * 24 * HOUR;
 /** Client sessions: Better Auth's sliding expiry (`session.expiresIn`). */
 export const CLIENT_SESSION_SECONDS = 7 * 24 * 3600;
 export const SESSION_UPDATE_AGE_SECONDS = 24 * 3600;

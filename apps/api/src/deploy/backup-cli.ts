@@ -2,12 +2,13 @@ import { readFile, writeFile } from "node:fs/promises";
 import { decryptFile, generateBackupKeyPair } from "./backup-crypto";
 
 const USAGE = `Usage:
-  backup:keygen <private key file>            writes a new private key (keep it offline) and prints BACKUP_PUBLIC_KEY
-  backup:decrypt <backup file> <private key file> <output .dump>
-                                              decrypts a backup for pg_restore`;
+  node apps/api/dist/deploy/backup-cli.js keygen <private key file>
+      writes a new private key (keep it offline) and prints BACKUP_PUBLIC_KEY
+  node apps/api/dist/deploy/backup-cli.js decrypt <backup file> <private key file> <output .dump>
+      decrypts a backup for pg_restore`;
 
 /** Owner tools for backups (spec 0007, AC-7). Never run on Render. */
-export async function backupCli(argv: string[], out = process.stdout): Promise<number> {
+async function backupCli(argv: string[], out = process.stdout): Promise<number> {
   const [command, ...args] = argv;
   if (command === "keygen" && args.length === 1) {
     const { privatePem, publicKeyEnv } = generateBackupKeyPair();

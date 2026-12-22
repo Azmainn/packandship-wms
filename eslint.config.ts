@@ -48,7 +48,7 @@ export default defineConfig(
     rules: { "@typescript-eslint/consistent-type-imports": "off" },
   },
   {
-    // The standalone worker logs JSON lines to stdout until pino arrives (feature 8).
+    // The standalone worker logs plain JSON lines to stdout.
     files: ["apps/worker/src/main.ts"],
     rules: { "no-console": "off" },
   },

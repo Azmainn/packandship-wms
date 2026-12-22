@@ -2,8 +2,8 @@ import { createHmac } from "node:crypto";
 import { sql } from "drizzle-orm";
 import type { Db } from "@pns/db";
 
-export const LOCKOUT_FAILURES = 5;
-export const LOCKOUT_WINDOW = "15 minutes";
+const LOCKOUT_FAILURES = 5;
+const LOCKOUT_WINDOW = "15 minutes";
 
 /**
  * Per email lockout (AC-8). Five failed sign in steps within 15 minutes of the first

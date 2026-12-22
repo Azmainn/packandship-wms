@@ -20,9 +20,6 @@ const ROLE_INFO: Record<Role, { kind: RoleKind; mfaRequired: boolean }> = {
   client_viewer: { kind: "client", mfaRequired: false },
 };
 
-export const isRole = (value: unknown): value is Role =>
-  typeof value === "string" && (ROLES as readonly string[]).includes(value);
-
 export const roleKind = (role: Role): RoleKind => ROLE_INFO[role].kind;
 
 /** Two factor is required for anyone with money, margin or user powers (spec 0004 AC-4). */

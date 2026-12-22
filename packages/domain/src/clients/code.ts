@@ -5,12 +5,11 @@ import { z } from "zod";
  * the hyphen, starting and ending with a letter or a digit, stored in capitals. The
  * database holds the same rule (`clients_code_format_check`, migration 0007).
  */
-export const CLIENT_CODE_PATTERN = /^[A-Z0-9][A-Z0-9-]{0,10}[A-Z0-9]$/;
-export const CLIENT_CODE_MIN = 2;
-export const CLIENT_CODE_MAX = 12;
-export const CLIENT_NAME_MAX = 120;
+const CLIENT_CODE_PATTERN = /^[A-Z0-9][A-Z0-9-]{0,10}[A-Z0-9]$/;
+const CLIENT_CODE_MIN = 2;
+const CLIENT_NAME_MAX = 120;
 /** How many characters a suggested code keeps. */
-export const SUGGESTED_CODE_LENGTH = 6;
+const SUGGESTED_CODE_LENGTH = 6;
 
 /**
  * Capitals for the ASCII letters only. `String.prototype.toUpperCase` would turn some

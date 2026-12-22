@@ -13,18 +13,13 @@ const contextEntrySchema = z.strictObject({
   name: z.string(),
 });
 
-export const meContextClientSchema = contextEntrySchema;
-export const meContextWarehouseSchema = contextEntrySchema;
-
 export const meContextSchema = z.strictObject({
   /** Not archived, ordered by name then code, at most `ME_CONTEXT_MAX_CLIENTS`. */
-  clients: z.array(meContextClientSchema).max(ME_CONTEXT_MAX_CLIENTS),
+  clients: z.array(contextEntrySchema).max(ME_CONTEXT_MAX_CLIENTS),
   /** True when more clients exist than the list holds. */
   clientsTruncated: z.boolean(),
   /** Not archived, ordered by code. */
-  warehouses: z.array(meContextWarehouseSchema),
+  warehouses: z.array(contextEntrySchema),
 });
 
-export type MeContextClient = z.infer<typeof meContextClientSchema>;
-export type MeContextWarehouse = z.infer<typeof meContextWarehouseSchema>;
 export type MeContext = z.infer<typeof meContextSchema>;

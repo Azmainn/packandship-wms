@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { eq, sql } from "drizzle-orm";
-import { Client } from "pg";
+import { Client, Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   APP_ROLE,
@@ -330,20 +330,32 @@ describe.skipIf(!baseUrl && !process.env.CI)("tenancy and row level security", (
   });
 
   it("AC-3: a pooled connection carries no scope after commit or rollback", async () => {
+    // The pool is private, so take it from its first checkout: only a query on this same
+    // connection, outside any transaction, can show a scope that was left behind.
+    const connect = vi.spyOn(Pool.prototype, "connect");
+    const leftBehind = async () => {
+      const { rows } = await (connect.mock.contexts[0] as Pool).query<{ scope: string }>(
+        `select coalesce(current_setting('app.org_id', true), '')
+             || coalesce(current_setting('app.client_ids', true), '')
+             || coalesce(current_setting('app.user_id', true), '') as scope`,
+      );
+      return rows[0]?.scope;
+    };
     const one = new Database({ connectionString: tdb.appUrl, poolMax: 1, applicationName: "t" });
     try {
       const all: TenantScope = { orgId: f.orgA.id, clientIds: "all", userId: f.users.admin.id };
       expect(await one.withScope(all, (tx) => tx.select().from(s.orders))).toHaveLength(2);
-      expect(await one.settingsOutsideScope()).toEqual({ orgId: "", clientIds: "", userId: "" });
+      expect(await leftBehind()).toBe("");
       await expect(one.withScope(all, () => Promise.reject(new Error("boom")))).rejects.toThrow(
         "boom",
       );
-      expect(await one.settingsOutsideScope()).toEqual({ orgId: "", clientIds: "", userId: "" });
+      expect(await leftBehind()).toBe("");
       // The next scope sees only its own settings.
       expect(
         await one.withScope({ ...all, clientIds: [] }, (tx) => tx.select().from(s.orders)),
       ).toHaveLength(0);
     } finally {
+      connect.mockRestore();
       await one.close();
     }
   });

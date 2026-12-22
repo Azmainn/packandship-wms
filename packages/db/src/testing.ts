@@ -24,9 +24,11 @@ export function testPasswords(): RolePasswords {
   return { appPassword, relayPassword, authPassword };
 }
 
-/** The privileged URL integration tests start from: the migrator, else `DATABASE_URL`. */
-export const testBaseUrl = (): string | undefined =>
-  process.env.DATABASE_MIGRATOR_URL ?? process.env.DATABASE_URL;
+/**
+ * The privileged URL integration tests start from. Never `DATABASE_URL`: that is the
+ * `pns_app` login, which can't create a database.
+ */
+export const testBaseUrl = (): string | undefined => process.env.DATABASE_MIGRATOR_URL;
 
 /**
  * Roles are shared by the whole cluster, so two test files setting the same role's

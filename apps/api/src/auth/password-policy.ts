@@ -1,9 +1,9 @@
 import { createHash } from "node:crypto";
 
-export const PASSWORD_MIN = 12;
-export const PASSWORD_MAX = 128;
+const PASSWORD_MIN = 12;
+const PASSWORD_MAX = 128;
 
-export type PasswordProblem = "too_short" | "too_long" | "breached";
+type PasswordProblem = "too_short" | "too_long" | "breached";
 
 export interface PasswordPolicyOptions {
   fetch?: typeof fetch;

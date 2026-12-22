@@ -1,10 +1,11 @@
 export * as schema from "./schema";
 export * from "./database";
+export * from "./login-checks";
 export * from "./scope";
 export * from "./roles";
 export * from "./protection";
 export * from "./ship-to";
 export * from "./orders";
 export { MIGRATIONS_FOLDER, runMigrations, withDeployLock } from "./migrate";
-export { SEED_DEFAULTS, runSeed, type SeedOptions } from "./seed";
+export { SEED_DEFAULTS, runSeed } from "./seed";
 export * from "./audit";

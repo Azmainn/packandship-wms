@@ -13,7 +13,7 @@ export const STORE_CHANNEL_VALUES = ["shopify", "manual"] as const;
 /** Stores returned with one client, oldest first. */
 export const CLIENT_STORES_MAX = 100;
 
-export const clientSummarySchema = z.strictObject({
+const clientSummarySchema = z.strictObject({
   id: z.uuid(),
   code: z.string(),
   name: z.string(),
@@ -22,7 +22,7 @@ export const clientSummarySchema = z.strictObject({
   createdAt: z.iso.datetime({ offset: true }),
 });
 
-export const clientStoreSchema = z.strictObject({
+const clientStoreSchema = z.strictObject({
   id: z.uuid(),
   channel: z.enum(STORE_CHANNEL_VALUES),
   name: z.string(),
@@ -41,6 +41,5 @@ export const clientListSchema = z.strictObject({
 });
 
 export type ClientSummary = z.infer<typeof clientSummarySchema>;
-export type ClientStore = z.infer<typeof clientStoreSchema>;
 export type ClientDetail = z.infer<typeof clientDetailSchema>;
 export type ClientList = z.infer<typeof clientListSchema>;

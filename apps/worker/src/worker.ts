@@ -93,7 +93,7 @@ export async function startWorker(options: StartWorkerOptions): Promise<RunningW
     await boss.stop({ graceful: false });
     throw new Error("DATABASE_AUTH_URL is required where the worker consumes (ADR 0005)");
   }
-  // The log line is always written; a reporter (Sentry, feature 3) is in addition.
+  // The log line is always written; a reporter (Sentry, in the API) is in addition.
   const reporter: ErrorReporter = {
     report: (message, context) => {
       logger.error(message, context);

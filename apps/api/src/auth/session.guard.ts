@@ -7,6 +7,7 @@ import {
 } from "@nestjs/common";
 import { Reflector } from "@nestjs/core";
 import { resolveScope, schema as s, withBootstrapScope, type Database } from "@pns/db";
+import { mfaRequired } from "@pns/domain";
 import { fromNodeHeaders } from "better-auth/node";
 import { eq } from "drizzle-orm";
 import type { Response } from "express";
@@ -15,7 +16,7 @@ import { DATABASE } from "../infra.module";
 import { SESSION_COOKIE, type Auth } from "./auth";
 import { ALLOW_WITHOUT_MFA, IS_PUBLIC } from "./decorators";
 import type { AuthedRequest } from "./request-auth";
-import { mfaRequired, sessionOverLimit } from "./session-policy";
+import { sessionOverLimit } from "./session-policy";
 import { AUTH } from "./tokens";
 
 const unauthenticated = () => new ApiError(401, "UNAUTHENTICATED", "Sign in to continue");

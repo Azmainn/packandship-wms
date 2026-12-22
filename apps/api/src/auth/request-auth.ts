@@ -1,7 +1,7 @@
 import { createParamDecorator, type ExecutionContext } from "@nestjs/common";
 import type { TenantScope } from "@pns/db";
+import type { Role } from "@pns/domain";
 import type { Request } from "express";
-import type { Role } from "./session-policy";
 
 /**
  * Who is calling, set by the session guard on every authenticated request. Built

@@ -8,6 +8,7 @@ import {
   type Tx,
   withBootstrapScope,
 } from "@pns/db";
+import { can, mfaRequired, roleKind, scopesFitRole, type Role, type ScopeGrant } from "@pns/domain";
 import { EmailSendError, type Mailer } from "@pns/integrations-email";
 import { serializeSignedCookie } from "better-call";
 import { and, desc, eq, gt, inArray, isNull, sql } from "drizzle-orm";
@@ -15,8 +16,6 @@ import { z } from "zod";
 import { type Auth } from "../auth/auth";
 import type { PasswordPolicy } from "../auth/password-policy";
 import type { RequestAuth } from "../auth/request-auth";
-import { can, roleKind, scopesFitRole, type ScopeGrant } from "@pns/domain";
-import { mfaRequired, type Role } from "../auth/session-policy";
 import { AUTH, MAILER, PASSWORDS } from "../auth/tokens";
 import { afterCursor, encodeCursor, exactTime } from "../common/cursor";
 import { ApiError } from "../common/errors";
@@ -97,7 +96,7 @@ function isOpenInviteElsewhere(e: unknown): boolean {
  * The `client_id` of an invite's audit rows (spec 0009 AC-11): the client when the
  * invite names exactly one, else null.
  */
-export function auditClientId(clientIds: readonly string[]): string | null {
+function auditClientId(clientIds: readonly string[]): string | null {
   const unique = [...new Set(clientIds)];
   return unique.length === 1 ? unique[0]! : null;
 }
@@ -105,7 +104,7 @@ export function auditClientId(clientIds: readonly string[]): string | null {
 const emailFailed = () =>
   new ApiError(502, "EMAIL_SEND_FAILED", "The email could not be sent. Try resending.");
 
-export type InviteStatus = "pending" | "sent" | "accepted" | "revoked" | "expired";
+type InviteStatus = "pending" | "sent" | "accepted" | "revoked" | "expired";
 
 function statusOf(row: {
   sentAt: Date | null;

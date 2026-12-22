@@ -1,5 +1,6 @@
 import { hash, verify } from "@node-rs/argon2";
 import { recordAudit, schema as s, withBootstrapScope, type Database } from "@pns/db";
+import { mfaRequired } from "@pns/domain";
 import type { AuditAction, AuditDetails } from "@pns/shared";
 import type { Mailer } from "@pns/integrations-email";
 import { betterAuth, type BetterAuthOptions } from "better-auth";
@@ -12,7 +13,6 @@ import type { Lockout } from "./lockout";
 import type { PasswordPolicy } from "./password-policy";
 import {
   CLIENT_SESSION_SECONDS,
-  mfaRequired,
   SESSION_UPDATE_AGE_SECONDS,
   sessionOverLimit,
 } from "./session-policy";
@@ -22,7 +22,7 @@ export const SESSION_COOKIE = "__Host-pns.session_token";
 /** Express sets this from `req.ip` (trusting `TRUST_PROXY` hops) and drops any client value. */
 export const CLIENT_IP_HEADER = "x-pns-client-ip";
 /** Reset mails one account can receive per hour (spec 0004 review, 21 Dec 2026). */
-export const RESET_MAILS_PER_HOUR = 3;
+const RESET_MAILS_PER_HOUR = 3;
 
 /**
  * The only Better Auth routes left open (spec 0004, API surface). Everything else,
@@ -43,7 +43,7 @@ export const ALLOWED_AUTH_PATHS = [
   "/two-factor/disable",
 ] as const;
 
-export interface AuthSettings {
+interface AuthSettings {
   secret: string;
   /** Public origin the browser uses (the web app, which proxies /api). */
   baseURL: string;
@@ -63,7 +63,7 @@ export interface AuthDeps {
 }
 
 /** Our users row for an auth user, read in the user's org (spec 0003 bootstrap scope). */
-export async function loadUser(db: Database, userId: string, orgId: string) {
+async function loadUser(db: Database, userId: string, orgId: string) {
   return withBootstrapScope(db, orgId, async (tx) => {
     const [row] = await tx
       .select({

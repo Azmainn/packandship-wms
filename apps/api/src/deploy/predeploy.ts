@@ -57,7 +57,7 @@ export interface PredeploySteps {
   seed(url: string): Promise<unknown>;
 }
 
-export function backupStore(env: PredeployEnv): ObjectStore {
+function backupStore(env: PredeployEnv): ObjectStore {
   return new S3ObjectStore({
     endpoint: env.BACKUP_S3_ENDPOINT ?? "",
     region: env.BACKUP_S3_REGION,
@@ -126,7 +126,7 @@ async function runSteps(
 }
 
 /** Entry point for `node dist/deploy/predeploy.js`. */
-export function main(): void {
+function main(): void {
   let env: PredeployEnv;
   try {
     env = parseEnv(predeployEnvSchema);

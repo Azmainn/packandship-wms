@@ -48,7 +48,7 @@ const FIELDS = [
 ] as const;
 
 /** Associated data for one field: binds a ciphertext to its org and column. */
-export const shipToContext = (orgId: string, field: string) => `${orgId}:orders.ship_to.${field}`;
+const shipToContext = (orgId: string, field: string) => `${orgId}:orders.ship_to.${field}`;
 
 /**
  * The only way order code writes ship to fields: every `_enc` value and its `_bidx`
