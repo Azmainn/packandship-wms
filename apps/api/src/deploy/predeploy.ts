@@ -1,4 +1,4 @@
-import { runMigrations, runSeed, setupRoles, type RolePasswords } from "@pns/db";
+import { runMigrations, runSeed, setupRoles, withDeployLock, type RolePasswords } from "@pns/db";
 import { baseEnvSchema, deployEnvSchema, envFlag, parseEnv, releaseOf } from "@pns/shared";
 import { setupQueues } from "@pns/worker";
 import { z } from "zod";
@@ -48,6 +48,8 @@ export const predeployEnvSchema = baseEnvSchema
 export type PredeployEnv = z.infer<typeof predeployEnvSchema>;
 
 export interface PredeploySteps {
+  /** Runs every other step while holding the deploy lock (AC-17). */
+  lock(url: string, fn: () => Promise<void>): Promise<void>;
   backup(env: PredeployEnv): Promise<BackupResult>;
   migrate(url: string): Promise<void>;
   queues(url: string): Promise<void>;
@@ -66,6 +68,7 @@ export function backupStore(env: PredeployEnv): ObjectStore {
 }
 
 export const defaultSteps: PredeploySteps = {
+  lock: (url, fn) => withDeployLock(url, fn),
   backup: (env) =>
     runBackup({
       migratorUrl: env.DATABASE_MIGRATOR_URL,
@@ -84,7 +87,8 @@ export const defaultSteps: PredeploySteps = {
  * Render's pre deploy command (spec 0007, AC-4): runs before the new version
  * starts, on its own instance. Backup (when on), migrations, queue setup, login
  * setup, seed, in that order; the first failure throws, the process exits non zero
- * and Render keeps the old version. Every step is safe to run again.
+ * and Render keeps the old version. Every step is safe to run again, and two runs at
+ * once take turns (AC-17).
  */
 export async function runPredeploy(
   env: PredeployEnv,
@@ -93,6 +97,14 @@ export async function runPredeploy(
 ): Promise<void> {
   const { deployEnv, commit } = releaseOf(env);
   log(`predeploy: ${deployEnv} ${commit ?? "(no commit)"}`);
+  await steps.lock(env.DATABASE_MIGRATOR_URL, () => runSteps(env, steps, log));
+}
+
+async function runSteps(
+  env: PredeployEnv,
+  steps: PredeploySteps,
+  log: (line: string) => void,
+): Promise<void> {
   if (env.BACKUP_BEFORE_MIGRATE) {
     const backup = await steps.backup(env);
     log(`predeploy: backup ${backup.key} ${backup.size} bytes sha256=${backup.sha256}`);

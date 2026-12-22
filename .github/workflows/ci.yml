@@ -120,6 +120,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: render.yaml matches Render's Blueprint schema
         run: node scripts/check-render-yaml.mjs render.yaml
+      - name: render.free.yaml matches the schema and stays free
+        run: node scripts/check-render-yaml.mjs render.free.yaml
       - name: Build the API image
         run: docker build --file apps/api/Dockerfile --tag pns-api:ci .
       - name: API image has pg_dump 16, runs as a non root user, carries no .env or source
@@ -173,6 +175,15 @@ jobs:
             sleep 1
           done
           docker logs web; exit 1
+      # Free staging (spec 0007 amendment). Deleted at the switch to the paid setup.
+      - name: Build the free staging image
+        run: docker build --file deploy/free/Dockerfile --tag pns-free:ci .
+      - name: The free staging image works under the free plan's limits
+        run: |
+          docker rm -f web
+          docker exec ${{ job.services.postgres.id }} psql -U postgres -v ON_ERROR_STOP=1 \
+            -c "CREATE DATABASE pns_free OWNER pns_owner"
+          deploy/free/ci-check.sh pns-free:ci postgresql://pns_owner:pns-owner-ci-only@localhost:5432/pns_free
 
   secrets:
     name: Secret scan

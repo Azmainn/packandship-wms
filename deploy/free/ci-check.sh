@@ -1,0 +1,136 @@
+#!/bin/bash
+# CI's proof that the free staging image works the way Render runs it (spec 0007,
+# AC-14 to AC-23). Needs Docker and an empty Postgres database on localhost.
+# Usage: deploy/free/ci-check.sh <image> <owner database url> [extra docker run arguments]
+set -euo pipefail
+image=$1
+owner_url=$2
+shift 2
+web=http://localhost:10000
+name=pns-free
+log=$(mktemp)
+owner_password=$(sed -E 's#^[^:]+://[^:]+:([^@]+)@.*#\1#' <<<"$owner_url")
+
+say() { echo "== $*"; }
+fail() {
+  echo "FAILED: $*" >&2
+  docker logs "$name" 2>&1 | tail -60 | sed 's/#t=.*/#t=(hidden)/' >&2 || true
+  exit 1
+}
+# The container's processes as "pid command", seen from outside. Not `docker exec`: its
+# own process would hold every variable given with -e.
+processes() { docker top "$name" -eo pid,args | tail -n +2; }
+pid_of() { processes | grep -- "$1" | awk '{print $1}' | head -1; }
+environ() { sudo cat "/proc/$1/environ" | tr '\0' '\n'; }
+wait_healthy() {
+  for _ in $(seq 1 180); do
+    curl -fsS --noproxy '*' "$web/healthz" >/dev/null 2>&1 && return
+    [ "$(docker inspect -f '{{.State.Running}}' "$name")" = true ] || fail "the container stopped"
+    sleep 1
+  done
+  fail "/healthz did not answer within 180 seconds"
+}
+links() { docker logs "$name" 2>&1 | grep -c '/invite#t=' || true; }
+
+say "image: not root, no .env, no source or tests of ours, no pg_dump"
+if [ "$(docker run --rm "$@" "$image" id -u)" = 0 ]; then fail "runs as root"; fi
+docker run --rm "$@" "$image" bash -c '
+  ! command -v pg_dump && test ! -d src &&
+  test -z "$(find /app -path "*/@pns/*/src" -prune -print -quit)" &&
+  test -z "$(find /app -path "*/@pns/*" -name "*.test.*" -print -quit)" &&
+  test -z "$(find /app -maxdepth 5 -name ".env*" -print -quit)"' || fail "unwanted files"
+
+say "start with the free plan's limits and only what Render gives"
+docker run -d --name "$name" --network host --memory=512m --memory-swap=512m --cpus=0.1 "$@" \
+  -e NODE_ENV=production -e DEPLOY_ENV=staging -e LOG_LEVEL=info -e PORT=10000 \
+  -e TRUST_PROXY=1 -e WORKER_IN_PROCESS=true -e DATABASE_POOL_MAX=8 -e MAIL_TRANSPORT=log \
+  -e BETTER_AUTH_SECRET=ci-only-secret-0123456789abcdef0123456789 \
+  -e DATABASE_APP_PASSWORD="${DATABASE_APP_PASSWORD:-pns-app-ci-only-password}" \
+  -e DATABASE_RELAY_PASSWORD="${DATABASE_RELAY_PASSWORD:-pns-relay-ci-only-password}" \
+  -e DATABASE_AUTH_PASSWORD="${DATABASE_AUTH_PASSWORD:-pns-auth-ci-only-password}" \
+  -e DATABASE_MIGRATOR_URL="$owner_url" -e SENTRY_DSN= \
+  -e RENDER_EXTERNAL_URL="$web" -e RENDER_GIT_COMMIT=0123456789abcdef \
+  -e FIRST_ADMIN_EMAIL=owner@example.com -e FIRST_ADMIN_NAME=Owner "$image" >/dev/null
+started=$(date +%s)
+wait_healthy
+say "ready after $(($(date +%s) - started)) seconds"
+
+say "both apps answer, with the same version"
+curl -fsS --noproxy '*' "$web/healthz" | grep -q '"commit":"0123456"' || fail "web version"
+curl -fsS --noproxy '*' "$web/api/health" >"$log" || fail "/api/health"
+grep -q '"status":"ok"' "$log" || fail "api health"
+grep -q '"commit":"0123456"' "$log" || fail "api version"
+curl -fsS --noproxy '*' -o /dev/null "$web/sign-in" || fail "the sign in page"
+curl -fsS --noproxy '*' -o /dev/null "$web/design-system/sample-product.webp" || fail "public files"
+
+say "the API answers inside the container only"
+curl -fsS --noproxy '*' -o /dev/null http://127.0.0.1:4000/api/health || fail "the API inside"
+outside=$(hostname -I | awk '{print $1}')
+if curl -sS --noproxy '*' -m 5 -o /dev/null "http://$outside:4000/api/health" 2>/dev/null; then
+  fail "the API answers on $outside"
+fi
+
+say "no process holds the owner login; the web app holds no login at all"
+api_pid=$(pid_of dist/deploy/launch.js)
+web_pid=$(pid_of next-server)
+[ -n "$api_pid" ] && [ -n "$web_pid" ] || fail "can't find the two apps"
+# First prove that this looks in the right place.
+environ "$api_pid" | grep -q '^DATABASE_URL=.*pns_app' || fail "can't read the API's environment"
+for pid in $(processes | awk '{print $1}'); do
+  if environ "$pid" | grep -qE "^(DATABASE_MIGRATOR_URL|DATABASE_[A-Z]+_PASSWORD|FIRST_ADMIN_)|$owner_password@"; then
+    fail "process $pid holds a deploy only value"
+  fi
+done
+if environ "$web_pid" | grep -qE '^(DATABASE_|BETTER_AUTH_SECRET)'; then fail "web holds a login"; fi
+
+say "one invite link; none more after a restart on the same database"
+[ "$(links)" = 1 ] || fail "expected one invite link, found $(links)"
+curl -sS --noproxy '*' -o /dev/null "$web/sign-in"
+docker restart -t 30 "$name" >/dev/null
+wait_healthy
+[ "$(links)" = 1 ] || fail "a second start printed another link"
+docker logs "$name" 2>&1 | grep -q '^first-admin: nothing to do' || fail "second start"
+
+say "memory under load: 200 sign ins and 100 pages"
+container_pid=$(docker inspect -f '{{.State.Pid}}' "$name")
+group=/sys/fs/cgroup$(sudo cat "/proc/$container_pid/cgroup" | sed -n 's/^0:://p')
+# "anon" is the memory the system can't take back; file cache, which it can, also counts
+# towards Docker's own peak number.
+most=$(mktemp)
+(while sleep 1; do awk '/^anon /{print $2}' "$group/memory.stat" 2>/dev/null >>"$most"; done) &
+sampler=$!
+seq 200 | xargs -P 10 -I{} curl -s --noproxy '*' -m 60 -o /dev/null -H "origin: $web" \
+  -H 'sec-fetch-site: same-origin' -H 'content-type: application/json' \
+  -d '{"email":"nobody{}@example.com","password":"a wrong password {}"}' \
+  "$web/api/auth/sign-in/email" || true
+seq 100 | xargs -P 10 -I{} curl -s --noproxy '*' -m 60 -o /dev/null "$web/sign-in" || true
+[ "$(docker inspect -f '{{.State.Running}}' "$name")" = true ] || fail "stopped under load"
+[ "$(docker inspect -f '{{.State.OOMKilled}}' "$name")" = false ] || fail "killed for memory"
+kill "$sampler"
+if [ -f "$group/memory.events" ]; then
+  [ -s "$most" ] || fail "no memory reading"
+  used=$(($(sort -n "$most" | tail -1) / 1048576))
+  say "at most ${used} MB in use, of 512"
+  [ "$used" -le 400 ] || fail "too close to the free plan's limit"
+  grep -q '^oom_kill 0$' "$group/memory.events" || fail "a process was killed for memory"
+fi
+
+say "no password in the log"
+docker logs "$name" >"$log" 2>&1
+if grep -qF -e "$owner_password" -e ci-only-secret -e ci-only-password "$log"; then
+  fail "a password is in the log"
+fi
+
+say "a stop request ends the container cleanly"
+docker stop -t 30 "$name" >/dev/null
+code=$(docker inspect -f '{{.State.ExitCode}}' "$name")
+[ "$code" = 0 ] || fail "exit code $code after a stop request"
+
+say "when one app dies the container ends, with an error"
+docker start "$name" >/dev/null
+wait_healthy
+sudo kill -KILL "$(pid_of dist/deploy/launch.js)"
+code=$(timeout 40 docker wait "$name") || fail "still running after the API died"
+[ "$code" = 1 ] || fail "exit code $code after the API died"
+docker rm -f "$name" >/dev/null
+say "all good"

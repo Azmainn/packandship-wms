@@ -1,5 +1,7 @@
 # Deploy runbook (spec 0007)
 
+> **While we are still developing, staging is the free one: use [staging-free.md](staging-free.md).** This page is for the $20 staging and production.
+
 Staging runs on Render from `render.yaml`. Every merge to `main` deploys there once all GitHub checks pass. Production does not exist yet (Stage 0, spec 0001); the last section says how to add it.
 
 ## 1. Create staging (owner, once, about 15 minutes)

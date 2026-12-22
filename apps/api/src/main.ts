@@ -4,7 +4,7 @@ import { Logger } from "nestjs-pino";
 import { ConfigService } from "@nestjs/config";
 import type { NestExpressApplication } from "@nestjs/platform-express";
 import { AppModule } from "./app.module";
-import { configureApp } from "./bootstrap";
+import { configureApp, listen } from "./bootstrap";
 import { validateApiEnv, type ApiEnv } from "./config/env";
 import { initSentry } from "./observability/sentry";
 
@@ -17,8 +17,7 @@ async function main() {
   });
   app.useLogger(app.get(Logger));
   configureApp(app);
-  const config: ConfigService<ApiEnv, true> = app.get(ConfigService);
-  await app.listen(config.get("PORT", { infer: true }));
+  await listen(app, app.get<ConfigService<ApiEnv, true>>(ConfigService));
 }
 
 main().catch((err: unknown) => {

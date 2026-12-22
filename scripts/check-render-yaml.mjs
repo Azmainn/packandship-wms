@@ -1,6 +1,7 @@
 // Validates render.yaml against Render's published Blueprint schema (spec 0007, AC-1).
 // Usage: node scripts/check-render-yaml.mjs render.yaml
 import { readFileSync } from "node:fs";
+import { basename } from "node:path";
 import Ajv from "ajv/dist/2020.js";
 import addFormats from "ajv-formats";
 import { parse } from "yaml";
@@ -35,6 +36,20 @@ const walk = (node, path) => {
   }
 };
 walk(doc, "$");
+
+// Free staging must stay free, private and updated by hand (spec 0007 AC-13).
+if (basename(file) === "render.free.yaml") {
+  const [db, ...otherDbs] = doc.databases ?? [];
+  const [web, ...otherServices] = doc.services ?? [];
+  const expect = (ok, what) => ok || problems.push(`free staging: ${what}`);
+  expect(db && !otherDbs.length && web && !otherServices.length, "one database, one service");
+  expect(db?.plan === "free" && web?.plan === "free", "both plans must be free");
+  expect(db?.ipAllowList?.length === 0, "the database must allow no public address");
+  expect(db?.postgresMajorVersion === "16", "Postgres 16");
+  expect(web?.type === "web" && web?.healthCheckPath === "/healthz", "a web service on /healthz");
+  expect(web?.autoDeployTrigger === "off", "autoDeployTrigger must be off");
+  expect(!web?.preDeployCommand, "the free plan has no pre deploy command");
+}
 
 if (!validate(doc)) {
   for (const e of validate.errors ?? []) problems.push(`${e.instancePath || "/"} ${e.message}`);

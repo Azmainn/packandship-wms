@@ -1,0 +1,69 @@
+# Render Blueprint for FREE staging (spec 0007 amendment, docs/runbooks/staging-free.md).
+# In Render, type this file's name in "Blueprint Path". The default path, render.yaml,
+# creates the paid setup. Made up data only. Temporary: deleted at the switch to paid.
+# No secret values here: Render generates them or asks for them (sync: false).
+
+databases:
+  - name: pns-staging-free-db
+    region: virginia
+    # Expires 30 days after it was created: see the runbook, day 25.
+    plan: free
+    postgresMajorVersion: "16"
+    databaseName: pns
+    user: pns_owner
+    ipAllowList: []
+
+services:
+  # The web app and the API in one container; only the web app has a public port.
+  - type: web
+    name: pns-staging-free
+    runtime: docker
+    region: virginia
+    plan: free
+    branch: main
+    dockerfilePath: ./deploy/free/Dockerfile
+    dockerContext: .
+    healthCheckPath: /healthz
+    # Updated by a click: automatic builds would use up the free build minutes.
+    autoDeployTrigger: "off"
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DEPLOY_ENV
+        value: staging
+      - key: LOG_LEVEL
+        value: info
+      # The web app's public port. The API's own port is set in deploy/free/start.sh.
+      - key: PORT
+        value: "10000"
+      # One proxy hop: the web app.
+      - key: TRUST_PROXY
+        value: "1"
+      - key: WORKER_IN_PROCESS
+        value: "true"
+      - key: DATABASE_POOL_MAX
+        value: "8"
+      # No email is sent: it is written to the log.
+      - key: MAIL_TRANSPORT
+        value: log
+      - key: BETTER_AUTH_SECRET
+        generateValue: true
+      - key: DATABASE_APP_PASSWORD
+        generateValue: true
+      - key: DATABASE_RELAY_PASSWORD
+        generateValue: true
+      - key: DATABASE_AUTH_PASSWORD
+        generateValue: true
+      # The database owner's login: used by the start step only, gone before the apps run.
+      - key: DATABASE_MIGRATOR_URL
+        fromDatabase:
+          name: pns-staging-free-db
+          property: connectionString
+      # Typed once by the owner. The invite link is then in the service's log.
+      - key: FIRST_ADMIN_EMAIL
+        sync: false
+      - key: FIRST_ADMIN_NAME
+        sync: false
+      # Optional: without it errors are only logged.
+      - key: SENTRY_DSN
+        sync: false

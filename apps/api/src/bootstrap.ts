@@ -49,3 +49,13 @@ export function configureApp(app: NestExpressApplication): INestApplication {
   // CORS stays disabled: one origin, no cross-site API calls.
   return app;
 }
+
+/** Opens the port, on every address or only on `LISTEN_HOST` (spec 0007 AC-19). */
+export async function listen(
+  app: INestApplication,
+  config: ConfigService<ApiEnv, true>,
+): Promise<void> {
+  const port = config.get("PORT", { infer: true });
+  const host = config.get("LISTEN_HOST", { infer: true });
+  await (host ? app.listen(port, host) : app.listen(port));
+}

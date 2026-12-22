@@ -17,6 +17,8 @@
 /apps/api/src/deploy/          @Azmainn @ameerul-muminin
 /apps/worker/                  @Azmainn @ameerul-muminin
 /render.yaml                   @Azmainn @ameerul-muminin
+/render.free.yaml              @Azmainn @ameerul-muminin
+/deploy/                       @Azmainn @ameerul-muminin
 /scripts/                      @Azmainn @ameerul-muminin
 
 # Database schema, RLS and migrations
