@@ -7,7 +7,9 @@ let taken: string | null = null;
 /**
  * Takes the token from the URL fragment (`#t=…`) and removes it from the address
  * bar, so it never reaches a server log, the history or a Referer header. A later
- * read gives the same token until it is used or a new fragment arrives.
+ * read gives the same token until it is used or a new fragment arrives. Don't call
+ * `router.refresh()` while such a page stays open: Next remembers the first URL and puts
+ * the fragment back.
  */
 function snapshot(): string | null {
   const t = new URLSearchParams(window.location.hash.slice(1)).get("t");

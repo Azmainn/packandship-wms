@@ -41,12 +41,16 @@ const onOverview = (page: Page) =>
   expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
 
 /**
- * Opens Overview in the person's saved session. Never sign out of it: a test that signs
- * out calls `signInFresh`, which gets a session of its own.
+ * Opens Overview in the person's saved session. Never end it: a test that signs out,
+ * changes or resets a password, turns two factor on or off, or has an admin reset it,
+ * uses `signInFresh` or saves the new session with `saveAccount`.
  */
 export async function signInAs(page: Page, email: string) {
   await page.context().addCookies(account(email).cookies);
   await page.goto("/");
+  await expect(page, `the saved session of ${email} was ended by an earlier test`).not.toHaveURL(
+    /\/sign-in/,
+  );
   await onOverview(page);
 }
 

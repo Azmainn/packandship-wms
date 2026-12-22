@@ -28,8 +28,13 @@ it.each([
 });
 
 it("a sign out the server confirms clears the client pick and opens sign in", async () => {
-  vi.stubGlobal("fetch", () => Promise.resolve(Response.json({ success: true })));
+  const send = vi.fn(() => Promise.resolve(Response.json({ success: true })));
+  vi.stubGlobal("fetch", send);
   await signOut();
+  expect(send).toHaveBeenCalledExactlyOnceWith(
+    "/api/auth/sign-out",
+    expect.objectContaining({ method: "POST" }),
+  );
   expect(page.cookie).toMatch(/^pns_client=;/);
   expect(replace).toHaveBeenCalledExactlyOnceWith("/sign-in");
 });

@@ -61,7 +61,7 @@ test("changing the password signs out other devices and keeps this one", async (
   await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
 });
 
-test("new backup codes replace the old ones, sign in once, and two factor turns off", async ({
+test("new backup codes replace the old ones, one of them signs in, and two factor turns off", async ({
   page,
 }) => {
   await signInAs(page, PERSON);

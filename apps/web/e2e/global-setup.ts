@@ -95,8 +95,13 @@ export default async function globalSetup(): Promise<void> {
 
     const api = startServer("api", join(root, "apps/api"), "dist/main.js", apiEnv);
     servers.push(api);
-    for (const dir of [".next/static", "public"])
+    // A build restored from Turbo's cache is unpacked over the last one: pages that build
+    // kept while running, and its static files, would be served as if they were new.
+    rmSync(join(WEB_DIR, ".next/server/route-cache"), { recursive: true, force: true });
+    for (const dir of [".next/static", "public"]) {
+      rmSync(join(WEB_DIR, dir), { recursive: true, force: true });
       cpSync(join(root, "apps/web", dir), join(WEB_DIR, dir), { recursive: true });
+    }
     const web = startWeb(E2E_WEB_PORT, E2E_API_PORT);
     servers.push(web);
     const state: StackState = {
