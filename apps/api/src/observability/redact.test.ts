@@ -15,6 +15,8 @@ describe("redactText", () => {
     "x-api-key: HIDE",
     "postgresql://pns_app:p@HIDE@db:5432/pns",
     "postgresql://pns_app:p/HIDE@db:5432/pns",
+    "postgresql://pns_app:1234/HIDE@db:5432/pns",
+    "https://user:HIDE@localhost/x",
   ])("hides the secret in %s", (text) => {
     const out = redactText(text);
     expect(out).toContain("[redacted]");
@@ -31,7 +33,7 @@ describe("redactText", () => {
 
   it("stays fast on long text without spaces", () => {
     const started = performance.now();
-    for (const part of ["a-", "a@", "://a:", 'token="', "token:", "cookie", "x:1/"])
+    for (const part of ["a-", "a@", "://a:", "http://a:", 'token="', "token:", "cookie", "x:1/"])
       redactText(part.repeat(100_000));
     redactText(`Failed query: select 1\nparams: ${"0b6f1c2e-".repeat(30_000)}`);
     expect(performance.now() - started).toBeLessThan(1500);

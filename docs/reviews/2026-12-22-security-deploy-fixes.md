@@ -162,4 +162,5 @@ Reviewed by Fable 5.2.
 - **6**: no `dockerCommand` in a Blueprint, and a deployed API refuses to start while it holds a deploy only variable.
 - **7**: `DEPLOY_ENV` is set on the web service itself.
 - **8**: `trustPolicyExclude` is in `AGENTS.md`. Look at the Dependabot tab once after the merge.
+- **Greptile**: a database password that starts with digits and a `/` was taken for a port; fixed with a test.
 - **Nits fixed**: the `execve` guard, `.env.example`, the old line in `AGENTS.md`. The others are left; the three pnpm exceptions go after 23 Dec.

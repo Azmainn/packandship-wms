@@ -11,12 +11,10 @@ const WHOLE_KEY = new Set(["auth", "otp", "jwt", "sid", "city", "zip", "street",
 
 // Every part below has a length limit, so a long text costs time in proportion to its
 // length: callers choose some of what we log.
-/**
- * `://user:password@` in a connection string or URL. A raw password can hold a `/` or an
- * `@`; a port and a path (`://host:4000/x@y`) are not a login.
- */
-const URL_LOGIN =
-  /(:\/\/)[^/\s@:]{0,100}:(?!\d{1,5}[/?#])[^\s@]{0,300}@(?:[^\s"'<>@]{0,300}@){0,3}/g;
+/** `://user:password@` in a connection string; a raw password can hold a `/` or an `@`. */
+const URL_LOGIN = /(?<!https?)(:\/\/)[^/\s@:]{0,100}:[^\s@]{0,300}@(?:[^\s"'<>@]{0,300}@){0,3}/g;
+/** The same in a web address, where `://host:4000/x@y` is a port and a path, not a login. */
+const HTTP_LOGIN = /(https?:\/\/)[^/\s@:]{0,100}:(?!\d{1,5}[/?#])[^\s@]{0,300}@/g;
 /** A header with a secret takes the rest of its line with it. */
 const HEADER = /\b((?:authorization|cookie)[\\"']{0,3}\s{0,3}[:=]\s{0,3})[^\r\n]+/gi;
 const BEARER = /\b(bearer\s{1,3})[\w.~+/=-]{8,}/gi;
@@ -35,6 +33,7 @@ export function redactText(text: string): string {
   return scrubText(text, (t) =>
     t
       .replace(URL_LOGIN, `$1${CENSORED}@`)
+      .replace(HTTP_LOGIN, `$1${CENSORED}@`)
       .replace(HEADER, `$1${CENSORED}`)
       .replace(BEARER, `$1${CENSORED}`)
       .replace(NAMED_VALUE, `$1${CENSORED}`),
