@@ -3,6 +3,7 @@
 // packages/db/migrations but must never edit, rename or delete one that already exists.
 // Drizzle's journal (meta/_journal.json) may only grow: its old entries must stay an
 // unchanged prefix of the new list.
+// (packages/db/src/database.test.ts checks that the journal is in time order.)
 // Usage: node scripts/check-migrations.mjs <base-sha>
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";

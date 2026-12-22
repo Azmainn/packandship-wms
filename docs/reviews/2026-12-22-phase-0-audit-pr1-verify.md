@@ -25,6 +25,9 @@ FB-2, OB-5, OB-7 and FB-5 are proven by the new tests, on a real Postgres.
 `pnpm run ci` passes (domain 63, db 85, api 168, worker 26, web 353, shared 10, email 5,
 spike 5; typecheck, lint, format). `pnpm e2e` 63 of 63.
 
+After the review (same day) the malformed header is refused with 400 before it reaches Better
+Auth, and the invite case sends no email. Both are in the tests above.
+
 ## Not proven here
 
 - OB-3 runs only in the CI images job.

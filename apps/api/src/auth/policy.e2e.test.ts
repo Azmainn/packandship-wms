@@ -232,7 +232,9 @@ describe.skipIf(!baseUrl && !process.env.CI)("central policy (spec 0005)", () =>
     const link = lastLink(h, email);
     const second = await invite(cookies.client_admin, o.c1.id, "Mine now");
     expect(Object.keys(second.body as object)).toEqual(Object.keys(first.body as object));
-    expect(h.mailer.lastTo(email)?.kind).toBe("existing_account");
+    // They have no account yet, so no "you already have an account" email.
+    expect(h.mailer.lastTo(email)?.kind).toBe("invite");
+    expect(lastLink(h, email)).toBe(link);
     const users = await h.owner.transaction((tx) =>
       tx.select({ name: s.users.name }).from(s.users).where(eq(s.users.email, email)),
     );
@@ -257,6 +259,14 @@ describe.skipIf(!baseUrl && !process.env.CI)("central policy (spec 0005)", () =>
     );
     const res = await api(h, cookies.admin).post(`/api/v1/users/${user!.id}/two-factor/reset`);
     expect([res.status, res.body.code]).toEqual([409, "USER_NOT_ACTIVE"]);
+    // The same for an account that was turned off.
+    const setStatus = (status: "disabled" | "invited") =>
+      h.owner.transaction((tx) =>
+        tx.update(s.users).set({ status }).where(eq(s.users.id, user!.id)),
+      );
+    await setStatus("disabled");
+    await api(h, cookies.admin).post(`/api/v1/users/${user!.id}/two-factor/reset`).expect(409);
+    await setStatus("invited");
     // The invite, which carries their clients, is still the open one.
     const { cookie } = await acceptLink(h, link);
     const clients = await api(h, cookie).get("/api/v1/clients").expect(200);

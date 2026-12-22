@@ -24,7 +24,7 @@ This file is the one work list. Each change to it goes in the pull request that 
 
 | Finding | What was wrong | Status |
 |---|---|---|
-| FB-1 major | A malformed `X-Forwarded-Proto` header on `/api/auth/*` ended the API process, no sign in needed | fixed, tested |
+| FB-1 major | A malformed `X-Forwarded-Proto` header on `/api/auth/*` ended the API process, no sign in needed. Now answered 400 | fixed, tested |
 | OB-1 major | A database connection lost while in use ended the process | fixed, tested |
 | FB-2 major | Inviting an email pending at another client answered 500, which also told the inviter something | fixed, tested |
 | OB-2 major | A migration merged out of time order is silently skipped on a live database | fixed, tested |
@@ -87,7 +87,21 @@ This file is the one work list. Each change to it goes in the pull request that 
 | OB-18, FB-22 | CI: caches, less repeated work, no outside URL | next |
 | FB-21, FW-14, OW-18, OW-19, OW-20 | Missing and weak tests | next |
 
-The nits in each report are picked up by the PR that touches the same file.
+Nits: each is picked up by the PR that touches the same file; the ones in files no PR names go
+in PR 3 (OB-23, OB-25, OB-26, OB-27, FB-29, FB-32, FB-33, OW-26, FW-24). FB-24 re-checked the
+open items in `docs/handoff.md`; those stay open there until their feature.
+
+Still disagreed between the reviewers, to settle in PR 3: `dataProtectionEnvSchema` and the
+`SEED_DEFAULTS` re-export.
+
+## From the review of PR 1
+
+- The relay's own handling of a lost connection has no test of its own (the shared helper has):
+  PR 5.
+- Our rules in `check-render-yaml.mjs` have no unit test: PR 5.
+- Owner to decide: a client admin who invites someone already invited by another client sees
+  "sent", but nothing is sent. Telling them would reveal the other client. Recorded in the
+  handoff's open items.
 
 ## Looks unused, must stay
 

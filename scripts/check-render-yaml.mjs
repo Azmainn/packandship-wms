@@ -21,16 +21,15 @@ const doc = parse(readFileSync(file, "utf8"));
 // Our own rules on top of the schema: no literal secret values in the file.
 const problems = [];
 const SECRET_KEY = /SECRET|PASSWORD|TOKEN|_KEY$|DSN/;
-/** A URL that carries a password, whatever its variable is called. */
+/** A URL that carries a password, anywhere in the file. */
 const URL_WITH_PASSWORD = /:\/\/[^/\s]*:[^/\s]*@/;
 const walk = (node, path) => {
-  if (Array.isArray(node)) node.forEach((n, i) => walk(n, `${path}[${i}]`));
+  if (typeof node === "string" && URL_WITH_PASSWORD.test(node)) {
+    problems.push(`${path} is a URL with a password in it`);
+  } else if (Array.isArray(node)) node.forEach((n, i) => walk(n, `${path}[${i}]`));
   else if (node && typeof node === "object") {
     if (typeof node.key === "string" && SECRET_KEY.test(node.key) && "value" in node) {
       problems.push(`${path}: ${node.key} has a literal value; use generateValue or sync: false`);
-    }
-    if (typeof node.value === "string" && URL_WITH_PASSWORD.test(node.value)) {
-      problems.push(`${path}: ${node.key} is a URL with a password in it`);
     }
     for (const [k, v] of Object.entries(node)) walk(v, `${path}.${k}`);
   }

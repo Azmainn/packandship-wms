@@ -209,6 +209,11 @@ export class InviteService {
       return attempt();
     });
 
+    if ("pendingElsewhere" in created) {
+      // No email: they have no account yet, and their first invite is still theirs to use.
+      this.#log.log({ event: "invite.pending_elsewhere", orgId: inviter.scope.orgId });
+      return null;
+    }
     if ("existing" in created) {
       await this.mailer
         .send({ kind: "existing_account", to: created.existing.email, name: created.existing.name })
@@ -336,9 +341,10 @@ export class InviteService {
     });
     return write.catch((e: unknown) => {
       // Rolled back. The same answer as any existing account, so a client admin can't
-      // learn that another client invited this person.
-      if (existing && isOpenInviteElsewhere(e)) {
-        return { existing: { email, name: existing.name } } as const;
+      // learn that another client invited this person. Someone who sees every invite
+      // can't get here, so for them it is a real error.
+      if (inviter.scope.clientIds !== "all" && isOpenInviteElsewhere(e)) {
+        return { pendingElsewhere: true } as const;
       }
       throw e;
     });
@@ -368,7 +374,9 @@ export class InviteService {
 
   /**
    * An existing email may be invited again only while it is still `invited` in this
-   * org, and only if its open invite (if any) is one the inviter can see.
+   * org, and only if its open invite is wholly inside the inviter's clients. Row level
+   * security may hide that invite completely; then the one open invite rule refuses the
+   * insert and `#createInvite` answers for it.
    */
   async #reusableInvited(
     tx: Tx,
@@ -685,7 +693,11 @@ export class InviteService {
       // An invited user's open invite carries their clients and warehouses; a recovery
       // link would replace it and leave them with none.
       if (user.status !== "active") {
-        throw new ApiError(409, "USER_NOT_ACTIVE", "Only an active user can be reset");
+        throw new ApiError(
+          409,
+          "USER_NOT_ACTIVE",
+          "This account isn't active. If they were invited, send the invite again",
+        );
       }
       const [org] = await tx
         .select({ name: s.organizations.name })
