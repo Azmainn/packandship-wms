@@ -54,10 +54,9 @@ jobs:
           node-version-file: .nvmrc
       - name: PostgreSQL 16 client tools
         run: |
-          # Ubuntu's own archive has no client 16, so add the PostgreSQL apt repo
-          # (steps from postgresql.org/download/linux/ubuntu).
-          sudo install -d /usr/share/postgresql-common/pgdg
-          sudo curl -fsSo /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          # Ubuntu's own archive has no client 16, so add the PostgreSQL apt repo (steps from
+          # postgresql.org/download/linux/ubuntu, with the signing key kept in this repo).
+          sudo install -D -m 644 deploy/apt.postgresql.org.asc /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc
           echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list > /dev/null
           sudo apt-get update -qq
           sudo apt-get install -y -qq postgresql-client-16
@@ -122,6 +121,8 @@ jobs:
         run: node scripts/check-render-yaml.mjs render.yaml
       - name: render.free.yaml matches the schema and stays free
         run: node scripts/check-render-yaml.mjs render.free.yaml
+      - name: No .env file reaches an image build
+        run: scripts/check-docker-context.sh
       - name: Build the API image
         run: docker build --file apps/api/Dockerfile --tag pns-api:ci .
       - name: API image has pg_dump 16, runs as a non root user, carries no .env or source
@@ -129,6 +130,13 @@ jobs:
           docker run --rm pns-api:ci pg_dump --version | grep -E "\(PostgreSQL\) 16\."
           test "$(docker run --rm pns-api:ci id -u)" != "0"
           docker run --rm pns-api:ci sh -c 'test ! -e .env && test ! -d src'
+      - name: API image has no build or test tools among its packages
+        run: |
+          docker run --rm pns-api:ci ls node_modules/.pnpm > /tmp/packages
+          grep -q '^better-auth@' /tmp/packages
+          if grep -E '^(next|vitest|esbuild|playwright|playwright-core|drizzle-kit)@' /tmp/packages; then
+            echo "build or test tools in the API image"; exit 1
+          fi
       - name: An owner like Render's (CREATEDB and CREATEROLE, not a superuser; spec 0009 AC-18)
         run: |
           docker exec ${{ job.services.postgres.id }} psql -U postgres -v ON_ERROR_STOP=1 \
@@ -161,11 +169,27 @@ jobs:
           if grep -qE "pns-(owner|app|relay|auth)-ci-only|ci-only-secret" /tmp/api.log; then
             echo "a password or secret is in the API's log"; exit 1
           fi
+      - name: The running API holds no owner login, not even in /proc (spec 0007, AC-5)
+        run: |
+          # Read from the runner: `docker exec` would show its own copy of every -e value.
+          pid=$(docker inspect -f '{{.State.Pid}}' api)
+          sudo cat "/proc/$pid/cmdline" | tr '\0' ' ' | grep 'dist/main\.js'
+          sudo cat "/proc/$pid/environ" | tr '\0' '\n' > /tmp/api.env
+          # First prove that this looks in the right place.
+          grep -q '^DATABASE_URL=.*pns_app' /tmp/api.env
+          if grep -qE '^(DATABASE_MIGRATOR_URL|DATABASE_[A-Z]+_PASSWORD|BACKUP_)|pns-owner-ci-only' /tmp/api.env; then
+            echo "the API still holds a deploy only value"; exit 1
+          fi
           docker rm -f api
       - name: Build the web image
         run: >-
           docker build --file apps/web/Dockerfile --tag pns-web:ci
+          --build-arg DEPLOY_ENV=staging
           --build-arg API_INTERNAL_HOSTPORT=pns-staging-api:10000 .
+      - name: Web image can write to its cache only
+        run: |
+          docker run --rm pns-web:ci sh -c '
+            cd apps/web && test -w .next/cache && test ! -w server.js && test ! -w .next'
       - name: Web image answers /healthz
         run: |
           docker run -d --name web -p 10001:10000 -e PORT=10000 -e DEPLOY_ENV=staging \
