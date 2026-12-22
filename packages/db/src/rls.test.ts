@@ -1,3 +1,4 @@
+import type { USER_STATUSES } from "@pns/shared";
 import type { Role } from "@pns/domain";
 import { randomUUID } from "node:crypto";
 import { eq, sql } from "drizzle-orm";
@@ -125,7 +126,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("tenancy and row level security", (
         orgId: string,
         role: Role,
         scopes: { warehouseId?: string; clientId?: string }[] = [],
-        status: (typeof s.USER_STATUSES)[number] = "active",
+        status: (typeof USER_STATUSES)[number] = "active",
       ) => {
         const [u] = await tx
           .insert(s.users)

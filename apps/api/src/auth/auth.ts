@@ -9,6 +9,7 @@ import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { APIError, createAuthMiddleware, getSessionFromCtx } from "better-auth/api";
 import { twoFactor } from "better-auth/plugins/two-factor";
 import { and, eq, isNull } from "drizzle-orm";
+import type { BackgroundWork } from "../common/background";
 import { takeRateLimit } from "./ip-limit";
 import type { Lockout } from "./lockout";
 import type { PasswordPolicy } from "./password-policy";
@@ -64,6 +65,8 @@ export interface AuthDeps {
   passwords: PasswordPolicy;
   lockout: Lockout;
   settings: AuthSettings;
+  /** Work after the answer. */
+  background: BackgroundWork;
   log: (event: string, meta: Record<string, unknown>) => void;
 }
 
@@ -102,7 +105,7 @@ const tooManyAttempts = () =>
 const isApiError = (v: unknown): v is APIError => v instanceof APIError;
 
 function authOptions(deps: AuthDeps, disabledPaths: string[]): BetterAuthOptions {
-  const { db, settings, lockout, passwords, mailer, log } = deps;
+  const { db, settings, lockout, passwords, mailer, background, log } = deps;
   // algorithm 2 = Argon2id (a const enum in @node-rs/argon2).
   const argon = { algorithm: 2, ...settings.argon2 };
 
@@ -324,25 +327,25 @@ function authOptions(deps: AuthDeps, disabledPaths: string[]): BetterAuthOptions
       },
       // Runs after the answer (`backgroundTasks`), so timing doesn't reveal accounts (AC-10).
       sendResetPassword: async ({ user, token }) => {
-        const orgId = (user as { orgId?: string }).orgId;
-        if (!orgId) return;
-        const row = await loadUser(db, user.id, orgId);
-        if (row?.status !== "active") return;
-        const [credential] = await db.authDb
-          .select({ id: s.authAccount.id })
-          .from(s.authAccount)
-          .where(
-            and(eq(s.authAccount.userId, user.id), eq(s.authAccount.providerId, "credential")),
-          );
-        if (!credential) return;
-        // Per account, on top of Better Auth's per IP limit: at most 3 reset mails an
-        // hour, so many IPs can't flood one inbox. Keyed by the lockout HMAC, no plain email.
-        const key = `pns-reset-mail:${lockout.keyFor(row.email)}`;
-        if (!(await takeRateLimit(db.authDb, key, RESET_MAILS_PER_HOUR, 3_600_000))) {
-          log("auth.reset_email_throttled", { userId: user.id });
-          return;
-        }
         try {
+          const orgId = (user as { orgId?: string }).orgId;
+          if (!orgId) return;
+          const row = await loadUser(db, user.id, orgId);
+          if (row?.status !== "active") return;
+          const [credential] = await db.authDb
+            .select({ id: s.authAccount.id })
+            .from(s.authAccount)
+            .where(
+              and(eq(s.authAccount.userId, user.id), eq(s.authAccount.providerId, "credential")),
+            );
+          if (!credential) return;
+          // Per account, on top of Better Auth's per IP limit: at most 3 reset mails an
+          // hour, so many IPs can't flood one inbox. Keyed by the lockout HMAC, no plain email.
+          const key = `pns-reset-mail:${lockout.keyFor(row.email)}`;
+          if (!(await takeRateLimit(db.authDb, key, RESET_MAILS_PER_HOUR, 3_600_000))) {
+            log("auth.reset_email_throttled", { userId: user.id });
+            return;
+          }
           await mailer.send({
             kind: "reset_password",
             to: row.email,
@@ -374,7 +377,7 @@ function authOptions(deps: AuthDeps, disabledPaths: string[]): BetterAuthOptions
     advanced: {
       // Without this Better Auth waits for the reset mail's lookups before it answers.
       backgroundTasks: {
-        handler: (task) => void task.catch(() => log("auth.background_failed", {})),
+        handler: (task) => background.add(task),
       },
       // Better Auth turns this check off by itself when it thinks it runs in a test.
       disableOriginCheck: false,
@@ -519,7 +522,7 @@ function authOptions(deps: AuthDeps, disabledPaths: string[]): BetterAuthOptions
               // An unknown email writes no row: no org, and the email is personal data.
               // Not awaited: the answer must not take longer for an email that has an account.
               const email = body.email;
-              void auditSafely(async () => {
+              const write = auditSafely(async () => {
                 const known = await userByEmail(email);
                 if (known) {
                   await auditAuth(
@@ -530,6 +533,7 @@ function authOptions(deps: AuthDeps, disabledPaths: string[]): BetterAuthOptions
                   );
                 }
               });
+              background.add(write);
             }
             return;
           }

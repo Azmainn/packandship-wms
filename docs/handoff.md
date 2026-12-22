@@ -73,8 +73,6 @@ Two key review packet: `docs/reviews/2026-12-21-two-key-review-4-8.md` (open fin
 - No test forces an audit write to fail.
 - API image about 600 MB.
 - Better Auth 5xx logged but not sent to Sentry.
-- Unknown routes return the framework's default error shape.
-- `@pns/domain` now loads in the browser (the client code rule) and exports everything from one entry. Give it a browser entry before pricing code lands (Phase 2).
 - The "Client created" toast covers the drawer's "Invite user" button for a few seconds.
 
 ## Next step

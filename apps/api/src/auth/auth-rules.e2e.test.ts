@@ -95,6 +95,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("sign in rules (spec 0004)", () => 
     for (const [res, status, code] of [
       [await as.get("/api/v1/nothing-here"), 404, "NOT_FOUND"],
       [await as.get("/api/v1/clients/not-an-id"), 400, "BAD_REQUEST"],
+      [await as.get("/api/v1/clients/%E0"), 400, "BAD_REQUEST"],
       [await json('{"token":'), 400, "BAD_REQUEST"],
       [await json(JSON.stringify({ token: "x".repeat(1_100_000) })), 413, "PAYLOAD_TOO_LARGE"],
     ] as const) {

@@ -3,6 +3,7 @@ import { ConfigService } from "@nestjs/config";
 import { APP_GUARD, DiscoveryModule } from "@nestjs/core";
 import type { Database } from "@pns/db";
 import { LogMailer, MemoryMailer, ResendMailer, type Mailer } from "@pns/integrations-email";
+import { BackgroundWork } from "../common/background";
 import type { ApiEnv } from "../config/env";
 import { DATABASE } from "../infra.module";
 import { createAuth } from "./auth";
@@ -59,12 +60,13 @@ type Config = ConfigService<ApiEnv, true>;
     },
     {
       provide: AUTH,
-      inject: [DATABASE, MAILER, PASSWORDS, LOCKOUT, ConfigService],
+      inject: [DATABASE, MAILER, PASSWORDS, LOCKOUT, BackgroundWork, ConfigService],
       useFactory: (
         db: Database,
         mailer: Mailer,
         passwords: PasswordPolicy,
         lockout: Lockout,
+        background: BackgroundWork,
         config: Config,
       ) => {
         const logger = new Logger("Auth");
@@ -74,6 +76,7 @@ type Config = ConfigService<ApiEnv, true>;
           mailer,
           passwords,
           lockout,
+          background,
           log: (event, meta) => logger.log({ event, ...meta }),
           settings: {
             secret: config.get("BETTER_AUTH_SECRET", { infer: true }),

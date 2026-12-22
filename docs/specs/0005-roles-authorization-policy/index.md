@@ -95,7 +95,7 @@ A pure table in `packages/domain` (no I/O, no Nest), a `@Can(action)` decorator 
 ### Code shape
 
 - `packages/domain/src/policy/`: `roles.ts` (`ROLES`, kinds), `actions.ts` (`ACTIONS` as a const list), `table.ts` (`PERMISSIONS: Record<Action, readonly Role[]>`), `can.ts`, `visibility.ts` (`visibilityFor(role)`, `project(audience, value, schemas)`), `mask.ts` (`maskShipTo`), `scopes.ts` (`scopesFitRole`). Pure, only `zod`.
-- Roles have one source: `packages/domain` owns `ROLES` with each role's kind and whether two factor is required; `session-policy.ts` imports them, and a test asserts `ROLES` equals `USER_ROLES` in `packages/db`.
+- Roles have one source: `packages/domain` owns `ROLES` with each role's kind and whether two factor is required; `session-policy.ts` and the database schema import them.
 - `apps/api/src/auth/policy.guard.ts`: global guard registered as an `APP_GUARD` after `CsrfGuard` and `SessionGuard` in the same providers list in `auth.module.ts`. Reads `@Can` metadata; `@Public` routes skip it. On refusal: log `authz.denied` (AC-11), throw `ApiError(403, "FORBIDDEN", "Not allowed")`.
 - `apps/api/src/auth/decorators.ts`: `Can(action: Action)`, beside `Public` and `AllowWithoutMfa`.
 - Boot check: on `onApplicationBootstrap`, walk every Nest controller route the `DiscoveryService` finds (everything served under `/api`, `health` included) and throw if any has neither or both of `@Can`/`@Public` (AC-2). Only Better Auth's handler, mounted outside Nest at `/api/auth/*`, is outside the scan.

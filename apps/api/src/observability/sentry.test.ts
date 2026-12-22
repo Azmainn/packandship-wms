@@ -1,5 +1,11 @@
 import "reflect-metadata";
-import { Controller, Get, NotFoundException, type INestApplication } from "@nestjs/common";
+import {
+  Controller,
+  Get,
+  InternalServerErrorException,
+  NotFoundException,
+  type INestApplication,
+} from "@nestjs/common";
 import { APP_FILTER } from "@nestjs/core";
 import { Test } from "@nestjs/testing";
 import * as Sentry from "@sentry/nestjs";
@@ -71,6 +77,15 @@ class BoomController {
   boom(): never {
     throw new Error("database exploded for buyer@example.com");
   }
+  @Get("boom/provider")
+  provider(): never {
+    // What an HTTP client throws when the other side refuses us.
+    throw Object.assign(new Error("the carrier said no"), { status: 401 });
+  }
+  @Get("boom/nest")
+  nest(): never {
+    throw new InternalServerErrorException("details for us only");
+  }
   @Get("missing")
   missing(): never {
     throw new NotFoundException();
@@ -124,6 +139,19 @@ describe("Sentry in the Nest app", () => {
     expect(event?.release).toBe("abcdef0");
     expect(JSON.stringify(event)).not.toContain("buyer@example.com");
     expect(JSON.stringify(event)).not.toContain("SECRET");
+  });
+
+  it("an outside service's own 4xx, or a planned looking 5xx, is our problem: a reported 500", async () => {
+    for (const path of ["/boom/provider", "/boom/nest"]) {
+      const before = sent.filter((e) => e.exception).length;
+      const res = await request(app.getHttpServer() as Server).get(path);
+      expect([res.status, res.body]).toEqual([
+        500,
+        { code: "INTERNAL_ERROR", message: "Something went wrong" },
+      ]);
+      await Sentry.flush(1000);
+      expect(sent.filter((e) => e.exception).length).toBe(before + 1);
+    }
   });
 
   it("does not report a 4xx", async () => {

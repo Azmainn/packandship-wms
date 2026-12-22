@@ -13,12 +13,11 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 import { ROLES } from "@pns/domain";
-import { CLIENT_STATUSES } from "@pns/shared";
+import { CLIENT_STATUSES, USER_STATUSES } from "@pns/shared";
 import { archivedAt, citext, id, inList, timestamps } from "./columns";
 
 export const ORG_STATUSES = ["active", "suspended"] as const;
 export const WAREHOUSE_STATUSES = ["active", "archived"] as const;
-export const USER_STATUSES = ["invited", "active", "disabled", "archived"] as const;
 
 export const organizations = pgTable(
   "organizations",

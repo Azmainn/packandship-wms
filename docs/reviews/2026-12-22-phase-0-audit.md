@@ -88,7 +88,7 @@ This file is the one work list. Each change to it goes in the pull request that 
 | FB-16, FB-17, OW-12, OW-13, FW-9 | Shapes, role lists and labels defined once | done: `@pns/shared/users` holds the shapes, the API and the web both parse with them |
 | FW-4 | Only the part of `@pns/domain` a browser needs goes to the browser (pricing must never) | done: `@pns/domain/browser`; ESLint and `e2e/bundle.spec.ts` check it |
 | FW-5, OW-22 | Clickable rows say so to a screen reader | done: the first cell is a link |
-| OB-16, FB-18, FB-20, FW-12, OW-15, OW-16 | Small repeats, and code in the wrong layer | done |
+| OB-16, FB-18, FB-20, FW-12, OW-15, OW-16 | Small repeats, and code in the wrong layer | done. Kept: `/invites/options` beside `/me/context` (another permission may read each), and the password length, which our check counts in characters and Better Auth in UTF-16 units (only a password of 65 or more emoji can tell) |
 
 ## PR 5: long files, tests and CI
 

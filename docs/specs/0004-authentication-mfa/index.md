@@ -78,7 +78,7 @@ Grants: `pns_app` gets `USAGE` on schema `auth` and `SELECT, INSERT, UPDATE, DEL
 
 ### Better Auth configuration (the build pins these)
 
-- `emailAndPassword`: enabled, `disableSignUp: true`, `minPasswordLength: 12`, `maxPasswordLength: 128`, Argon2id `hash` and `verify` hooks (as the spike proved), `resetPasswordTokenExpiresIn: 1800`, `revokeSessionsOnPasswordReset: true`, `sendResetPassword` checks the user is `active` with a credential, then calls the mailer without awaiting it (so timing doesn't reveal accounts).
+- `emailAndPassword`: enabled, `disableSignUp: true`, `minPasswordLength: 12`, `maxPasswordLength: 128`, Argon2id `hash` and `verify` hooks (as the spike proved), `resetPasswordTokenExpiresIn: 1800`, `revokeSessionsOnPasswordReset: true`, `sendResetPassword` checks the user is `active` with a credential, then calls the mailer; all of it runs after the answer (`advanced.backgroundTasks`), so timing doesn't reveal accounts.
 - `plugins: [twoFactor({ issuer: "Pack and Ship" })]` with its defaults (6 digits, 30 second steps, encrypted secret and 10 encrypted backup codes). No trusted device option is ever offered (AC-4).
 - `session`: `expiresIn` 7 days, `updateAge` 1 day, `cookieCache` off (so an ended session is refused at once). The staff 12 hour and the 30 day limits are checked by our guard against `session.created_at`, never against `expires_at`, which renewal moves.
 - `user.additionalFields.orgId`: `{ type: "string", required: true, input: false }`.

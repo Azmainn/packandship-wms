@@ -1,6 +1,6 @@
 import { Inject, Injectable } from "@nestjs/common";
 import { schema as s, type Database } from "@pns/db";
-import { auditActions, type AuditAction } from "@pns/shared";
+import { auditActions, auditListSchema, type AuditAction, type AuditList } from "@pns/shared";
 import { and, desc, eq, gte, lt, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import type { RequestAuth } from "../auth/request-auth";
@@ -34,7 +34,7 @@ export const auditQuerySchema = pageQuerySchema.extend({
 export class AuditService {
   constructor(@Inject(DATABASE) private readonly db: Database) {}
 
-  list(auth: RequestAuth, q: z.infer<typeof auditQuerySchema>) {
+  list(auth: RequestAuth, q: z.infer<typeof auditQuerySchema>): Promise<AuditList> {
     const a = s.auditLog;
     const where: (SQL | undefined)[] = [
       q.action ? eq(a.action, q.action) : undefined,
@@ -65,13 +65,13 @@ export class AuditService {
         .orderBy(desc(a.occurredAt), desc(a.id))
         .limit(q.limit + 1);
       const { page, nextCursor } = toPage(rows, q.limit);
-      return {
+      return auditListSchema.parse({
         items: page.map(({ at: _at, occurredAt, ...r }) => ({
           ...r,
           occurredAt: occurredAt.toISOString(),
         })),
         nextCursor,
-      };
+      });
     });
   }
 }

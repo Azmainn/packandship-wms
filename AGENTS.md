@@ -32,7 +32,9 @@ Local services: `docker compose up -d` (Postgres 16, bound to 127.0.0.1). Copy `
 
 - Nest: inject with explicit `@Inject(Token)` on every constructor parameter. Vitest and tsx do not emit decorator metadata, so implicit type-based injection would break in tests and dev.
 - Zod at every boundary, including API responses the web app reads (see `apps/web/lib/health.ts`).
-- Errors: `{ code, message, details? }`. Money as integer cents, weights in ounces, percentages in basis points.
+- Endpoints: a thin controller, one service that holds the queries, one Nest module per area (`apps/api/src/clients/` is the example). The answer's shape is a strict Zod schema in `packages/shared/src`, parsed on the way out by the service and again by the web. Lists of allowed values (statuses, roles, channels) are written once, in `packages/shared` or `packages/domain`; the database schema imports them.
+- Work after the answer goes through `BackgroundWork.add`, only when losing it in a crash is fine (a reset mail). Money, stock and orders use the outbox.
+- Errors: `{ code, message, details? }` (`common/error.filter.ts`). Throw `ApiError` for a mistake of the caller; any other error, also an outside service's 4xx, is a 500 and goes to Sentry. Money as integer cents, weights in ounces, percentages in basis points.
 - Tests sit next to the code as `*.test.ts` (Vitest). Integration tests start from `DATABASE_MIGRATOR_URL` and make their own database with `createTestDatabase` from `@pns/db/testing`, which also returns `pns_app` and `pns_relay` URLs (it needs `DATABASE_APP_PASSWORD` and `DATABASE_RELAY_PASSWORD`, and never invents passwords for these cluster wide roles); they skip locally without it and fail in CI (`CI` set) rather than skip.
 - An e2e test imports `AppModule` inside `beforeAll`, because importing it validates env. Better Auth's rate limits are off under `NODE_ENV=test`; a file that tests them sets `AUTH_RATE_LIMIT=true` before `startHarness` (see `rate-limits.e2e.test.ts`).
 - List endpoints page newest first with the opaque keyset cursor in `apps/api/src/common/cursor.ts` (`created_at` at full precision plus `id`), never a timestamp alone.

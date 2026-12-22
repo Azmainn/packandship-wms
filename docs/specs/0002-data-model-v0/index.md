@@ -88,7 +88,7 @@ No HTTP endpoints. The surface is the `@pns/db` package:
 | `nextOrderNumber(tx, orgId)` | function | open transaction, org id | `"PS-000123"` | `INSERT INTO org_counters (org_id, name, value) VALUES ($1, 'order_number', 1) ON CONFLICT (org_id, name) DO UPDATE SET value = org_counters.value + 1 RETURNING value` (row lock, gap free; works even if the counter row is missing) |
 | `encryptField(plain)` / `decryptField(stored)` | functions | string | `v1:<kid>:...` / string | AES-256-GCM, keyring from `DATA_ENCRYPTION_KEYS` |
 | `blindIndex(orgId, field, value)` / `blindTokens(orgId, field, value)` | functions | org id, field name, plain value | base64 hash / array of word hashes | HMAC-SHA256 with `DATA_INDEX_KEY`; the API hashes a search term the same way and matches on equality |
-| `encryptShipTo(orgId, address)` / `decryptShipTo(row)` | functions | address object | all `_enc` and `_bidx` columns / address object | the only way order code writes or reads ship to fields |
+| `encryptShipTo({ orgId, orderId }, address)` / `decryptShipTo({ orgId, orderId }, row)` (bound to the order since 22 Dec 2026) | functions | address object | all `_enc` and `_bidx` columns / address object | the only way order code writes or reads ship to fields |
 | `pnpm db:migrate` | script | `DATABASE_MIGRATOR_URL` | applied migrations | drizzle-orm migrator, forward only |
 | `pnpm db:seed` | script | `DATABASE_MIGRATOR_URL`, `SEED_ORG_SLUG`, `SEED_ORG_NAME` | org, default warehouse, settings, counter | idempotent (org upserts on `slug`, warehouse on `(org_id, code)`, settings and counter `ON CONFLICT DO NOTHING`) |
 

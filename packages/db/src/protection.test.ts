@@ -134,7 +134,7 @@ describe("ship to columns (AC-6, AC-12)", () => {
     );
   });
 
-  it("refuses to decrypt one org's row as another org", () => {
+  it("refuses to decrypt a row as another org's or another order's", () => {
     const cols = encryptShipTo(dp, OWNER, shipTo);
     for (const other of [
       { ...OWNER, orgId: ORG_B },

@@ -9,6 +9,10 @@ import { ROLES } from "@pns/domain/browser";
  */
 const role = z.enum(ROLES);
 
+// The database's CHECK constraints are built from these two.
+export const USER_STATUSES = ["invited", "active", "disabled", "archived"] as const;
+export const INVITE_KINDS = ["invite", "recovery"] as const;
+
 /** Password length (spec 0004), for the form and the server's own check. */
 export const PASSWORD_MIN = 12;
 export const PASSWORD_MAX = 128;
@@ -26,7 +30,10 @@ export const meSchema = z.strictObject({
    * Any name, because a web app older than the API must not fail on a new one.
    */
   permissions: z.array(z.string()),
-  visibility: z.strictObject({ money: z.string(), customer: z.string() }),
+  visibility: z.strictObject({
+    money: z.enum(["full", "client_price", "none"]),
+    customer: z.enum(["full", "masked"]),
+  }),
 });
 
 export const userListSchema = z.strictObject({
@@ -36,7 +43,7 @@ export const userListSchema = z.strictObject({
       name: z.string(),
       email: z.string(),
       role,
-      status: z.enum(["invited", "active", "disabled", "archived"]),
+      status: z.enum(USER_STATUSES),
       mfaEnabled: z.boolean(),
     }),
   ),
@@ -52,7 +59,7 @@ export const inviteListSchema = z.strictObject({
       email: z.string(),
       name: z.string(),
       role,
-      kind: z.enum(["invite", "recovery"]),
+      kind: z.enum(INVITE_KINDS),
       clientIds: z.array(z.uuid()),
       status: inviteStatusSchema,
       expiresAt: z.iso.datetime(),

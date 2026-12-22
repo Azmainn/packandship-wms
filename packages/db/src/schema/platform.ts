@@ -10,6 +10,7 @@ import {
   timestamp,
   uuid,
 } from "drizzle-orm/pg-core";
+import { AUDIT_ACTOR_KINDS } from "@pns/shared";
 import { createdAt, inList, timestamps } from "./columns";
 import { clients, organizations, users } from "./tenancy";
 
@@ -78,8 +79,6 @@ export const processedEvents = pgTable(
   },
   (t) => [primaryKey({ name: "processed_events_pkey", columns: [t.consumer, t.eventId] })],
 );
-
-export const AUDIT_ACTOR_KINDS = ["user", "system"] as const;
 
 /**
  * Append only for the app (spec 0006): `pns_app` may only SELECT and INSERT. The actor
