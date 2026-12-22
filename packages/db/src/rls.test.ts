@@ -38,7 +38,8 @@ const SIU: Priv[] = ["SELECT", "INSERT", "UPDATE"];
 const GRANTS: Record<string, { app: Priv[]; relay: Priv[] }> = {
   organizations: { app: ["SELECT"], relay: [] },
   warehouses: { app: SIU, relay: [] },
-  clients: { app: SIU, relay: [] },
+  // UPDATE on named columns only (migration 0007): pinned below.
+  clients: { app: ["SELECT", "INSERT"], relay: [] },
   users: { app: SIU, relay: [] },
   user_scopes: { app: SIU, relay: [] },
   stores: { app: SIU, relay: [] },
@@ -241,6 +242,17 @@ describe.skipIf(!baseUrl && !process.env.CI)("tenancy and row level security", (
         [RELAY_ROLE],
       );
       expect(cols.map((x) => x.column_name)).toEqual(["sent_at"]);
+      // The app may change these client columns and no other: code, org_id, id and
+      // created_at are fixed (spec 0009 AC-7).
+      const { rows: clientCols } = await c.query<{ column_name: string }>(
+        `select column_name from information_schema.columns
+          where table_schema = 'public' and table_name = 'clients'
+            and has_column_privilege($1, 'public.clients', column_name, 'UPDATE')`,
+        [APP_ROLE],
+      );
+      expect(clientCols.map((x) => x.column_name).sort()).toEqual(
+        ["archived_at", "name", "return_address", "shipping_only", "status", "warehouse_id"].sort(),
+      );
     });
   });
 

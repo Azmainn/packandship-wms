@@ -84,6 +84,15 @@ function isNewEmailRace(e: unknown): boolean {
   );
 }
 
+/**
+ * The `client_id` of an invite's audit rows (spec 0009 AC-11): the client when the
+ * invite names exactly one, else null.
+ */
+export function auditClientId(clientIds: readonly string[]): string | null {
+  const unique = [...new Set(clientIds)];
+  return unique.length === 1 ? unique[0]! : null;
+}
+
 const emailFailed = () =>
   new ApiError(502, "EMAIL_SEND_FAILED", "The email could not be sent. Try resending.");
 
@@ -293,16 +302,19 @@ export class InviteService {
         })
         .returning({ id: s.invites.id });
       // Spec 0006 AC-4: in the same transaction as the invite.
+      const clientId = auditClientId(input.clientIds ?? []);
       if (opts.resentFrom) {
         await recordAudit(tx, {
           action: "invite.resent",
           orgId: inviter.scope.orgId,
+          clientId,
           targetId: opts.resentFrom,
         });
       } else {
         await recordAudit(tx, {
           action: "invite.created",
           orgId: inviter.scope.orgId,
+          clientId,
           targetId: invite!.id,
           details: {
             role: input.role,
@@ -447,14 +459,19 @@ export class InviteService {
   async revoke(actor: RequestAuth, id: string): Promise<{ revoked: true }> {
     this.#assertManager(actor);
     await this.db.withScope(actor.scope, async (tx) => {
-      await this.#manageable(tx, id);
+      const row = await this.#manageable(tx, id);
       const done = await tx
         .update(s.invites)
         .set({ revokedAt: new Date() })
         .where(and(eq(s.invites.id, id), isNull(s.invites.acceptedAt), isNull(s.invites.revokedAt)))
         .returning({ id: s.invites.id });
       if (done.length === 0) throw invalidInvite();
-      await recordAudit(tx, { action: "invite.revoked", orgId: actor.orgId, targetId: id });
+      await recordAudit(tx, {
+        action: "invite.revoked",
+        orgId: actor.orgId,
+        clientId: auditClientId(row.clientIds),
+        targetId: id,
+      });
     });
     this.#log.log({ event: "invite.revoked", orgId: actor.orgId, inviteId: id });
     return { revoked: true };

@@ -93,6 +93,9 @@ export const clients = pgTable(
     unique("clients_org_id_code_key").on(t.orgId, t.code),
     unique("clients_id_org_id_key").on(t.id, t.orgId),
     check("clients_status_check", inList("status", CLIENT_STATUSES)),
+    // Spec 0009 AC-7: the code is stored in capitals. The cast matters: on citext `~`
+    // ignores letter case, so small letters would pass without it.
+    check("clients_code_format_check", sql`code::text ~ '^[A-Z0-9][A-Z0-9-]{0,10}[A-Z0-9]$'`),
   ],
 );
 

@@ -6,8 +6,12 @@ import { events } from "./events";
 // A free text field would let personal data in, so each one must be listed here on purpose.
 const FREE_TEXT_ALLOWED = new Set(["authz.denied.route", "system.noop.note"]);
 
-const kinds = (shape: Record<string, { def: { type: string } }>, prefix: string) =>
-  Object.entries(shape).map(([k, v]) => ({ key: `${prefix}.${k}`, type: v.def.type }));
+const kinds = (shape: Record<string, { def: { type: string; format?: string } }>, prefix: string) =>
+  Object.entries(shape).map(([k, v]) => ({
+    key: `${prefix}.${k}`,
+    type: v.def.type,
+    format: v.def.format,
+  }));
 
 describe("audit and event registries", () => {
   it("allow only safe field types", () => {
@@ -16,6 +20,8 @@ describe("audit and event registries", () => {
       ...Object.entries(events).flatMap(([t, spec]) => kinds(spec.payload.shape, t)),
     ];
     for (const f of fields) {
+      // A UUID is an id, not free text.
+      if (f.type === "string" && f.format === "uuid") continue;
       if (f.type === "string") expect(FREE_TEXT_ALLOWED.has(f.key), f.key).toBe(true);
       else expect(["enum", "boolean", "number"], f.key).toContain(f.type);
     }
