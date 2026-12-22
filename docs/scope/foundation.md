@@ -127,10 +127,10 @@ spec [0009](../specs/0009-tenant-isolation-thread/index.md) (Accepted by the own
     - [x] Runbook written: [isolation-check.md](../runbooks/isolation-check.md) (steps 1 to 16 tried on the local built app, 22 Dec 2026)
     - [ ] A person walks it on staging and records the result; needs staging
 
-### Phase 0 close out · planned (owner, 22 Dec 2026)
+### Phase 0 close out · in-progress (owner, 22 Dec 2026)
 Runs once the exit check above has passed, and finishes before Phase 1 starts. The parts go in this order, so the guide describes the cleaned up code.
 **Done when:** every audit finding is fixed or recorded with a reason, no unused code is left without a reason, and the guide and exam are ready for the developers.
-- [ ] **Audit all Phase 0 code**, not only a diff: dead code, unused exports, dependencies and settings, duplicates, needless complexity, weak tests, stale docs, and the rules in `CLAUDE.md`. The `reviewer` agent (Fable 5.2) finds; a fresh Opus 5.6 agent repeats the pass without seeing its findings. Merged list in `docs/reviews/<date>-phase-0-audit.md`
-- [ ] **Fix the findings** in small PRs (main session, Opus 5.6) with no change in behaviour unless a finding is a bug; the full Autopilot loop applies, and two key areas keep their two key review
+- [x] **Audit all Phase 0 code**, not only a diff: dead code, unused exports, dependencies and settings, duplicates, needless complexity, weak tests, stale docs, and the rules in `CLAUDE.md`. The `reviewer` agent (Fable 5.2) finds; a fresh Opus 5.6 agent repeats the pass without seeing its findings. Merged list in `docs/reviews/<date>-phase-0-audit.md`
+- [x] **Fix the findings** in small PRs (main session, Opus 5.6) with no change in behaviour unless a finding is a bug; the full Autopilot loop applies, and two key areas keep their two key review. Merged 22 Dec 2026 (pull requests 97 to 103); each finding and its status is in the [work list](../reviews/2026-12-22-phase-0-audit.md)
 - [x] **Study guide** in `docs/learn/`: one visual page, an overview and not a walk through the code (owner, 22 Dec 2026). What each part is, what happens, why it is there, why not something else, which API calls exist, what linting and CI are for
 - [x] **Exam**: a short quiz on the same page with the reason after each answer. The developers test themselves with it before Phase 1 starts (owner, 22 Dec 2026)
