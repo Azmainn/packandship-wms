@@ -73,6 +73,8 @@ Close every private window.
 
 - [ ] **15. Read the audit log.** As the admin, open `<staging>/api/v1/audit?limit=100&from=<start time>`. It shows only what happened since step 2, newest first. Search the page (Ctrl+F or Cmd+F) for each action, **with its quotes**, and check the ids. If someone else is using staging at the same time, their rows show too: count only rows with your ids.
 
+  Then look at the very end of the page. `"nextCursor":null` means you have every row. Any other value means there are more: add `&cursor=<that value>` (without the quotes) to the address and open it. Repeat with each new value, replacing the last one, until it says `null`. Add up the rows from all pages.
+
   | Search for | Rows | Which ids |
   | --- | --- | --- |
   | `"client.created"` | 2 | `targetId`: A's id, B's id |
@@ -83,7 +85,7 @@ Close every private window.
   | `"auth.sign_in"` | 2 | `targetId`: you (step 2), A's user id (step 8). One more for each extra sign in |
   | `"authz.denied"` | 1 | `actorUserId`: A's user id (step 11) |
 
-- [ ] **16. No personal details in it.** Search the same page for `@`, `Alpha`, `Beta` and `CHK`. None may appear.
+- [ ] **16. No personal details in it.** Search every page from step 15 for `@`, `Alpha`, `Beta` and `CHK`. None may appear.
 
 ## Record the result
 
