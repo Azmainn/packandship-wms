@@ -29,6 +29,12 @@ export function parsePublicKey(value: string): KeyObject {
   const pem = value.includes("-----BEGIN")
     ? value
     : Buffer.from(value.trim(), "base64").toString("utf8");
+  // `createPublicKey` would take it and quietly derive the public half.
+  if (pem.includes("PRIVATE KEY")) {
+    throw new Error(
+      "BACKUP_PUBLIC_KEY holds a private key. Remove it from Render and make a new pair: this one is no longer secret",
+    );
+  }
   const key = createPublicKey(pem);
   if (key.asymmetricKeyType !== "rsa" || (key.asymmetricKeyDetails?.modulusLength ?? 0) < 3072) {
     throw new Error("BACKUP_PUBLIC_KEY must be an RSA key of 3072 bits or more");
