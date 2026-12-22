@@ -17,8 +17,9 @@ majors, eight of them small fixes. Most of the rest is cleanup that is cheap now
 
 This file is the one work list. Each change to it goes in the pull request that does the work.
 
-- **Status:** `fixed` (in this branch, with a test where one is possible), `next` (planned
-  in the PR named by its section), `keep` (decided against, reason given).
+- **Status:** `fixed` (in this branch, with a test where one is possible), `done` (PR 3), `next` (planned
+  in the PR named by its section), `keep` (decided against, reason given),
+  `left` (not done, reason and new place given).
 
 ## PR 1: crashes, wrong answers, checks that could not fail (backend)
 
@@ -55,14 +56,25 @@ This file is the one work list. Each change to it goes in the pull request that 
 
 | Finding | What | Status |
 |---|---|---|
-| OB-10, FB-12 | Argon2 spike: move its hash format check into the auth tests, then delete it | next |
-| OB-11, FB-9, FB-10, FB-11 | Exports nothing uses | next |
-| OB-12, FB-13 | Three empty integration packages (`channels`, `payments`, `shipping`): delete; the feature that needs one creates it | next |
-| OB-17 | `system.noop` queue. The reviewers disagree: Opus calls it leftover, Fable says to keep the `system.*` queues | next, decide by reading its uses |
-| OB-20 | Unused `minio` service; the S3 backup store has no test. Use the one to test the other, or delete it | next |
-| FB-14, FB-15, OB-24 | Standalone worker entry has drifted; test-only code on production classes | next |
-| OW-17, FW-15 | Web components, helpers and exports nothing uses | next |
-| OB-21, OB-22, FB-23, FB-24, OW-21, FW-17 | Stale comments, documents and settings | next |
+| OB-10, FB-12 | Argon2 spike | done: `auth-rules.e2e.test.ts` checks the stored hash (format and cost) after accept, change and reset; spike, workspace glob and README line deleted |
+| OB-11, FB-9, FB-10, FB-11, FB-30 | Exports nothing uses | done, except the three below |
+| OB-11 | `SEED_DEFAULTS` re-export | keep: the free staging start (`free-start.ts`) uses it |
+| OB-11 | `DEPLOY_ONLY_VARS` export | keep: `free-start.test.ts` uses it |
+| FB-9 | `dataProtectionEnvSchema` and the two `DATA_*` lines in `.env.example` | keep: spec 0002 (feature 4, shipped) lists both variables and asks for them in `.env.example`. Both now say that nothing reads them until a feature stores customer details |
+| OB-12, FB-13 | Empty `channels`, `payments` and `shipping` packages | done: deleted; `AGENTS.md` says each comes with its first adapter |
+| OB-17 | `system.noop` queue | keep: the health check and the worker tests use it, and spec 0003 names it |
+| OB-20 | Unused `minio` service | done: deleted. The missing S3 backup store test is in PR 5 |
+| FB-14, OB-15 | Standalone worker entry has drifted | part done: the API and the worker share one login check (`packages/db/src/login-checks.ts`) and the comments are right. Left for the paid switch, when the worker is first deployed: the API's scrubbed logger, the Sentry reporter and a smoke test |
+| FB-15, OB-24 | Test-only code on production classes | done: `settingsOutsideScope` moved into its test; `relayOnce` needs its `parked` argument. `scannedCount()` stays, as FB-15 says |
+| OW-17, FW-15, FW-18 | Web components, helpers and exports nothing uses | done |
+| FW-8, OW-15 part | Two query caches | done: only `UserQueryScope`, now also around `/account/security`. The `retry` default is in PR 4 |
+| OB-21, OB-22, FB-23, FB-24, FB-25, FB-26, FB-27, FB-31, OW-21, FW-17 | Stale comments, documents and settings | done, except Testcontainers (owner question below) and the vendored `tanstack-table` skill, which `AGENTS.md` now warns about |
+| OB-26, OB-27 | Log level read only for tests; "No tracing" twice | done |
+| OB-23, OB-25, OW-26, FW-24 | Close the database even when the worker fails to stop; log swallowed errors; clear a used link token; one error per two factor form | left: each changes behaviour, and this PR changes none. Moved to PR 5 |
+| FB-29 | `rawBody: true` has no reader yet | keep: rule 11 needs it for the first webhook |
+| FB-32 | `LOG_LEVEL` missing from the turbo test inputs | keep: turbo passes no unlisted variable to a task, so a cached result can't depend on it |
+| FB-33 | Four scripts each print their own failure line | keep: a shared helper would save no lines |
+| FB-10 | Knip | done: `pnpm knip` runs in `pnpm run ci`, three exceptions, each explained in `knip.jsonc` |
 
 ## PR 4: patterns Phase 1 will copy
 
@@ -76,7 +88,7 @@ This file is the one work list. Each change to it goes in the pull request that 
 | FB-16, FB-17, OW-12, OW-13, FW-9 | Shapes, role lists and labels defined once | next |
 | FW-4 | Only the part of `@pns/domain` a browser needs goes to the browser (pricing must never) | next |
 | FW-5, OW-22 | Clickable rows say so to a screen reader | next |
-| OB-15, OB-16, FB-18, FB-20, FW-8, FW-12, OW-15, OW-16 | Small repeats, and code in the wrong layer | next |
+| OB-16, FB-18, FB-20, FW-12, OW-15, OW-16 | Small repeats, and code in the wrong layer | next |
 
 ## PR 5: long files, tests and CI
 
@@ -86,13 +98,15 @@ This file is the one work list. Each change to it goes in the pull request that 
 | OW-4 major, FW-13 | Browser tests sign in about 23 times against a limit of 30; share the steps and sessions | next |
 | OB-18, FB-22 | CI: caches, less repeated work, no outside URL | next |
 | FB-21, FW-14, OW-18, OW-19, OW-20 | Missing and weak tests | next |
+| OB-20 | The S3 backup store has no test: run it against an S3 compatible server in CI | next |
+| OB-23, OB-25, OW-26, FW-24 | Small behaviour fixes left out of PR 3 | next |
 
 Nits: each is picked up by the PR that touches the same file; the ones in files no PR names go
 in PR 3 (OB-23, OB-25, OB-26, OB-27, FB-29, FB-32, FB-33, OW-26, FW-24). FB-24 re-checked the
 open items in `docs/handoff.md`; those stay open there until their feature.
 
-Still disagreed between the reviewers, to settle in PR 3: `dataProtectionEnvSchema` and the
-`SEED_DEFAULTS` re-export.
+The reviewers disagreed on `dataProtectionEnvSchema` and the `SEED_DEFAULTS` re-export; PR 3
+kept both.
 
 ## From the review of PR 1
 
@@ -102,6 +116,12 @@ Still disagreed between the reviewers, to settle in PR 3: `dataProtectionEnvSche
 - Owner to decide: a client admin who invites someone already invited by another client sees
   "sent", but nothing is sent. Telling them would reveal the other client. Recorded in the
   handoff's open items.
+
+## Owner question from PR 3
+
+`CLAUDE.md` and `ARCHITECTURE.md` name Testcontainers in the stack. It is not installed: the
+integration tests use the Postgres at `DATABASE_MIGRATOR_URL`, because cloud sessions can't run
+Docker. Correct the wording, or add Testcontainers for local use?
 
 ## Looks unused, must stay
 

@@ -59,7 +59,7 @@ Two key review packet: `docs/reviews/2026-12-21-two-key-review-4-8.md` (open fin
 - Node 24, pnpm 12, Turborepo 2, TypeScript 6.0.3, NestJS 11, Next 16, pg-boss 12, Drizzle 0.45, Zod 4, Vitest 5, Better Auth 1.7.x.
 - pnpm 12 blocks packages under a day old; pick the previous version.
 - Nest uses explicit `@Inject` everywhere.
-- Cloud sessions have no Docker: `service postgresql start`, set `DATABASE_URL`, or integration tests skip.
+- Cloud sessions have no Docker: `service postgresql start`, set `DATABASE_MIGRATOR_URL` and the three role passwords, or integration tests skip.
 - Kill leftover `next-server` and `node dist/main.js` before `pnpm e2e`.
 - Next bakes `API_INTERNAL_URL` at build time. Empty env values count as unset. pg_dump major must match the server.
 - `packages/db/migrations` is prettier-ignored; CI runs `db:check`.
@@ -68,7 +68,6 @@ Two key review packet: `docs/reviews/2026-12-21-two-key-review-4-8.md` (open fin
 ## Open items (close or move to a Phase 1 issue)
 - Owner to decide: inviting someone who has an open invite at another client answers "sent" and sends nothing, so as not to reveal the other client; if that invite expired unused, only an admin can free the email.
 - Idempotency-Key on `POST /invites`.
-- `/change-password` allowed before 2FA is set up.
 - `project()` trusts the caller's schema (feature 11, first money endpoint).
 - No test forces an audit write to fail.
 - API image about 600 MB.
