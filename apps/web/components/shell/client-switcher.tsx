@@ -2,7 +2,7 @@
 
 import { CaretUpDownIcon, CheckIcon, StackIcon } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
-import { ME_CONTEXT_MAX_CLIENTS } from "@pns/shared/dist/me-context";
+import { ME_CONTEXT_MAX_CLIENTS } from "@pns/shared/me-context";
 import { api } from "@/lib/api";
 import { ME_CONTEXT_KEY, meContextSchema, switcherState, switcherView } from "@/lib/context";
 import { cn } from "@/lib/utils";

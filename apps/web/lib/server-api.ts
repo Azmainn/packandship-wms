@@ -1,8 +1,9 @@
+import { meSchema, type Me } from "@pns/shared/users";
 import { headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { cache } from "react";
 import { webEnv } from "../env";
-import { meCan, meSchema, type Me } from "./api";
+import { meCan } from "./api";
 import type { Action } from "@pns/domain";
 import { navAllowed, navItem, type NavKey } from "./nav";
 

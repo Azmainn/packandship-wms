@@ -1,5 +1,6 @@
 "use client";
 
+import { userListSchema, type UserList } from "@pns/shared/users";
 import { toast } from "sonner";
 import { z } from "zod";
 import { ConfirmDialog } from "@/components/app/confirm-dialog";
@@ -10,22 +11,13 @@ import { api } from "@/lib/api";
 import { roleLabel } from "@/lib/nav";
 import { pageUrl, usePagedList } from "@/lib/paged-list";
 
-const userSchema = z.object({
-  id: z.string(),
-  name: z.string(),
-  email: z.string(),
-  role: z.string(),
-  status: z.string(),
-  mfaEnabled: z.boolean(),
-});
-const listSchema = z.object({ items: z.array(userSchema), nextCursor: z.string().nullable() });
-type User = z.infer<typeof userSchema>;
+type User = UserList["items"][number];
 
 /** Users the caller may see, with the admin's two factor reset (spec 0004 AC-13). */
 export function UsersList({ myId, canReset }: { myId: string; canReset: boolean }) {
   const { list, refetch } = usePagedList({
     queryKey: ["users"],
-    load: (cursor) => api(pageUrl("/api/v1/users", cursor), { schema: listSchema }),
+    load: (cursor) => api(pageUrl("/api/v1/users", cursor), { schema: userListSchema }),
   });
 
   // A failure stays in the dialog (ConfirmDialog shows it); success closes it.

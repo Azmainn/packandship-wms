@@ -1,4 +1,4 @@
-import { meContextSchema, type MeContext } from "@pns/shared/dist/me-context";
+import { meContextSchema, type MeContext } from "@pns/shared/me-context";
 
 /**
  * What the caller may pick from (spec 0008, `GET /api/v1/me/context`; one Zod schema

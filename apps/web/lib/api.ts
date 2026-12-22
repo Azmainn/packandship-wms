@@ -1,4 +1,5 @@
 import type { Action } from "@pns/domain";
+import type { Me } from "@pns/shared";
 import { z } from "zod";
 
 /** Every API error body, ours and Better Auth's: `{ code, message }`. */
@@ -128,20 +129,6 @@ export function formText(form: FormData, name: string): string {
   const v = form.get(name);
   return typeof v === "string" ? v : "";
 }
-
-export const meSchema = z.object({
-  id: z.string(),
-  email: z.string().nullable(),
-  name: z.string().nullable(),
-  role: z.string(),
-  orgId: z.string(),
-  clientIds: z.union([z.array(z.string()), z.literal("all")]),
-  mfa: z.object({ required: z.boolean(), enabled: z.boolean() }),
-  /** What the server lets this role do (spec 0005). The UI hides the rest; the API decides. */
-  permissions: z.array(z.string()),
-  visibility: z.object({ money: z.string(), customer: z.string() }),
-});
-export type Me = z.infer<typeof meSchema>;
 
 /** True when the signed in role holds `action`. Only hides UI: the server checks again. */
 export const meCan = (me: Pick<Me, "permissions">, action: Action): boolean =>

@@ -1,6 +1,7 @@
 "use client";
 
 import { CLIENT_ROLES, type Role, roleKind, ROLES } from "@pns/domain/browser";
+import { inviteListSchema, inviteOptionsSchema, type InviteList } from "@pns/shared/users";
 import { useQuery } from "@tanstack/react-query";
 import { useSearchParams } from "next/navigation";
 import { useId, useState, type FormEvent } from "react";
@@ -27,19 +28,7 @@ import { useHydrated } from "@/lib/hydrated";
 import { roleLabel } from "@/lib/nav";
 import { pageUrl, usePagedList } from "@/lib/paged-list";
 
-const option = z.object({ id: z.string(), code: z.string(), name: z.string() });
-const optionsSchema = z.object({ clients: z.array(option), warehouses: z.array(option) });
-const inviteSchema = z.object({
-  id: z.string(),
-  email: z.string(),
-  name: z.string(),
-  role: z.string(),
-  kind: z.string(),
-  status: z.string(),
-  expiresAt: z.string(),
-});
-const listSchema = z.object({ items: z.array(inviteSchema), nextCursor: z.string().nullable() });
-type Invite = z.infer<typeof inviteSchema>;
+type Invite = InviteList["items"][number];
 
 /**
  * Invite form plus the list with resend and revoke (spec 0004 AC-12). From a client's
@@ -69,7 +58,7 @@ export function InvitesManager({
 
   const options = useQuery({
     queryKey: ["invite-options"],
-    queryFn: () => api("/api/v1/invites/options", { schema: optionsSchema }),
+    queryFn: () => api("/api/v1/invites/options", { schema: inviteOptionsSchema }),
     enabled: canManage,
   });
   // Derived, not copied in an effect: the URL's pick holds until the person chooses.
@@ -86,7 +75,7 @@ export function InvitesManager({
   );
   const { list, refetch } = usePagedList({
     queryKey: ["invites"],
-    load: (cursor) => api(pageUrl("/api/v1/invites", cursor), { schema: listSchema }),
+    load: (cursor) => api(pageUrl("/api/v1/invites", cursor), { schema: inviteListSchema }),
   });
 
   const needsClients = roleKind(role) === "client";

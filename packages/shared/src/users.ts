@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { ACTIONS, ROLES, type Action } from "@pns/domain";
+// The web loads this file: domain values come from the browser part only.
+import { ROLES } from "@pns/domain/browser";
 
 /**
  * Shapes of `GET /api/v1/me`, `/users`, `/invites` and `/invites/options` (specs 0004
@@ -7,6 +8,10 @@ import { ACTIONS, ROLES, type Action } from "@pns/domain";
  * so an extra field fails on both sides.
  */
 const role = z.enum(ROLES);
+
+/** Password length (spec 0004), for the form and the server's own check. */
+export const PASSWORD_MIN = 12;
+export const PASSWORD_MAX = 128;
 
 export const meSchema = z.strictObject({
   id: z.uuid(),
@@ -16,8 +21,11 @@ export const meSchema = z.strictObject({
   orgId: z.uuid(),
   clientIds: z.union([z.array(z.uuid()), z.literal("all")]),
   mfa: z.strictObject({ required: z.boolean(), enabled: z.boolean() }),
-  /** What the server lets this role do (spec 0005). The UI hides the rest; the API decides. */
-  permissions: z.array(z.enum(ACTIONS as [Action, ...Action[]])),
+  /**
+   * What the server lets this role do (spec 0005). The UI hides the rest; the API decides.
+   * Any name, because a web app older than the API must not fail on a new one.
+   */
+  permissions: z.array(z.string()),
   visibility: z.strictObject({ money: z.string(), customer: z.string() }),
 });
 

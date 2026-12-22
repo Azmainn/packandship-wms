@@ -101,7 +101,7 @@ export default defineConfig(
               name: "@pns/shared",
               allowTypeImports: true,
               message:
-                "This ships the whole package to the browser: import the one file, such as @pns/shared/dist/clients.",
+                "This ships the whole package to the browser: import the one file, such as @pns/shared/clients.",
             },
           ],
         },

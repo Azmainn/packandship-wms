@@ -2,7 +2,7 @@ import { createHmac } from "node:crypto";
 import { hash, verify } from "@node-rs/argon2";
 import { recordAudit, schema as s, withBootstrapScope, type Database } from "@pns/db";
 import { mfaRequired } from "@pns/domain";
-import type { AuditAction, AuditDetails } from "@pns/shared";
+import { PASSWORD_MAX, PASSWORD_MIN, type AuditAction, type AuditDetails } from "@pns/shared";
 import type { Mailer } from "@pns/integrations-email";
 import { betterAuth, type BetterAuthOptions } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
@@ -11,7 +11,7 @@ import { twoFactor } from "better-auth/plugins/two-factor";
 import { and, eq, isNull } from "drizzle-orm";
 import { takeRateLimit } from "./ip-limit";
 import type { Lockout } from "./lockout";
-import { PASSWORD_MAX, PASSWORD_MIN, type PasswordPolicy } from "./password-policy";
+import type { PasswordPolicy } from "./password-policy";
 import {
   CLIENT_SESSION_SECONDS,
   SESSION_UPDATE_AGE_SECONDS,

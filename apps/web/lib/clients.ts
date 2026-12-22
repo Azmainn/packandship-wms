@@ -9,7 +9,7 @@ import {
   clientDetailSchema,
   clientListSchema,
   type ClientSummary,
-} from "@pns/shared/dist/clients";
+} from "@pns/shared/clients";
 import { z } from "zod";
 import { ApiFailure, messageOf } from "./api";
 
