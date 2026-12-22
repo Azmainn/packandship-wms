@@ -80,12 +80,17 @@ describe("clientCreateInputSchema", () => {
     expect(issues({ name: "x".repeat(121), code: "AB" })).toEqual(["name"]);
   });
 
-  it.each(["Nul\u0000here", "\u200b\u200b", "Two\nlines", "Tab\there", "Private\ue000"])(
-    "refuses name %j (control, zero width or private use characters)",
-    (name) => {
-      expect(issues({ name, code: "AB" })).toEqual(["name"]);
-    },
-  );
+  it.each([
+    "Nul\u0000here",
+    "\u200b\u200b",
+    "Two\nlines",
+    "Tab\there",
+    "Private\ue000",
+    "Acme\u2028Tees",
+    "Acme\u2029Tees",
+  ])("refuses name %j (control, zero width or private use characters)", (name) => {
+    expect(issues({ name, code: "AB" })).toEqual(["name"]);
+  });
 
   it("keeps names in any script, with accents and emoji", () => {
     for (const name of ["Société Générale", "東京ストア", "Acme & Sons 🚀", "O'Neil-Smith"]) {
