@@ -6,6 +6,7 @@ import { MigratorDatabase, schema as s } from "@pns/db";
 import { createTestDatabase, type TestDatabase } from "@pns/db/testing";
 import type { MemoryMailer } from "@pns/integrations-email";
 import { setupQueues } from "@pns/worker";
+import { ROLES, type Role } from "@pns/domain";
 import request from "supertest";
 import type { Auth } from "../auth/auth";
 import { PasswordPolicy } from "../auth/password-policy";
@@ -214,4 +215,44 @@ export async function enrollTwoFactor(h: Harness, cookie: string, password = GOO
     .post("/api/auth/two-factor/verify-totp", { code })
     .expect(200);
   return { totpURI, backupCodes, cookie: cookiesFrom(verify, cookie) };
+}
+
+/** The org's first admin, by the terminal link, with two factor on. */
+export async function makeAdmin(h: Harness, orgId: string, email: string) {
+  const first = await acceptLink(h, await h.invites.issueFirstAdmin(orgId, email, "Admin"));
+  return { email, userId: first.body.userId, ...(await enrollTwoFactor(h, first.cookie)) };
+}
+
+/** Someone invited over HTTP by `as` who accepted. Two factor is not set up yet. */
+export async function invitePerson(
+  h: Harness,
+  as: string,
+  person: { role: string; email?: string; clientIds?: string[]; warehouseIds?: string[] },
+) {
+  const email = person.email ?? `${person.role}.${crypto.randomUUID().slice(0, 8)}@example.com`;
+  await api(h, as)
+    .post("/api/v1/invites", { name: "Person", ...person, email })
+    .expect(201);
+  return { email, ...(await acceptLink(h, lastLink(h, email))) };
+}
+
+/** One signed in user per role, two factor on where the role needs it: for role tests. */
+export async function makeRoles(
+  h: Harness,
+  admin: { cookie: string; userId: string },
+  scopes: Record<
+    Exclude<Role, "admin" | "finance">,
+    { clientIds?: string[]; warehouseIds?: string[] }
+  >,
+) {
+  const cookies = { admin: admin.cookie } as Record<Role, string>;
+  const ids = { admin: admin.userId } as Record<Role, string>;
+  for (const role of ROLES) {
+    if (role === "admin") continue;
+    const scope = role === "finance" ? {} : scopes[role];
+    const { cookie, body } = await invitePerson(h, admin.cookie, { role, ...scope });
+    ids[role] = body.userId;
+    cookies[role] = body.mfaSetupRequired ? (await enrollTwoFactor(h, cookie)).cookie : cookie;
+  }
+  return { cookies, ids };
 }

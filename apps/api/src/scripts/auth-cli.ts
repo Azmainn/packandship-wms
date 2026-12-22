@@ -3,8 +3,14 @@ import "reflect-metadata";
 import "../deploy/tool-env";
 import { parseArgs } from "node:util";
 import { NestFactory } from "@nestjs/core";
-import { MigratorDatabase, schema as s, withBootstrapScope, type Database } from "@pns/db";
-import { parseEnv } from "@pns/shared";
+import {
+  MigratorDatabase,
+  SEED_DEFAULTS,
+  schema as s,
+  withBootstrapScope,
+  type Database,
+} from "@pns/db";
+import { parseEnv, pgUrlSchema } from "@pns/shared";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { AppModule } from "../app.module";
@@ -26,8 +32,8 @@ async function main() {
   });
   const env = parseEnv(
     z.object({
-      DATABASE_MIGRATOR_URL: z.url({ protocol: /^postgres(ql)?$/ }),
-      SEED_ORG_SLUG: z.string().default("pack-and-ship"),
+      DATABASE_MIGRATOR_URL: pgUrlSchema,
+      SEED_ORG_SLUG: z.string().default(SEED_DEFAULTS.orgSlug),
     }),
   );
   const email = z.email().parse(values.email);

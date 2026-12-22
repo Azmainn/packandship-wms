@@ -1,3 +1,4 @@
+import type { Role } from "@pns/domain";
 import { createHash, randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { Client } from "pg";
@@ -63,7 +64,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("auth schema and invites", () => {
       };
       const a1 = await client("A1");
       const a2 = await client("A2");
-      const user = async (orgId: string, role: (typeof s.USER_ROLES)[number]) => {
+      const user = async (orgId: string, role: Role) => {
         const [u] = await tx
           .insert(s.users)
           .values({ orgId, email: `${randomUUID()}@example.com`, name: role, role })

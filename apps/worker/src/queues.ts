@@ -9,38 +9,19 @@ export const PGBOSS_SCHEMA = "pgboss";
  */
 export const DEAD_LETTER_QUEUE = "system.dead-letter";
 
+/** What every queue shares; completed jobs are kept 7 days (spec 0001). */
+const options = {
+  retryLimit: 3,
+  retryDelay: 5,
+  retryBackoff: true,
+  deadLetter: DEAD_LETTER_QUEUE,
+  deleteAfterSeconds: 7 * 24 * 3600,
+} as const;
+
 export const queueDefinitions = [
-  {
-    name: jobs.noop.name,
-    options: {
-      retryLimit: 3,
-      retryDelay: 5,
-      retryBackoff: true,
-      deadLetter: DEAD_LETTER_QUEUE,
-      // Spec 0001: completed jobs kept 7 days.
-      deleteAfterSeconds: 7 * 24 * 3600,
-    },
-  },
-  {
-    name: jobs.eventProbe.name,
-    options: {
-      retryLimit: 3,
-      retryDelay: 5,
-      retryBackoff: true,
-      deadLetter: DEAD_LETTER_QUEUE,
-      deleteAfterSeconds: 7 * 24 * 3600,
-    },
-  },
-  {
-    name: jobs.authCleanup.name,
-    options: {
-      retryLimit: 2,
-      retryDelay: 60,
-      retryBackoff: true,
-      deadLetter: DEAD_LETTER_QUEUE,
-      deleteAfterSeconds: 7 * 24 * 3600,
-    },
-  },
+  { name: jobs.noop.name, options },
+  { name: jobs.eventProbe.name, options },
+  { name: jobs.authCleanup.name, options: { ...options, retryLimit: 2, retryDelay: 60 } },
 ] as const;
 
 /** Cron schedules, in UTC, created by `pnpm db:migrate` (spec 0004: auth cleanup daily). */

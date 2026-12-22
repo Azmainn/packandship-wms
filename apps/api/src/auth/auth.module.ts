@@ -5,15 +5,12 @@ import type { Database } from "@pns/db";
 import { LogMailer, MemoryMailer, ResendMailer, type Mailer } from "@pns/integrations-email";
 import type { ApiEnv } from "../config/env";
 import { DATABASE } from "../infra.module";
-import { InviteService } from "../invites/invite.service";
-import { InvitesController } from "../invites/invites.controller";
-import { UsersController } from "../users/users.controller";
 import { createAuth } from "./auth";
 import { CsrfGuard } from "./csrf.guard";
 import { Lockout } from "./lockout";
 import { MeController } from "./me.controller";
+import { MeService } from "./me.service";
 import { PasswordPolicy } from "./password-policy";
-import { AuditController } from "../audit/audit.controller";
 import { PolicyGuard } from "./policy.guard";
 import { RoutePolicyCheck } from "./route-policy.check";
 import { SessionGuard } from "./session.guard";
@@ -21,11 +18,11 @@ import { AUTH, LOCKOUT, MAILER, PASSWORDS, PUBLIC_LIMIT } from "./tokens";
 
 type Config = ConfigService<ApiEnv, true>;
 
-/** Sign in, sessions, two factor and invites (spec 0004). */
+/** Sign in, sessions, two factor and the guards every route runs (specs 0004, 0005). */
 @Global()
 @Module({
   imports: [DiscoveryModule],
-  controllers: [MeController, InvitesController, UsersController, AuditController],
+  controllers: [MeController],
   providers: [
     {
       provide: MAILER,
@@ -102,7 +99,7 @@ type Config = ConfigService<ApiEnv, true>;
         windowMs: 15 * 60_000,
       }),
     },
-    InviteService,
+    MeService,
     // Order matters: the origin check runs before the session is read.
     { provide: APP_GUARD, useClass: CsrfGuard },
     { provide: APP_GUARD, useClass: SessionGuard },
@@ -110,6 +107,6 @@ type Config = ConfigService<ApiEnv, true>;
     { provide: APP_GUARD, useClass: PolicyGuard },
     RoutePolicyCheck,
   ],
-  exports: [AUTH, MAILER, PASSWORDS, LOCKOUT, InviteService],
+  exports: [AUTH, MAILER, PASSWORDS, LOCKOUT, PUBLIC_LIMIT],
 })
 export class AuthModule {}

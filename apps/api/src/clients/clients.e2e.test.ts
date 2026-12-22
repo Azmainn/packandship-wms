@@ -1,37 +1,23 @@
 import { Database, schema as s, type TenantScope } from "@pns/db";
 import { testBaseUrl } from "@pns/db/testing";
 import type { Role } from "@pns/domain";
-import {
-  CLIENT_STATUS_VALUES,
-  clientDetailSchema,
-  clientListSchema,
-  STORE_CHANNEL_VALUES,
-  STORE_STATUS_VALUES,
-} from "@pns/shared";
+import { clientDetailSchema, clientListSchema } from "@pns/shared";
 import { and, eq } from "drizzle-orm";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
-  acceptLink,
   api,
-  enrollTwoFactor,
   type Harness,
-  lastLink,
+  invitePerson,
+  makeAdmin,
   makeOrg,
+  makeRoles,
   startHarness,
 } from "../testing/harness";
 
 // Integration (spec 0009 AC-1 to AC-7, AC-11, AC-12): the clients API and the wall
 // between clients, for all six roles, plus the database rules of migration 0007.
 const baseUrl = testBaseUrl();
-
-describe("client shapes match the database lists", () => {
-  it("statuses and channels have one meaning", () => {
-    expect([...CLIENT_STATUS_VALUES]).toEqual([...s.CLIENT_STATUSES]);
-    expect([...STORE_STATUS_VALUES]).toEqual([...s.STORE_STATUSES]);
-    expect([...STORE_CHANNEL_VALUES]).toEqual([...s.STORE_CHANNELS]);
-  });
-});
 
 type Org = Awaited<ReturnType<typeof makeOrg>>;
 type Res = { status: number; body: Record<string, unknown> };
@@ -56,8 +42,8 @@ describe.skipIf(!baseUrl && !process.env.CI)("clients API and isolation (spec 00
   let a: Org;
   let b: Org;
   let app: Database;
-  const cookies = {} as Record<Role, string>;
-  const ids = {} as Record<Role, string>;
+  let cookies: Record<Role, string>;
+  let ids: Record<Role, string>;
   let adminB: string;
   let unenrolledAdmin: string;
   let n = 0;
@@ -92,37 +78,14 @@ describe.skipIf(!baseUrl && !process.env.CI)("clients API and isolation (spec 00
     app = new Database({ connectionString: h.tdb.appUrl, poolMax: 2, applicationName: "t" });
     pg = new Client({ connectionString: h.tdb.url });
     await pg.connect();
-    const first = await acceptLink(
-      h,
-      await h.invites.issueFirstAdmin(a.org.id, "admin@iso-a.test", "Admin"),
-    );
-    cookies.admin = (await enrollTwoFactor(h, first.cookie)).cookie;
-    ids.admin = first.body.userId;
-    const firstB = await acceptLink(
-      h,
-      await h.invites.issueFirstAdmin(b.org.id, "admin@iso-b.test", "Admin B"),
-    );
-    adminB = (await enrollTwoFactor(h, firstB.cookie)).cookie;
-    const invite = async (body: Record<string, unknown>) => {
-      const email = `u${++n}@iso-a.test`;
-      await api(h, cookies.admin)
-        .post("/api/v1/invites", { name: "Person", email, ...body })
-        .expect(201);
-      return acceptLink(h, lastLink(h, email));
-    };
-    const roles: [Role, Record<string, unknown>][] = [
-      ["finance", {}],
-      ["supervisor", { warehouseIds: [a.w1.id] }],
-      ["operator", { warehouseIds: [a.w1.id] }],
-      ["client_admin", { clientIds: [a.c1.id] }],
-      ["client_viewer", { clientIds: [a.c2.id] }],
-    ];
-    for (const [role, scopes] of roles) {
-      const { cookie, body } = await invite({ role, ...scopes });
-      ids[role] = body.userId;
-      cookies[role] = body.mfaSetupRequired ? (await enrollTwoFactor(h, cookie)).cookie : cookie;
-    }
-    unenrolledAdmin = (await invite({ role: "admin" })).cookie;
+    ({ cookies, ids } = await makeRoles(h, await makeAdmin(h, a.org.id, "admin@iso-a.test"), {
+      supervisor: { warehouseIds: [a.w1.id] },
+      operator: { warehouseIds: [a.w1.id] },
+      client_admin: { clientIds: [a.c1.id] },
+      client_viewer: { clientIds: [a.c2.id] },
+    }));
+    adminB = (await makeAdmin(h, b.org.id, "admin@iso-b.test")).cookie;
+    unenrolledAdmin = (await invitePerson(h, cookies.admin, { role: "admin" })).cookie;
   }, 180_000);
 
   afterAll(async () => {

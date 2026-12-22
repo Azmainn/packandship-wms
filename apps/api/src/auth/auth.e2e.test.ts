@@ -9,11 +9,12 @@ import {
   enrollTwoFactor,
   GOOD_PASSWORD,
   type Harness,
+  invitePerson,
   lastLink,
   makeOrg,
+  nextTotpCode,
   signIn,
   startHarness,
-  nextTotpCode,
 } from "../testing/harness";
 
 // Integration (spec 0004): the real API, Better Auth and Postgres as pns_app.
@@ -39,22 +40,8 @@ describe.skipIf(!baseUrl && !process.env.CI)("authentication and two factor (spe
     await h?.close();
   });
 
-  /** Admin invites someone over HTTP; returns their accepted session cookie. */
-  async function invite(
-    body: {
-      email: string;
-      name?: string;
-      role: string;
-      clientIds?: string[];
-      warehouseIds?: string[];
-    },
-    asCookie = admin.cookie,
-  ) {
-    await api(h, asCookie)
-      .post("/api/v1/invites", { name: body.email.split("@")[0], ...body })
-      .expect(201);
-    return acceptLink(h, lastLink(h, body.email));
-  }
+  const invite = (person: Parameters<typeof invitePerson>[2], as = admin.cookie) =>
+    invitePerson(h, as, person);
 
   describe("AC-1, AC-3: invite, accept, sign in and out", () => {
     it("an invited operator sets a password, signs in, signs out; the old cookie is refused", async () => {

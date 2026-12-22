@@ -10,11 +10,10 @@ import {
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
+import { STORE_CHANNELS, STORE_STATUSES } from "@pns/shared";
 import { archivedAt, citext, id, inList, timestamps } from "./columns";
 import { clients } from "./tenancy";
 
-export const STORE_CHANNELS = ["shopify", "manual"] as const;
-export const STORE_STATUSES = ["active", "paused", "disconnected", "archived"] as const;
 export const SKU_STATUSES = ["active", "archived"] as const;
 
 export const stores = pgTable(

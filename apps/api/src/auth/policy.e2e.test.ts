@@ -9,8 +9,11 @@ import {
   api,
   enrollTwoFactor,
   type Harness,
+  invitePerson,
   lastLink,
+  makeAdmin,
   makeOrg,
+  makeRoles,
   startHarness,
 } from "../testing/harness";
 import { RoutePolicyCheck } from "./route-policy.check";
@@ -18,17 +21,11 @@ import { RoutePolicyCheck } from "./route-policy.check";
 // Integration (spec 0005): every role against every route that exists today.
 const baseUrl = testBaseUrl();
 
-describe("roles have one source", () => {
-  it("the policy's roles are the database's roles", () => {
-    expect([...ROLES]).toEqual([...s.USER_ROLES]);
-  });
-});
-
 describe.skipIf(!baseUrl && !process.env.CI)("central policy (spec 0005)", () => {
   let h: Harness;
   let o: Awaited<ReturnType<typeof makeOrg>>;
-  const cookies = {} as Record<Role, string>;
-  const ids = {} as Record<Role, string>;
+  let cookies: Record<Role, string>;
+  let ids: Record<Role, string>;
   let otherClientAdmin: string;
   let bothClientsViewerId: string;
   let unenrolledAdmin: string;
@@ -37,31 +34,14 @@ describe.skipIf(!baseUrl && !process.env.CI)("central policy (spec 0005)", () =>
   beforeAll(async () => {
     h = await startHarness(baseUrl ?? "");
     o = await makeOrg(h, "policy");
-    const first = await acceptLink(
-      h,
-      await h.invites.issueFirstAdmin(o.org.id, "admin@policy.test", "Admin"),
-    );
-    cookies.admin = (await enrollTwoFactor(h, first.cookie)).cookie;
-    ids.admin = first.body.userId;
-    const invite = async (body: Record<string, unknown>, as = cookies.admin) => {
-      const email = `u${++n}@policy.test`;
-      await api(h, as)
-        .post("/api/v1/invites", { name: "Person", email, ...body })
-        .expect(201);
-      return acceptLink(h, lastLink(h, email));
-    };
-    const roles: [Role, Record<string, unknown>][] = [
-      ["finance", {}],
-      ["supervisor", { warehouseIds: [o.w1.id] }],
-      ["operator", { warehouseIds: [o.w1.id] }],
-      ["client_admin", { clientIds: [o.c1.id] }],
-      ["client_viewer", { clientIds: [o.c1.id] }],
-    ];
-    for (const [role, scopes] of roles) {
-      const { cookie, body } = await invite({ role, ...scopes });
-      ids[role] = body.userId;
-      cookies[role] = body.mfaSetupRequired ? (await enrollTwoFactor(h, cookie)).cookie : cookie;
-    }
+    ({ cookies, ids } = await makeRoles(h, await makeAdmin(h, o.org.id, "admin@policy.test"), {
+      supervisor: { warehouseIds: [o.w1.id] },
+      operator: { warehouseIds: [o.w1.id] },
+      client_admin: { clientIds: [o.c1.id] },
+      client_viewer: { clientIds: [o.c1.id] },
+    }));
+    const invite = (person: Parameters<typeof invitePerson>[2]) =>
+      invitePerson(h, cookies.admin, person);
     const other = await invite({ role: "client_admin", clientIds: [o.c2.id] });
     otherClientAdmin = (await enrollTwoFactor(h, other.cookie)).cookie;
     // Holds c1 and c2: partly inside the c1 admin's clients, so hidden from them.

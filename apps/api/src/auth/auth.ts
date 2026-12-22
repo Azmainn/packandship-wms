@@ -11,7 +11,7 @@ import { twoFactor } from "better-auth/plugins/two-factor";
 import { and, eq, isNull } from "drizzle-orm";
 import { takeRateLimit } from "./ip-limit";
 import type { Lockout } from "./lockout";
-import type { PasswordPolicy } from "./password-policy";
+import { PASSWORD_MAX, PASSWORD_MIN, type PasswordPolicy } from "./password-policy";
 import {
   CLIENT_SESSION_SECONDS,
   SESSION_UPDATE_AGE_SECONDS,
@@ -314,15 +314,15 @@ function authOptions(deps: AuthDeps, disabledPaths: string[]): BetterAuthOptions
     emailAndPassword: {
       enabled: true,
       disableSignUp: true,
-      minPasswordLength: 12,
-      maxPasswordLength: 128,
+      minPasswordLength: PASSWORD_MIN,
+      maxPasswordLength: PASSWORD_MAX,
       resetPasswordTokenExpiresIn: 1800,
       revokeSessionsOnPasswordReset: true,
       password: {
         hash: (password) => hash(password, argon),
         verify: ({ hash: stored, password }) => verify(stored, password),
       },
-      // Not awaited by Better Auth's answer, so timing doesn't reveal accounts (AC-10).
+      // Runs after the answer (`backgroundTasks`), so timing doesn't reveal accounts (AC-10).
       sendResetPassword: async ({ user, token }) => {
         const orgId = (user as { orgId?: string }).orgId;
         if (!orgId) return;
@@ -342,14 +342,16 @@ function authOptions(deps: AuthDeps, disabledPaths: string[]): BetterAuthOptions
           log("auth.reset_email_throttled", { userId: user.id });
           return;
         }
-        mailer
-          .send({
+        try {
+          await mailer.send({
             kind: "reset_password",
             to: row.email,
             name: row.name,
             link: `${settings.webOrigin}/reset-password#t=${encodeURIComponent(token)}`,
-          })
-          .catch(() => log("auth.reset_email_failed", { userId: user.id }));
+          });
+        } catch {
+          log("auth.reset_email_failed", { userId: user.id });
+        }
       },
     },
     user: {
@@ -370,6 +372,10 @@ function authOptions(deps: AuthDeps, disabledPaths: string[]): BetterAuthOptions
       },
     },
     advanced: {
+      // Without this Better Auth waits for the reset mail's lookups before it answers.
+      backgroundTasks: {
+        handler: (task) => void task.catch(() => log("auth.background_failed", {})),
+      },
       // Better Auth turns this check off by itself when it thinks it runs in a test.
       disableOriginCheck: false,
       database: { generateId: "uuid" },
@@ -511,8 +517,9 @@ function authOptions(deps: AuthDeps, disabledPaths: string[]): BetterAuthOptions
               const { locked } = await lockout.recordFailure(body.email);
               log(locked ? "auth.locked" : "auth.sign_in_failed", { step: "password" });
               // An unknown email writes no row: no org, and the email is personal data.
+              // Not awaited: the answer must not take longer for an email that has an account.
               const email = body.email;
-              await auditSafely(async () => {
+              void auditSafely(async () => {
                 const known = await userByEmail(email);
                 if (known) {
                   await auditAuth(

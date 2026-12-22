@@ -4,7 +4,7 @@ import { APP_FILTER } from "@nestjs/core";
 import { Test } from "@nestjs/testing";
 import * as Sentry from "@sentry/nestjs";
 import type { ErrorEvent } from "@sentry/nestjs";
-import { SentryGlobalFilter } from "@sentry/nestjs/setup";
+import { ApiErrorFilter } from "../common/error.filter";
 import type { Server } from "node:http";
 import request from "supertest";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -102,7 +102,7 @@ describe("Sentry in the Nest app", () => {
     });
     const moduleRef = await Test.createTestingModule({
       controllers: [BoomController],
-      providers: [{ provide: APP_FILTER, useClass: SentryGlobalFilter }],
+      providers: [{ provide: APP_FILTER, useClass: ApiErrorFilter }],
     }).compile();
     app = moduleRef.createNestApplication({ logger: false });
     await app.init();
@@ -112,12 +112,12 @@ describe("Sentry in the Nest app", () => {
     await Sentry.close(0);
   });
 
-  it("reports an unexpected error with env and release, scrubbed; the answer is Nest's usual 500", async () => {
+  it("reports an unexpected error with env and release, scrubbed; the answer says nothing about it", async () => {
     const res = await request(app.getHttpServer() as Server)
       .get("/boom")
       .set("cookie", "sid=SECRET");
     expect(res.status).toBe(500);
-    expect(res.body).toEqual({ statusCode: 500, message: "Internal server error" });
+    expect(res.body).toEqual({ code: "INTERNAL_ERROR", message: "Something went wrong" });
     await Sentry.flush(1000);
     const event = sent.find((e) => e.exception);
     expect(event?.environment).toBe("staging");

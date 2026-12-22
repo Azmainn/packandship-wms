@@ -1,15 +1,18 @@
 import { Module } from "@nestjs/common";
 import { APP_FILTER } from "@nestjs/core";
 import { ConfigModule, ConfigService } from "@nestjs/config";
-import { SentryGlobalFilter } from "@sentry/nestjs/setup";
 import { LoggerModule } from "nestjs-pino";
 import { TerminusModule } from "@nestjs/terminus";
+import { AuditModule } from "./audit/audit.module";
 import { AuthModule } from "./auth/auth.module";
 import { ClientsModule } from "./clients/clients.module";
+import { ApiErrorFilter } from "./common/error.filter";
 import { validateApiEnv, type ApiEnv } from "./config/env";
 import { HealthController } from "./health/health.controller";
 import { InfraModule } from "./infra.module";
+import { InvitesModule } from "./invites/invites.module";
 import { logSettings, loggerParams } from "./observability/logging";
+import { UsersModule } from "./users/users.module";
 
 @Module({
   imports: [
@@ -21,12 +24,13 @@ import { logSettings, loggerParams } from "./observability/logging";
     }),
     InfraModule,
     AuthModule,
+    InvitesModule,
+    UsersModule,
+    AuditModule,
     ClientsModule,
     TerminusModule.forRoot({ logger: false }),
   ],
   controllers: [HealthController],
-  // Unexpected errors (not HttpExceptions) go to Sentry when it is started; the
-  // answer is Nest's usual one (spec 0007, AC-9).
-  providers: [{ provide: APP_FILTER, useClass: SentryGlobalFilter }],
+  providers: [{ provide: APP_FILTER, useClass: ApiErrorFilter }],
 })
 export class AppModule {}

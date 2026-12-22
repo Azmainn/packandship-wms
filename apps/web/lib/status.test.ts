@@ -1,4 +1,5 @@
 import { schema } from "@pns/db";
+import { CLIENT_STATUSES, STORE_CHANNELS, STORE_STATUSES } from "@pns/shared";
 import { describe, expect, it } from "vitest";
 import {
   CLIENT_STATUS_DISPLAY,
@@ -8,7 +9,7 @@ import {
   TONES,
 } from "./status";
 
-const { ORDER_STATUSES, CLIENT_STATUSES, STORE_STATUSES, STORE_CHANNELS } = schema;
+const { ORDER_STATUSES } = schema;
 
 describe("order status table (AC-25)", () => {
   it("labels every status in the database list, and nothing else", () => {

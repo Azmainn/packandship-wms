@@ -5,6 +5,7 @@
  */
 
 import type { schema } from "@pns/db";
+import type { CLIENT_STATUSES, STORE_CHANNELS, STORE_STATUSES } from "@pns/shared";
 
 export const TONES = ["grey", "blue", "green", "amber", "red"] as const;
 export type Tone = (typeof TONES)[number];
@@ -25,10 +26,9 @@ export const ORDER_STATUS_DISPLAY: Record<OrderStatus, { label: string; tone: To
   CANCELLED: { label: "Cancelled", tone: "grey" },
 };
 
-/** Type only, like `OrderStatus`. */
-export type ClientStatus = (typeof schema.CLIENT_STATUSES)[number];
-export type StoreStatus = (typeof schema.STORE_STATUSES)[number];
-export type StoreChannel = (typeof schema.STORE_CHANNELS)[number];
+export type ClientStatus = (typeof CLIENT_STATUSES)[number];
+export type StoreStatus = (typeof STORE_STATUSES)[number];
+export type StoreChannel = (typeof STORE_CHANNELS)[number];
 
 /** Client statuses (spec 0009, Screens); the test compares the keys with CLIENT_STATUSES. */
 export const CLIENT_STATUS_DISPLAY: Record<ClientStatus, { label: string; tone: Tone }> = {

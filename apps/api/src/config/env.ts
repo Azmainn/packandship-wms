@@ -5,6 +5,7 @@ import {
   deployEnvSchema,
   envFlag,
   parseEnv,
+  pgUrlSchema,
 } from "@pns/shared";
 import { z } from "zod";
 
@@ -16,7 +17,7 @@ const apiEnvSchema = baseEnvSchema
   .extend(deployEnvSchema.shape)
   .extend({
     /** Better Auth's login, `pns_auth` (ADR 0005). Required: sign in can't work without it. */
-    DATABASE_AUTH_URL: z.url({ protocol: /^postgres(ql)?$/ }),
+    DATABASE_AUTH_URL: pgUrlSchema,
     PORT: z.coerce.number().int().min(1).max(65535).default(4000),
     /** Address to listen on. Unset: every address. Free staging sets 127.0.0.1 (AC-19). */
     LISTEN_HOST: z.union([z.ipv4(), z.ipv6()]).optional(),

@@ -13,7 +13,9 @@ import {
   enrollTwoFactor,
   GOOD_PASSWORD,
   type Harness,
+  invitePerson,
   lastLink,
+  makeAdmin,
   makeOrg,
   nextTotpCode,
   signIn,
@@ -35,9 +37,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("sign in hardening (security audit)
   beforeAll(async () => {
     h = await startHarness(baseUrl ?? "");
     o = await makeOrg(h, "hard");
-    const link = await h.invites.issueFirstAdmin(o.org.id, "boss@example.com", "Boss");
-    const { cookie } = await acceptLink(h, link);
-    adminCookie = (await enrollTwoFactor(h, cookie)).cookie;
+    adminCookie = (await makeAdmin(h, o.org.id, "boss@example.com")).cookie;
   }, 60_000);
 
   afterAll(async () => {
@@ -52,10 +52,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("sign in hardening (security audit)
         : role === "finance"
           ? {}
           : { warehouseIds: [o.w1.id] };
-    await api(h, adminCookie)
-      .post("/api/v1/invites", { name: "Person", email, role, ...scopes })
-      .expect(201);
-    const { cookie, body } = await acceptLink(h, lastLink(h, email));
+    const { cookie, body } = await invitePerson(h, adminCookie, { role, email, ...scopes });
     return { email, cookie, userId: body.userId };
   }
   const owner = <T extends Record<string, unknown>>(q: ReturnType<typeof sql>) =>

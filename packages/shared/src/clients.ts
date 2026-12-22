@@ -4,12 +4,11 @@ import { z } from "zod";
  * Client API shapes (spec 0009, API surface): `GET /api/v1/clients`,
  * `GET /api/v1/clients/:id` and the `201` of `POST /api/v1/clients`. One shape for
  * every role: no money, no customer details. Strict, so an extra field fails on
- * both sides. The status and channel lists match `CLIENT_STATUSES`,
- * `STORE_STATUSES` and `STORE_CHANNELS` in `@pns/db` (a test in the API pins it).
+ * both sides. The database's CHECK constraints are built from the same lists.
  */
-export const CLIENT_STATUS_VALUES = ["onboarding", "active", "paused", "archived"] as const;
-export const STORE_STATUS_VALUES = ["active", "paused", "disconnected", "archived"] as const;
-export const STORE_CHANNEL_VALUES = ["shopify", "manual"] as const;
+export const CLIENT_STATUSES = ["onboarding", "active", "paused", "archived"] as const;
+export const STORE_STATUSES = ["active", "paused", "disconnected", "archived"] as const;
+export const STORE_CHANNELS = ["shopify", "manual"] as const;
 /** Stores returned with one client, oldest first. */
 export const CLIENT_STORES_MAX = 100;
 
@@ -17,16 +16,16 @@ const clientSummarySchema = z.strictObject({
   id: z.uuid(),
   code: z.string(),
   name: z.string(),
-  status: z.enum(CLIENT_STATUS_VALUES),
+  status: z.enum(CLIENT_STATUSES),
   warehouse: z.strictObject({ id: z.uuid(), code: z.string(), name: z.string() }),
   createdAt: z.iso.datetime({ offset: true }),
 });
 
 const clientStoreSchema = z.strictObject({
   id: z.uuid(),
-  channel: z.enum(STORE_CHANNEL_VALUES),
+  channel: z.enum(STORE_CHANNELS),
   name: z.string(),
-  status: z.enum(STORE_STATUS_VALUES),
+  status: z.enum(STORE_STATUSES),
 });
 
 export const clientDetailSchema = clientSummarySchema.extend({

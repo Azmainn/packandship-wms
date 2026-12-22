@@ -1,5 +1,5 @@
 /** Ship to fields as the API sends them (decrypted). */
-export interface ShipTo {
+export interface ShipToView {
   name: string | null;
   company?: string | null;
   address1?: string | null;
@@ -28,7 +28,7 @@ function maskName(name: string | null): string | null {
  * reduced to initials, street, company, email and phone removed, postal code cut to
  * its first 3 characters. City, region and country stay.
  */
-export function maskShipTo(shipTo: ShipTo): ShipTo {
+export function maskShipTo(shipTo: ShipToView): ShipToView {
   const postal = blank(shipTo.postalCode) ? null : shipTo.postalCode!.trim();
   return {
     name: maskName(shipTo.name),

@@ -11,8 +11,7 @@ import {
   Req,
   Res,
 } from "@nestjs/common";
-import { schema as s, type Database } from "@pns/db";
-import { asc } from "drizzle-orm";
+import type { Database } from "@pns/db";
 import type { Request, Response } from "express";
 import { z } from "zod";
 import { Can, Public } from "../auth/decorators";
@@ -43,30 +42,10 @@ export class InvitesController {
     return this.invites.list(auth, cursor, limit);
   }
 
-  /**
-   * `GET /invites/options`: the clients and warehouses the caller may put on an
-   * invite, for the invite form. Row level security does the filtering: a client
-   * admin sees only their own clients and no warehouses.
-   */
   @Get("options")
   @Can("invites.read")
   options(@CurrentAuth() auth: RequestAuth) {
-    return this.db.withScope(auth.scope, async (tx) => {
-      const clients = await tx
-        .select({ id: s.clients.id, code: s.clients.code, name: s.clients.name })
-        .from(s.clients)
-        .orderBy(asc(s.clients.code))
-        .limit(500);
-      const warehouses =
-        auth.scope.clientIds === "all"
-          ? await tx
-              .select({ id: s.warehouses.id, code: s.warehouses.code, name: s.warehouses.name })
-              .from(s.warehouses)
-              .orderBy(asc(s.warehouses.code))
-              .limit(100)
-          : [];
-      return { clients, warehouses };
-    });
+    return this.invites.options(auth);
   }
 
   @Post()

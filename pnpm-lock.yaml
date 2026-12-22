@@ -483,6 +483,9 @@ importers:
 
   packages/db:
     dependencies:
+      '@pns/domain':
+        specifier: workspace:*
+        version: link:../domain
       '@pns/shared':
         specifier: workspace:*
         version: link:../shared

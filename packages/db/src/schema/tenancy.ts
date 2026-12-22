@@ -12,19 +12,12 @@ import {
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
+import { ROLES } from "@pns/domain";
+import { CLIENT_STATUSES } from "@pns/shared";
 import { archivedAt, citext, id, inList, timestamps } from "./columns";
 
 export const ORG_STATUSES = ["active", "suspended"] as const;
 export const WAREHOUSE_STATUSES = ["active", "archived"] as const;
-export const CLIENT_STATUSES = ["onboarding", "active", "paused", "archived"] as const;
-export const USER_ROLES = [
-  "admin",
-  "finance",
-  "supervisor",
-  "operator",
-  "client_admin",
-  "client_viewer",
-] as const;
 export const USER_STATUSES = ["invited", "active", "disabled", "archived"] as const;
 
 export const organizations = pgTable(
@@ -108,7 +101,7 @@ export const users = pgTable(
       .references(() => organizations.id, { onDelete: "restrict" }),
     email: citext("email").notNull(),
     name: text("name").notNull(),
-    role: text("role", { enum: USER_ROLES }).notNull(),
+    role: text("role", { enum: ROLES }).notNull(),
     status: text("status", { enum: USER_STATUSES }).notNull().default("invited"),
     archivedAt: archivedAt(),
     ...timestamps(),
@@ -116,7 +109,7 @@ export const users = pgTable(
   (t) => [
     unique("users_email_key").on(t.email),
     unique("users_id_org_id_key").on(t.id, t.orgId),
-    check("users_role_check", inList("role", USER_ROLES)),
+    check("users_role_check", inList("role", ROLES)),
     check("users_status_check", inList("status", USER_STATUSES)),
   ],
 );
