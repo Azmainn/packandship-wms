@@ -2,7 +2,7 @@
 
 Decisions made, sandbox accounts open, and a deployed hello world that already has auth, tenant isolation and an audit log. The stack itself is already chosen in `ARCHITECTURE.md` section 3; the stack spec confirms it and fills the open choices.
 
-**Exit check:** sandbox accounts and decisions approved; Ayaz runs the isolation test on staging. Owner decisions that block this exit are listed in `docs/phases.md`. · not yet passed
+**Exit check:** sandbox accounts and decisions approved; Ayaz runs the isolation test on staging. Owner decisions that block this exit are listed in `docs/phases.md`. After it passes, the [close out](#phase-0-close-out--planned-owner-22-dec-2026) below comes before Phase 1. · not yet passed
 
 Back to [index](index.md).
 
@@ -122,7 +122,7 @@ spec [0009](../specs/0009-tenant-isolation-thread/index.md) (Accepted by the own
   - [x] Slice 2: clients API and API isolation test (AC-1 to AC-7, AC-11, AC-12); [verify ledger](../reviews/2026-12-22-feature-10-slice-2-verify.md) PASS, [Fable review](../reviews/2026-12-22-feature-10-slice-2.md) changes requested, the major and 5 minors resolved
   - [x] Slice 3: client screens and the browser thread (AC-8 to AC-11, AC-13); code in `apps/web/app/(app)/stores/`, `apps/web/components/app/client-drawer.tsx`, `apps/web/lib/clients.ts`, `apps/web/e2e/isolation-thread.spec.ts`; [verify ledger](../reviews/2026-12-22-feature-10-slice-3-verify.md) PASS, [Fable review](../reviews/2026-12-22-feature-10-slice-3.md) approve with nits, 4 minors resolved
   - [ ] Slice 4: isolation check on staging (AC-19)
-    - [x] Runbook written: [isolation-check.md](../runbooks/isolation-check.md) (every step tried on the local built app, 22 Dec 2026)
+    - [x] Runbook written: [isolation-check.md](../runbooks/isolation-check.md) (steps 1 to 16 tried on the local built app, 22 Dec 2026)
     - [ ] A person walks it on staging and records the result; needs staging
 
 ### Phase 0 close out · planned (owner, 22 Dec 2026)

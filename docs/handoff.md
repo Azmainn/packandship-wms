@@ -79,7 +79,7 @@ Two key review packet: `docs/reviews/2026-12-21-two-key-review-4-8.md` (open fin
 ## Next step
 - **Resume here (new session):** feature 10 slice 4. The runbook `docs/runbooks/isolation-check.md` is written; a person walks it once staging exists on Render, then the result is recorded (AC-19).
 - **After Phase 0 passes its exit check, before Phase 1 (owner, 22 Dec 2026):** the "Phase 0 close out" in `docs/scope/foundation.md`: audit all the code, fix the findings, then an easy study guide and an exam for the developers.
-- Owner: sign off features 4 to 8 in the two key packet, and the two key review of feature 10 (auth, db, migrations); create staging on Render (`docs/runbooks/deploy.md` section 1). Before slice 1 deploys: `DATABASE_AUTH_PASSWORD` must exist in `pns-staging-api-secrets`; before slice 2 deploys: run the check in "Before migration 0007" (deploy runbook).
+- Owner: sign off features 4 to 8 in the two key packet, and the two key review of feature 10 (auth, db, migrations); create staging on Render (`docs/runbooks/deploy.md` section 1). A staging created from today's `main` needs no extra check before its first deploy; the two checks in the deploy runbook are only for a staging that already ran before feature 10.
 - Owner: overrule or keep spec 0009's build amendments A1 to A3 (22 Dec 2026).
 - Owner: approve the look on `/design-system`; overrule or keep spec 0008's build amendments A1 to A3; the two factor issuer still reads "Pack and Ship" (renaming it changes what authenticator apps show).
 - e2e: the API's public rate limit is raised by the test-only `PUBLIC_RATE_LIMIT_MAX` in `global-setup.ts`; shell tests wait for `[data-shell-ready]` before clicking.
