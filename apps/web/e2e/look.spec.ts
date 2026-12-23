@@ -117,7 +117,11 @@ for (const theme of ["light", "dark"] as const) {
     const b = (await main.boundingBox())!;
     const clip = { x: b.x - 14, y: b.y - 14, width: b.width + 28, height: b.height + 28 };
     const save = (state: string) =>
-      page.screenshot({ path: `${dir}/button-${state}-${theme}.png`, clip });
+      page.screenshot({
+        path: `${dir}/button-${state}-${theme}.png`,
+        clip,
+        animations: "disabled", // the finished look, not a frame of the 90 ms press
+      });
     await page.mouse.move(0, 0);
     await save("rest");
     await main.hover();
