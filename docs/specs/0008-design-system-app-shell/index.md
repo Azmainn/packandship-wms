@@ -365,6 +365,7 @@ Made during slice 3 and its Fable review, on the owner's standing instruction to
 - **A1 changed (22 Dec 2026, Phase 0 audit FW-2):** `/design-system` has its own production check, so its loading screen made that page answer `200` too. No `loading.tsx` is left under `app/(app)/`; `apps/web/checks/loading.test.ts` keeps it so.
 - **One query cache per signed in user (22 Dec 2026, audit FW-8):** the provider is `UserQueryScope`, keyed on the user, not one for the whole app.
 - **A3. Our own sidebar cookie name.** The shell is our own component, not the shadcn sidebar, so there is no generated name to keep; it writes `pns_sidebar`, next to `pns_client`, with the same attributes.
+- **Look changed by spec 0011 (23 Dec 2026, "New light").** Spec [0011](../0011-new-light-look/index.md) replaces this spec's token values, the contrast pair list of AC-3, the sizes of AC-11 (36 px becomes 32 px; rows are 44 px), the active item of AC-13 (a neutral grey fill, not blue), amendment 2 (the sheet and its shadow) and the part of amendment 3 about outline buttons. The invariant "No gradient, glow or coloured shadow anywhere" gains one exception, the primary button (spec 0011 AC-21). Everything else here stands: the nav table and role matrix, the routes and guards, the API, the context rules, how every component behaves, and the tests of all of it.
 
 ## Rationale
 

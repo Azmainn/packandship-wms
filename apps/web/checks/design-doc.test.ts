@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 /**
- * design.md names every component in the spec 0008 component set (AC-5, AC-6), so a
+ * design.md names every component in the component set (specs 0008 and 0011), so a
  * part is never built without its rules written down.
  */
 const COMPONENTS = [
@@ -34,6 +34,7 @@ const COMPONENTS = [
   "ErrorState",
   "PageHeader",
   "Sheet",
+  "PersonCell",
   "Money",
   "Weight",
   "ProductPhoto",
@@ -61,9 +62,12 @@ describe("design.md (AC-5)", () => {
     expect(named).toContain(name);
   });
 
-  it("repeats the three section 15 amendments", () => {
-    expect(doc).toMatch(/Label grey/);
-    expect(doc).toMatch(/Sheet shadow/);
-    expect(doc).toMatch(/Control border/);
+  it("says what changed from section 15 as first written", () => {
+    for (const name of ["Label grey", "Frame", "Field edge", "Active nav item", "Text size"])
+      expect(doc).toContain(`**${name}.**`);
+  });
+
+  it("names no class or variable that is gone", () => {
+    expect(doc).not.toMatch(/text-grid|rounded-sheet|--radius-sheet/);
   });
 });

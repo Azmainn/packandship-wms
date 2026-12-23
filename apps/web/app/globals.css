@@ -306,6 +306,7 @@ html[data-bulk-bar] body {
   a {
     color: inherit;
     text-decoration-line: underline;
+    text-decoration-color: var(--subtle);
     text-underline-offset: 4px;
   }
   :focus-visible {
