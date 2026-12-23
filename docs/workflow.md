@@ -32,13 +32,13 @@ Do these once, in order. Steps 1–3 can happen before you connect the repo; the
 8. **Cloud environment** (claude.ai/code, edit your environment):
    - Network access: **Custom**, keep the default domains, add only the hosts your app calls.
    - Network secrets: the API keys your app uses. The proxy attaches them outside the VM, so Claude never sees them.
-   - Environment variables: non-secret config only, such as the test `DATABASE_URL` and `REDIS_URL`. Anyone using the environment can read them.
+   - Environment variables: non-secret config only: the test database settings that [README.md](../README.md#checks) lists under Checks (`DATABASE_MIGRATOR_URL` and the three `DATABASE_*_PASSWORD` values, local only ones from `.env.example`). Anyone using the environment can read them.
    - Setup script: from the kit. Keep it under 5 minutes so the environment gets cached.
    - Tests run on the VM's own Postgres 16 and Redis. Neon is for previews and production.
 9. **Connectors.** Connect Neon and Vercel on claude.ai. Cloud sessions and scheduled tasks reach them without allowlist entries.
 10. **Repo settings.** Commit `.claude/settings.json` and `.claude/skills/steward/SKILL.md` from the kit.
 11. **Scheduled tasks.** Create the three in "Chores on autopilot" with `/schedule`.
-12. **Check commands.** `pnpm run ci` and `pnpm e2e` are the done check for every build session.
+12. **Check commands.** `pnpm run ci` and `pnpm e2e` are the done check for every build session. Both need the database settings of step 8; without them `pnpm e2e` stops and the database tests are skipped or refuse to run.
 13. **Projects, later and optional.** Project threads don't load repo skills, hooks or settings, only the root CLAUDE.md. Before using one, upload the skills to your claude.ai account and set the thread model to Sonnet. Until then, plain cloud sessions do everything this doc describes.
 
 ## The feature loop at a glance
@@ -272,11 +272,13 @@ disable-model-invocation: true
 - Regenerate lockfiles with the package manager; never edit them by hand.
 ```
 
-**6. Cloud environment.** Environment variables (a throwaway test database and Redis, not secrets):
+**6. Cloud environment.** Environment variables (for the VM's own test database, not secrets):
 
 ```
-DATABASE_URL=postgresql://postgres:postgres@localhost:5432/postgres
-REDIS_URL=redis://localhost:6379
+DATABASE_MIGRATOR_URL=postgresql://postgres:postgres@localhost:5432/postgres
+DATABASE_APP_PASSWORD=pns-app-local-only
+DATABASE_RELAY_PASSWORD=pns-relay-local-only
+DATABASE_AUTH_PASSWORD=pns-auth-local-only
 ```
 
 Setup script. The cloud image already ships Postgres 16, Redis 7 and pnpm 10 (checked November 2026), so the script only sets the test password and installs the browser:
@@ -385,7 +387,7 @@ jobs:
 - **Nested AGENTS.md files** are skipped once a root `CLAUDE.md` exists, and Project threads skip subfolder instruction files entirely. Keep one root AGENTS.md.
 - **Same-name skills win.** Your `code-review` skill would replace the review `/ship` runs; rename it.
 - **Cloud sessions start from a fresh clone:** no `.env`, no local MCP servers, only allowlisted hosts. Playwright fetches browsers from its own CDN; if the setup script's install fails, add that host to the allowlist.
-- **No Docker in cloud sessions.** The VM has the Docker CLI, but its daemon can't start (checked November 2026), so Testcontainers can't run there. In cloud sessions, integration tests have to use the VM's Postgres and Redis through `DATABASE_URL` and `REDIS_URL`; CI and laptops can still use Testcontainers.
+- **No Docker in cloud sessions.** The VM has the Docker CLI, but its daemon can't start (checked November 2026), so Testcontainers can't run there. In cloud sessions, integration tests have to use the VM's Postgres and Redis through `DATABASE_MIGRATOR_URL`; CI and laptops can still use Testcontainers.
 - **Network secrets** don't attach for every host; the docs list the exceptions. Mock the carrier, Stripe and Shopify calls in tests regardless.
 - **Neon from the cloud:** test that a session can actually reach it before you rely on it. Tests don't need it.
 - **Limits.** Parallel sessions use your plan in proportion. Three focused sessions beat five scattered ones.
