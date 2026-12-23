@@ -12,9 +12,10 @@ import { CollapseButton, SidebarContents } from "./sidebar";
 import type { ShellUser } from "./user-menu";
 
 /**
- * The app shell (spec 0008 AC-12 to AC-14, AC-22): a skip link first, the sidebar on
- * the grey ground (open or a rail, from 768 px up), and below 768 px a slide over
- * menu opened from the menu button in each page's title strip. No top bar.
+ * The app shell (spec 0008 AC-12 to AC-14, AC-22; look: spec 0011): a skip link first,
+ * the sidebar on the grey ground (open or a rail, from 768 px up), and the page in one
+ * white frame beside it. Below 768 px the frame fills the screen and a slide over menu
+ * opens from the menu button in each page's title bar. No top bar.
  */
 export function AppShell({
   user,
@@ -101,9 +102,14 @@ export function AppShell({
         <main
           id="content"
           tabIndex={-1}
-          className="min-w-0 flex-1 p-4 outline-none md:p-6" // token-exempt: only the skip link focuses it
+          className="flex min-w-0 flex-1 flex-col outline-none md:py-2 md:pr-2" // token-exempt: only the skip link focuses it
         >
-          {children}
+          <div
+            data-slot="frame"
+            className="flex-1 bg-card text-card-foreground md:rounded-frame md:border md:border-sheet-line"
+          >
+            {children}
+          </div>
         </main>
       </div>
     </ShellMenuContext.Provider>

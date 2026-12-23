@@ -46,7 +46,7 @@ const BRAND = "Pack&Ship";
  * The sidebar's contents (spec 0008 AC-13 to AC-15): the text mark with the collapse
  * button, the client switcher, one flat list of the items the role may use, and the
  * user menu at the foot. No dividers, headings or nested items. The active item has
- * the faint blue fill and a blue icon, with no glow and no edge bar.
+ * a grey fill, dark text and a dark icon (spec 0011): no blue, no glow, no edge bar.
  */
 export function SidebarContents({
   user,
@@ -69,7 +69,7 @@ export function SidebarContents({
     <div className="flex h-full flex-col gap-4 p-2">
       <div className={cn("flex items-center gap-2", rail ? "justify-center" : "pl-2")}>
         {rail ? null : (
-          <p className="flex-1 truncate text-base font-semibold text-sidebar-foreground">{BRAND}</p>
+          <p className="flex-1 truncate text-md font-semibold text-sidebar-foreground">{BRAND}</p>
         )}
         {headerButton}
       </div>
@@ -85,15 +85,20 @@ export function SidebarContents({
                 aria-current={on ? "page" : undefined}
                 {...(onNavigate ? { onClick: onNavigate } : {})}
                 className={cn(
-                  "flex min-h-(--control-h) items-center gap-3 rounded-control text-sm text-sidebar-foreground no-underline transition-colors hover:bg-sidebar-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+                  "group flex min-h-(--control-h) items-center gap-3 rounded-row text-sm no-underline transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
                   rail ? "justify-center" : "px-2",
-                  on && "bg-selected font-medium hover:bg-selected",
+                  on
+                    ? "bg-nav-active font-medium text-foreground"
+                    : "text-muted-foreground hover:bg-sidebar-accent hover:text-foreground",
                 )}
               >
                 <Glyph
                   aria-hidden
                   weight={on ? "regular" : "light"}
-                  className={cn("size-5 shrink-0", on && "text-selected-foreground")}
+                  className={cn(
+                    "size-4 shrink-0",
+                    on ? "text-foreground" : "text-subtle group-hover:text-foreground",
+                  )}
                 />
                 <span className={rail ? "sr-only" : "truncate"}>{item.label}</span>
               </Link>
@@ -130,7 +135,7 @@ export function CollapseButton({ rail, onToggle }: { rail: boolean; onToggle: ()
           aria-expanded={!rail}
           className="inline-flex size-(--control-h) shrink-0 cursor-pointer items-center justify-center rounded-control text-muted-foreground hover:bg-sidebar-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
         >
-          <SidebarSimpleIcon aria-hidden className="size-5" />
+          <SidebarSimpleIcon aria-hidden className="size-4" />
         </button>
       </TooltipTrigger>
       <TooltipContent side="right">{label}</TooltipContent>

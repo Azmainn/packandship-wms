@@ -1,12 +1,14 @@
 import type { ReactNode } from "react";
 import { ShellMenuButton } from "@/components/shell/shell-context";
+import { cn } from "@/lib/utils";
 import { PageHeader } from "./page-header";
-import { Sheet } from "./sheet";
 
 /**
- * One page under the shell: the title strip (with the shell's menu button below
- * 768 px and ONE main action slot) over a white sheet. `sheets` adds more sheets
- * under the first one (Overview's "Your clients", say).
+ * One page inside the shell's frame (spec 0011): the title bar (with the shell's menu
+ * button below 768 px and ONE main action slot), the tabs row, then the body. The body
+ * has no surface of its own; `flush` drops its padding, for a page whose body is a list
+ * that runs from edge to edge. Each entry of `sheets` is a Sheet section under the body
+ * (Overview's "Your clients", say).
  */
 export function AppPage({
   title,
@@ -14,6 +16,7 @@ export function AppPage({
   tabs,
   action,
   sheets,
+  flush = false,
   children,
 }: {
   title: ReactNode;
@@ -21,10 +24,11 @@ export function AppPage({
   tabs?: ReactNode;
   action?: ReactNode;
   sheets?: ReactNode;
+  flush?: boolean;
   children: ReactNode;
 }) {
   return (
-    <div className="grid w-full gap-4">
+    <div data-slot="app-page">
       <PageHeader
         title={title}
         description={description}
@@ -32,8 +36,10 @@ export function AppPage({
         action={action}
         menuButton={<ShellMenuButton />}
       />
-      <Sheet>{children}</Sheet>
-      {sheets}
+      <div data-slot="page-body" className={cn(!flush && "p-4")}>
+        {children}
+      </div>
+      {sheets ? <div className="grid grid-cols-1 gap-4 px-4 pb-4">{sheets}</div> : null}
     </div>
   );
 }

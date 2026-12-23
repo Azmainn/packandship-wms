@@ -28,7 +28,7 @@ function EmptyState({
       <span aria-hidden className="text-subtle [&_svg]:size-8">
         {icon ?? <InfoIcon weight="light" />}
       </span>
-      <p className="text-base font-medium">{title}</p>
+      <p className="text-md font-medium">{title}</p>
       {description ? <p className="max-w-md text-sm text-muted-foreground">{description}</p> : null}
       {action ? <div className="mt-2">{action}</div> : null}
     </div>
@@ -56,7 +56,7 @@ function ErrorState({
       className={cn("grid justify-items-center gap-2 px-6 py-12 text-center", className)}
     >
       <WarningCircleIcon weight="light" aria-hidden className="size-8 text-destructive-text" />
-      <p className="text-base font-medium">{title}</p>
+      <p className="text-md font-medium">{title}</p>
       <p className="max-w-md text-sm text-muted-foreground">{messageOf(error)}</p>
       {onRetry ? (
         <Button className="mt-2" onClick={onRetry}>

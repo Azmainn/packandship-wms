@@ -23,7 +23,7 @@ function Tile({ letter }: { letter: string | null }) {
   return (
     <span
       aria-hidden
-      className="inline-flex size-8 shrink-0 items-center justify-center rounded-control bg-card text-sm font-semibold text-foreground shadow-raised"
+      className="inline-flex size-6 shrink-0 items-center justify-center rounded-row bg-nav-active text-xs font-semibold text-foreground"
     >
       {letter ?? <StackIcon className="size-4" />}
     </span>
@@ -62,7 +62,7 @@ export function ClientSwitcher({ rail }: { rail: boolean }) {
     </>
   );
   const boxClass = cn(
-    "flex min-h-(--control-h) w-full items-center gap-2 rounded-control text-sidebar-foreground",
+    "flex min-h-(--control-h) w-full items-center gap-2 rounded-row text-sidebar-foreground",
     rail ? "justify-center" : "px-2 py-1",
   );
 

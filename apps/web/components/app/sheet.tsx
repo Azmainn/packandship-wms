@@ -3,22 +3,21 @@ import type { ComponentProps, ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
 /**
- * The white surface on the grey ground (spec 0008 amendment 2): 4 px corners, no
- * border and one soft neutral shadow in light; a thin line and no shadow in dark.
- * Not shadcn's side panel "Sheet"; the drawer is DetailDrawer.
+ * A white surface with a thin line and no shadow (spec 0011). `section` is a group
+ * inside the frame; `narrow` and `wide` are the one card of a page outside the shell
+ * (sign in, say). Never one inside another. Not shadcn's side panel "Sheet"; the drawer
+ * is DetailDrawer.
  */
-const sheetVariants = cva(
-  "rounded-sheet border border-sheet-line bg-card text-card-foreground shadow-raised",
-  {
-    variants: {
-      size: {
-        page: "w-full p-6 md:p-8",
-        narrow: "mx-auto w-full max-w-105 p-6 md:p-8",
-      },
+const sheetVariants = cva("w-full border border-sheet-line bg-card text-card-foreground", {
+  variants: {
+    size: {
+      section: "rounded-control p-4",
+      narrow: "mx-auto max-w-105 rounded-frame p-6 md:p-8",
+      wide: "mx-auto max-w-220 rounded-frame p-6 md:p-8",
     },
-    defaultVariants: { size: "page" },
   },
-);
+  defaultVariants: { size: "section" },
+});
 
 function Sheet({
   className,

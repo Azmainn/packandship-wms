@@ -103,7 +103,7 @@ export function InviteForm({ canInviteStaff }: { canInviteStaff: boolean }) {
 
   return (
     <form method="post" onSubmit={(e) => void onSubmit(e)} className="grid max-w-105 gap-4">
-      <h2 className="text-base font-semibold">Invite someone</h2>
+      <h2 className="text-md font-semibold">Invite someone</h2>
       <FormError>{error}</FormError>
       <Field label="Email">
         {(control) => <Input {...control} name="email" type="email" required />}

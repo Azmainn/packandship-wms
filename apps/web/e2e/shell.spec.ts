@@ -175,6 +175,184 @@ test.describe("the shell", () => {
     await expect(page).toHaveURL(/\/users\/invites$/);
   });
 
+  test("the page sits in one frame beside the sidebar, title bar first (spec 0011 AC-3)", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await signInAs(page, OPERATOR);
+    await expect(page.locator("[data-shell-ready]")).toHaveCount(1);
+    const frame = page.locator("[data-slot=frame]");
+    const look = () =>
+      frame.evaluate((e) => {
+        const s = getComputedStyle(e);
+        return {
+          line: `${s.borderTopWidth} ${s.borderLeftWidth}`,
+          colour: s.borderTopColor,
+          corner: s.borderTopLeftRadius,
+          shadow: s.boxShadow,
+          fill: s.backgroundColor,
+        };
+      });
+    const wide = {
+      line: "1px 1px",
+      colour: "rgb(228, 228, 228)",
+      corner: "12px",
+      shadow: "none",
+      fill: "rgb(255, 255, 255)",
+    };
+    expect(await look()).toEqual(wide);
+    // Dark has the same shape (AC-15).
+    await page.evaluate(() => document.documentElement.classList.add("dark"));
+    expect(await look()).toEqual({ ...wide, colour: "rgb(42, 42, 42)", fill: "rgb(25, 25, 25)" });
+    await page.evaluate(() => document.documentElement.classList.remove("dark"));
+    /** The gaps from the frame to the sidebar and to the page's other three edges. */
+    const gaps = () =>
+      frame.evaluate((e) => {
+        const f = e.getBoundingClientRect();
+        const side = document.querySelector("[data-slot=sidebar]")!.getBoundingClientRect();
+        const root = document.documentElement;
+        return {
+          sidebar: f.left - side.right,
+          top: f.top + window.scrollY,
+          right: root.clientWidth - f.right,
+          bottom: root.scrollHeight - (f.bottom + window.scrollY),
+          tall: f.height >= window.innerHeight - 16,
+        };
+      });
+    const flush = { sidebar: 0, top: 8, right: 8, bottom: 8, tall: true };
+    // A short page fills the window; a page longer than the window grows the frame.
+    await page.goto("/settings");
+    expect(await gaps()).toEqual(flush);
+    await page.setViewportSize({ width: 1280, height: 300 });
+    expect(await gaps()).toEqual(flush);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.getByRole("button", { name: "Collapse sidebar" }).click();
+    await expect(page.locator("[data-slot=sidebar]")).toHaveAttribute("data-rail", "true");
+    expect(await gaps()).toEqual(flush);
+    await page.getByRole("button", { name: "Expand sidebar" }).click();
+
+    // The title bar is the first thing inside: 52 px, a line under it, a 14/20 title.
+    const bar = frame.locator("[data-slot=title-bar]");
+    const at = await bar.evaluate((e) => {
+      const b = e.getBoundingClientRect();
+      const f = e.closest("[data-slot=frame]")!.getBoundingClientRect();
+      return { fromTop: b.top - f.top, h: b.height, line: getComputedStyle(e).borderBottomWidth };
+    });
+    expect(at).toEqual({ fromTop: 1, h: 52, line: "1px" });
+    const title = await bar.getByRole("heading", { level: 1 }).evaluate((e) => {
+      const s = getComputedStyle(e);
+      return `${s.fontSize} ${s.lineHeight} ${s.fontWeight}`;
+    });
+    expect(title).toBe("14px 20px 600");
+
+    // Below 768 px the frame fills the screen, with no edge, corner or gap.
+    await page.setViewportSize({ width: 390, height: 844 });
+    expect(await look()).toMatchObject({ line: "0px 0px", corner: "0px", shadow: "none" });
+    const box = (await frame.boundingBox())!;
+    expect([box.x, box.y, box.width]).toEqual([0, 0, 390]);
+    expect(box.height).toBeGreaterThanOrEqual(844);
+  });
+
+  test("the active nav row is grey, never blue, in both themes (spec 0011 AC-4, AC-14)", async ({
+    page,
+  }) => {
+    const rgb = (fill: string, text: string, quiet: string, icon: string, hover: string) => ({
+      hover,
+      on: { fill, text, weight: "500", icon: text, h: 32, corner: "6px" },
+      off: { fill: "rgba(0, 0, 0, 0)", text: quiet, weight: "400", icon, h: 32, corner: "6px" },
+    });
+    const looks = {
+      light: rgb(
+        "rgb(237, 237, 237)",
+        "rgb(17, 17, 17)",
+        "rgb(107, 107, 107)",
+        "rgb(138, 138, 138)",
+        "rgb(240, 240, 240)",
+      ),
+      dark: rgb(
+        "rgb(35, 35, 35)",
+        "rgb(242, 242, 242)",
+        "rgb(163, 163, 163)",
+        "rgb(133, 133, 133)",
+        "rgb(26, 26, 26)",
+      ),
+    };
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await signInAs(page, OPERATOR);
+    const row = (name: string) =>
+      sidebar(page)
+        .getByRole("link", { name })
+        .evaluate((e) => {
+          const s = getComputedStyle(e);
+          return {
+            fill: s.backgroundColor,
+            text: s.color,
+            weight: s.fontWeight,
+            icon: getComputedStyle(e.querySelector("svg")!).color,
+            h: e.getBoundingClientRect().height,
+            corner: s.borderTopLeftRadius,
+          };
+        });
+    for (const [theme, look] of Object.entries(looks)) {
+      await page.evaluate((t) => window.localStorage.setItem("theme", t), theme);
+      await page.reload();
+      await page.mouse.move(700, 700); // off the sidebar, so no row is hovered
+      await expect.poll(() => row("Overview")).toEqual(look.on);
+      expect(await row("Orders")).toEqual(look.off);
+      // Pointed at, a row takes the ground's hover fill and the full text colour.
+      await sidebar(page).getByRole("link", { name: "Orders" }).hover();
+      await expect
+        .poll(() => row("Orders"))
+        .toEqual({ ...look.off, fill: look.hover, text: look.on.text, icon: look.on.text });
+      // A link in the page is text coloured too.
+      await page.goto("/settings");
+      const link = page.getByRole("link", { name: "Account security" });
+      expect(await link.evaluate((e) => getComputedStyle(e).color)).toBe(look.on.text);
+      await page.goto("/");
+    }
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(page.locator("[data-shell-ready]")).toHaveCount(1);
+    await page.getByRole("button", { name: "Open menu" }).click();
+    const inMenu = page.getByRole("dialog", { name: "Menu" }).getByRole("link", { name: "Orders" });
+    expect((await inMenu.boundingBox())!.height).toBe(44);
+  });
+
+  test("outside the shell a page is one framed card (spec 0011 AC-13)", async ({ page }) => {
+    const card = () =>
+      page.locator("[data-slot=sheet]").evaluate((e) => {
+        const s = getComputedStyle(e);
+        const r = e.getBoundingClientRect();
+        const centred = Math.abs(r.left + r.right - document.documentElement.clientWidth) <= 1;
+        return `${r.width} ${s.borderTopWidth} ${s.borderTopLeftRadius} ${s.boxShadow} ${centred}`;
+      });
+    await page.setViewportSize({ width: 1280, height: 800 });
+    for (const url of [
+      "/sign-in",
+      "/sign-in/code",
+      "/forgot-password",
+      "/reset-password",
+      "/invite",
+    ]) {
+      await page.goto(url);
+      expect(await card(), url).toBe("420 1px 12px none true");
+    }
+    await signInAs(page, OPERATOR);
+    await page.goto("/account/security");
+    expect(await card()).toBe("880 1px 12px none true");
+  });
+
+  test("text is 13 px at both widths (spec 0011 AC-6)", async ({ page }) => {
+    await signInAs(page, OPERATOR);
+    for (const width of [1280, 390]) {
+      await page.setViewportSize({ width, height: 800 });
+      const size = await page.evaluate(() => {
+        const s = getComputedStyle(document.body);
+        return `${s.fontSize} ${s.lineHeight}`;
+      });
+      expect(size, `${width}`).toBe("13px 20px");
+    }
+  });
+
   test("the skip link comes first and moves focus to the content (AC-12)", async ({ page }) => {
     await signInAs(page, OPERATOR);
     await page.keyboard.press("Tab");

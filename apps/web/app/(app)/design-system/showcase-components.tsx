@@ -417,14 +417,14 @@ function ScanDemo() {
 function StatesDemo() {
   return (
     <div className="grid gap-4 md:grid-cols-2">
-      <div className="rounded-sheet border border-border">
+      <div className="rounded-control border border-border">
         <EmptyState
           title="No orders are ready to ship"
           description="Orders arrive here once stock is reserved and the address checks pass."
           action={<Button>Import orders</Button>}
         />
       </div>
-      <div className="rounded-sheet border border-border">
+      <div className="rounded-control border border-border">
         <ErrorState
           error={
             new ApiFailure(503, "UNAVAILABLE", "The server did not answer. Try again in a moment.")
@@ -527,7 +527,7 @@ function TabsDemo() {
         </Tabs>
       </Example>
       <Example label="Page header (one main action slot)">
-        <div className="rounded-sheet border border-border p-4">
+        <div className="rounded-control border border-border p-4">
           <PageHeader
             title="Receiving"
             description="Inbound shipments for the selected client."

@@ -22,7 +22,7 @@ function Checkbox({ className, ...props }: ComponentProps<typeof CheckboxPrimiti
     >
       <span
         aria-hidden
-        className="flex size-4 items-center justify-center rounded-sheet border border-input bg-card text-primary-foreground transition-colors group-data-[state=checked]/checkbox:border-primary group-data-[state=checked]/checkbox:bg-primary group-data-[state=indeterminate]/checkbox:border-primary group-data-[state=indeterminate]/checkbox:bg-primary group-aria-invalid/checkbox:border-destructive-text"
+        className="flex size-4 items-center justify-center rounded-box border border-input bg-card text-primary-foreground transition-colors group-data-[state=checked]/checkbox:border-primary group-data-[state=checked]/checkbox:bg-primary group-data-[state=indeterminate]/checkbox:border-primary group-data-[state=indeterminate]/checkbox:bg-primary group-aria-invalid/checkbox:border-destructive-text"
       >
         <CheckboxPrimitive.Indicator className="flex items-center justify-center">
           <CheckIcon

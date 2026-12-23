@@ -78,7 +78,7 @@ export function BlockedInvites({ canManage }: { canManage: boolean }) {
   return (
     <section className="grid gap-3" aria-labelledby="blocked-h">
       <div className="grid gap-1">
-        <h2 id="blocked-h" className="text-base font-semibold">
+        <h2 id="blocked-h" className="text-md font-semibold">
           Blocked invites
         </h2>
         <p className="max-w-prose text-sm text-muted-foreground">

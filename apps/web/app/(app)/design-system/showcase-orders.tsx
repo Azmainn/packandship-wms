@@ -367,7 +367,7 @@ export function ShowcaseOrders() {
           setRange("week");
         }}
       />
-      <div className="flex flex-wrap items-center gap-3 rounded-sheet bg-secondary px-3 py-2">
+      <div className="flex flex-wrap items-center gap-3 rounded-control bg-secondary px-3 py-2">
         <Label htmlFor="table-mode" className="text-xs">
           Showcase only: show the table as
         </Label>

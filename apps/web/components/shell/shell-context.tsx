@@ -4,7 +4,7 @@ import { ListIcon } from "@phosphor-icons/react";
 import { createContext, useContext } from "react";
 import { Button } from "@/components/ui/button";
 
-/** Lets a page's title strip open the shell's slide over menu below 768 px (AC-14). */
+/** Lets a page's title bar open the shell's slide over menu below 768 px (AC-14). */
 export const ShellMenuContext = createContext<(() => void) | null>(null);
 
 /**
