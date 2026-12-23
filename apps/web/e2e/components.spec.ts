@@ -464,16 +464,16 @@ test.describe("sizes (AC-11)", () => {
     expect(small).toEqual([]);
 
     const h = async (l: Locator) => (await l.boundingBox())?.height;
-    expect(await h(page.getByRole("region", { name: "Choices" }).getByLabel("Carrier"))).toBe(36);
-    expect(await h(page.getByLabel("Client", { exact: true }).first())).toBe(36);
-    expect(await h(page.getByRole("radio", { name: "Week" }))).toBe(36);
+    expect(await h(page.getByRole("region", { name: "Choices" }).getByLabel("Carrier"))).toBe(32);
+    expect(await h(page.getByLabel("Client", { exact: true }).first())).toBe(32);
+    expect(await h(page.getByRole("radio", { name: "Week" }))).toBe(32);
     expect(await h(page.getByRole("button", { name: "Confirm scan" }))).toBe(44);
-    // Table rows are at least 40 px (Greptile, PR 91).
+    // Table rows are at least 44 px at every density.
     const rows = await orders(page)
       .locator("tbody tr")
       .evaluateAll((trs) => trs.map((tr) => tr.getBoundingClientRect().height));
     expect(rows.length).toBeGreaterThan(0);
-    expect(Math.min(...rows)).toBeGreaterThanOrEqual(40);
+    expect(Math.min(...rows)).toBeGreaterThanOrEqual(44);
   });
 
   test("controls are 44 px below 768 px", async ({ page }) => {

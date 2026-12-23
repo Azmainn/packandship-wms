@@ -113,12 +113,12 @@ test("fields show the focus ring, a loading button keeps its name, errors are ti
     "The store's own number, for example 1001.",
   );
 
-  // Controls: 36 px, 44 px under touch density.
+  // Controls: 32 px, 44 px under touch density.
   const height = (name: string) =>
     page
       .getByRole("button", { name, exact: true })
       .evaluate((e) => e.getBoundingClientRect().height);
-  expect(await height("Print")).toBe(36);
+  expect(await height("Print")).toBe(32);
   expect(await height("Confirm scan")).toBe(44);
 });
 
@@ -142,7 +142,7 @@ test.describe("theme", () => {
       bg: "rgb(255, 255, 255)",
       border: "rgb(236, 236, 236)",
       font: expect.stringMatching(/^inter/i),
-      shadow: expect.stringContaining("rgba(0, 0, 0, 0.06) 0px 8px 24px"),
+      shadow: expect.stringContaining("rgba(0, 0, 0, 0.1) 0px 8px 24px"),
     });
     // The checked pill is marked by a blue edge, not by the faint fill alone.
     const lightPill = page.locator("label", { has: page.getByRole("radio", { name: "Light" }) });
@@ -172,7 +172,7 @@ test.describe("theme", () => {
       bg: "rgb(25, 25, 25)",
       border: "rgb(42, 42, 42)",
       font: expect.stringMatching(/^inter/i),
-      shadow: "none",
+      shadow: expect.stringContaining("rgba(0, 0, 0, 0.45) 0px 8px 32px"),
     });
 
     // Match device follows the (dark) device preference.

@@ -15,19 +15,38 @@ const text = (fg: string, bgs: string[]): ContrastPair[] => bgs.map((bg) => ({ f
 const nonText = (fg: string, bgs: string[]): ContrastPair[] =>
   bgs.map((bg) => ({ fg, bg, min: 3 }));
 
-/** The pairs listed in spec 0008, checked in both themes. `white` means pure white. */
+/** The stops of the main button's shade; axe cannot judge text on a gradient. */
+const PRIMARY_STOPS = ["", "-hover", "-pressed"].flatMap((s) => [
+  `--primary${s}-top`,
+  `--primary${s}-bottom`,
+]);
+
+/** The pairs listed in spec 0011, checked in both themes. `white` means pure white. */
 export const CONTRAST_PAIRS: readonly ContrastPair[] = [
-  ...text("--foreground", ["--background", "--card", "--secondary", "--selected"]),
-  ...text("--muted-foreground", ["--background", "--card", "--secondary"]),
-  ...text("--primary-foreground", ["--primary"]),
+  ...text("--foreground", [
+    "--background",
+    "--card",
+    "--secondary",
+    "--selected",
+    "--nav-active",
+    "--sidebar-accent",
+  ]),
+  ...text("--muted-foreground", [
+    "--background",
+    "--card",
+    "--secondary",
+    "--nav-active",
+    "--sidebar-accent",
+  ]),
+  ...text("--primary-foreground", ["--primary", ...PRIMARY_STOPS]),
   ...text("--destructive-text", ["--background", "--card"]),
   ...text("white", ["--destructive"]),
   ...nonText("--selected-foreground", ["--selected"]),
-  ...nonText("--subtle", ["--card", "--secondary"]),
-  ...nonText("--input", ["--background", "--card"]),
+  ...nonText("--subtle", ["--background", "--card", "--secondary"]),
+  ...nonText("--input", ["--background", "--card", "--secondary"]),
   ...nonText("--ring", ["--background", "--card"]),
   ...["--tone-grey", "--tone-blue", "--tone-green", "--tone-amber", "--tone-red"].flatMap((t) =>
-    nonText(t, ["--card", "--secondary"]),
+    nonText(t, ["--card", "--secondary", "--selected", "--background"]),
   ),
 ];
 

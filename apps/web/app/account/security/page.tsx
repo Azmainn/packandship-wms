@@ -15,7 +15,7 @@ export default async function SecurityPage() {
   const blocked = me.mfa.required && !me.mfa.enabled;
   return (
     <main className="px-4 py-16">
-      <Sheet className="mx-auto max-w-220">
+      <Sheet size="wide">
         <SheetTitle eyebrow="Account">Sign in and security</SheetTitle>
         <div className="-mt-2 mb-6 grid gap-2 text-sm">
           <p className="text-muted-foreground">{me.email}</p>

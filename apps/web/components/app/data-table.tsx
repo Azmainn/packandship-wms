@@ -169,7 +169,7 @@ function DataTable<T extends RowData>({
         <table
           aria-label={label}
           aria-busy={state === "loading" || undefined}
-          className="w-full border-collapse text-grid"
+          className="w-full border-collapse text-sm"
         >
           <thead>
             {table.getHeaderGroups().map((group) => (

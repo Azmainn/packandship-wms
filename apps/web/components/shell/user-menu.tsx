@@ -27,7 +27,7 @@ export function UserMenu({ user, rail }: { user: ShellUser; rail: boolean }) {
     <DropdownMenu>
       <DropdownMenuTrigger
         className={cn(
-          "group flex min-h-(--control-h) w-full cursor-pointer items-center gap-2 rounded-control text-left text-sidebar-foreground hover:bg-sidebar-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+          "group flex min-h-(--control-h) w-full cursor-pointer items-center gap-2 rounded-row text-left text-sidebar-foreground hover:bg-sidebar-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
           rail ? "justify-center" : "px-2 py-1",
         )}
       >
@@ -35,7 +35,7 @@ export function UserMenu({ user, rail }: { user: ShellUser; rail: boolean }) {
         <span className="sr-only">Account menu: </span>
         <span
           aria-hidden
-          className="inline-flex size-8 shrink-0 items-center justify-center rounded-full bg-sidebar-accent text-sm font-semibold"
+          className="inline-flex size-6 shrink-0 items-center justify-center rounded-full bg-foreground text-xs text-background font-semibold"
         >
           {who.charAt(0).toUpperCase()}
         </span>

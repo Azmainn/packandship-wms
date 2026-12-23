@@ -1,7 +1,7 @@
 # 0011. New light look
 
 **Date**: 2026-12-23
-**Status**: Proposed
+**Status**: In Progress
 
 ## Summary
 

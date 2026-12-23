@@ -48,7 +48,7 @@ export function InvitesList({ canManage }: { canManage: boolean }) {
 
   return (
     <section className="grid gap-3" aria-labelledby="sent-h">
-      <h2 id="sent-h" className="text-base font-semibold">
+      <h2 id="sent-h" className="text-md font-semibold">
         Sent
       </h2>
       <DataTable

@@ -1,5 +1,5 @@
 /*
- * Design tokens (spec 0008, design.md). This file is the only home of raw values:
+ * Design tokens (specs 0008 and 0011, design.md). This file is the only home of raw values:
  * every colour, font size, radius, shadow and duration in apps/web comes from here,
  * and a Vitest test (checks/tokens.test.ts) rejects raw values anywhere else.
  * Naming trap: `--primary` is our one accent blue; shadcn's `--accent` is only the
@@ -30,14 +30,16 @@
   --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
   --font-mono: ui-monospace, "SFMono-Regular", Menlo, monospace;
 
-  /* Type: 12/16 labels and grid meta, 13/20 grid text, 14/20 body, 16/24 scan screens
-     and section titles, 20/28 page title, 28/36 large numbers. */
+  /* Type: 12/16 labels, table header, tabs, tags and meta; 13/20 the body default,
+     controls, nav and cells; 14/20 title bar, brand and section titles; 16/24 scan
+     screens, fields on a coarse pointer, drawer and dialog titles; 20/28 the title of a
+     card outside the shell; 28/36 large numbers. Weights 400, 500 and 600 only. */
   --text-xs: 12px;
   --text-xs--line-height: 16px;
-  --text-grid: 13px;
-  --text-grid--line-height: 20px;
-  --text-sm: 14px;
+  --text-sm: 13px;
   --text-sm--line-height: 20px;
+  --text-md: 14px;
+  --text-md--line-height: 20px;
   --text-base: 16px;
   --text-base--line-height: 24px;
   --text-xl: 20px;
@@ -45,10 +47,13 @@
   --text-2xl: 28px;
   --text-2xl--line-height: 36px;
 
-  /* Shape: sheet 4 px; control and nav item 8 px; buttons, tabs and tags are pills
-     (`rounded-full`, a Tailwind constant). */
-  --radius-sheet: 4px;
+  /* Shape: frame, drawer, dialog and cards outside the shell 12 px; fields, sections,
+     menus and toasts 8 px; nav, switcher and option rows 6 px; the checkbox box 4 px;
+     buttons, tabs, tags and tracks are pills (`rounded-full`, a Tailwind constant). */
+  --radius-frame: 12px;
   --radius-control: 8px;
+  --radius-row: 6px;
+  --radius-box: 4px;
 
   /* Motion: 150 ms ease out (none under reduced motion, below). */
   --default-transition-duration: 150ms;
@@ -104,22 +109,39 @@
   --color-sidebar: var(--sidebar);
   --color-sidebar-foreground: var(--sidebar-foreground);
   --color-sidebar-accent: var(--sidebar-accent);
+  --color-nav-active: var(--nav-active);
 
+  /* `raised` is for floating layers only. `control` is the hairline of a button; never
+     put it on one element with a `ring-*` class (both write box-shadow). */
   --shadow-raised: var(--shadow-sheet);
+  --shadow-control: var(--control-shadow);
 }
 
-/* Light (the default theme). Values: spec 0008 token table. */
+/* Light (the default theme). Values: spec 0011 token tables. */
 :root {
-  --background: #f4f4f4;
+  --background: #f8f8f8;
   --foreground: #111111;
   --card: #ffffff;
   --card-foreground: #111111;
   --popover: #ffffff;
   --popover-foreground: #111111;
-  --sheet-line: transparent;
-  --shadow-sheet: 0 1px 2px rgb(0 0 0 / 0.04), 0 8px 24px rgb(0 0 0 / 0.06);
+  --sheet-line: #e4e4e4;
+  --shadow-sheet: 0 0 0 1px rgb(0 0 0 / 0.08), 0 8px 24px rgb(0 0 0 / 0.1);
+  --control-shadow: 0 0 0 1px rgb(0 0 0 / 0.09), 0 1px 1px rgb(0 0 0 / 0.05);
   --primary: #1f5eff;
   --primary-foreground: #ffffff;
+  /* The main button's shade, edges and press (the only gradient in the app). */
+  --primary-top: #2b67ff;
+  --primary-bottom: #1a55ee;
+  --primary-hover-top: #2560f6;
+  --primary-hover-bottom: #154ee2;
+  --primary-pressed-top: #184fe0;
+  --primary-pressed-bottom: #1d58ee;
+  --primary-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.25), inset 0 -1px 0 rgb(11 47 156 / 0.35), 0 0 0 1px #1a4fdb,
+    0 1px 1px rgb(0 0 0 / 0.16), 0 2px 4px rgb(0 0 0 / 0.18);
+  --primary-shadow-pressed:
+    inset 0 1px 3px rgb(8 32 112 / 0.55), inset 0 0 0 1px rgb(11 47 156 / 0.2), 0 0 0 1px #1a4fdb;
   --secondary: #f2f2f2;
   --secondary-foreground: #111111;
   --muted: #f2f2f2;
@@ -140,22 +162,23 @@
   --tone-amber: #b86e00;
   --tone-red: #d92d20;
   --overlay: rgb(17 17 17 / 0.3);
-  --sidebar: #f4f4f4;
+  --sidebar: #f8f8f8;
   --sidebar-foreground: #111111;
-  --sidebar-accent: #e8e8e8;
+  --sidebar-accent: #f0f0f0;
+  --nav-active: #ededed;
 
   /* Sizes that are not colours. */
-  --control-h: 36px;
+  --control-h: 32px;
   --control-sm-h: 28px;
   --option-h: 32px;
-  /* Table body rows: at least this tall (a table row's height is its minimum). */
-  --row-h: 40px;
+  /* Table body rows, at every density (a table row's height is its minimum). */
+  --row-h: 44px;
   --scan-h: 48px;
   --sidebar-width: 240px;
   --sidebar-rail-width: 56px;
   --drawer-width: 480px;
   --drawer-wide-width: 640px;
-  --bulk-bar-h: 64px;
+  --bulk-bar-h: 56px;
 
   color-scheme: light;
 }
@@ -168,9 +191,22 @@
   --popover: #191919;
   --popover-foreground: #f2f2f2;
   --sheet-line: #2a2a2a;
-  --shadow-sheet: none;
+  --shadow-sheet: 0 0 0 1px #2c2c2c, 0 8px 32px rgb(0 0 0 / 0.45);
+  --control-shadow: 0 0 0 1px rgb(255 255 255 / 0.09);
   --primary: #1f5eff;
   --primary-foreground: #ffffff;
+  /* The main button's shade, edges and press (the only gradient in the app). */
+  --primary-top: #2b67ff;
+  --primary-bottom: #1a55ee;
+  --primary-hover-top: #2560f6;
+  --primary-hover-bottom: #154ee2;
+  --primary-pressed-top: #184fe0;
+  --primary-pressed-bottom: #1d58ee;
+  --primary-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.2), inset 0 -1px 0 rgb(11 47 156 / 0.45), 0 0 0 1px #1a4fdb,
+    0 1px 1px rgb(0 0 0 / 0.4), 0 2px 4px rgb(0 0 0 / 0.35);
+  --primary-shadow-pressed:
+    inset 0 1px 3px rgb(8 32 112 / 0.65), inset 0 0 0 1px rgb(11 47 156 / 0.3), 0 0 0 1px #1a4fdb;
   --secondary: #232323;
   --secondary-foreground: #f2f2f2;
   --muted: #232323;
@@ -193,7 +229,8 @@
   --overlay: rgb(0 0 0 / 0.6);
   --sidebar: #0f0f0f;
   --sidebar-foreground: #f2f2f2;
-  --sidebar-accent: #232323;
+  --sidebar-accent: #1a1a1a;
+  --nav-active: #232323;
 
   color-scheme: dark;
 }
@@ -205,7 +242,6 @@
     --control-h: 44px;
     --control-sm-h: 44px;
     --option-h: 44px;
-    --row-h: 44px;
   }
 }
 /* Menus, lists and popovers are portalled to <body>, so a touch container does
@@ -214,7 +250,6 @@
   --control-h: 44px;
   --control-sm-h: 44px;
   --option-h: 44px;
-  --row-h: 44px;
 }
 
 /* How far the shell's sidebar reaches in from the left, so the fixed bulk bar sits

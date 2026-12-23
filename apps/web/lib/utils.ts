@@ -3,15 +3,15 @@ import { extendTailwindMerge } from "tailwind-merge";
 
 /**
  * tailwind-merge does not read globals.css, so it learns our own scale names here;
- * otherwise `text-grid` would be taken for a colour and dropped next to
+ * otherwise `text-md` would be taken for a colour and dropped next to
  * `text-foreground`.
  */
 const twMerge = extendTailwindMerge({
   extend: {
     theme: {
-      text: ["xs", "grid", "sm", "base", "xl", "2xl"],
-      radius: ["sheet", "control"],
-      shadow: ["raised"],
+      text: ["xs", "sm", "md", "base", "xl", "2xl"],
+      radius: ["frame", "control", "row", "box"],
+      shadow: ["raised", "control"],
     },
   },
 });

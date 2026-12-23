@@ -57,11 +57,11 @@ const COLOURS: { token: string; role: string; swatch: string }[] = [
 
 const TYPE: { cls: string; name: string; use: string }[] = [
   { cls: "text-2xl", name: "28/36", use: "Large numbers" },
-  { cls: "text-xl", name: "20/28", use: "Page title" },
-  { cls: "text-base", name: "16/24", use: "Scan screens, section titles" },
-  { cls: "text-sm", name: "14/20", use: "Body (default)" },
-  { cls: "text-grid", name: "13/20", use: "Grid text" },
-  { cls: "text-xs", name: "12/16", use: "Labels, grid meta" },
+  { cls: "text-xl", name: "20/28", use: "Title of a card outside the shell" },
+  { cls: "text-base", name: "16/24", use: "Scan screens, drawer and dialog titles" },
+  { cls: "text-md", name: "14/20", use: "Page title, section titles" },
+  { cls: "text-sm", name: "13/20", use: "Body (default), controls, table cells" },
+  { cls: "text-xs", name: "12/16", use: "Labels, table header, tabs, tags" },
 ];
 
 const SPACING: { cls: string; px: number }[] = [
@@ -122,7 +122,7 @@ function ContrastTable({ values }: { values: Map<string, string> }) {
   const lookup = (t: string) => values.get(t) ?? "";
   return (
     <div className="overflow-x-auto">
-      <table className="w-full text-left text-grid">
+      <table className="w-full text-left text-sm">
         <thead>
           <tr className="border-b text-xs text-muted-foreground">
             <th className="py-2 pr-4 font-normal">Text or mark</th>
@@ -159,7 +159,7 @@ export function Showcase() {
   const [loading, setLoading] = useState(false);
 
   return (
-    <div className="mx-auto grid w-full max-w-300 gap-6">
+    <div className="mx-auto grid w-full max-w-300 gap-6 p-4">
       <div className="md:hidden">
         <ShellMenuButton />
       </div>
@@ -167,8 +167,8 @@ export function Showcase() {
         <SheetTitle eyebrow="Pack&Ship">Design system</SheetTitle>
         <p className="mb-6 max-w-160 text-muted-foreground">
           Every token and component, in every state, in both themes. Made up data only. The values
-          live in <code className="font-mono text-grid">apps/web/app/globals.css</code>; the rules
-          are in <code className="font-mono text-grid">design.md</code>.
+          live in <code className="font-mono text-sm">apps/web/app/globals.css</code>; the rules are
+          in <code className="font-mono text-sm">design.md</code>.
         </p>
         <ThemeChoice />
       </Sheet>
@@ -233,7 +233,7 @@ export function Showcase() {
               <span className="w-16 font-mono text-xs text-muted-foreground tabular-nums">
                 {s.px} px
               </span>
-              <span className={`h-3 rounded-sheet bg-subtle ${s.cls}`} aria-hidden />
+              <span className={`h-3 rounded-box bg-subtle ${s.cls}`} aria-hidden />
             </li>
           ))}
         </ul>
@@ -242,9 +242,9 @@ export function Showcase() {
       <ShowcaseSection title="Shape and shadow">
         <div className="flex flex-wrap items-end gap-8">
           <figure className="grid gap-2">
-            <span className="block size-24 rounded-sheet border border-sheet-line bg-card shadow-raised" />
+            <span className="block size-24 rounded-frame border border-sheet-line bg-card" />
             <figcaption className="text-xs text-muted-foreground">
-              Sheet · 4 px, soft shadow
+              Frame · 12 px, thin line, no shadow
             </figcaption>
           </figure>
           <figure className="grid gap-2">
