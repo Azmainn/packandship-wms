@@ -53,6 +53,7 @@ const COLOURS: { token: string; role: string; swatch: string }[] = [
   { token: "--accent", role: "Hover inside the frame", swatch: "bg-accent" },
   { token: "--accent-foreground", role: "Text on it", swatch: "bg-accent-foreground" },
   { token: "--nav-active", role: "Active nav row and tab", swatch: "bg-nav-active" },
+  { token: "--nav-foreground", role: "Inactive nav row text", swatch: "bg-nav-foreground" },
   { token: "--sidebar", role: "Sidebar (the ground)", swatch: "bg-sidebar" },
   { token: "--sidebar-foreground", role: "Sidebar text", swatch: "bg-sidebar-foreground" },
   { token: "--sidebar-accent", role: "Hover on the ground", swatch: "bg-sidebar-accent" },

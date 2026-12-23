@@ -38,10 +38,13 @@ export const CONTRAST_PAIRS: readonly ContrastPair[] = [
     "--nav-active",
     "--sidebar-accent",
   ]),
+  ...text("--nav-foreground", ["--background", "--sidebar-accent"]),
   ...text("--primary-foreground", ["--primary", ...PRIMARY_STOPS]),
   ...text("--destructive-text", ["--background", "--card"]),
   ...text("white", ["--destructive"]),
   ...nonText("--selected-foreground", ["--selected"]),
+  // The chosen nav row against the others: a state shown by text colour needs 3 to 1.
+  ...nonText("--foreground", ["--nav-foreground"]),
   ...nonText("--subtle", ["--background", "--card", "--secondary"]),
   ...nonText("--input", ["--background", "--card", "--secondary"]),
   ...nonText("--ring", ["--background", "--card"]),

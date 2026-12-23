@@ -128,7 +128,7 @@ spec [0009](../specs/0009-tenant-isolation-thread/index.md) (Accepted by the own
     - [x] Runbook written: [isolation-check.md](../runbooks/isolation-check.md) (steps 1 to 16 tried on the local built app, 22 Dec 2026)
     - [ ] A person walks it on staging and records the result; needs staging
 
-### New light look · in-progress (owner, 23 Dec 2026)
+### New light look · done (owner, 23 Dec 2026)
 The app moves to the "New light" look the owner picked: one white framed panel on a light ground, a quiet grey sidebar, smaller controls, thin lines, blue only, and a main button with a slightly physical feel. No change in behaviour.
 **Done when:** the three slices are merged, the written look rules match the build, and the owner has approved the screenshots of the real screens.
 spec [0011](../specs/0011-new-light-look/index.md) · pictures in `design-refs/new-light/`
@@ -141,7 +141,7 @@ spec [0011](../specs/0011-new-light-look/index.md) · pictures in `design-refs/n
 - [x] Test it: `/test new light look`
 - [x] Review it (Fable reviewer): `/check review new light look` (one Fable review per slice)
 - [x] Document it: `/document new light look` (`design.md` and the rule lines R1 to R8)
-- [ ] The owner approves the look from the pictures (AC-20)
+- [x] The owner approves the look from the pictures (AC-20; 23 Dec 2026)
 
 ### Phase 0 close out · in-progress (owner, 22 Dec 2026)
 Runs once the exit check above has passed, and finishes before Phase 1 starts. The parts go in this order, so the guide describes the cleaned up code.

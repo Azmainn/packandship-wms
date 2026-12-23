@@ -186,7 +186,7 @@ The text column is the bar that applies (4.5), and every stop passes. The two pa
 Not pairs in the test, recorded for the reviewer:
 
 - Surfaces against each other (decorative, no bar applies): `--nav-active` on the ground 1.10 light, 1.22 dark; on the panel 1.17 light, 1.12 dark. `--sheet-line` on the panel 1.27 light, 1.22 dark. The button hairline comes out near `#e8e8e8` on white and `#2e2e2e` on the dark panel.
-- Active against inactive nav text: `#111111` against `#6b6b6b` is 3.54 in light; `#f2f2f2` against `#a3a3a3` is 2.25 in dark. Weight (500 against 400) and icon weight (Regular against Light) are the cues that do not depend on colour.
+- Active against inactive nav text: `#111111` against `#6b6b6b` is 3.54 in light; `#f2f2f2` against `#a3a3a3` is 2.25 in dark. Weight (500 against 400) and icon weight (Regular against Light) are the cues that do not depend on colour. (Changed by build amendment 9: inactive nav text in dark is `#8a8a8a`, 3.08, and the pair is in the test.)
 - The failure case of AC-2: `#6b6b6b` on `#e8e8e8` is 4.35.
 - The light values that set the choice of `--nav-active`: `#6b6b6b` on `#ebebeb` is 4.47 (too low), on `#ececec` 4.51, on `#ededed` 4.55. `#ededed` keeps a grey count on the active tab readable with a small margin.
 

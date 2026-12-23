@@ -1,6 +1,6 @@
 # Verify: New light look, slice 3 (spec 0011)
 
-**Date**: 2026-12-23, on top of slice 2 with its review fixes. **Verdict**: PASS. One thing is left to the owner: approving the look from the pictures (AC-20).
+**Date**: 2026-12-23, on top of slice 2 with its review fixes. **Verdict**: PASS. The owner approved the look from the pictures on 23 Dec 2026, with dimmer inactive menu text in dark (build amendment 9); the pictures were taken again after it.
 
 **How**: the built app on a throwaway database, driven by Playwright in Chromium; made up data only. `apps/web/e2e/look.spec.ts` takes the pictures (set `E2E_SCREENSHOT_DIR` to keep them). 34 are saved in [`evidence/2026-12-23-new-light/`](evidence/2026-12-23-new-light/): the 30 the spec asks for and the Invites tab.
 
@@ -12,7 +12,7 @@
 | AC-16 | the whole axe scan: nothing serious or critical | PASS |
 | AC-18 | no file under `apps/api`, `packages/` or migrations, no dependency change, behaviour suites pass. One exception, recorded as build amendment 5: `PersonCell` joined the component set and Blocked invites gained the column "Last try" | PASS with the exception |
 | AC-19 | R1 to R8 read as their New lines; each was applied by copying it from the spec (R6a already in slice 1). The independent review compared every row and found no other line changed. The design doc test passes with its new names | PASS |
-| AC-20 | pictures saved, compared below | **Owner's approval open** |
+| AC-20 | pictures saved, compared below | PASS, approved by the owner on 23 Dec 2026 |
 
 **Suites**: `pnpm run ci` exit 0. `pnpm e2e` 107 passed.
 
