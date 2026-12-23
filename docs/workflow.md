@@ -10,7 +10,7 @@ You decide and merge. Claude builds each feature in its own cloud session. Loops
 | Cloud sessions (Claude) | One per feature: run the skill pipeline from spec to PR | claude.ai/code; laptop can be closed |
 | Your terminal (Claude) | `/ship`, `/code-review`, `/loop`, agy reviews, local-only work | Laptop |
 | Auto-fix and scheduled tasks | Fix CI, answer review comments, merge `main` into PRs, check `main` nightly | Cloud |
-| Repo files | AGENTS.md, docs/scope, docs/specs, design.md, gates | GitHub |
+| Repo files | AGENTS.md, docs/scope, docs/specs, design.md | GitHub |
 
 Three rules hold it together:
 
@@ -32,13 +32,13 @@ Do these once, in order. Steps 1–3 can happen before you connect the repo; the
 8. **Cloud environment** (claude.ai/code, edit your environment):
    - Network access: **Custom**, keep the default domains, add only the hosts your app calls.
    - Network secrets: the API keys your app uses. The proxy attaches them outside the VM, so Claude never sees them.
-   - Environment variables: non-secret config only, such as the test `DATABASE_URL` and `REDIS_URL`. Anyone using the environment can read them.
+   - Environment variables: non-secret config only: the test database settings that [README.md](../README.md#checks) lists under Checks (`DATABASE_MIGRATOR_URL` and the three `DATABASE_*_PASSWORD` values, local only ones from `.env.example`). Anyone using the environment can read them.
    - Setup script: from the kit. Keep it under 5 minutes so the environment gets cached.
    - Tests run on the VM's own Postgres 16 and Redis. Neon is for previews and production.
 9. **Connectors.** Connect Neon and Vercel on claude.ai. Cloud sessions and scheduled tasks reach them without allowlist entries.
 10. **Repo settings.** Commit `.claude/settings.json` and `.claude/skills/steward/SKILL.md` from the kit.
 11. **Scheduled tasks.** Create the three in "Chores on autopilot" with `/schedule`.
-12. **Gate scripts.** The kit's commands (`pnpm run ci`, `pnpm run gate <id>`, `pnpm run env:check`) arrive in Phase 0 with the monorepo scaffold. Until then, no build session can pass its done check.
+12. **Check commands.** `pnpm run ci` and `pnpm e2e` are the done check for every build session. Both need the database settings of step 8; without them `pnpm e2e` stops and the database tests are skipped or refuse to run.
 13. **Projects, later and optional.** Project threads don't load repo skills, hooks or settings, only the root CLAUDE.md. Before using one, upload the skills to your claude.ai account and set the thread model to Sonnet. Until then, plain cloud sessions do everything this doc describes.
 
 ## The feature loop at a glance
@@ -85,7 +85,7 @@ Each feature runs these eight steps. Steps 2–6 happen in one cloud session, so
 | # | Step | Run | Where | Writes | Done when |
 | --- | --- | --- | --- | --- | --- |
 | 1 | Decide | `spec-writer` agent (Fable 5.2) does the `/architect` job: `phase: questions`, then `phase: write` with your answers | Cloud session; answer its questions from your phone | `docs/specs/NNNN-<feature>.md` (Proposed) with numbered acceptance criteria | You've read the criteria and said go |
-| 2 | Build | The `/goal` prompt from the kit (it runs `/develop`) | New cloud session | Code, migrations, `design.md`; spec moves to In Progress | The spec's gate and `pnpm run ci` pass in the transcript |
+| 2 | Build | The `/goal` prompt from the kit (it runs `/develop`) | New cloud session | Code, migrations, `design.md`; spec moves to In Progress | `pnpm run ci` and `pnpm e2e` pass in the transcript |
 | 3 | Prove | `/check verify` | Same session | Check steps (`verify.md`) | Every criterion walked in the running app |
 | 4 | Lock in | `/test`, then `/check review` by the `reviewer` agent (Fable 5.2, fresh context, never Sonnet) | Same session | Tests; `docs/reviews/<date>-<feature>.md`; spec moves to Accepted | Tests pass; every blocker and major fixed |
 | 5 | Write up | `/document`, then `/sync` | Same session | PR body, CHANGELOG, scope and AGENTS.md fixes | Edits ride in the same PR |
@@ -104,7 +104,7 @@ Each feature runs these eight steps. Steps 2–6 happen in one cloud session, so
 
 | Check | Catches | When | Runs |
 | --- | --- | --- | --- |
-| CI: `pnpm run ci` + gates | Broken contracts, slice-boundary leaks, failing acceptance checks | Every push | GitHub Actions |
+| CI: `pnpm run ci` + `pnpm e2e` | Broken contracts, slice-boundary leaks, failing acceptance checks | Every push | GitHub Actions |
 | `/check verify` | Features that don't work in the real app; missing empty, loading and error states | Before the PR | Cloud session |
 | PR-review scheduled task | First-pass bugs while you're away | Each new PR | Cloud |
 | `/code-review <PR#> --comment` | Correctness bugs, posted inline; auto-fix then fixes them | Every PR, before merge | Laptop |
@@ -128,7 +128,7 @@ Six chores run without you, plus one optional. The prompts are in the kit.
 | Review each new PR | "PR review" scheduled task, GitHub trigger `pull_request.opened` | Per PR | Cloud |
 | Health check of `main` | "Nightly health" scheduled task | Once a night | Cloud |
 | Status while you're at the desk | `/loop 30m …` | Every 30 minutes | Laptop |
-| Push a number up (test coverage, a load-test target) | `/goal …` with a turn limit | Until met | Cloud session |
+| Push a number up (a load-test target) | `/goal …` with a turn limit | Until met | Cloud session |
 | Cluster tester feedback (optional) | Scheduled task, GitHub trigger on issues labelled `feedback` | Per issue | Cloud |
 
 - Auto-fix never sees merge conflicts, because GitHub sends no event for them. That's why the babysitter exists.
@@ -146,7 +146,7 @@ Your job is decisions and taste; everything else waits in a queue for you. Spend
 | Start of work | Phone or laptop | 15 min | `/scope` with no arguments for status. Pick the next 2–3 features and start an `/architect` session for each. |
 | During the day | Phone | As things land | Approve specs. Start one build session per approved spec, at most 3 at once. |
 | At the desk | Laptop | 30 min | `/code-review <PR#> --comment` on new PRs, the status `/loop` running, merges, `/ship` for laptop work. |
-| Evening | Laptop | 30 min | agy pass and `/security-review` on core or risky PRs. Start 1–2 long `/goal` sessions (coverage, hardening) for the night. |
+| Evening | Laptop | 30 min | agy pass and `/security-review` on core or risky PRs. Start 1–2 long `/goal` sessions (hardening) for the night. |
 | Night | — | — | The babysitter pauses; nightly health runs. |
 
 ## Files and who owns them
@@ -162,7 +162,6 @@ Each file has one owner, which is what keeps them trustworthy. A spec moves Prop
 | `design.md` + CSS tokens | `/develop`, on the first UI build | `/develop` | Art direction; the real values live in CSS |
 | `contracts/openapi.json` | The spec that needs it | Only through a spec | The API-to-web contract |
 | `CHANGELOG.md`, PR bodies | `/document` | `/document` | Write-ups from the real diff |
-| `scripts/gates.ts`, `scripts/gates.json` (planned, Phase 0) | Claude, in Phase 0 | You | The "done when" commands, run with `pnpm run gate <id>` |
 | `.claude/skills/`, `.agents/skills/` | `npx skills` plus the skills you keep | You, never mid-event | The pipeline; cloud sessions load it |
 | `.claude/skills/steward/SKILL.md` | You | You | House rules for `/ship` and `/steward` watches |
 | `.claude/settings.json` | You | You | The read-deny on `.env` files |
@@ -194,14 +193,12 @@ Also retire: Orca workers, the LEAD role, `model-routing.md` and the quota ladde
 
 Everything marked "from the kit" above. Replace the `<…>` placeholders.
 
-**Commands the kit uses.** They're planned, not built yet: Phase 0 adds them with the monorepo scaffold (see [docs/phases.md](phases.md)). Until then, every step that runs them fails.
+**Commands the kit uses.** `gate <id>`, `env:check` and `test:coverage` were planned and dropped by the owner on 23 Dec 2026. The apps already refuse to start without a variable they need, and name it. A phase ends with the exit check in [docs/phases.md](phases.md), walked by a person on staging.
 
 | Command | Runs |
 | --- | --- |
-| `pnpm run ci` | The PR checks from [ARCHITECTURE.md](../ARCHITECTURE.md) §14: typecheck, lint, unit, integration and e2e smoke tests, dependency audit, migration check |
-| `pnpm run gate <id>` | One gate: a phase exit (`phase-0` to `phase-6`) or the gate a spec names; `all` runs every gate |
-| `pnpm run env:check` | Lists missing environment variables by name, never their values |
-| `pnpm run test:coverage` | Unit tests with a coverage report |
+| `pnpm run ci` | Typecheck, lint, unused code, formatting, unit and integration tests |
+| `pnpm e2e` | The browser tests against the built apps |
 
 **1. Root `CLAUDE.md`.** One line, so Claude Code always loads AGENTS.md:
 
@@ -216,9 +213,9 @@ Everything marked "from the kit" above. Replace the `<…>` placeholders.
 1. The scope is in docs/blueprint.md and the owner's brief (docs/brief.md); the plan is in docs/scope/. Never ask the human to restate them. Missing detail: make the most reasonable assumption and record it as an Assumed spec or in the PR body.
 2. Load `production-standards` before building or reviewing. Speed cuts scope, never quality.
 3. Build only from a spec in docs/specs/. If something load-bearing is undecided, run /architect first.
-4. Done = /check verify walked every acceptance criterion, /test passes, /check review on a fresh model has no open blocker or major, and `pnpm run ci` plus the spec's gate are green. Built is not done.
+4. Done = /check verify walked every acceptance criterion, /test passes, /check review on a fresh model has no open blocker or major, and `pnpm run ci` and `pnpm e2e` are green. Built is not done.
 5. One feature per branch and PR. Edit only the paths in the spec's build plan. contracts/openapi.json changes only through its own spec.
-6. Never read, print, log or commit .env or any key. Check env with `pnpm run env:check`. A missing key goes in the PR body.
+6. Never read, print, log or commit .env or any key. An app that lacks a variable names it when it starts. A missing key goes in the PR body.
 7. Never merge a PR, push to main, deploy to production, submit, delete data or spend money. Open a PR and say what is needed.
 8. Commit small and often.
 ```
@@ -269,17 +266,19 @@ disable-model-invocation: true
 ---
 
 - Work on failing checks, merge conflicts and correctness findings from /code-review.
-- Required checks: `pnpm run ci`, then the gate named in the PR's spec (`pnpm run gate <id>`).
+- Required checks: `pnpm run ci` and `pnpm e2e`.
 - Fix the cause, never the test. Don't skip, delete or loosen a failing test.
 - Don't edit contracts/openapi.json, merged migrations or another feature's folder to make a check pass. Comment what's needed instead.
 - Regenerate lockfiles with the package manager; never edit them by hand.
 ```
 
-**6. Cloud environment.** Environment variables (a throwaway test database and Redis, not secrets):
+**6. Cloud environment.** Environment variables (for the VM's own test database, not secrets):
 
 ```
-DATABASE_URL=postgresql://postgres:postgres@localhost:5432/postgres
-REDIS_URL=redis://localhost:6379
+DATABASE_MIGRATOR_URL=postgresql://postgres:postgres@localhost:5432/postgres
+DATABASE_APP_PASSWORD=pns-app-local-only
+DATABASE_RELAY_PASSWORD=pns-relay-local-only
+DATABASE_AUTH_PASSWORD=pns-auth-local-only
 ```
 
 Setup script. The cloud image already ships Postgres 16, Redis 7 and pnpm 10 (checked November 2026), so the script only sets the test password and installs the browser:
@@ -296,19 +295,13 @@ npx --yes playwright install --with-deps chromium || true
 Decide:
 
 ```
-/architect <feature>. Read docs/blueprint.md, docs/brief.md and docs/scope/ first. Ask me only what you can't work out yourself. End with numbered acceptance criteria and the gate id that proves them.
+/architect <feature>. Read docs/blueprint.md, docs/brief.md and docs/scope/ first. Ask me only what you can't work out yourself. End with numbered acceptance criteria.
 ```
 
 Build, in a new session:
 
 ```
-/goal Spec docs/specs/<NNNN>-<feature>.md is built with /develop, proven with /check verify, covered by /test and reviewed by /check review on the `reviewer` agent (Fable 5.2) with every blocker and major fixed; /document and /sync have run; and a PR is open with auto-fix on. The transcript must show every acceptance criterion passing, `pnpm run gate <id>` exiting 0 and `pnpm run ci` exiting 0. Change no files outside the spec's build plan. Stop after 40 turns.
-```
-
-Push a number up:
-
-```
-/goal `pnpm run test:coverage` reports at least <target>% line coverage for packages/domain, and `pnpm run ci` exits 0. Add or improve tests only: never change production code to raise the number, and never skip, delete or loosen a test. Stop after 25 turns.
+/goal Spec docs/specs/<NNNN>-<feature>.md is built with /develop, proven with /check verify, covered by /test and reviewed by /check review on the `reviewer` agent (Fable 5.2) with every blocker and major fixed; /document and /sync have run; and a PR is open with auto-fix on. The transcript must show every acceptance criterion passing, `pnpm run ci` exiting 0 and `pnpm e2e` exiting 0. Change no files outside the spec's build plan. Stop after 40 turns.
 ```
 
 **8. Scheduled tasks.** Create each with `/schedule` or at claude.ai/code/routines.
@@ -328,7 +321,7 @@ Review the pull request that started this run. Read its spec in docs/specs/ and 
 Nightly health, daily around 02:00:
 
 ```
-On main: run `pnpm run ci` and `pnpm run gate all`. If anything is red, fix the smallest cause on a new claude/ branch and open a PR naming the failing gate. Then run /sync; if it changed files, add them to that PR or open one. End with five lines: gates green or red, PRs opened, specs flagged stale.
+On main: run `pnpm run ci` and `pnpm e2e`. If anything is red, fix the smallest cause on a new claude/ branch and open a PR naming the failing check. Then run /sync; if it changed files, add them to that PR or open one. End with five lines: checks green or red, PRs opened, specs flagged stale.
 ```
 
 Feedback triage (optional), GitHub trigger on issues opened:
@@ -394,7 +387,7 @@ jobs:
 - **Nested AGENTS.md files** are skipped once a root `CLAUDE.md` exists, and Project threads skip subfolder instruction files entirely. Keep one root AGENTS.md.
 - **Same-name skills win.** Your `code-review` skill would replace the review `/ship` runs; rename it.
 - **Cloud sessions start from a fresh clone:** no `.env`, no local MCP servers, only allowlisted hosts. Playwright fetches browsers from its own CDN; if the setup script's install fails, add that host to the allowlist.
-- **No Docker in cloud sessions.** The VM has the Docker CLI, but its daemon can't start (checked November 2026), so Testcontainers can't run there. In cloud sessions, integration tests have to use the VM's Postgres and Redis through `DATABASE_URL` and `REDIS_URL`; CI and laptops can still use Testcontainers.
+- **No Docker in cloud sessions.** The VM has the Docker CLI, but its daemon can't start (checked November 2026), so Testcontainers can't run there. In cloud sessions, integration tests have to use the VM's Postgres and Redis through `DATABASE_MIGRATOR_URL`; CI and laptops can still use Testcontainers.
 - **Network secrets** don't attach for every host; the docs list the exceptions. Mock the carrier, Stripe and Shopify calls in tests regardless.
 - **Neon from the cloud:** test that a session can actually reach it before you rely on it. Tests don't need it.
 - **Limits.** Parallel sessions use your plan in proportion. Three focused sessions beat five scattered ones.

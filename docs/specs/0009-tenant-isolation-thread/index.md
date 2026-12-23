@@ -334,7 +334,7 @@ Tracer Bullet. The login split goes first because ADR 0005 sets it as this featu
 - [ ] Owner: create staging on Render (feature 3's open box). Slice 4 cannot run without it.
 - [ ] Spec 0008 slice 3 (shell, `/me/context`, `/stores` placeholder, `/users/invites`) merges before slice 3 of this spec starts.
 - [ ] Scope row 10: add a box for the staging check by a person, beside the usual boxes.
-- [ ] `/sync`: `docs/phases.md` and `docs/workflow.md` name `pnpm run gate phase-0`, which does not exist. The staging checklist is the Phase 0 exit check; correct both files.
+- [x] `/sync`: `docs/phases.md` and `docs/workflow.md` named `pnpm run gate phase-0`, which does not exist. The staging checklist is the Phase 0 exit check; both files corrected (23 Dec 2026).
 - [ ] `/sync`: record in `AGENTS.md` the auth pool, the two variables, the four functions and the rule that a new auth table grants `pns_auth` in its own migration. Note in spec 0004 that its grants paragraph is amended by ADR 0005, and in spec 0008 that the Store management row is built (that last part done, 22 Dec 2026).
 - [ ] Feature 11 (client and store management): edit, deactivate, store setup, return address, contract, an archived filter and search on the list, and whether a code can ever be renamed.
 - [ ] Feature 60 (monitoring and alerts): alert on a burst of `404` answers on client routes from one user.
