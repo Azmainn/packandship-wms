@@ -401,3 +401,9 @@ html [data-sonner-toaster] [data-sonner-toast][data-styled="true"] {
   box-shadow: var(--shadow-sheet);
   font-size: var(--text-sm);
 }
+/* In a contrast theme the toast's shadow is gone too, so it gets the same real line. */
+@media (forced-colors: active) {
+  html [data-sonner-toaster] [data-sonner-toast][data-styled="true"] {
+    border: 1px solid CanvasText;
+  }
+}

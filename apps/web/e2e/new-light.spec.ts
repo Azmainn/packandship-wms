@@ -433,12 +433,15 @@ test.describe("in a contrast theme", () => {
 
   test("buttons and floating layers get a real edge", async ({ page }) => {
     await openShowcase(page);
-    const line = { borderTopWidth: "1px" };
-    expect(
-      await css(page.getByRole("button", { name: "Print", exact: true }), "borderTopWidth"),
-    ).toEqual(line);
+    // The line has the text colour of the theme, so it is seen against any page.
+    const text = await css(page.locator("body"), "color");
+    const line = { borderTopWidth: "1px", borderTopColor: text.color };
+    const edge = (l: Locator) => css(l, "borderTopWidth", "borderTopColor");
+    expect(await edge(page.getByRole("button", { name: "Print", exact: true }))).toEqual(line);
+    await page.getByRole("button", { name: "Success" }).click();
+    expect(await edge(page.locator("[data-sonner-toast]").first())).toEqual(line);
     await page.getByRole("region", { name: "Choices" }).getByLabel("Carrier").click();
-    expect(await css(page.getByRole("listbox"), "borderTopWidth")).toEqual(line);
+    expect(await edge(page.getByRole("listbox"))).toEqual(line);
   });
 });
 
