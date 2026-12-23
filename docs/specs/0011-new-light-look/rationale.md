@@ -99,9 +99,9 @@ The main button is the one place the owner asked for more than flat. It is done 
 
 Where the pictures and a fixed rule collide, the rule wins and the difference is stated: fields keep their 3 to 1 edge, and a chosen item always differs by more than a faint fill. Where the sketch and our own system collide on things nobody can see (232 against 240 px, 22 against 24 px, cool greys against neutral greys), ours win, because they are measured, on the grid, and not Linear's.
 
-## The calls (not owner approved)
+## The calls
 
-The owner's words cover the direction, blue as the only colour, and the main button (in light and dark). Each row below is the spec writer's call, with its runner up; none is owner approved yet. The last column says what changed between the questions round and the written spec.
+The owner's words cover the direction, blue as the only colour, and the main button (in light and dark). Each row below is the spec writer's call, with its runner up. The owner gave the go for the build on 23 Dec 2026 and overruled none. The last column says what changed between the questions round and the written spec.
 
 | # | Call | Runner up | Changed while writing |
 | --- | --- | --- | --- |

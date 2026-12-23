@@ -201,6 +201,10 @@ test.describe("the shell", () => {
       fill: "rgb(255, 255, 255)",
     };
     expect(await look()).toEqual(wide);
+    // Dark has the same shape (AC-15).
+    await page.evaluate(() => document.documentElement.classList.add("dark"));
+    expect(await look()).toEqual({ ...wide, colour: "rgb(42, 42, 42)", fill: "rgb(25, 25, 25)" });
+    await page.evaluate(() => document.documentElement.classList.remove("dark"));
     /** The gaps from the frame to the sidebar and to the page's other three edges. */
     const gaps = () =>
       frame.evaluate((e) => {
@@ -252,7 +256,8 @@ test.describe("the shell", () => {
   test("the active nav row is grey, never blue, in both themes (spec 0011 AC-4, AC-14)", async ({
     page,
   }) => {
-    const rgb = (fill: string, text: string, quiet: string, icon: string) => ({
+    const rgb = (fill: string, text: string, quiet: string, icon: string, hover: string) => ({
+      hover,
       on: { fill, text, weight: "500", icon: text, h: 32, corner: "6px" },
       off: { fill: "rgba(0, 0, 0, 0)", text: quiet, weight: "400", icon, h: 32, corner: "6px" },
     });
@@ -262,12 +267,14 @@ test.describe("the shell", () => {
         "rgb(17, 17, 17)",
         "rgb(107, 107, 107)",
         "rgb(138, 138, 138)",
+        "rgb(240, 240, 240)",
       ),
       dark: rgb(
         "rgb(35, 35, 35)",
         "rgb(242, 242, 242)",
         "rgb(163, 163, 163)",
         "rgb(133, 133, 133)",
+        "rgb(26, 26, 26)",
       ),
     };
     await page.setViewportSize({ width: 1280, height: 800 });
@@ -292,6 +299,11 @@ test.describe("the shell", () => {
       await page.mouse.move(700, 700); // off the sidebar, so no row is hovered
       await expect.poll(() => row("Overview")).toEqual(look.on);
       expect(await row("Orders")).toEqual(look.off);
+      // Pointed at, a row takes the ground's hover fill and the full text colour.
+      await sidebar(page).getByRole("link", { name: "Orders" }).hover();
+      await expect
+        .poll(() => row("Orders"))
+        .toEqual({ ...look.off, fill: look.hover, text: look.on.text, icon: look.on.text });
       // A link in the page is text coloured too.
       await page.goto("/settings");
       const link = page.getByRole("link", { name: "Account security" });
@@ -314,7 +326,13 @@ test.describe("the shell", () => {
         return `${r.width} ${s.borderTopWidth} ${s.borderTopLeftRadius} ${s.boxShadow} ${centred}`;
       });
     await page.setViewportSize({ width: 1280, height: 800 });
-    for (const url of ["/sign-in", "/sign-in/code", "/forgot-password", "/reset-password"]) {
+    for (const url of [
+      "/sign-in",
+      "/sign-in/code",
+      "/forgot-password",
+      "/reset-password",
+      "/invite",
+    ]) {
       await page.goto(url);
       expect(await card(), url).toBe("420 1px 12px none true");
     }

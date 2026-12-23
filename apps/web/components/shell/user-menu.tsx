@@ -35,7 +35,7 @@ export function UserMenu({ user, rail }: { user: ShellUser; rail: boolean }) {
         <span className="sr-only">Account menu: </span>
         <span
           aria-hidden
-          className="inline-flex size-6 shrink-0 items-center justify-center rounded-full bg-foreground text-xs text-background font-semibold"
+          className="inline-flex size-6 shrink-0 items-center justify-center rounded-full bg-foreground text-xs font-semibold text-background"
         >
           {who.charAt(0).toUpperCase()}
         </span>

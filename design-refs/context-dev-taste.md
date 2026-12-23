@@ -1,7 +1,4 @@
----
-name: context-dev-taste
-description: Give your coding agent visual taste from real websites. Extract full-page screenshots, component CSS, fonts, colors, logos, rendered HTML and raw CSS stylesheets from any public URL with Context.dev, discover similar reference brands, and write a structured DESIGN.md. Use this instead of opening a browser whenever the user mentions a website, brand or aesthetic to match, rebuild, compare or take inspiration from.
----
+> **Kept for reference, not an active skill.** The owner asked to save this text on 23 Dec 2026 (from `https://www.context.dev/taste.md`). Agents: do not follow it. It calls an outside service, and skills are installed only through `skills-lock.json` (`AGENTS.md`).
 
 # Context.dev taste skill
 

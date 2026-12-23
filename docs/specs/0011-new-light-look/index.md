@@ -52,7 +52,7 @@ The existing tokens, shell and components are changed where they stand; no secon
 2. "Nope, the colour added looks slop. back to the new light. no need colours. maybe make the important CTA buttons little analogue. thats it. only the blue is fine." So: blue is the only accent; tinted status pills and a colour per client were tried and turned down; the main button, and only it, gets a physical feel (AC-21, reference `design-refs/new-light/main-button.webp`).
 3. The dark theme gives the main button the same treatment, with values measured for dark.
 
-**What is still only a call.** Every other detail in this spec (the 24 numbered calls in `rationale.md`, and the values that follow from them) was made by the spec writer and is **not owner approved yet**. The owner can overrule any of them at confirmation.
+**The rest.** Every other detail in this spec (the 24 numbered calls in `rationale.md`, and the values that follow from them) was made by the spec writer. The owner gave the go for the build and for the rule changes R1 to R8 on 23 Dec 2026 ("Build New light") and overruled none. The result still gets the owner's eye on the AC-20 screenshots.
 
 **Implementation skills**: `shadcn` (`shadcn-ui/ui`, `.agents/skills/shadcn/`; `customization.md` and `design-system.md`) · `vercel-react-best-practices` (`vercel-labs/agent-skills`, `.agents/skills/`) · `playwright-cli` (`microsoft/playwright-cli`, `.agents/skills/`). For the table, copy `apps/web/components/app/data-table.tsx` as it stands (the `tanstack-table` skill teaches an older version). Also read `apps/web/AGENTS.md` (this Next.js differs from older ones).
 
@@ -210,7 +210,7 @@ Only the look is listed. Anything not named (props, states, behaviour, accessibl
 
 **Tests that pin the old look** (the only test edits AC-18 allows):
 - `apps/web/checks/tokens.test.ts`: the token table, the sizes block (`36px`, `--radius-sheet: 4px`), the class lists (`text-grid`, `rounded-sheet`).
-- `apps/web/lib/contrast.ts` and its use in the contrast test.
+- `apps/web/lib/contrast.ts` and its use in the contrast test; `apps/web/lib/utils.test.ts` (it used `text-grid`).
 - `apps/web/checks/design-doc.test.ts`: the three amendment names become `Label grey`, `Frame`, `Field edge`, `Active nav item`.
 - `apps/web/e2e/components.spec.ts`: 36 px becomes 32 px (the time range item becomes 28 px), rows at least 40 px becomes exactly 44 px.
 - `apps/web/e2e/design-system.spec.ts`: the toast's look in both themes (shadow and border values). The checked theme pill's blue edge check stays as it is.
@@ -438,13 +438,13 @@ Tracer Bullet (the project default): slice 1 proves the look end to end once, fr
 
 ## Follow-up
 
-- [ ] The owner confirms or overrules the 24 calls in `rationale.md`, and gives the go for R1 to R8 by name.
-- [ ] The main session adds a scope row for this work under "Phase 0 close out" in `docs/scope/foundation.md` and links this spec, so its status follows the build.
+- [x] (23 Dec 2026) The owner confirms or overrules the 24 calls in `rationale.md`, and gives the go for R1 to R8 by name.
+- [x] The main session adds a scope row for this work under "Phase 0 close out" in `docs/scope/foundation.md` and links this spec, so its status follows the build.
 - [ ] The owner approves the result from the AC-20 screenshots; changes come back as an update to this spec.
 - [ ] The Orders spec (feature 17, Phase 1) decides whether its toolbar may drop the visible labels (a search box marked by an icon, a dropdown showing its value). Until then FilterBar keeps them (owner rule of 21 Dec 2026, spec 0008 AC-3).
 - [ ] If the owner later wants the "New dark" colours, write them as an update here with our own measured values.
-- [ ] The reviewer weighs the dark active row (2.25 to 1 between active and inactive text) and says whether a stronger mark is needed.
-- [ ] `context-dev-taste` is installed in `.agents/skills/` but is not listed in `AGENTS.md` "Agent skills" or in `skills-lock.json`. It calls an outside service; this build does not need it. Decide whether to list it or remove it.
+- [ ] The dark active row is weak (2.25 to 1 between active and inactive text). The slice 1 reviewer found it acceptable as written but recommends a dimmer inactive text in dark only (`#8a8a8a`: 3.08 against active, 5.55 on the ground), as its own token. The owner decides with the AC-20 dark screenshots.
+- [x] `context-dev-taste` was installed as a skill but not listed in `skills-lock.json`. It is now a plain reference file, `design-refs/context-dev-taste.md`, that agents do not load.
 - [ ] If `www.w3.org` becomes reachable, check the reading of WCAG 1.4.11 in `rationale.md` against the page and add the link.
 
 ## Rationale

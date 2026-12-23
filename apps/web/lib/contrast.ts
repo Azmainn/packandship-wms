@@ -1,5 +1,5 @@
 /**
- * WCAG 2.2 contrast between two colour tokens (spec 0008 AC-3). Shared by the
+ * WCAG 2.2 contrast between two colour tokens (spec 0011 AC-2). Shared by the
  * contrast test, which reads globals.css, and the showcase page, which reads the
  * live CSS variables, so both measure the same pairs the same way.
  */

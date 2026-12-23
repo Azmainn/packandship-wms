@@ -1,6 +1,6 @@
 # design.md: Pack&Ship design system
 
-The look and the rules every screen follows. Source: `ARCHITECTURE.md` section 15, ADR 0001, and spec 0008 (`docs/specs/0008-design-system-app-shell/`). The values themselves live in **one file, `apps/web/app/globals.css`**; this document names them and says how to use them. If the two disagree, `globals.css` and spec 0008 win; fix this file.
+The look and the rules every screen follows. Source: `ARCHITECTURE.md` section 15, ADR 0001, spec 0008 (`docs/specs/0008-design-system-app-shell/`) for the parts and how they behave, and spec 0011 (`docs/specs/0011-new-light-look/`) for the look. The values themselves live in **one file, `apps/web/app/globals.css`**; this document names them and says how to use them. If they disagree, `globals.css` and spec 0011 win on the look and spec 0008 on behaviour; fix this file.
 
 See every token and component live on `/design-system` (signed in, not in production), in both themes.
 
