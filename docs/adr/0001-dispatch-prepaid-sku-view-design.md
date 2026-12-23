@@ -2,6 +2,7 @@
 
 - Status: accepted by the owner (Azman), 15 Dec 2026, except where marked "to confirm"
 - Amended 15 Dec 2026: markup cells hold percent + dollars (item 5)
+- Amended 23 Dec 2026: the owner picked the "New light" look; item 9's reference and its active sidebar item change, and the main button becomes the one exception to "no gradients" (spec 0011)
 - Item 2 and the open label-source question are superseded by ADR 0002 (Shipped at label purchase; Calatonship)
 - Spec draft with the interview questions: "Order dispatch and SCAN forms: spec draft v0.1" (Claude Doc in the project)
 - Clickable reference: `prototypes/oms-app/index.html` in the project files
@@ -20,7 +21,7 @@ Orders are tracked today in a Google Sheet per client. Labels are bought in Pira
 6. **Order notes**: typed, append-only, optionally visible to the client; holds and cancels require one.
 7. **Product photos** from Shopify on orders, SKU cards and Dispatch.
 8. **Time filters** on Orders: since 12 AM, week, month, quarter, lifetime; and a Sync orders button.
-9. **Design direction:** the clean invoice reference (light default, monochrome, pill shapes, thin lines) with one accent `#1F5EFF` used sparingly, including a flat, faint fill on the active sidebar item (amended 16 Dec 2026: the earlier soft glow is removed); no gradients or glows; Phosphor Light icons (16 Dec 2026); progressive disclosure, five default order columns.
+9. **Design direction:** the clean invoice reference (light default, monochrome, pill shapes, thin lines) with one accent `#1F5EFF` used sparingly, including a flat, faint fill on the active sidebar item (amended 16 Dec 2026: the earlier soft glow is removed); no gradients or glows; Phosphor Light icons (16 Dec 2026); progressive disclosure, five default order columns. Amended 23 Dec 2026 (spec 0011): the reference is now `design-refs/new-light/` (one framed white panel on a `#f8f8f8` ground, hairline edges), and the active sidebar item is a flat neutral grey fill, not the accent. One exception to "no gradients" (owner, 23 Dec 2026): the main button, and only it, has a slight shade of the blue and a small neutral shadow so it feels physical. Tinted status pills and a colour per client were tried and turned down by the owner the same day; blue stays the only accent. The rest stands: light default, monochrome, pill shapes, thin lines, one accent `#1F5EFF`, Phosphor Light icons.
 
 ## Open
 

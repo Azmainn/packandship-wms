@@ -102,7 +102,7 @@ spec [0006](../specs/0006-audit-log-outbox-queue/index.md) · code in `packages/
 - [ ] Two key review: Ayaz
 
 ### 9. Design system & app shell · done · Alif
-`design.md` and the base components from `ARCHITECTURE.md` section 15 (invoice style light theme, one accent `#1F5EFF`, Inter, pill buttons and tags, Phosphor Light icons, Sonner toasts, dark mode option), plus the reusable table, detail drawer, filters, status chips, bottom bulk bar and the stable left nav that hides what a role cannot use.
+`design.md` and the base components from `ARCHITECTURE.md` section 15 ("New light" theme since spec 0011, one accent `#1F5EFF`, Inter, pill buttons and tags, Phosphor Light icons, Sonner toasts, dark mode option), plus the reusable table, detail drawer, filters, status chips, bottom bulk bar and the stable left nav that hides what a role cannot use.
 **Done when:** `design.md` covers type, colour, spacing and components; the shell renders the nav per role; components handle focus, keyboard and 44 px scan targets; empty and error states exist for table and drawer.
 spec [0008](../specs/0008-design-system-app-shell/index.md) · references in `design-refs/`
 - [x] Design it (spec): `/architect design system & app shell` (owner answers and approval 21 Dec 2026; Fable 5.2 spec writer, fresh Opus cross check)
@@ -133,14 +133,15 @@ The app moves to the "New light" look the owner picked: one white framed panel o
 **Done when:** the three slices are merged, the written look rules match the build, and the owner has approved the screenshots of the real screens.
 spec [0011](../specs/0011-new-light-look/index.md) · pictures in `design-refs/new-light/`
 - [x] Design it (spec): `/architect new light look` (owner approved spec 0011 with its rule changes, 23 Dec 2026)
-- [ ] Build it: `/develop new light look`
+- [x] Build it: `/develop new light look`
   - [x] Slice 1: tokens, the frame and sidebar, sign in and Overview (AC-1 to AC-4, AC-6, AC-13); [verify ledger](../reviews/2026-12-23-new-light-slice-1-verify.md) PASS, [Fable review](../reviews/2026-12-23-new-light-slice-1.md): the major and the minors resolved, one left to the owner (dark menu row)
   - [x] Slice 2: the shared parts, the main button and the showcase (AC-5, AC-7 to AC-12, AC-17, AC-21); [verify ledger](../reviews/2026-12-23-new-light-slice-2-verify.md) PASS, [Fable review](../reviews/2026-12-23-new-light-slice-2.md): all resolved
-  - [ ] Slice 3: the remaining pages, the documents and the screenshots (AC-16, AC-18 to AC-20)
-- [ ] Verify it: `/check verify new light look`
-- [ ] Test it: `/test new light look`
-- [ ] Review it (Fable reviewer): `/check review new light look` (one Fable review per slice)
-- [ ] Document it: `/document new light look`
+  - [x] Slice 3: the documents and the screenshots (AC-16, AC-18 to AC-20; the pages went in with slice 2); [verify ledger](../reviews/2026-12-23-new-light-slice-3-verify.md) PASS, [Fable review](../reviews/2026-12-23-new-light-slice-3.md): all resolved or recorded
+- [x] Verify it: `/check verify new light look`
+- [x] Test it: `/test new light look`
+- [x] Review it (Fable reviewer): `/check review new light look` (one Fable review per slice)
+- [x] Document it: `/document new light look` (`design.md` and the rule lines R1 to R8)
+- [ ] The owner approves the look from the pictures (AC-20)
 
 ### Phase 0 close out · in-progress (owner, 22 Dec 2026)
 Runs once the exit check above has passed, and finishes before Phase 1 starts. The parts go in this order, so the guide describes the cleaned up code.

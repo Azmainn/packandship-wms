@@ -404,9 +404,9 @@ Tracer Bullet (the project default): slice 1 proves the look end to end once, fr
 10. [x] Move `/design-system` onto `AppPage`, show the new tokens and pairs, and rebuild its made up orders screen from the restyled parts; update the pinned values in `e2e/components.spec.ts` and `e2e/design-system.spec.ts` and add the field edge, row height, drawer and floating layer checks, satisfies **AC-5**, **AC-17**, **AC-16**.
 
 **Slice 3: the remaining pages, the documents and the proof**
-11. [ ] Move Store management (with its drawer and New client dialog), User management (Users, Invites and the blocked invite notice), Settings, the placeholders, not found and the app error page onto the new parts, with `flush` where named, satisfies **AC-3**, **AC-9**, **AC-18**.
-12. [ ] Rewrite `design.md` from this spec (R6), update `design-refs/README.md` (R7) and `checks/design-doc.test.ts`; add the ADR 0001 lines (R4), the spec 0008 pointer (R8); hand R1, R2, R3 and R5 to `/sync`, satisfies **AC-19**.
-13. [ ] Run the whole existing suite and the full axe scan; check the diff against AC-18; save the 30 pictures and write the comparison into the verify ledger, satisfies **AC-16**, **AC-18**, **AC-20**.
+11. [x] Move Store management (with its drawer and New client dialog), User management (Users, Invites and the blocked invite notice), Settings, the placeholders, not found and the app error page onto the new parts, with `flush` where named, satisfies **AC-3**, **AC-9**, **AC-18**.
+12. [x] Rewrite `design.md` from this spec (R6), update `design-refs/README.md` (R7) and `checks/design-doc.test.ts`; add the ADR 0001 lines (R4), the spec 0008 pointer (R8); R1, R2, R3 and R5 (`/sync`) landed in the same PR, satisfies **AC-19**.
+13. [x] Run the whole existing suite and the full axe scan; check the diff against AC-18; save the 30 pictures and write the comparison into the verify ledger, satisfies **AC-16**, **AC-18**, **AC-20**.
 
 ## Consequences
 
@@ -444,7 +444,7 @@ Made while building slice 2 and answering its review.
 2. **Empty Select and Combobox.** Their text is `--muted-foreground`, not `--subtle`: it is real text in a button and needs 4.5 to 1.
 3. **Bulk bar and time range** keep one line and scroll sideways when they do not fit (wrapping broke the 56 px bar on a phone). The Orders spec (feature 17) decides what a phone shows when a bar has many actions.
 4. **FilterBar** has an optional `label` prop, so a page with two bars can name each.
-5. **A row is one line, always.** A person's email sits beside the name. In "Blocked invites" each client that tried has its own row (the open invite repeats), and Resend and Revoke sit beside the open invite so they stay in view.
+5. **A row is one line, always.** A person's email sits beside the name. In "Blocked invites" each client that tried has its own row (the open invite repeats), and Resend and Revoke sit beside the open invite so they stay in view. `PersonCell` (name and email) joins the component set for this, and that table gains the column "Last try". At 1280 px its last words need a sideways scroll inside the table; who tried, how often and when are in view.
 6. **A button in a row** is drawn 36 px tall under touch and keeps a 44 px target.
 7. **Contrast themes** drop shadows, so buttons and floating layers get a 1 px line there.
 8. **Checkbox and Switch** keep their own fill inside a FilterBar; only the text fields turn quiet.
