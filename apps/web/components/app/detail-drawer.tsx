@@ -10,7 +10,8 @@ import { EmptyState, ErrorState, StaleNote } from "./states";
 export type DrawerState = "loading" | "ready" | "error" | "unavailable";
 
 /**
- * The detail drawer (spec 0008, AC-8): opens from the right, its open state lives in
+ * The detail drawer (spec 0008, AC-8): floats at the right, 8 px in from the window
+ * from 768 px up and filling the screen below that. Opens from the right, its open state lives in
  * the URL (pair it with `useDrawerParam`), Esc and the close button close it, focus
  * stays inside while open and returns to the row that opened it. `ready` with an `error`
  * is a refresh that failed: the record stays, under a note with Retry.
@@ -55,7 +56,7 @@ function DetailDrawer({
           data-slot="detail-drawer"
           aria-busy={state === "loading" || undefined}
           className={cn(
-            "fixed inset-y-0 right-0 z-50 flex w-full flex-col border-l border-sheet-line bg-card text-card-foreground shadow-raised motion-safe:animate-drawer-in",
+            "fixed inset-y-0 right-0 z-50 flex w-full flex-col bg-card text-card-foreground md:inset-y-2 md:right-2 md:overflow-hidden md:rounded-frame md:shadow-raised motion-safe:animate-drawer-in",
             // Full width below 768 px; 480 (or 640) px from there up.
             wide ? "md:max-w-(--drawer-wide-width)" : "md:max-w-(--drawer-width)",
           )}
@@ -74,8 +75,8 @@ function DetailDrawer({
             }
           }}
         >
-          <header className="flex items-start gap-3 border-b border-border px-6 py-4">
-            <div className="grid min-w-0 flex-1 gap-1">
+          <header className="flex min-h-13 items-center gap-3 border-b border-border py-2 pr-4 pl-6">
+            <div className="grid min-w-0 flex-1">
               <DialogPrimitive.Title className="truncate text-base font-semibold">
                 {title}
               </DialogPrimitive.Title>
@@ -85,7 +86,7 @@ function DetailDrawer({
                 </DialogPrimitive.Description>
               ) : null}
             </div>
-            <DialogCloseButton className="-mr-2" />
+            <DialogCloseButton />
           </header>
           <div className="min-h-0 flex-1 overflow-y-auto px-6 py-6">
             {state === "loading" ? (

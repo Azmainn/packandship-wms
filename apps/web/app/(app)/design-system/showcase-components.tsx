@@ -13,10 +13,10 @@ import { type ReactNode, useId, useState } from "react";
 import { Combobox } from "@/components/app/combobox";
 import { ConfirmDialog } from "@/components/app/confirm-dialog";
 import { Money, Weight } from "@/components/app/money";
+import { FilterBar, type FilterBarItem } from "@/components/app/filter-bar";
 import { PageHeader } from "@/components/app/page-header";
 import { ProductPhoto } from "@/components/app/product-photo";
 import { ScanInput } from "@/components/app/scan-input";
-import { Sheet } from "@/components/app/sheet";
 import { EmptyState, ErrorState } from "@/components/app/states";
 import { OrderStatusPill, StatusPill } from "@/components/app/status-pill";
 import { TabLinks } from "@/components/app/tab-links";
@@ -32,6 +32,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Field } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Progress } from "@/components/ui/progress";
@@ -51,15 +52,19 @@ import { ApiFailure } from "@/lib/api";
 import { ORDER_STATUS_DISPLAY, type OrderStatus } from "@/lib/status";
 import { SHOWCASE_CLIENTS } from "./showcase-data";
 
+/** One part of the page, set off by a line, so the examples may hold a Sheet themselves. */
 export function ShowcaseSection({ title, children }: { title: string; children: ReactNode }) {
   const id = useId();
   return (
-    <Sheet aria-labelledby={id}>
-      <h2 id={id} className="mb-4 text-base font-semibold">
+    <section
+      aria-labelledby={id}
+      className="min-w-0 border-t border-border pt-6 first:border-t-0 first:pt-0"
+    >
+      <h2 id={id} className="mb-4 text-md font-semibold">
         {title}
       </h2>
       {children}
-    </Sheet>
+    </section>
   );
 }
 
@@ -222,6 +227,72 @@ function CheckRow({
         {label}
       </Label>
     </div>
+  );
+}
+
+/** Each field kind a toolbar can hold, inside a FilterBar. */
+export function ToolbarFields() {
+  const [tracking, setTracking] = useState("");
+  const [zone, setZone] = useState("any");
+  const [supplier, setSupplier] = useState<string | null>(null);
+  const [late, setLate] = useState(false);
+  const [live, setLive] = useState(false);
+  const filter = (id: string, label: string, value: string, render: FilterBarItem["render"]) => ({
+    id,
+    label,
+    primary: true,
+    value,
+    defaultValue: id === "zone" ? "any" : "",
+    render,
+  });
+  return (
+    <FilterBar
+      label="Toolbar fields"
+      filters={[
+        filter("tracking", "Tracking", tracking, (id) => (
+          <Input
+            id={id}
+            className="w-44"
+            placeholder="Starts with"
+            value={tracking}
+            onChange={(e) => setTracking(e.target.value)}
+          />
+        )),
+        filter("zone", "Zone", zone, (id) => (
+          <Select value={zone} onValueChange={setZone}>
+            <SelectTrigger id={id}>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="any">Any zone</SelectItem>
+              <SelectItem value="1">Zone 1</SelectItem>
+            </SelectContent>
+          </Select>
+        )),
+        filter("supplier", "Supplier", supplier ?? "", (id) => (
+          <Combobox
+            id={id}
+            options={SHOWCASE_CLIENTS}
+            value={supplier}
+            onChange={setSupplier}
+            placeholder="Any supplier"
+          />
+        )),
+        filter("late", "Late only", late ? "yes" : "", (id) => (
+          <Checkbox id={id} checked={late} onCheckedChange={(v) => setLate(v === true)} />
+        )),
+        filter("live", "Live only", live ? "yes" : "", (id) => (
+          <Switch id={id} checked={live} onCheckedChange={setLive} />
+        )),
+      ]}
+      onClearAll={() => {
+        setTracking("");
+        setZone("any");
+        setSupplier(null);
+        setLate(false);
+        setLive(false);
+      }}
+    />
   );
 }
 
@@ -417,14 +488,14 @@ function ScanDemo() {
 function StatesDemo() {
   return (
     <div className="grid gap-4 md:grid-cols-2">
-      <div className="rounded-control border border-border">
+      <div className="rounded-control border border-sheet-line">
         <EmptyState
           title="No orders are ready to ship"
           description="Orders arrive here once stock is reserved and the address checks pass."
           action={<Button>Import orders</Button>}
         />
       </div>
-      <div className="rounded-control border border-border">
+      <div className="rounded-control border border-sheet-line">
         <ErrorState
           error={
             new ApiFailure(503, "UNAVAILABLE", "The server did not answer. Try again in a moment.")
@@ -527,7 +598,7 @@ function TabsDemo() {
         </Tabs>
       </Example>
       <Example label="Page header (one main action slot)">
-        <div className="rounded-control border border-border p-4">
+        <div className="rounded-control border border-sheet-line">
           <PageHeader
             title="Receiving"
             description="Inbound shipments for the selected client."

@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { z } from "zod";
 import { ConfirmDialog } from "@/components/app/confirm-dialog";
 import { DataTable, type DataTableColumn } from "@/components/app/data-table";
+import { PersonCell } from "@/components/app/person-cell";
 import { Tag } from "@/components/ui/tag";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
@@ -31,12 +32,7 @@ export function UsersList({ myId, canReset }: { myId: string; canReset: boolean 
     {
       id: "person",
       header: "Person",
-      cell: (u) => (
-        <span className="grid">
-          <span className="font-medium">{u.name}</span>
-          <span className="text-xs text-muted-foreground">{u.email}</span>
-        </span>
-      ),
+      cell: (u) => <PersonCell name={u.name} email={u.email} />,
     },
     { id: "role", header: "Role", cell: (u) => roleLabel(u.role) },
     { id: "status", header: "Status", cell: (u) => <Tag>{u.status}</Tag> },

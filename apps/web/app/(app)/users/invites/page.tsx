@@ -11,14 +11,16 @@ export default async function InvitesPage() {
   const me = await requireNav("users", "invites.read");
   const canManage = meCan(me, "invites.manage");
   return (
-    <AppPage title="User management" tabs={<UserTabs me={me} active="invites" />}>
+    <AppPage title="User management" tabs={<UserTabs me={me} active="invites" />} flush>
       <div className="grid gap-8">
         {meCan(me, "audit.read") && <BlockedInvites canManage={canManage} />}
         {canManage && (
           // The form reads `clientId` and `role` from the URL (spec 0009 AC-9).
           <Suspense>
             {/* Staff roles only for an all clients caller (the API checks again). */}
-            <InviteForm canInviteStaff={me.clientIds === "all"} />
+            <div className="px-4">
+              <InviteForm canInviteStaff={me.clientIds === "all"} />
+            </div>
           </Suspense>
         )}
         <InvitesList canManage={canManage} />

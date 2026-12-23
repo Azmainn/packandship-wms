@@ -11,7 +11,7 @@ function Command({ className, ...props }: ComponentProps<typeof CommandPrimitive
     <CommandPrimitive
       data-slot="command"
       className={cn(
-        "flex h-full w-full flex-col overflow-hidden bg-popover text-popover-foreground",
+        "flex h-full w-full flex-col overflow-hidden rounded-control bg-popover text-popover-foreground",
         className,
       )}
       {...props}
@@ -76,7 +76,7 @@ function CommandItem({ className, ...props }: ComponentProps<typeof CommandPrimi
     <CommandPrimitive.Item
       data-slot="command-item"
       className={cn(
-        "relative flex min-h-(--option-h) cursor-pointer items-center gap-2 rounded-control px-2 py-1 text-sm outline-hidden select-none data-[selected=true]:outline-2 data-[selected=true]:outline-solid data-[selected=true]:-outline-offset-2 data-[selected=true]:outline-ring data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-50 data-[selected=true]:bg-accent [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0",
+        "relative flex min-h-(--option-h) cursor-pointer items-center gap-2 rounded-row px-2 py-1 text-sm outline-hidden select-none data-[selected=true]:outline-2 data-[selected=true]:outline-solid data-[selected=true]:-outline-offset-2 data-[selected=true]:outline-ring data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-50 data-[selected=true]:bg-accent [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0",
         className,
       )}
       {...props}

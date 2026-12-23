@@ -28,7 +28,7 @@ function Pager({
     <nav
       aria-label="Pages"
       data-slot="pager"
-      className={cn("flex items-center justify-end gap-2", className)}
+      className={cn("flex items-center justify-end gap-2 px-4", className)}
     >
       <Button
         size="sm"

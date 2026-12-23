@@ -4,6 +4,7 @@ import { blockingInvitesSchema, type BlockingInvites } from "@pns/shared/users";
 import { useQuery } from "@tanstack/react-query";
 import { DataTable, type DataTableColumn } from "@/components/app/data-table";
 import { LocalDate } from "@/components/app/local-date";
+import { PersonCell } from "@/components/app/person-cell";
 import { Tag } from "@/components/ui/tag";
 import { api } from "@/lib/api";
 import { invitesKey } from "@/lib/invites";
@@ -11,55 +12,50 @@ import { roleLabel } from "@/lib/nav";
 import { listState } from "@/lib/paged-list";
 import { InviteActions } from "./invite-actions";
 
-type Blocked = BlockingInvites["items"][number];
+type Invite = BlockingInvites["items"][number];
+type Attempt = Invite & { attempt: Invite["attempts"][number] };
 
-const columnsFor = (canManage: boolean): DataTableColumn<Blocked>[] => [
+/** One row per client that tried, so each row is one line; the open invite repeats. */
+const attemptsOf = (items: Invite[] | undefined): Attempt[] | undefined =>
+  items?.flatMap((i) => i.attempts.map((attempt) => ({ ...i, attempt })));
+
+const columnsFor = (canManage: boolean): DataTableColumn<Attempt>[] => [
   {
     id: "person",
     header: "Person",
-    cell: (i) => (
-      <span className="grid">
-        <span className="font-medium">{i.name}</span>
-        <span className="text-xs text-muted-foreground">{i.email}</span>
-      </span>
-    ),
+    cell: (i) => <PersonCell name={i.name} email={i.email} />,
   },
   {
     id: "holder",
     header: "Open invite for",
     cell: (i) => (
-      <span className="grid justify-items-start gap-1">
-        <span>{i.clients.map((c) => c.name).join(", ")}</span>
-        <span className="flex items-center gap-2 text-xs whitespace-nowrap text-muted-foreground">
-          {roleLabel(i.role)} <Tag>{i.status}</Tag>
-        </span>
+      <span className="inline-flex items-center gap-2">
+        {i.clients.map((c) => c.name).join(", ")}
+        <span className="text-muted-foreground">{roleLabel(i.role)}</span>
+        <Tag>{i.status}</Tag>
       </span>
     ),
   },
   {
-    id: "attempts",
-    header: "Also tried",
-    cell: (i) => (
-      <ul className="grid gap-2">
-        {i.attempts.map((a) => (
-          <li key={a.clientId} className="grid">
-            <span>
-              {a.clientName}, {a.count === 1 ? "once" : `${a.count} times`}
-            </span>
-            <span className="text-xs text-muted-foreground">
-              Last: <LocalDate iso={a.lastAt} withTime />, {a.lastBy.name} ({a.lastBy.email}), as{" "}
-              {roleLabel(a.lastRole)}
-            </span>
-          </li>
-        ))}
-      </ul>
-    ),
-  },
-  {
+    // Beside the open invite, which is what they act on, so a narrow window keeps them in view.
     id: "actions",
     header: <span className="sr-only">Actions</span>,
-    align: "end",
     cell: (i) => (canManage ? <InviteActions id={i.id} email={i.email} /> : null),
+  },
+  {
+    id: "attempt",
+    header: "Also tried",
+    cell: ({ attempt: a }) => `${a.clientName}, ${a.count === 1 ? "once" : `${a.count} times`}`,
+  },
+  {
+    id: "last",
+    header: "Last try",
+    cell: ({ attempt: a }) => (
+      <span className="text-muted-foreground">
+        <LocalDate iso={a.lastAt} withTime />, {a.lastBy.name} ({a.lastBy.email}), as{" "}
+        {roleLabel(a.lastRole)}
+      </span>
+    ),
   },
 ];
 
@@ -77,7 +73,7 @@ export function BlockedInvites({ canManage }: { canManage: boolean }) {
   if (state === "loading" || state === "empty") return null;
   return (
     <section className="grid gap-3" aria-labelledby="blocked-h">
-      <div className="grid gap-1">
+      <div className="grid gap-1 px-4">
         <h2 id="blocked-h" className="text-md font-semibold">
           Blocked invites
         </h2>
@@ -93,8 +89,8 @@ export function BlockedInvites({ canManage }: { canManage: boolean }) {
       <DataTable
         label="Blocked invites"
         columns={columnsFor(canManage)}
-        rowId={(i) => i.id}
-        rows={q.data?.items}
+        rowId={(i) => `${i.id}:${i.attempt.clientId}`}
+        rows={attemptsOf(q.data?.items)}
         state={state}
         error={q.error}
         onRetry={() => void q.refetch()}

@@ -71,6 +71,9 @@ test("an admin sees a blocked invite and frees the email; the client sees nothin
   await expect(row).toContainText(CLIENT_ADMIN);
   await expect(row).toContainText("as Client admin");
   await expect(row).toContainText(/\d{1,2}:\d{2} [AP]M/);
+  expect((await row.boundingBox())!.height).toBe(44); // one line (spec 0011 AC-9)
+  // What the admin acts with stays in view.
+  await expect(row.getByRole("button", { name: "Revoke" })).toBeInViewport({ ratio: 1 });
   expect(await seriousAxe(admin)).toEqual([]);
 
   await row.getByRole("button", { name: "Resend" }).click();

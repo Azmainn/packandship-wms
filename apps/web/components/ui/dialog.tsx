@@ -30,7 +30,7 @@ export const OVERLAY = "fixed inset-0 z-50 bg-overlay";
  * 16 px from the edges on a phone.
  */
 export const DIALOG_PANEL =
-  "fixed inset-x-4 top-1/2 z-50 mx-auto grid max-w-md -translate-y-1/2 gap-4 rounded-frame border border-sheet-line bg-card p-6 text-card-foreground shadow-raised";
+  "fixed inset-x-4 top-1/2 z-50 mx-auto grid max-w-md -translate-y-1/2 gap-4 rounded-frame bg-card p-6 text-card-foreground shadow-raised";
 
 function DialogOverlay({ className, ...props }: ComponentProps<typeof DialogPrimitive.Overlay>) {
   return (

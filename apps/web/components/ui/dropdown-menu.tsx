@@ -25,7 +25,7 @@ function DropdownMenuContent({
         data-slot="dropdown-menu-content"
         sideOffset={sideOffset}
         className={cn(
-          "z-50 max-h-(--radix-dropdown-menu-content-available-height) min-w-48 overflow-x-hidden overflow-y-auto rounded-control border border-border bg-popover p-1 text-popover-foreground shadow-raised",
+          "z-50 max-h-(--radix-dropdown-menu-content-available-height) min-w-48 overflow-x-hidden overflow-y-auto rounded-control bg-popover p-1 text-popover-foreground shadow-raised",
           className,
         )}
         {...props}
@@ -35,7 +35,7 @@ function DropdownMenuContent({
 }
 
 const itemClass =
-  "relative flex min-h-(--option-h) cursor-pointer items-center gap-2 rounded-control px-2 py-1 text-sm outline-hidden data-highlighted:outline-2 data-highlighted:outline-solid data-highlighted:-outline-offset-2 data-highlighted:outline-ring select-none data-disabled:pointer-events-none data-disabled:opacity-50 data-highlighted:bg-accent [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0";
+  "relative flex min-h-(--option-h) cursor-pointer items-center gap-2 rounded-row px-2 py-1 text-sm outline-hidden data-highlighted:outline-2 data-highlighted:outline-solid data-highlighted:-outline-offset-2 data-highlighted:outline-ring select-none data-disabled:pointer-events-none data-disabled:opacity-50 data-highlighted:bg-accent [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0";
 
 function DropdownMenuItem({
   className,

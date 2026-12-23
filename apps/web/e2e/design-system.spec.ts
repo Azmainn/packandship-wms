@@ -140,7 +140,7 @@ test.describe("theme", () => {
     await page.getByRole("button", { name: "Success toast" }).click();
     expect(await toastLook(page)).toMatchObject({
       bg: "rgb(255, 255, 255)",
-      border: "rgb(236, 236, 236)",
+      border: "rgba(0, 0, 0, 0)",
       font: expect.stringMatching(/^inter/i),
       shadow: expect.stringContaining("rgba(0, 0, 0, 0.1) 0px 8px 24px"),
     });
@@ -170,7 +170,7 @@ test.describe("theme", () => {
     await page.getByRole("button", { name: "Success toast" }).click();
     expect(await toastLook(page)).toMatchObject({
       bg: "rgb(25, 25, 25)",
-      border: "rgb(42, 42, 42)",
+      border: "rgba(0, 0, 0, 0)",
       font: expect.stringMatching(/^inter/i),
       shadow: expect.stringContaining("rgba(0, 0, 0, 0.45) 0px 8px 32px"),
     });

@@ -21,6 +21,7 @@ export default async function StoresPage() {
           <NewClientDialog />
         </Suspense>
       }
+      flush
     >
       <Suspense>
         <ClientsPanel
