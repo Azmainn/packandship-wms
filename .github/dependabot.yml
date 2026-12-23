@@ -21,6 +21,19 @@ updates:
       # Types must match the Node 24 runtime (.nvmrc, CI, Render).
       - dependency-name: "@types/node"
         update-types: ["version-update:semver-major"]
+      # We must run the same copy as the package that brings it: Better Auth (better-call
+      # signs the cookies Better Auth reads) and @nestjs/platform-express (express). Move
+      # each by hand together with its parent. Security updates still come through.
+      - dependency-name: "better-call"
+        update-types:
+          - "version-update:semver-major"
+          - "version-update:semver-minor"
+          - "version-update:semver-patch"
+      - dependency-name: "express"
+        update-types:
+          - "version-update:semver-major"
+          - "version-update:semver-minor"
+          - "version-update:semver-patch"
     groups:
       # NestJS packages must share one version, so they always update together.
       nestjs:
