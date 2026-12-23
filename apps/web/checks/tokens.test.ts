@@ -87,6 +87,7 @@ const TOKEN_TABLE: [string, string, string][] = [
   ["--accent", "#f2f2f2", "#232323"],
   ["--sidebar-accent", "#f0f0f0", "#1a1a1a"],
   ["--nav-active", "#ededed", "#232323"],
+  ["--nav-foreground", "#6b6b6b", "#8a8a8a"],
   ["--overlay", "rgb(17 17 17 / 0.3)", "rgb(0 0 0 / 0.6)"],
   ["--muted-foreground", "#6b6b6b", "#a3a3a3"],
   ["--subtle", "#8a8a8a", "#858585"],

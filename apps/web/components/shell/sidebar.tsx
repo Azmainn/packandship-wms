@@ -89,7 +89,7 @@ export function SidebarContents({
                   rail ? "justify-center" : "px-2",
                   on
                     ? "bg-nav-active font-medium text-foreground"
-                    : "text-muted-foreground hover:bg-sidebar-accent hover:text-foreground",
+                    : "text-nav-foreground hover:bg-sidebar-accent hover:text-foreground",
                 )}
               >
                 <Glyph

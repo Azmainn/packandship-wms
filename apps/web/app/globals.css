@@ -110,6 +110,7 @@
   --color-sidebar-foreground: var(--sidebar-foreground);
   --color-sidebar-accent: var(--sidebar-accent);
   --color-nav-active: var(--nav-active);
+  --color-nav-foreground: var(--nav-foreground);
 
   /* `raised` is for floating layers only. `control` is the hairline of a button; never
      put it on one element with a `ring-*` class (both write box-shadow). */
@@ -166,6 +167,7 @@
   --sidebar-foreground: #111111;
   --sidebar-accent: #f0f0f0;
   --nav-active: #ededed;
+  --nav-foreground: #6b6b6b;
 
   /* Sizes that are not colours. */
   --control-h: 32px;
@@ -231,6 +233,7 @@
   --sidebar-foreground: #f2f2f2;
   --sidebar-accent: #1a1a1a;
   --nav-active: #232323;
+  --nav-foreground: #8a8a8a;
 
   color-scheme: dark;
 }

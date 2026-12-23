@@ -1,7 +1,7 @@
 # 0011. New light look
 
 **Date**: 2026-12-23
-**Status**: In Progress
+**Status**: Accepted
 
 ## Summary
 
@@ -22,7 +22,7 @@ The owner did not like the feel of today's app, was shown three clickable looks,
 - **AC-1**: `apps/web/app/globals.css` holds exactly the values in the token tables in Feature design, in light and in dark. `--radius-sheet` and the `text-grid` size are gone, with no use left anywhere. `apps/web/checks/tokens.test.ts` pins every row of both tables. The token rule of spec 0008 AC-1 still passes, and this work adds no new `token-exempt` line.
 - **AC-2**: The contrast test checks every pair listed under "Contrast pairs" in both themes: text pairs at 4.5 to 1 or better, non text pairs at 3 to 1 or better. Setting `--nav-active` to `#e8e8e8` in light makes it fail, and so does setting `--primary-top` to `#3d74ff`.
 - **AC-3**: From 768 px up, every page under the shell is drawn inside one frame: `--card` fill, a 1 px `--sheet-line` edge, 12 px corners, no shadow, 8 px from the top, right and bottom of the window, flush against the sidebar, and at least the window height minus 16 px tall. The page scrolls; the frame grows with it. The title bar is the first thing inside the frame: at least 52 px tall, a 1 px `--border` line under it, the title as the page's `h1` at 14/20 weight 600, the description (when there is one) beside it at 13 px in `--muted-foreground`, and the one main action at the right. Below 768 px the frame fills the screen with no edge, no corners and no gap, and the description sits on its own line under the title.
-- **AC-4**: The sidebar sits on the ground with no panel, border or shadow of its own. A nav row is `--control-h` tall (32 px, 44 px under touch) with 6 px corners and a 16 px icon. An inactive row has `--muted-foreground` text at weight 400 and a `--subtle` icon in Light weight; on hover it gets the `--sidebar-accent` fill and `--foreground` text and icon. The active row has the `--nav-active` fill, `--foreground` text at weight 500, a `--foreground` icon in Regular weight and `aria-current="page"`. No blue, glow or edge bar appears in the sidebar outside a focus ring. Order, items per role, collapse and rail, slide over menu, client switcher and user menu behave as spec 0008 AC-13 to AC-18, and the existing shell browser tests pass.
+- **AC-4**: The sidebar sits on the ground with no panel, border or shadow of its own. A nav row is `--control-h` tall (32 px, 44 px under touch) with 6 px corners and a 16 px icon. An inactive row has `--nav-foreground` text at weight 400 and a `--subtle` icon in Light weight; on hover it gets the `--sidebar-accent` fill and `--foreground` text and icon. The active row has the `--nav-active` fill, `--foreground` text at weight 500, a `--foreground` icon in Regular weight and `aria-current="page"`. No blue, glow or edge bar appears in the sidebar outside a focus ring. Order, items per role, collapse and rail, slide over menu, client switcher and user menu behave as spec 0008 AC-13 to AC-18, and the existing shell browser tests pass.
 - **AC-5**: Controls are 32 px tall by default and 44 px when the pointer is coarse, when the window is narrower than 768 px, or inside `data-density="touch"`. Small buttons and tabs are 28 px (44 px under touch). Menu, Select and combobox options are 32 px (44 px under touch). The scan input is 48 px. No interactive target on the showcase page is smaller than 24 by 24 px. A Playwright test measures all of this on the showcase page.
 - **AC-6**: Interface text is 13 px with a 20 px line at every window width (the computed font size of `body` is 13 px at 1280 px and at 390 px). Text inside a field is 16 px when the pointer is coarse. Scan screens keep 16/24. Only the six sizes in the type table exist as classes. Only the weights 400, 500 and 600 are used, and no letter spacing or font feature rule is added.
 - **AC-7**: Buttons are pills with 12 px side padding. Primary is the main button of AC-21. Secondary is a `--card` fill with no border and the `--control-shadow` hairline; its hover is the `--accent` fill. Ghost and danger keep their flat fills. Tabs are 28 px pills: an inactive tab has a 1 px `--sheet-line` edge and `--muted-foreground` text; the active tab has the `--nav-active` fill, no edge and `--foreground` text. A Tag is a 24 px pill with no fill, a 1 px `--sheet-line` edge and `--foreground` text; a StatusPill is that Tag plus one tone dot. TimeRange is a `--secondary` pill track whose chosen item is `--card` with the `--control-shadow` hairline and `--foreground` text at weight 500. ThemeChoice keeps its pill radios and keeps the `--selected-foreground` edge on the checked pill.
@@ -92,6 +92,7 @@ Rows marked "same" keep today's value. The test pins every row.
 | Quiet fill (toolbar field fill, hover inside the frame, tracks) | `--secondary`, `--muted`, `--accent` | `#f2f2f2` | `#232323` | same |
 | Hover fill on the ground (sidebar) | `--sidebar-accent` | `#f0f0f0` | `#1a1a1a` | was `#e8e8e8`, `#232323` |
 | Active fill (active nav row, active tab) | `--nav-active` | `#ededed` | `#232323` | new |
+| Inactive nav row text | `--nav-foreground` | `#6b6b6b` | `#8a8a8a` | new (build amendment 9) |
 | Label text (small) | `--muted-foreground` | `#6b6b6b` | `#a3a3a3` | same |
 | Subtle (icons, placeholders, large text, link underline) | `--subtle` | `#8a8a8a` | `#858585` | same |
 | Selected fill (selected row or option) | `--selected` | `#eef3ff` | `#18233d` | same value; no longer the nav item |
@@ -129,8 +130,8 @@ In the `@theme inline` block add `--color-nav-active: var(--nav-active)` and, be
 
 `apps/web/lib/contrast.ts` holds the list; the test and the showcase both read it. Checked in both themes.
 
-- **Text, 4.5 to 1**: `--foreground` on `--background`, `--card`, `--secondary`, `--selected`, `--nav-active`, `--sidebar-accent`; `--muted-foreground` on `--background`, `--card`, `--secondary`, `--nav-active`, `--sidebar-accent`; `--primary-foreground` on `--primary`, and on each of the six main button stops (`--primary-top`, `--primary-bottom`, `--primary-hover-top`, `--primary-hover-bottom`, `--primary-pressed-top`, `--primary-pressed-bottom`); `--destructive-text` on `--background`, `--card`; white on `--destructive`.
-- **Non text, 3 to 1**: `--selected-foreground` on `--selected`; `--subtle` on `--background`, `--card`, `--secondary`; `--input` on `--background`, `--card`, `--secondary`; `--ring` on `--background`, `--card`; each `--tone-*` on `--card`, `--secondary`, `--selected`, `--background`.
+- **Text, 4.5 to 1**: `--foreground` on `--background`, `--card`, `--secondary`, `--selected`, `--nav-active`, `--sidebar-accent`; `--muted-foreground` on `--background`, `--card`, `--secondary`, `--nav-active`, `--sidebar-accent`; `--nav-foreground` on `--background`, `--sidebar-accent`; `--primary-foreground` on `--primary`, and on each of the six main button stops (`--primary-top`, `--primary-bottom`, `--primary-hover-top`, `--primary-hover-bottom`, `--primary-pressed-top`, `--primary-pressed-bottom`); `--destructive-text` on `--background`, `--card`; white on `--destructive`.
+- **Non text, 3 to 1**: `--foreground` against `--nav-foreground` (the active nav row against the others); `--selected-foreground` on `--selected`; `--subtle` on `--background`, `--card`, `--secondary`; `--input` on `--background`, `--card`, `--secondary`; `--ring` on `--background`, `--card`; each `--tone-*` on `--card`, `--secondary`, `--selected`, `--background`.
 
 New against spec 0008: white on the six main button stops (axe cannot judge text on a gradient, so the test measures the stops; the lightest, `--primary-top`, is 4.68), every pair with `--nav-active` or `--sidebar-accent`, `--subtle` on `--background` (inactive nav icons), `--input` on `--secondary` (a field edge against its own toolbar fill), and each tone on `--selected` and `--background` (a tag has no fill of its own now, so its dot sits on whatever is behind it). All were measured with the values above and pass; the tightest are `--muted-foreground` on `--nav-active` at 4.55 and `--subtle` and `--input` on `--secondary` at 3.08 in light (full numbers in `rationale.md`). Placeholder text stays the one accepted exception of spec 0008 AC-3.
 
@@ -448,15 +449,16 @@ Made while building slice 2 and answering its review.
 6. **A button in a row** is drawn 36 px tall under touch and keeps a 44 px target.
 7. **Contrast themes** drop shadows, so buttons and floating layers get a 1 px line there.
 8. **Checkbox and Switch** keep their own fill inside a FilterBar; only the text fields turn quiet.
+9. **Inactive nav text in dark** is `#8a8a8a`, through its own token `--nav-foreground`, so the active row stands out: 3.08 to 1 against it (it was 2.25), and still 5.55 on the ground. Light is unchanged. The owner approved the look, this change included, on 23 Dec 2026.
 
 ## Follow-up
 
 - [x] (23 Dec 2026) The owner confirms or overrules the 24 calls in `rationale.md`, and gives the go for R1 to R8 by name.
 - [x] The main session adds a scope row for this work under "Phase 0 close out" in `docs/scope/foundation.md` and links this spec, so its status follows the build.
-- [ ] The owner approves the result from the AC-20 screenshots; changes come back as an update to this spec.
+- [x] (23 Dec 2026) The owner approves the result from the AC-20 screenshots; changes come back as an update to this spec.
 - [ ] The Orders spec (feature 17, Phase 1) decides whether its toolbar may drop the visible labels (a search box marked by an icon, a dropdown showing its value). Until then FilterBar keeps them (owner rule of 21 Dec 2026, spec 0008 AC-3).
 - [ ] If the owner later wants the "New dark" colours, write them as an update here with our own measured values.
-- [ ] The dark active row is weak (2.25 to 1 between active and inactive text). The slice 1 reviewer found it acceptable as written but recommends a dimmer inactive text in dark only (`#8a8a8a`: 3.08 against active, 5.55 on the ground), as its own token. The owner decides with the AC-20 dark screenshots.
+- [x] The dark active row was weak (2.25 to 1). Done: build amendment 9.
 - [x] `context-dev-taste` was installed as a skill but not listed in `skills-lock.json`. It is now a plain reference file, `design-refs/context-dev-taste.md`, that agents do not load.
 - [ ] If `www.w3.org` becomes reachable, check the reading of WCAG 1.4.11 in `rationale.md` against the page and add the link.
 
