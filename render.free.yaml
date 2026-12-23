@@ -36,7 +36,7 @@ services:
       # The web app's public port. The API's own port is set in deploy/free/start.sh.
       - key: PORT
         value: "10000"
-      # One proxy hop: the web app.
+      # Only the fallback: the address the limits count comes from Cloudflare (spec 0012).
       - key: TRUST_PROXY
         value: "1"
       - key: WORKER_IN_PROCESS

@@ -46,7 +46,7 @@ Mail goes to the log on staging (no domain yet).
 
 Later invites from the app are emailed to the log: Render > `pns-staging-api` > **Logs**, search `mail:log`.
 
-Once the first admin can sign in, walk the [isolation check](isolation-check.md) (about 15 minutes).
+Once the first admin can sign in, walk the [isolation check](isolation-check.md) (about 15 minutes). Step 17 matters most on a new setup: only there can it be proven that each visitor has their own sign in limit (spec 0012).
 
 ## 3. Watch a deploy
 
@@ -113,7 +113,8 @@ These settings are checked on staging and production, and the log names the one 
 |---|---|
 | `DEPLOY_ENV: missing` or `must be staging or production on Render` | Every production rule depends on it, so nothing guesses it. |
 | `AUTH_RATE_LIMIT`, `PUBLIC_RATE_LIMIT_MAX`, `TEST` | Switches for tests that weaken sign in. Remove the variable. |
-| `TRUST_PROXY: must be 1` | One proxy (the web app) stands in front of the API. More would let a visitor choose the address its limits count. |
+| `TRUST_PROXY: must be 1` | It is only the fallback for the visitor's address. More would let a visitor choose the address the limits count. |
+| `CLIENT_IP_SOURCE: must be cloudflare when deployed` | On Render only Cloudflare's header holds the visitor's own address ([spec 0012](../specs/0012-visitor-address-rate-limits.md)). Remove the variable. |
 | `WEB_ORIGIN` or `BETTER_AUTH_URL: must be https` | Sign in cookies and mailed links need it. |
 | `DATABASE_..._PASSWORD: must hold plain ASCII characters only` | Letters, digits and signs of an English keyboard. |
 

@@ -14,6 +14,7 @@ import {
 import type { Database } from "@pns/db";
 import type { Request, Response } from "express";
 import { z } from "zod";
+import { ClientAddress } from "../auth/client-address";
 import { Can, Public } from "../auth/decorators";
 import { takeRateLimit } from "../auth/ip-limit";
 import { CurrentAuth, type RequestAuth } from "../auth/request-auth";
@@ -37,6 +38,7 @@ export class InvitesController {
     @Inject(InviteAcceptService) private readonly accepts: InviteAcceptService,
     @Inject(BlockedInvitesService) private readonly blocked: BlockedInvitesService,
     @Inject(DATABASE) private readonly db: Database,
+    @Inject(ClientAddress) private readonly clientAddress: ClientAddress,
     @Inject(PUBLIC_LIMIT) private readonly limit: { max: number; windowMs: number },
   ) {}
 
@@ -82,7 +84,7 @@ export class InvitesController {
   }
 
   async #limit(req: Request): Promise<void> {
-    const key = `pns-invites:${req.ip ?? "unknown"}`;
+    const key = `pns-invites:${this.clientAddress.of(req) || "unknown"}`;
     const ok = await takeRateLimit(this.db.authDb, key, this.limit.max, this.limit.windowMs);
     if (!ok) throw new ApiError(429, "TOO_MANY_REQUESTS", "Too many requests. Try again later.");
   }

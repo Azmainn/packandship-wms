@@ -1,7 +1,7 @@
 # 0012. Visitor address for the per address limits
 
 **Date**: 2026-12-23
-**Status**: Proposed
+**Status**: In Progress (owner approved, 23 Dec 2026)
 
 Corrects one statement in specs [0001](0001-stack-architecture/index.md), [0004](0004-authentication-mfa/index.md) and [0007](0007-environments-deploy-pipeline/index.md) (each now points here). Unblocks feature 10, slice 4 in `docs/scope/foundation.md` (spec 0009, AC-19). Tier GA. Every file it touches is a two key path (auth, deploys, CI), so the PR needs both approvals.
 

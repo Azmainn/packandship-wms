@@ -123,18 +123,19 @@ most=$(mktemp)
 (while sleep 1; do awk '/^anon /{print $2}' "$group/memory.stat" 2>/dev/null >>"$most"; done) &
 sampler=$!
 answers=$(mktemp)
-# sign_ins <how many> <address, {} is the number>: every one for another account. The web app
-# passes X-Forwarded-For on. What Render itself puts there is checked on staging
-# (docs/runbooks/isolation-check.md).
+# sign_ins <how many> <visitor's address> <forwarded address>, {} is the number: every one
+# for another account. Cloudflare's header holds the visitor's address; what a visitor writes
+# in X-Forwarded-For must not count (spec 0012). Whether Render sends the first one is
+# checked on staging (docs/runbooks/isolation-check.md, step 17).
 sign_ins() {
   seq "$1" | xargs -P 10 -I{} curl -s --noproxy '*' -m 60 -o /dev/null -w '%{http_code}\n' \
-    -H "x-forwarded-for: $2" \
+    -H "cf-connecting-ip: $2" -H "x-forwarded-for: $3" \
     -H "origin: $web" -H 'sec-fetch-site: same-origin' -H 'content-type: application/json' \
     -d '{"email":"nobody{}@example.com","password":"a wrong password {}"}' \
     "$web/api/auth/sign-in/email" >"$answers" || true
 }
 # Each from its own address, so no sign in limit stops one before the password work.
-sign_ins 200 '198.51.100.{}'
+sign_ins 200 '198.51.100.{}' 10.0.0.1
 [ "$(grep -c '^401$' "$answers")" = 200 ] || fail "sign ins: $(sort "$answers" | uniq -c | xargs)"
 seq 100 | xargs -P 10 -I{} curl -s --noproxy '*' -m 60 -o /dev/null -w '%{http_code}\n' \
   "$web/sign-in" >"$answers" || true
@@ -153,8 +154,8 @@ else
   say "SKIPPED the memory numbers: this machine has no cgroup v2"
 fi
 
-say "the sign in limit is on: 30 from one address, then no more"
-sign_ins 40 203.0.113.7
+say "the sign in limit is on: 30 from one visitor, whatever X-Forwarded-For claims"
+sign_ins 40 203.0.113.7 '198.51.100.{}'
 [ "$(grep -c '^401$' "$answers")" = 30 ] && [ "$(grep -c '^429$' "$answers")" = 10 ] ||
   fail "one address: $(sort "$answers" | uniq -c | xargs)"
 

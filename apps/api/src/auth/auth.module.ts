@@ -7,6 +7,7 @@ import { BackgroundWork } from "../common/background";
 import type { ApiEnv } from "../config/env";
 import { DATABASE } from "../infra.module";
 import { createAuth } from "./auth";
+import { ClientAddress } from "./client-address";
 import { CsrfGuard } from "./csrf.guard";
 import { Lockout } from "./lockout";
 import { MeController } from "./me.controller";
@@ -102,6 +103,7 @@ type Config = ConfigService<ApiEnv, true>;
         windowMs: 15 * 60_000,
       }),
     },
+    ClientAddress,
     MeService,
     // Order matters: the origin check runs before the session is read.
     { provide: APP_GUARD, useClass: CsrfGuard },
@@ -110,6 +112,6 @@ type Config = ConfigService<ApiEnv, true>;
     { provide: APP_GUARD, useClass: PolicyGuard },
     RoutePolicyCheck,
   ],
-  exports: [AUTH, MAILER, PASSWORDS, LOCKOUT, PUBLIC_LIMIT],
+  exports: [AUTH, ClientAddress, MAILER, PASSWORDS, LOCKOUT, PUBLIC_LIMIT],
 })
 export class AuthModule {}
