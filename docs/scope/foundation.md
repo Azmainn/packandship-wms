@@ -134,7 +134,7 @@ The app moves to the "New light" look the owner picked: one white framed panel o
 spec [0011](../specs/0011-new-light-look/index.md) · pictures in `design-refs/new-light/`
 - [x] Design it (spec): `/architect new light look` (owner approved spec 0011 with its rule changes, 23 Dec 2026)
 - [ ] Build it: `/develop new light look`
-  - [x] Slice 1: tokens, the frame and sidebar, sign in and Overview (AC-1 to AC-4, AC-6, AC-13); [verify ledger](../reviews/2026-12-23-new-light-slice-1-verify.md) PASS
+  - [x] Slice 1: tokens, the frame and sidebar, sign in and Overview (AC-1 to AC-4, AC-6, AC-13); [verify ledger](../reviews/2026-12-23-new-light-slice-1-verify.md) PASS, [Fable review](../reviews/2026-12-23-new-light-slice-1.md): the major and the minors resolved, one left to the owner (dark menu row)
   - [ ] Slice 2: the shared parts, the main button and the showcase (AC-5, AC-7 to AC-12, AC-17, AC-21)
   - [ ] Slice 3: the remaining pages, the documents and the screenshots (AC-16, AC-18 to AC-20)
 - [ ] Verify it: `/check verify new light look`
