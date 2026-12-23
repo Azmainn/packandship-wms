@@ -1,6 +1,15 @@
 import { Logger } from "@nestjs/common";
 import { testBaseUrl } from "@pns/db/testing";
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  type MockInstance,
+  vi,
+} from "vitest";
 import * as sentry from "../observability/sentry";
 import { api, type Harness, makeOrg, startHarness } from "../testing/harness";
 
@@ -13,10 +22,12 @@ type Headers = Record<string, string | string[]>;
 
 describe.skipIf(!baseUrl && !process.env.CI)("visitor address when deployed (spec 0012)", () => {
   let h: Harness;
-  const warn = vi.spyOn(Logger.prototype, "warn");
-  const report = vi.spyOn(sentry, "reportToSentry");
+  let warn: MockInstance<Logger["warn"]>;
+  let report: MockInstance<typeof sentry.reportToSentry>;
 
   beforeAll(async () => {
+    warn = vi.spyOn(Logger.prototype, "warn");
+    report = vi.spyOn(sentry, "reportToSentry");
     // Read when AppModule is imported, inside startHarness.
     process.env.AUTH_RATE_LIMIT = "true";
     process.env.TRUST_PROXY = "1";
@@ -90,7 +101,8 @@ describe.skipIf(!baseUrl && !process.env.CI)("visitor address when deployed (spe
       tx.execute<{ key: string }>("select key from auth.rate_limit"),
     );
     expect(rows.map((r) => r.key)).toEqual([`${RENDER}|/request-password-reset`]);
-    // Six fallbacks, two reasons: one line and one report each, with nothing else in them.
+    await times(14, () => preview({}));
+    // Twenty fallbacks, two reasons: one line and one report each, with nothing else in them.
     const event = "auth.client_address_fallback";
     expect(fallbacks()).toEqual([
       { event, reason: "missing" },
@@ -103,6 +115,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("visitor address when deployed (spe
   });
 
   it("AC-3: a minute later it is logged again, but not reported again", async () => {
+    await reset({}); // the first one, when this test runs alone
     warn.mockClear();
     report.mockClear();
     const now = Date.now();

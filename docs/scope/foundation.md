@@ -126,7 +126,9 @@ spec [0009](../specs/0009-tenant-isolation-thread/index.md) (Accepted by the own
   - [x] Slice 3: client screens and the browser thread (AC-8 to AC-11, AC-13); code in `apps/web/app/(app)/stores/`, `apps/web/components/app/client-drawer.tsx`, `apps/web/lib/clients.ts`, `apps/web/e2e/isolation-thread.spec.ts`; [verify ledger](../reviews/2026-12-22-feature-10-slice-3-verify.md) PASS, [Fable review](../reviews/2026-12-22-feature-10-slice-3.md) approve with nits, 4 minors resolved
   - [ ] Slice 4: isolation check on staging (AC-19)
     - [x] Runbook written: [isolation-check.md](../runbooks/isolation-check.md) (steps 1 to 16 tried on the local built app, 22 Dec 2026)
-    - [ ] A person walks it on staging and records the result; needs staging
+    - [ ] A person walks it on staging and records the result: steps 1 to 16 pass, step 17 failed (Ayaz, 23 Dec 2026)
+    - [x] Fix step 17: count each visitor's own address, [spec 0012](../specs/0012-visitor-address-rate-limits.md); [verify ledger](../reviews/2026-12-23-visitor-address-verify.md), [Fable review](../reviews/2026-12-23-visitor-address.md) approve with nits, all resolved
+    - [ ] Repeat step 17 on staging after the deploy (spec 0012, AC-9)
 
 ### New light look · done (owner, 23 Dec 2026)
 The app moves to the "New light" look the owner picked: one white framed panel on a light ground, a quiet grey sidebar, smaller controls, thin lines, blue only, and a main button with a slightly physical feel. No change in behaviour.

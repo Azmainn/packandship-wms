@@ -165,6 +165,16 @@ if grep -qF -e "$owner_password" -e ci-only-secret -e ci-only-password "$log"; t
   fail "a password is in the log"
 fi
 
+say "no visitor's address in the log, and a line when it was missing"
+sign_ins 1 '' 192.0.2.99
+[ "$(cat "$answers")" = 401 ] || fail "without Cloudflare's header: $(cat "$answers")"
+read_log
+if grep -qF -e 198.51.100. -e 203.0.113.7 -e 192.0.2.99 -e 10.0.0.1 "$log"; then
+  fail "an address is in the log"
+fi
+grep -qF '"auth.client_address_fallback","reason":"missing"' "$log" ||
+  fail "no line for a sign in without Cloudflare's header"
+
 say "a stop request ends the container cleanly"
 docker stop -t 30 "$name" >/dev/null
 code=$(docker inspect -f '{{.State.ExitCode}}' "$name")

@@ -41,7 +41,9 @@ describe("the visitor's address (spec 0012)", () => {
       (f) => f.endsWith(".ts") && !f.endsWith(".test.ts"),
     );
     const readers = files.filter((f) =>
-      /\.ips?\b|\bremoteAddress\b/.test(readFileSync(path.join(src, f), "utf8")),
+      /\.ips?\b|\["ips?"\]|\bips?\b[^;]*\} = req|\bremoteAddress\b|"(cf-connecting-ip|true-client-ip|x-forwarded-for|x-real-ip)"/.test(
+        readFileSync(path.join(src, f), "utf8"),
+      ),
     );
     expect(readers).toEqual([path.join("auth", "client-address.ts")]);
   });

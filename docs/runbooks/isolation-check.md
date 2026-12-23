@@ -100,26 +100,26 @@ Close every private window.
 
 - [ ] **17. Do this last: it blocks sign in from your network for 15 minutes.** It has four parts.
 
-  **Part 1.** Paste this in a terminal (Git Bash on Windows). Put your own staging address in the first line; it is at the top of the `pns-staging-free` page in Render and ends in `onrender.com`. It tries 31 wrong sign ins, each pretending to come from another place.
+  **Part 1.** Paste this in a terminal (Git Bash on Windows). Put your own staging address in the first line: it is at the top of the web service's page in Render (`pns-staging-free`, or `pns-staging-web` on the $20 setup) and ends in `onrender.com`. It tries 31 wrong sign ins, each pretending to come from another place.
 
   ```bash
   S=https://pns-staging-free.onrender.com
-  for i in $(seq 31); do curl -s -o /dev/null -w '%{http_code} ' -H "x-forwarded-for: 198.51.100.$i" -H "true-client-ip: 198.51.100.$i" -H "origin: $S" -H 'sec-fetch-site: same-origin' -H 'content-type: application/json' -d "{\"email\":\"nobody$i@example.com\",\"password\":\"a wrong password\"}" "$S/api/auth/sign-in/email"; done; echo
+  for i in $(seq 31); do curl -4 -s -o /dev/null -w '%{http_code} ' -H "x-forwarded-for: 198.51.100.$i" -H "true-client-ip: 198.51.100.$i" -H "origin: $S" -H 'sec-fetch-site: same-origin' -H 'content-type: application/json' -d "{\"email\":\"nobody$i@example.com\",\"password\":\"a wrong password\"}" "$S/api/auth/sign-in/email"; done; echo
   ```
 
-  **Pass:** a row of `401`, then `429` to the end. The last answer is `429` and no `401` comes after a `429`. (Your own sign ins in the last 15 minutes count too, so the first `429` may come a little early.) **Fail:** the last answer is `401`, or `401` and `429` are mixed.
+  **Pass:** a row of `401`, then `429` to the end. The last answer is `429` and no `401` comes after a `429`. (Your own sign ins in the last 15 minutes count too, so the first `429` may come a little early.) **Fail:** the last answer is `401`, or `401` and `429` are mixed. **Neither:** `000`, `502` or `503` means the site was asleep or the connection dropped. Open the site in the browser, wait 15 minutes and start step 17 again.
 
   **Part 2.** Straight after, paste this in the same terminal. It pretends to be Cloudflare.
 
   ```bash
-  curl -s -o /dev/null -w '%{http_code}\n' -H "cf-connecting-ip: 198.51.100.200" -H "origin: $S" -H 'sec-fetch-site: same-origin' -H 'content-type: application/json' -d '{"email":"nobody200@example.com","password":"a wrong password"}' "$S/api/auth/sign-in/email"
+  curl -4 -s -o /dev/null -w '%{http_code}\n' -H "cf-connecting-ip: 198.51.100.200" -H "origin: $S" -H 'sec-fetch-site: same-origin' -H 'content-type: application/json' -d '{"email":"nobody200@example.com","password":"a wrong password"}' "$S/api/auth/sign-in/email"
   ```
 
   **Pass:** `403` or `429`. **Fail:** `401`, which means a visitor can pick their own address. Tell the developers at once.
 
   **Part 3.** Straight away, sign in on your phone **with wifi off**, with your own account. Type the password with care. **Pass:** it works on the first try. **Fail:** "too many attempts". If you mistyped the password, write that in the notes, because a wrong password is counted on the account, not on the address.
 
-  **Part 4.** In Render open `pns-staging-free` > **Logs** and search for `client_address_fallback`. **Pass:** nothing found.
+  **Part 4.** In Render open the service that runs the API (`pns-staging-free`, or `pns-staging-api` on the $20 setup) > **Logs** and search for `client_address_fallback`. **Pass:** nothing found since this version went live.
 
   All four parts must pass (spec 0012).
 

@@ -94,7 +94,7 @@ When deployed, the API counts the address in `CF-Connecting-IP`; when that heade
 
 The one thing that must never happen is a visitor choosing the counted address. Option 3 can do exactly that after a change at Render. Option 2 is safe but pays for it with a list that goes stale. Option 1 has two outcomes only: the header is there and limits are per visitor, or it is not and we are back to today's counting, which is shared but can't be chosen. So the code stays right whatever Render really sends, which matters because the chain shape is not proven on our deployment.
 
-The one case the code can't see is a request that reaches the app with a `CF-Connecting-IP` the sender wrote. Part 2 of the new step 17 tests exactly that on staging, on every run. Even then the per email lockout of spec 0004 still holds.
+The one case the code can't see is a request that reaches the app with a `CF-Connecting-IP` the sender wrote. Part 2 of the new step 17 tests exactly that on staging, on every run. Even then the per email lockout of spec 0004 still holds. If part 2 ever fails, the limits can be dodged, which is worse than sharing them: nothing goes to production until it passes there.
 
 The setting defaults by `DEPLOY_ENV`, so neither Render file changes and nobody can forget a variable. Refusing `forwarded` when deployed is the boot time guard.
 
@@ -156,26 +156,26 @@ The setting defaults by `DEPLOY_ENV`, so neither Render file changes and nobody 
 
 > **17. Do this last: it blocks sign in from your network for 15 minutes.** It has four parts.
 >
-> **Part 1.** Paste this in a terminal (Git Bash on Windows). Put your own staging address in the first line; it is at the top of the `pns-staging-free` page in Render and ends in `onrender.com`. It tries 31 wrong sign ins, each pretending to come from another place.
+> **Part 1.** Paste this in a terminal (Git Bash on Windows). Put your own staging address in the first line: it is at the top of the web service's page in Render (`pns-staging-free`, or `pns-staging-web` on the $20 setup) and ends in `onrender.com`. It tries 31 wrong sign ins, each pretending to come from another place.
 >
 > ```bash
 > S=https://pns-staging-free.onrender.com
-> for i in $(seq 31); do curl -s -o /dev/null -w '%{http_code} ' -H "x-forwarded-for: 198.51.100.$i" -H "true-client-ip: 198.51.100.$i" -H "origin: $S" -H 'sec-fetch-site: same-origin' -H 'content-type: application/json' -d "{\"email\":\"nobody$i@example.com\",\"password\":\"a wrong password\"}" "$S/api/auth/sign-in/email"; done; echo
+> for i in $(seq 31); do curl -4 -s -o /dev/null -w '%{http_code} ' -H "x-forwarded-for: 198.51.100.$i" -H "true-client-ip: 198.51.100.$i" -H "origin: $S" -H 'sec-fetch-site: same-origin' -H 'content-type: application/json' -d "{\"email\":\"nobody$i@example.com\",\"password\":\"a wrong password\"}" "$S/api/auth/sign-in/email"; done; echo
 > ```
 >
-> **Pass:** a row of `401`, then `429` to the end. The last answer is `429` and no `401` comes after a `429`. (Your own sign ins in the last 15 minutes count too, so the first `429` may come a little early.) **Fail:** the last answer is `401`, or `401` and `429` are mixed.
+> **Pass:** a row of `401`, then `429` to the end. The last answer is `429` and no `401` comes after a `429`. (Your own sign ins in the last 15 minutes count too, so the first `429` may come a little early.) **Fail:** the last answer is `401`, or `401` and `429` are mixed. **Neither:** `000`, `502` or `503` means the site was asleep or the connection dropped. Open the site in the browser, wait 15 minutes and start step 17 again.
 >
 > **Part 2.** Straight after, paste this in the same terminal. It pretends to be Cloudflare.
 >
 > ```bash
-> curl -s -o /dev/null -w '%{http_code}\n' -H "cf-connecting-ip: 198.51.100.200" -H "origin: $S" -H 'sec-fetch-site: same-origin' -H 'content-type: application/json' -d '{"email":"nobody200@example.com","password":"a wrong password"}' "$S/api/auth/sign-in/email"
+> curl -4 -s -o /dev/null -w '%{http_code}\n' -H "cf-connecting-ip: 198.51.100.200" -H "origin: $S" -H 'sec-fetch-site: same-origin' -H 'content-type: application/json' -d '{"email":"nobody200@example.com","password":"a wrong password"}' "$S/api/auth/sign-in/email"
 > ```
 >
 > **Pass:** `403` or `429`. **Fail:** `401`, which means a visitor can pick their own address. Tell the developers at once.
 >
 > **Part 3.** Straight away, sign in on your phone **with wifi off**, with your own account. Type the password with care. **Pass:** it works on the first try. **Fail:** "too many attempts". If you mistyped the password, write that in the notes, because a wrong password is counted on the account, not on the address.
 >
-> **Part 4.** In Render open `pns-staging-free` > **Logs** and search for `client_address_fallback`. **Pass:** nothing found.
+> **Part 4.** In Render open the service that runs the API (`pns-staging-free`, or `pns-staging-api` on the $20 setup) > **Logs** and search for `client_address_fallback`. **Pass:** nothing found since this version went live.
 >
 > All four parts must pass (spec 0012).
 
@@ -183,13 +183,13 @@ The setting defaults by `DEPLOY_ENV`, so neither Render file changes and nobody 
 
 One slice, one PR. Order: the thread first (resolver, wiring, one e2e test), then the proofs around it.
 
-1. `CLIENT_IP_SOURCE` in `apps/api/src/config/env.ts` with the default and the refusal, and its unit tests in `env.test.ts`, satisfies **AC-4**
-2. `apps/api/src/auth/client-address.ts`: the pure resolver, the `ClientAddress` provider (resolve, make the key, throttled signal through the logger and `reportToSentry`), with unit tests, satisfies **AC-1**, **AC-2**, **AC-3**, **AC-7**
-3. Use it in `bootstrap.ts` and in `invites.controller.ts`; add the source scan test, satisfies **AC-5**, **AC-6**
-4. `apps/api/src/auth/client-address.e2e.test.ts` (sets `CLIENT_IP_SOURCE=cloudflare` before `startHarness`); one extra case in `rate-limits.e2e.test.ts`, satisfies **AC-1**, **AC-2**, **AC-3**, **AC-5**, **AC-7**
-5. `deploy/free/ci-check.sh`: send `cf-connecting-ip` where it sends `x-forwarded-for` today, add the 40 sign in check, fix its comment, satisfies **AC-8**
-6. Words: step 17 in `isolation-check.md`; `deploy.md` (step 17 after the switch, and the `TRUST_PROXY: must be 1` row reworded, plus a row for the new message); `staging-free.md` if it names the limit; `.env.example`; the "one proxy hop" comments in `env.ts`, `auth.ts`, `bootstrap.ts`, `render.yaml` and `render.free.yaml`, satisfies **AC-9**
-7. After the merge: the owner clicks Manual Deploy on `pns-staging-free`, runs step 17, and the result goes into `docs/reviews/`, satisfies **AC-9**
+1. [x] `CLIENT_IP_SOURCE` in `apps/api/src/config/env.ts` with the default and the refusal, and its unit tests in `env.test.ts`, satisfies **AC-4**
+2. [x] `apps/api/src/auth/client-address.ts`: the pure resolver, the `ClientAddress` provider (resolve, make the key, throttled signal through the logger and `reportToSentry`), with unit tests, satisfies **AC-1**, **AC-2**, **AC-3**, **AC-7**
+3. [x] Use it in `bootstrap.ts` and in `invites.controller.ts`; add the source scan test, satisfies **AC-5**, **AC-6**
+4. [x] `apps/api/src/auth/client-address.e2e.test.ts` (sets `CLIENT_IP_SOURCE=cloudflare` before `startHarness`); one extra case in `rate-limits.e2e.test.ts`, satisfies **AC-1**, **AC-2**, **AC-3**, **AC-5**, **AC-7**
+5. [x] `deploy/free/ci-check.sh`: send `cf-connecting-ip` where it sends `x-forwarded-for` today, add the 40 sign in check, fix its comment, satisfies **AC-8**
+6. [x] Words: step 17 in `isolation-check.md`; `deploy.md` (step 17 after the switch, and the `TRUST_PROXY: must be 1` row reworded, plus a row for the new message); `staging-free.md` if it names the limit; `.env.example`; the "one proxy hop" comments in `env.ts`, `auth.ts`, `bootstrap.ts`, `render.yaml` and `render.free.yaml`, satisfies **AC-9**
+7. [ ] After the merge: the owner clicks Manual Deploy on `pns-staging-free`, runs step 17, and the result goes into `docs/reviews/`, satisfies **AC-9**
 
 No migration plan: one deploy, no data change, undone by reverting one commit.
 
@@ -205,6 +205,7 @@ No migration plan: one deploy, no data change, undone by reverting one commit.
 - If Render stops passing the header, the shared counters come back until we react. People could again see "too many attempts" for 15 minutes.
 - The way around Cloudflare, if one exists, is not closed by code (see Security model).
 - Two paths to keep tested: `forwarded` for development and tests, `cloudflare` for deployed.
+- The shared counters were, by accident, also a cap on the whole site. Now someone with many addresses (an IPv6 /48 holds 65,536 groups) has 30 tries for each. The per email lockout still guards every single account, but not one leaked password tried once on many accounts. Accepted for now; see Follow-up.
 - People behind one office address still share one budget of 30 sign ins per 15 minutes (decided in spec 0004, unchanged).
 
 **Neutral**:
@@ -217,7 +218,8 @@ No migration plan: one deploy, no data change, undone by reverting one commit.
 - [ ] Owner, optional: ask Render support to confirm in writing that every public request passes Cloudflare and that `CF-Connecting-IP` always reaches the service.
 - [ ] At the switch to the $20 setup: run step 17 again (in `deploy.md` after this build).
 - [ ] Before a custom domain goes behind our own Cloudflare account: check what `CF-Connecting-IP` holds then, with step 17.
-- [ ] `/sync`: `AGENTS.md` line "Production refuses `TRUST_PROXY=0`" gains the new setting and the one place rule.
+- [ ] Before the first real client: decide whether sign in also needs a limit for the whole site (or IPv6 by /48), against one password tried on many accounts.
+- [x] `/sync`: `AGENTS.md` line "Production refuses `TRUST_PROXY=0`" gains the new setting and the one place rule.
 - [ ] To put links on the four pages named below without one, allow `developers.cloudflare.com` and `expressjs.com` in the session's network settings and read them once.
 
 ## References

@@ -30,7 +30,8 @@ export function readCloudflareHeader(
 
 /**
  * One key per visitor, by Better Auth's own rule, so every limit groups alike: IPv6 by
- * /64 (one home or phone line), IPv4 mapped IPv6 as its IPv4. Empty when it isn't an address.
+ * /64 (one home or phone line), IPv4 mapped IPv6 as its IPv4. Empty when it
+ * isn't an address (Better Auth answers 127.0.0.1 for that in development and tests).
  */
 export function addressKey(address: string): string {
   const headers = new Headers({ [CLIENT_IP_HEADER]: address });
@@ -53,7 +54,7 @@ export class ClientAddress {
     this.#cloudflare = config.get("CLIENT_IP_SOURCE", { infer: true }) === "cloudflare";
   }
 
-  /** The key to count this request under; empty when it has no usable address. */
+  /** The key to count this request under (see `addressKey`). */
   of(req: Request): string {
     return addressKey(this.#address(req));
   }
