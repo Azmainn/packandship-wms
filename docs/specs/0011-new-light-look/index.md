@@ -390,23 +390,23 @@ Not a rule, noted for `/sync`: the feature 9 row in `docs/scope/foundation.md` s
 Tracer Bullet (the project default): slice 1 proves the look end to end once, from a token to two real pages with their tests, and the next two slices thicken it. Each slice is one PR. Between slice 1 and slice 3 the main branch shows a mix of the two looks; that is accepted because nothing is in production and staging holds made up data. No migration plan is needed: no data changes, and each slice is undone by reverting its PR.
 
 **Slice 1: tokens, the frame and sidebar, proven on sign in and Overview**
-1. Write both token tables into `globals.css` for light and dark; remove `--radius-sheet` and `text-grid` and move every use to the new names (a mechanical pass over every file that used them); update `lib/utils.ts`; update the token table, sizes and class lists in `checks/tokens.test.ts`, satisfies **AC-1**, **AC-5**, **AC-6**, **AC-15**.
-2. Update the pair list in `lib/contrast.ts` and the contrast test, with the `--nav-active` and `--primary-top` failure cases, satisfies **AC-2**.
-3. Draw the frame in `AppShell`; rebuild `AppPage` and `PageHeader` as the title bar and body with the `flush` prop; give `Sheet` its three sizes, satisfies **AC-3**, **AC-13**.
-4. Restyle the sidebar, the collapse button, the client switcher and the user menu, satisfies **AC-4**, **AC-14**.
-5. Move sign in, sign in code, forgot and reset password, invite, the root error page, account security and Overview onto the new parts; add the frame, sidebar and active row checks to `e2e/shell.spec.ts`; run the auth suite and axe on Overview and sign in, satisfies **AC-3**, **AC-13**, **AC-16**.
+1. [x] Write both token tables into `globals.css` for light and dark; remove `--radius-sheet` and `text-grid` and move every use to the new names (a mechanical pass over every file that used them); update `lib/utils.ts`; update the token table, sizes and class lists in `checks/tokens.test.ts`, satisfies **AC-1**, **AC-5**, **AC-6**, **AC-15**.
+2. [x] Update the pair list in `lib/contrast.ts` and the contrast test, with the `--nav-active` and `--primary-top` failure cases, satisfies **AC-2**.
+3. [x] Draw the frame in `AppShell`; rebuild `AppPage` and `PageHeader` as the title bar and body with the `flush` prop; give `Sheet` its three sizes, satisfies **AC-3**, **AC-13**.
+4. [x] Restyle the sidebar, the collapse button, the client switcher and the user menu, satisfies **AC-4**, **AC-14**.
+5. [x] Move sign in, sign in code, forgot and reset password, invite, the root error page, account security and Overview onto the new parts; add the frame, sidebar and active row checks to `e2e/shell.spec.ts`; run the auth suite and axe on Overview and sign in, satisfies **AC-3**, **AC-13**, **AC-16**.
 
 **Slice 2: the component set and the showcase**
-6. Restyle Button, Tabs and TabLinks, Tag, StatusPill and TimeRange; bring ThemeChoice to the new height with its checked mark kept; add the main button block to `globals.css` with its browser test, satisfies **AC-7**, **AC-14**, **AC-21**.
-7. Restyle Input, Select, Combobox, ScanInput, Checkbox and Switch, and the FilterBar's toolbar fill, satisfies **AC-8**.
-8. Restyle DataTable, Pager and BulkBar, satisfies **AC-9**, **AC-12**.
-9. Restyle DetailDrawer, Dialog, ConfirmDialog, the menus and lists, Popover and the Toaster, satisfies **AC-10**, **AC-11**.
-10. Move `/design-system` onto `AppPage`, show the new tokens and pairs, and rebuild its made up orders screen from the restyled parts; update the pinned values in `e2e/components.spec.ts` and `e2e/design-system.spec.ts` and add the field edge, row height, drawer and floating layer checks, satisfies **AC-5**, **AC-17**, **AC-16**.
+6. [ ] Restyle Button, Tabs and TabLinks, Tag, StatusPill and TimeRange; bring ThemeChoice to the new height with its checked mark kept; add the main button block to `globals.css` with its browser test, satisfies **AC-7**, **AC-14**, **AC-21**.
+7. [ ] Restyle Input, Select, Combobox, ScanInput, Checkbox and Switch, and the FilterBar's toolbar fill, satisfies **AC-8**.
+8. [ ] Restyle DataTable, Pager and BulkBar, satisfies **AC-9**, **AC-12**.
+9. [ ] Restyle DetailDrawer, Dialog, ConfirmDialog, the menus and lists, Popover and the Toaster, satisfies **AC-10**, **AC-11**.
+10. [ ] Move `/design-system` onto `AppPage`, show the new tokens and pairs, and rebuild its made up orders screen from the restyled parts; update the pinned values in `e2e/components.spec.ts` and `e2e/design-system.spec.ts` and add the field edge, row height, drawer and floating layer checks, satisfies **AC-5**, **AC-17**, **AC-16**.
 
 **Slice 3: the remaining pages, the documents and the proof**
-11. Move Store management (with its drawer and New client dialog), User management (Users, Invites and the blocked invite notice), Settings, the placeholders, not found and the app error page onto the new parts, with `flush` where named, satisfies **AC-3**, **AC-9**, **AC-18**.
-12. Rewrite `design.md` from this spec (R6), update `design-refs/README.md` (R7) and `checks/design-doc.test.ts`; add the ADR 0001 lines (R4), the spec 0008 pointer (R8); hand R1, R2, R3 and R5 to `/sync`, satisfies **AC-19**.
-13. Run the whole existing suite and the full axe scan; check the diff against AC-18; save the 30 pictures and write the comparison into the verify ledger, satisfies **AC-16**, **AC-18**, **AC-20**.
+11. [ ] Move Store management (with its drawer and New client dialog), User management (Users, Invites and the blocked invite notice), Settings, the placeholders, not found and the app error page onto the new parts, with `flush` where named, satisfies **AC-3**, **AC-9**, **AC-18**.
+12. [ ] Rewrite `design.md` from this spec (R6), update `design-refs/README.md` (R7) and `checks/design-doc.test.ts`; add the ADR 0001 lines (R4), the spec 0008 pointer (R8); hand R1, R2, R3 and R5 to `/sync`, satisfies **AC-19**.
+13. [ ] Run the whole existing suite and the full axe scan; check the diff against AC-18; save the 30 pictures and write the comparison into the verify ledger, satisfies **AC-16**, **AC-18**, **AC-20**.
 
 ## Consequences
 
