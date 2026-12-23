@@ -11,6 +11,7 @@ import {
   CommandList,
 } from "@/components/ui/command";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { fieldClass } from "@/components/ui/field-classes";
 import { cn } from "@/lib/utils";
 
 type ComboboxOption = { value: string; label: string };
@@ -56,7 +57,8 @@ function Combobox({
           disabled={disabled}
           data-slot="combobox-trigger"
           className={cn(
-            "flex h-(--control-h) w-full min-w-0 cursor-pointer items-center justify-between gap-2 rounded-control border border-input bg-card px-3 text-left text-sm text-foreground transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-destructive-text",
+            fieldClass,
+            "flex cursor-pointer items-center justify-between gap-2 text-left",
             !current && "text-muted-foreground",
             className,
           )}

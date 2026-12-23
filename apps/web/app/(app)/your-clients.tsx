@@ -8,8 +8,8 @@ import { Sheet } from "@/components/app/sheet";
  */
 export function YourClients({ canInvite }: { canInvite: boolean }) {
   return (
-    <Sheet aria-labelledby="your-clients-h" data-testid="your-clients">
-      <h2 id="your-clients-h" className="mb-4 text-md font-semibold">
+    <Sheet aria-labelledby="your-clients-h" data-testid="your-clients" className="p-0 pb-4">
+      <h2 id="your-clients-h" className="p-4 text-md font-semibold">
         Your clients
       </h2>
       <ClientsPanel canInvite={canInvite} empty={{ title: "No clients yet" }} />

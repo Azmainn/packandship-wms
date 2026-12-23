@@ -455,6 +455,7 @@ async function targetSizes(scope: Locator) {
 }
 
 test.describe("sizes (AC-11)", () => {
+  // Table rows: 44 px at both widths, in new-light.spec.ts.
   test("no target on the showcase is under 24 px, and controls follow the density", async ({
     page,
   }) => {
@@ -466,14 +467,8 @@ test.describe("sizes (AC-11)", () => {
     const h = async (l: Locator) => (await l.boundingBox())?.height;
     expect(await h(page.getByRole("region", { name: "Choices" }).getByLabel("Carrier"))).toBe(32);
     expect(await h(page.getByLabel("Client", { exact: true }).first())).toBe(32);
-    expect(await h(page.getByRole("radio", { name: "Week" }))).toBe(32);
+    expect(await h(page.getByRole("radio", { name: "Week" }))).toBe(28);
     expect(await h(page.getByRole("button", { name: "Confirm scan" }))).toBe(44);
-    // Table rows are at least 44 px at every density.
-    const rows = await orders(page)
-      .locator("tbody tr")
-      .evaluateAll((trs) => trs.map((tr) => tr.getBoundingClientRect().height));
-    expect(rows.length).toBeGreaterThan(0);
-    expect(Math.min(...rows)).toBeGreaterThanOrEqual(44);
   });
 
   test("controls are 44 px below 768 px", async ({ page }) => {
@@ -482,11 +477,6 @@ test.describe("sizes (AC-11)", () => {
     const h = async (l: Locator) => (await l.boundingBox())?.height;
     expect(await h(page.getByRole("region", { name: "Choices" }).getByLabel("Carrier"))).toBe(44);
     expect(await h(page.getByRole("button", { name: "Print", exact: true }))).toBe(44);
-    await expect(orderRow(page, 1023)).toBeVisible();
-    const rows = await orders(page)
-      .locator("tbody tr")
-      .evaluateAll((trs) => trs.map((tr) => tr.getBoundingClientRect().height));
-    expect(Math.min(...rows)).toBeGreaterThanOrEqual(44);
     await page.getByRole("region", { name: "Choices" }).getByLabel("Carrier").click();
     const option = page.getByRole("option").first();
     await expect(option).toBeVisible();

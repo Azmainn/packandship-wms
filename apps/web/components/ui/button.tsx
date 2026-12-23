@@ -7,22 +7,24 @@ import type { ComponentProps } from "react";
 import { cn } from "@/lib/utils";
 
 /**
- * Button (shadcn/ui source, restyled for spec 0008). Always a pill. One primary per
- * screen; secondary is the outline button; danger is for destructive actions.
+ * Button (shadcn/ui source, restyled). Always a pill. One primary per screen; secondary
+ * has a hairline edge and no border; danger is for destructive actions. The primary's
+ * shade, edges and press live in globals.css, on `data-variant="primary"` (spec 0011
+ * AC-21); no other button may copy them.
  */
 const buttonVariants = cva(
   "relative inline-flex shrink-0 cursor-pointer items-center no-underline justify-center gap-2 rounded-full text-sm font-medium whitespace-nowrap transition-colors select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
   {
     variants: {
       variant: {
-        // Hover darkens (a filter, not opacity), so white text stays above 4.5 to 1.
-        primary: "bg-primary text-primary-foreground hover:brightness-90",
-        secondary: "border border-input bg-card text-foreground hover:bg-accent",
+        primary: "bg-primary text-primary-foreground",
+        secondary: "bg-card text-foreground shadow-control hover:bg-accent",
         ghost: "text-foreground hover:bg-accent",
+        // Hover darkens (a filter, not opacity), so white text stays above 4.5 to 1.
         danger: "bg-destructive text-primary-foreground hover:brightness-90",
       },
       size: {
-        default: "h-(--control-h) px-5",
+        default: "h-(--control-h) px-3",
         sm: "h-(--control-sm-h) px-3 text-xs",
         icon: "size-(--control-h)",
       },
@@ -59,8 +61,6 @@ function Button({
   const inert = loading || (asChild && disabled);
   return (
     <Comp
-      data-slot="button"
-      data-variant={variant ?? "secondary"}
       className={cn(buttonVariants({ variant, size }), className)}
       // A Button only submits a form when it says so.
       type={asChild ? undefined : (type ?? "button")}
@@ -75,6 +75,10 @@ function Button({
         onClick?.(e);
       }}
       {...props}
+      // Last, because a dialog's trigger passes its own data-slot, and globals.css finds the
+      // main button by these two.
+      data-slot="button"
+      data-variant={variant ?? "secondary"}
     >
       {loading && !asChild ? (
         <>

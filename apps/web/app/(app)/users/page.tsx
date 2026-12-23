@@ -7,7 +7,7 @@ import { UsersList } from "./users-list";
 export default async function UsersPage() {
   const me = await requireNav("users");
   return (
-    <AppPage title="User management" tabs={<UserTabs me={me} active="users" />}>
+    <AppPage title="User management" tabs={<UserTabs me={me} active="users" />} flush>
       <UsersList myId={me.id} canReset={meCan(me, "users.reset_two_factor")} />
     </AppPage>
   );

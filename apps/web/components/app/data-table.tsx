@@ -55,6 +55,9 @@ function useScrollsX() {
 }
 const NO_ROWS: never[] = [];
 
+/** 12 px beside each cell, 16 px at the two ends of a row, so an edge to edge table lines up. */
+const CELL = "px-3 first:pl-4 last:pr-4";
+
 /**
  * The list table (spec 0008, AC-7), built on TanStack Table in server paged mode:
  * the page fetches one page at a time and passes it in; Previous and Next run over
@@ -151,17 +154,19 @@ function DataTable<T extends RowData>({
   return (
     <div data-slot="data-table" data-state={state} className="grid gap-3">
       {selection && atCap ? (
-        <p id={capId} role="status" className="text-sm text-muted-foreground">
+        <p id={capId} role="status" className="px-4 text-sm text-muted-foreground">
           You can select up to {selection.max} {selection.max === 1 ? noun[0] : noun[1]} at a time.
         </p>
       ) : null}
       {error && (state === "ready" || state === "empty") ? (
-        <StaleNote what="list" onRetry={onRetry} />
+        <div className="px-4">
+          <StaleNote what="list" onRetry={onRetry} />
+        </div>
       ) : null}
       {/* A wide table scrolls sideways inside its own box; the page does not (AC-22). */}
       <div
         ref={boxRef}
-        className="relative overflow-x-auto focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+        className="relative overflow-x-auto focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
         {...(scrolls
           ? { tabIndex: 0, role: "region", "aria-label": `${label}, scrolls sideways` }
           : {})}
@@ -173,9 +178,9 @@ function DataTable<T extends RowData>({
         >
           <thead>
             {table.getHeaderGroups().map((group) => (
-              <tr key={group.id} className="border-b border-border">
+              <tr key={group.id} className="h-8 border-b border-border">
                 {selection ? (
-                  <th scope="col" className="w-10 px-2 py-2 text-left">
+                  <th scope="col" className="w-10 pr-1 pl-3 text-left">
                     <Checkbox
                       ref={headerBox}
                       aria-label={`Select all ${noun[1]} on this page`}
@@ -194,7 +199,8 @@ function DataTable<T extends RowData>({
                     key={h.id}
                     scope="col"
                     className={cn(
-                      "px-3 py-2 text-xs font-normal whitespace-nowrap text-muted-foreground",
+                      CELL,
+                      "text-xs font-normal whitespace-nowrap text-muted-foreground",
                       byId.get(h.column.id)?.align === "end" ? "text-right" : "text-left",
                     )}
                   >
@@ -209,7 +215,7 @@ function DataTable<T extends RowData>({
               ? Array.from({ length: loadingRows }, (_, i) => (
                   <tr key={i} className="h-(--row-h) border-b border-border">
                     {Array.from({ length: colCount }, (_, j) => (
-                      <td key={j} className="px-3 py-3">
+                      <td key={j} className={CELL}>
                         <Skeleton className="h-4 w-full" />
                       </td>
                     ))}
@@ -260,7 +266,7 @@ function DataTable<T extends RowData>({
                   )}
                 >
                   {selection ? (
-                    <td className="w-10 px-2 py-1" onClick={(e) => e.stopPropagation()}>
+                    <td className="w-10 pr-1 pl-3" onClick={(e) => e.stopPropagation()}>
                       <Checkbox
                         aria-label={`Select ${rowLabel ? rowLabel(row.original) : row.id}`}
                         checked={picked}
@@ -279,7 +285,8 @@ function DataTable<T extends RowData>({
                     <td
                       key={cell.id}
                       className={cn(
-                        "px-3 py-2 align-middle",
+                        CELL,
+                        "align-middle whitespace-nowrap",
                         byId.get(cell.column.id)?.align === "end"
                           ? "text-right tabular-nums"
                           : "text-left",

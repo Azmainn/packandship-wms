@@ -4,7 +4,7 @@ import { Popover as PopoverPrimitive } from "radix-ui";
 import type { ComponentProps } from "react";
 import { cn } from "@/lib/utils";
 
-/** Popover (shadcn/ui source, restyled): a small white sheet with the sheet shadow. */
+/** Popover (shadcn/ui source, restyled): a small white panel with the floating shadow. */
 function Popover(props: ComponentProps<typeof PopoverPrimitive.Root>) {
   return <PopoverPrimitive.Root data-slot="popover" {...props} />;
 }
@@ -26,7 +26,7 @@ function PopoverContent({
         align={align}
         sideOffset={sideOffset}
         className={cn(
-          "z-50 w-72 max-w-(--radix-popover-content-available-width) rounded-control border border-border bg-popover p-4 text-popover-foreground shadow-raised outline-hidden", // token-exempt: focus goes to what is inside
+          "z-50 w-72 max-w-(--radix-popover-content-available-width) rounded-control bg-popover p-4 text-popover-foreground shadow-raised outline-hidden", // token-exempt: focus goes to what is inside
           className,
         )}
         {...props}

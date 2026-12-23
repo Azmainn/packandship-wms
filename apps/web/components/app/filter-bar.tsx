@@ -40,6 +40,7 @@ function FilterBar({
   onClearAll,
   timeRange,
   timeRangeActive = false,
+  label = "Filters",
   className,
 }: {
   filters: readonly FilterBarItem[];
@@ -48,6 +49,8 @@ function FilterBar({
   timeRange?: ReactNode;
   /** True when the range differs from the page's default, so Clear all is offered. */
   timeRangeActive?: boolean;
+  /** Names the bar for screen readers, when a page has more than one. */
+  label?: string;
   className?: string;
 }) {
   const root = useRef<HTMLDivElement>(null);
@@ -59,7 +62,7 @@ function FilterBar({
       ref={root}
       data-slot="filter-bar"
       role="group"
-      aria-label="Filters"
+      aria-label={label}
       className={cn("flex flex-wrap items-end gap-3", className)}
     >
       {timeRange}
@@ -112,7 +115,8 @@ function FilterBar({
 
 /**
  * Today, Week, Month, Quarter, Lifetime (AC-9). It only reports the choice; what a
- * range means in dates and time zones is the page's business.
+ * range means in dates and time zones is the page's business. One line: on a phone the
+ * track scrolls sideways.
  */
 function TimeRange({
   value,
@@ -132,13 +136,13 @@ function TimeRange({
       }}
       aria-label={label}
       data-slot="time-range"
-      className="inline-flex flex-wrap items-center gap-1 rounded-full bg-secondary p-1"
+      className="inline-flex max-w-full items-center gap-0.5 overflow-x-auto rounded-full bg-secondary p-0.5"
     >
       {TIME_RANGES.map((r) => (
         <ToggleGroupPrimitive.Item
           key={r.value}
           value={r.value}
-          className="inline-flex h-(--control-h) cursor-pointer items-center rounded-full px-3 text-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring data-[state=on]:bg-card data-[state=on]:font-medium data-[state=on]:text-foreground"
+          className="inline-flex h-(--control-sm-h) shrink-0 cursor-pointer items-center rounded-full px-3 text-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring data-[state=on]:bg-card data-[state=on]:font-medium data-[state=on]:shadow-control data-[state=on]:text-foreground"
         >
           {r.label}
         </ToggleGroupPrimitive.Item>

@@ -2,6 +2,7 @@
 
 import { inviteListSchema, type InviteList } from "@pns/shared/users";
 import { DataTable, type DataTableColumn } from "@/components/app/data-table";
+import { PersonCell } from "@/components/app/person-cell";
 import { Tag } from "@/components/ui/tag";
 import { api } from "@/lib/api";
 import { invitesKey } from "@/lib/invites";
@@ -22,12 +23,7 @@ export function InvitesList({ canManage }: { canManage: boolean }) {
     {
       id: "person",
       header: "Person",
-      cell: (i) => (
-        <span className="grid">
-          <span className="font-medium">{i.name}</span>
-          <span className="text-xs text-muted-foreground">{i.email}</span>
-        </span>
-      ),
+      cell: (i) => <PersonCell name={i.name} email={i.email} />,
     },
     {
       id: "role",
@@ -48,7 +44,7 @@ export function InvitesList({ canManage }: { canManage: boolean }) {
 
   return (
     <section className="grid gap-3" aria-labelledby="sent-h">
-      <h2 id="sent-h" className="text-md font-semibold">
+      <h2 id="sent-h" className="px-4 text-md font-semibold">
         Sent
       </h2>
       <DataTable

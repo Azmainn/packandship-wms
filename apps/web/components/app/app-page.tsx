@@ -6,7 +6,7 @@ import { PageHeader } from "./page-header";
 /**
  * One page inside the shell's frame (spec 0011): the title bar (with the shell's menu
  * button below 768 px and ONE main action slot), the tabs row, then the body. The body
- * has no surface of its own; `flush` drops its padding, for a page whose body is a list
+ * has no surface of its own; `flush` drops its side padding, for a page whose body is a list
  * that runs from edge to edge. Each entry of `sheets` is a Sheet section under the body
  * (Overview's "Your clients", say).
  */
@@ -36,7 +36,7 @@ export function AppPage({
         action={action}
         menuButton={<ShellMenuButton />}
       />
-      <div data-slot="page-body" className={cn(!flush && "p-4")}>
+      <div data-slot="page-body" className={cn(flush ? "pb-4" : "p-4")}>
         {children}
       </div>
       {sheets ? <div className="grid grid-cols-1 gap-4 px-4 pb-4">{sheets}</div> : null}

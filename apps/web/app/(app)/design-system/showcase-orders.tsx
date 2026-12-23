@@ -12,6 +12,7 @@ import { FilterBar, type FilterBarItem, TimeRange } from "@/components/app/filte
 import { LocalDate } from "@/components/app/local-date";
 import { Money, Weight } from "@/components/app/money";
 import { PageHeader } from "@/components/app/page-header";
+import { Sheet } from "@/components/app/sheet";
 import { ProductPhoto } from "@/components/app/product-photo";
 import { OrderStatusPill } from "@/components/app/status-pill";
 import { TabLinks } from "@/components/app/tab-links";
@@ -335,7 +336,7 @@ export function ShowcaseOrders() {
   );
 
   return (
-    <div className="grid gap-6">
+    <Sheet className="p-0 pb-4">
       <PageHeader
         title="Orders"
         tabs={
@@ -359,6 +360,7 @@ export function ShowcaseOrders() {
         }
       />
       <FilterBar
+        className="px-4 pb-3"
         filters={items}
         timeRange={<TimeRange value={range} onChange={setRange} />}
         timeRangeActive={range !== "week"}
@@ -367,7 +369,7 @@ export function ShowcaseOrders() {
           setRange("week");
         }}
       />
-      <div className="flex flex-wrap items-center gap-3 rounded-control bg-secondary px-3 py-2">
+      <div className="flex flex-wrap items-center gap-3 border-y border-border px-4 py-2">
         <Label htmlFor="table-mode" className="text-xs">
           Showcase only: show the table as
         </Label>
@@ -393,6 +395,6 @@ export function ShowcaseOrders() {
         drawer={drawer}
       />
       <OrderDrawer />
-    </div>
+    </Sheet>
   );
 }

@@ -156,10 +156,10 @@ Only the look is listed. Anything not named (props, states, behaviour, accessibl
 | Component | New look |
 | --- | --- |
 | Button | AC-7 and AC-21. `text-sm`. The small size keeps its own padding. Loading, disabled and `asChild` behave as today. Only `primary` has a shade, a shadow and a press move; `secondary`, `ghost` and `danger` are flat and do not move when pressed |
-| Input, Select, Combobox, ScanInput | AC-8. `--control-h` (ScanInput `--scan-h`), 8 px corners, `text-sm` (16 px on a coarse pointer), placeholder in `--subtle`. The toolbar fill comes from the FilterBar's own `data-slot="filter-bar"` marker, so a page passes nothing; fields inside the More filters popover are `--card` |
+| Input, Select, Combobox, ScanInput | AC-8. `--control-h` (ScanInput `--scan-h`), 8 px corners, `text-sm` (16 px on a coarse pointer), an Input's placeholder in `--subtle` (an empty Select or Combobox shows real text, so `--muted-foreground`). The toolbar fill comes from the FilterBar's own `data-slot="filter-bar"` marker, so a page passes nothing; fields inside the More filters popover are `--card` |
 | Checkbox, Switch | AC-8. Sizes as today (16 px box in a 24 px target, `--radius-box`; 24 by 40 px track). Checked and on stay the accent |
 | Field, Label | As today (12 px `--muted-foreground` label above the control) |
-| Tabs, TabLinks | AC-7. `--control-sm-h`, 12 px side padding, `text-xs` weight 500 |
+| Tabs, TabLinks | AC-7. `--control-sm-h`, 12 px side padding, `text-xs`; the active one weight 500, the others 400 |
 | Tag, StatusPill | AC-7. A section label inside a drawer or a card is plain `text-xs` `--muted-foreground` text, not a Tag |
 | TimeRange | AC-7. Track `--secondary` with 2 px padding; items `--control-sm-h` tall, `text-sm`, `--muted-foreground` until chosen |
 | ThemeChoice | Pill radios as today at the new control height: `--input` edge, and the checked pill keeps the `--selected-foreground` edge and `--selected` fill |
@@ -215,7 +215,7 @@ Only the look is listed. Anything not named (props, states, behaviour, accessibl
 - `apps/web/e2e/components.spec.ts`: 36 px becomes 32 px (the time range item becomes 28 px), rows at least 40 px becomes exactly 44 px.
 - `apps/web/e2e/design-system.spec.ts`: the toast's look in both themes (shadow and border values). The checked theme pill's blue edge check stays as it is.
 - `apps/web/e2e/shell.spec.ts`: add the active row colour checks of AC-4 and AC-14.
-- New checks, not edits: the main button test of AC-21 in `apps/web/e2e/components.spec.ts`, and the six stop pairs in the contrast test.
+- New checks, not edits: `apps/web/e2e/new-light.spec.ts` (the look of the shared parts, the main button test of AC-21 included), and the six stop pairs in the contrast test.
 
 **What to compare** (AC-20, by eye against `design-refs/new-light/`): the frame and its corners; the title bar inside it; the dim sidebar and the grey active row; control height and text size; hairline buttons; pill tabs; one line 44 px rows; outlined tags with a dot; the floating drawer; the main button at rest, on hover and pressed (against `main-button.webp`). Known differences to expect: fields keep a thin grey outline, inactive tabs are grey text, the main button has no text shadow, and the Phase 1 parts are absent.
 
@@ -397,11 +397,11 @@ Tracer Bullet (the project default): slice 1 proves the look end to end once, fr
 5. [x] Move sign in, sign in code, forgot and reset password, invite, the root error page, account security and Overview onto the new parts; add the frame, sidebar and active row checks to `e2e/shell.spec.ts`; run the auth suite and axe on Overview and sign in, satisfies **AC-3**, **AC-13**, **AC-16**.
 
 **Slice 2: the component set and the showcase**
-6. [ ] Restyle Button, Tabs and TabLinks, Tag, StatusPill and TimeRange; bring ThemeChoice to the new height with its checked mark kept; add the main button block to `globals.css` with its browser test, satisfies **AC-7**, **AC-14**, **AC-21**.
-7. [ ] Restyle Input, Select, Combobox, ScanInput, Checkbox and Switch, and the FilterBar's toolbar fill, satisfies **AC-8**.
-8. [ ] Restyle DataTable, Pager and BulkBar, satisfies **AC-9**, **AC-12**.
-9. [ ] Restyle DetailDrawer, Dialog, ConfirmDialog, the menus and lists, Popover and the Toaster, satisfies **AC-10**, **AC-11**.
-10. [ ] Move `/design-system` onto `AppPage`, show the new tokens and pairs, and rebuild its made up orders screen from the restyled parts; update the pinned values in `e2e/components.spec.ts` and `e2e/design-system.spec.ts` and add the field edge, row height, drawer and floating layer checks, satisfies **AC-5**, **AC-17**, **AC-16**.
+6. [x] Restyle Button, Tabs and TabLinks, Tag, StatusPill and TimeRange; bring ThemeChoice to the new height with its checked mark kept; add the main button block to `globals.css` with its browser test, satisfies **AC-7**, **AC-14**, **AC-21**.
+7. [x] Restyle Input, Select, Combobox, ScanInput, Checkbox and Switch, and the FilterBar's toolbar fill, satisfies **AC-8**.
+8. [x] Restyle DataTable, Pager and BulkBar, satisfies **AC-9**, **AC-12**.
+9. [x] Restyle DetailDrawer, Dialog, ConfirmDialog, the menus and lists, Popover and the Toaster, satisfies **AC-10**, **AC-11**.
+10. [x] Move `/design-system` onto `AppPage`, show the new tokens and pairs, and rebuild its made up orders screen from the restyled parts; update the pinned values in `e2e/components.spec.ts` and `e2e/design-system.spec.ts` and add the field edge, row height, drawer and floating layer checks, satisfies **AC-5**, **AC-17**, **AC-16**.
 
 **Slice 3: the remaining pages, the documents and the proof**
 11. [ ] Move Store management (with its drawer and New client dialog), User management (Users, Invites and the blocked invite notice), Settings, the placeholders, not found and the app error page onto the new parts, with `flush` where named, satisfies **AC-3**, **AC-9**, **AC-18**.
@@ -435,6 +435,19 @@ Tracer Bullet (the project default): slice 1 proves the look end to end once, fr
 - `docs/learn/phase-0.html` has its own styles and is not touched.
 - The `page` size of Sheet and the `text-grid` and `rounded-sheet` classes disappear; anything written against them on another branch needs the new names.
 - The Orders toolbar without labels, the search box, nav counts and keyboard chips are left for the Phase 1 specs to decide on top of these parts.
+
+## Build amendments (23 Dec 2026)
+
+Made while building slice 2 and answering its review.
+
+1. **Tabs.** The active tab is weight 500 and the others 400, so AC-16 holds (a chosen item differs by weight too).
+2. **Empty Select and Combobox.** Their text is `--muted-foreground`, not `--subtle`: it is real text in a button and needs 4.5 to 1.
+3. **Bulk bar and time range** keep one line and scroll sideways when they do not fit (wrapping broke the 56 px bar on a phone). The Orders spec (feature 17) decides what a phone shows when a bar has many actions.
+4. **FilterBar** has an optional `label` prop, so a page with two bars can name each.
+5. **A row is one line, always.** A person's email sits beside the name. In "Blocked invites" each client that tried has its own row (the open invite repeats), and Resend and Revoke sit beside the open invite so they stay in view.
+6. **A button in a row** is drawn 36 px tall under touch and keeps a 44 px target.
+7. **Contrast themes** drop shadows, so buttons and floating layers get a 1 px line there.
+8. **Checkbox and Switch** keep their own fill inside a FilterBar; only the text fields turn quiet.
 
 ## Follow-up
 

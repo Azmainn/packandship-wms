@@ -163,6 +163,12 @@ describe("token values (AC-2)", () => {
     expect(themes.dark.get(name)).toBe(dark);
   });
 
+  it("shows every token on the showcase page (spec 0011 AC-17)", () => {
+    const showcase = readFileSync(join(WEB, "app/(app)/design-system/showcase.tsx"), "utf8");
+    const missing = [...themes.light.keys()].filter((name) => !showcase.includes(`"${name}"`));
+    expect(missing).toEqual([]);
+  });
+
   it("sets the sizes the spec names", () => {
     const sizes = {
       "--control-h": "32px",

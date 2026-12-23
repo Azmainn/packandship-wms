@@ -26,7 +26,7 @@ function TabsTrigger({ className, ...props }: ComponentProps<typeof TabsPrimitiv
       data-slot="tabs-trigger"
       className={cn(
         tabClass,
-        "data-[state=active]:border-border data-[state=active]:bg-card data-[state=active]:text-foreground",
+        "data-[state=active]:border-transparent data-[state=active]:bg-nav-active data-[state=active]:font-medium data-[state=active]:text-foreground",
         className,
       )}
       {...props}
