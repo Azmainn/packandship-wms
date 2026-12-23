@@ -81,7 +81,7 @@ services:
           property: connectionString
       - key: PORT
         value: "10000"
-      # One proxy hop: the web service.
+      # Only the fallback: the address the limits count comes from Cloudflare (spec 0012).
       - key: TRUST_PROXY
         value: "1"
       - key: WORKER_IN_PROCESS

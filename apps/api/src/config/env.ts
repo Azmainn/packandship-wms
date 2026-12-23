@@ -21,8 +21,17 @@ const apiEnvSchema = baseEnvSchema
     PORT: z.coerce.number().int().min(1).max(65535).default(4000),
     /** Address to listen on. Unset: every address. Free staging sets 127.0.0.1 (AC-19). */
     LISTEN_HOST: z.union([z.ipv4(), z.ipv6()]).optional(),
-    /** Express `trust proxy` hop count; 1 behind one reverse proxy, the web app's included. */
+    /**
+     * Express `trust proxy` hop count: 1 takes the last address in `X-Forwarded-For`. On
+     * Render that is one of Render's own, so it is only the fallback there (spec 0012).
+     */
     TRUST_PROXY: z.coerce.number().int().min(0).max(5).default(0),
+    /**
+     * Where the visitor's address for the rate limits comes from: Cloudflare's header, or
+     * `X-Forwarded-For` by `TRUST_PROXY`. Unset: `cloudflare` when deployed, else
+     * `forwarded` (spec 0012).
+     */
+    CLIENT_IP_SOURCE: z.enum(["forwarded", "cloudflare"]).optional(),
     /** The one allowed browser origin (the CSRF guard and Better Auth check it). */
     WEB_ORIGIN: httpUrl,
     /**
@@ -77,9 +86,11 @@ const apiEnvSchema = baseEnvSchema
       if (env.PUBLIC_RATE_LIMIT_MAX !== undefined) refuse("PUBLIC_RATE_LIMIT_MAX", "tests only");
       if (env.AUTH_RATE_LIMIT === false) refuse("AUTH_RATE_LIMIT", "can't be off when deployed");
       if (env.TEST !== undefined) refuse("TEST", "must not be set when deployed");
-      // The web app is the one proxy in front. A higher number would let a caller choose
-      // the address its rate limits count.
+      // Trusting more hops could let a caller choose the address its rate limits count.
       if (env.TRUST_PROXY > 1) refuse("TRUST_PROXY", "must be 1 when deployed");
+      if (env.CLIENT_IP_SOURCE === "forwarded") {
+        refuse("CLIENT_IP_SOURCE", "must be cloudflare when deployed");
+      }
       for (const name of ["WEB_ORIGIN", "BETTER_AUTH_URL"] as const) {
         const value = env[name];
         if (!value) continue;
@@ -115,7 +126,9 @@ const apiEnvSchema = baseEnvSchema
     }
   });
 
-export type ApiEnv = z.infer<typeof apiEnvSchema>;
+type ParsedEnv = z.infer<typeof apiEnvSchema>;
+type ClientIpSource = NonNullable<ParsedEnv["CLIENT_IP_SOURCE"]>;
+export type ApiEnv = ParsedEnv & { CLIENT_IP_SOURCE: ClientIpSource };
 
 /** `ConfigModule` validate hook: fail fast at boot, naming bad variables only. */
 export function validateApiEnv(raw: Record<string, unknown>): ApiEnv {
@@ -123,5 +136,7 @@ export function validateApiEnv(raw: Record<string, unknown>): ApiEnv {
     // process.env holds strings only; anything else is dropped rather than stringified.
     Object.entries(raw).map(([k, v]) => [k, typeof v === "string" ? v : undefined]),
   );
-  return parseEnv(apiEnvSchema, strings);
+  const env = parseEnv(apiEnvSchema, strings);
+  const byPlace: ClientIpSource = env.DEPLOY_ENV === "development" ? "forwarded" : "cloudflare";
+  return { ...env, CLIENT_IP_SOURCE: env.CLIENT_IP_SOURCE ?? byPlace };
 }

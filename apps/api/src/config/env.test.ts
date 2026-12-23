@@ -129,6 +129,22 @@ describe("validateApiEnv", () => {
       expect(() => validateApiEnv({ ...env, TRUST_PROXY: "2" })).toThrow(/TRUST_PROXY: must be 1/);
     });
 
+    it.each(["staging", "production"])("%s counts Cloudflare's address only", (DEPLOY_ENV) => {
+      const env = { ...deployed, DEPLOY_ENV };
+      expect(validateApiEnv(env).CLIENT_IP_SOURCE).toBe("cloudflare");
+      expect(() => validateApiEnv({ ...env, CLIENT_IP_SOURCE: "forwarded" })).toThrow(
+        /CLIENT_IP_SOURCE: must be cloudflare when deployed/,
+      );
+    });
+
+    it("development counts the forwarded address unless told otherwise", () => {
+      expect(validateApiEnv(ok).CLIENT_IP_SOURCE).toBe("forwarded");
+      expect(validateApiEnv({ ...ok, CLIENT_IP_SOURCE: "cloudflare" }).CLIENT_IP_SOURCE).toBe(
+        "cloudflare",
+      );
+      expect(() => validateApiEnv({ ...ok, CLIENT_IP_SOURCE: "x" })).toThrow(/CLIENT_IP_SOURCE/);
+    });
+
     it.each(["staging", "production"])("%s needs https addresses", (DEPLOY_ENV) => {
       const env = { ...deployed, DEPLOY_ENV };
       expect(() => validateApiEnv({ ...env, WEB_ORIGIN: "http://app.example.com" })).toThrow(

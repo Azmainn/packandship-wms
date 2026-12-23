@@ -11,6 +11,7 @@ import { afterHook } from "./hooks/after";
 import { beforeHook } from "./hooks/before";
 import { loadUser } from "./hooks/users";
 import type { BackgroundWork } from "../common/background";
+import { CLIENT_IP_HEADER } from "./client-address";
 import { takeRateLimit } from "./ip-limit";
 import type { Lockout } from "./lockout";
 import type { PasswordPolicy } from "./password-policy";
@@ -20,8 +21,6 @@ import { CLIENT_SESSION_SECONDS, SESSION_UPDATE_AGE_SECONDS } from "./session-po
 export const SESSION_COOKIE = "__Host-pns.session_token";
 /** Better Auth's "trust this device" cookie, which we never set and never honour. */
 export const TRUST_DEVICE_COOKIE = "pns.trust_device";
-/** Express sets this from `req.ip` (trusting `TRUST_PROXY` hops) and drops any client value. */
-export const CLIENT_IP_HEADER = "x-pns-client-ip";
 /** Reset mails one account can receive per hour (spec 0004 review, 21 Dec 2026). */
 const RESET_MAILS_PER_HOUR = 3;
 /**

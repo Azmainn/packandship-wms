@@ -132,7 +132,7 @@ These close the gaps the cross check found (16 Dec 2026). They are binding for f
 - The Nest app starts with `rawBody: true` and a body size cap. Webhook routes (`/api/webhooks/*`) are excluded from the session and CSRF guards; they are authorized only by verifying the provider signature on the raw body. Non webhook paths on `API_PUBLIC_URL` get the same guards and rate limits as everything else.
 
 **Proxy**
-- The API sets Express `trust proxy` to `TRUST_PROXY` (1 on Render behind the web service) so rate limits key on the real client IP the proxy forwards; the proxy passes `Set-Cookie` through untouched.
+- The API sets Express `trust proxy` to `TRUST_PROXY` (1 on Render behind the web service) so rate limits key on the real client IP the proxy forwards; the proxy passes `Set-Cookie` through untouched. Corrected by [spec 0012](../0012-visitor-address-rate-limits.md) (23 Dec 2026): on Render that entry is Render's own address, so when deployed the visitor's address comes from `CF-Connecting-IP`, and `TRUST_PROXY` 1 is only the fallback.
 - `apps/web` has no `app/api` route handlers; `/api/*` belongs to the API. The OpenAPI server base path is `/api`, and REST lives under `/api/v1` (section 13's `/v1`, behind the global prefix).
 - CSV uploads pass through the proxy with a 10 MB cap. Label and SCAN form downloads never pass through it: the API returns a presigned R2 URL.
 

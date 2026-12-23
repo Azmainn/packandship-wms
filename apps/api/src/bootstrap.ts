@@ -3,7 +3,8 @@ import { ConfigService } from "@nestjs/config";
 import type { NestExpressApplication } from "@nestjs/platform-express";
 import { toNodeHandler } from "better-auth/node";
 import { raw, type NextFunction, type Request, type Response } from "express";
-import { ALLOWED_AUTH_PATHS, CLIENT_IP_HEADER, TRUST_DEVICE_COOKIE, type Auth } from "./auth/auth";
+import { ALLOWED_AUTH_PATHS, TRUST_DEVICE_COOKIE, type Auth } from "./auth/auth";
+import { CLIENT_IP_HEADER, ClientAddress } from "./auth/client-address";
 import { AUTH } from "./auth/tokens";
 import type { ApiEnv } from "./config/env";
 import { logSettings, requestLogger } from "./observability/logging";
@@ -28,9 +29,10 @@ export function configureApp(app: NestExpressApplication): INestApplication {
     next();
   });
   // Better Auth owns /api/auth/*. Mounted before the JSON body parser, which would
-  // consume the body it reads. Express resolves the client IP (TRUST_PROXY hops);
-  // any client sent copy of our IP header is replaced.
+  // consume the body it reads. The visitor's address comes from `ClientAddress`; any
+  // copy of our IP header the visitor sent is replaced.
   const authHandler = toNodeHandler(app.get<Auth>(AUTH));
+  const clientAddress = app.get(ClientAddress);
   // Better Auth reads a body of any size, so it is read here, with a cap, first.
   const readBody = raw({ type: () => true, limit: AUTH_BODY_LIMIT, inflate: false });
   app.use((req: Request, res: Response, next: NextFunction) => {
@@ -49,7 +51,7 @@ export function configureApp(app: NestExpressApplication): INestApplication {
       res.status(400).json({ code: "BAD_REQUEST", message: "Malformed request" });
       return;
     }
-    req.headers[CLIENT_IP_HEADER] = req.ip ?? "";
+    req.headers[CLIENT_IP_HEADER] = clientAddress.of(req);
     if (req.headers.cookie) {
       req.headers.cookie = req.headers.cookie
         .split(";")

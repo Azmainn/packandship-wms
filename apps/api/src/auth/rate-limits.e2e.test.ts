@@ -3,7 +3,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { api, type Harness, makeOrg, startHarness } from "../testing/harness";
 
 // Integration (spec 0004): rate limits run for real here, behind one trusted proxy hop,
-// so the client IP comes from X-Forwarded-For the way it does on Render.
+// so the client IP comes from X-Forwarded-For, as in development. The deployed way is in
+// client-address.e2e.test.ts (spec 0012).
 const baseUrl = testBaseUrl();
 
 describe.skipIf(!baseUrl && !process.env.CI)("rate limits (spec 0004)", () => {
@@ -49,6 +50,14 @@ describe.skipIf(!baseUrl && !process.env.CI)("rate limits (spec 0004)", () => {
       expect((await c.reset({ "x-pns-client-ip": `203.0.113.${i}` })).status).toBe(200);
     }
     expect((await c.reset({ "x-pns-client-ip": "203.0.113.99" })).status).toBe(429);
+  });
+
+  it("Cloudflare's header is ignored here, where nothing vouches for it (spec 0012 AC-5)", async () => {
+    const e = from("198.51.100.6");
+    for (let i = 0; i < 5; i++) {
+      expect((await e.reset({ "cf-connecting-ip": `203.0.113.${i}` })).status).toBe(200);
+    }
+    expect((await e.reset({ "cf-connecting-ip": "203.0.113.99" })).status).toBe(429);
   });
 
   it("invite preview and accept share our own per IP limit (takeRateLimit)", async () => {

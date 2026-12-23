@@ -7,6 +7,7 @@
 
 - This file: the paid design in `render.yaml` (AC-1 to AC-12), built. It is the target of the switch.
 - [0007-free-staging.md](0007-free-staging.md): the free setup staging runs on while we are still developing (owner, 22 Dec 2026), AC-13 to AC-24. Temporary; retired at the switch to the $20 setup. It changes nothing in this file's design except that `runPredeploy` gains an advisory lock (AC-17).
+- [Spec 0012](../0012-visitor-address-rate-limits.md) (23 Dec 2026) corrects one point for both layouts: the web app is not the only proxy in front of the API. Render's own edge stands before it, so `TRUST_PROXY=1` does not give the visitor's address. Both layouts keep `TRUST_PROXY=1` and read the visitor's address from `CF-Connecting-IP`.
 
 ## Summary
 
