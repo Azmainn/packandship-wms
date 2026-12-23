@@ -144,6 +144,7 @@ describe("token rule (AC-1)", () => {
     const ours = [
       "bg-primary",
       "bg-nav-active",
+      "text-nav-foreground",
       "text-md",
       "rounded-frame",
       "rounded-row",

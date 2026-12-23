@@ -420,7 +420,7 @@ Tracer Bullet (the project default): slice 1 proves the look end to end once, fr
 
 **Negative / tradeoffs**:
 - The search box and other fields will not match the pictures exactly: they keep a thin grey outline. That is the price of the 3 to 1 field edge.
-- The active sidebar row is a weaker signal than the old blue fill. In light the active and inactive text differ by 3.54 to 1; in dark by only 2.25 to 1, so there the row leans on weight, icon weight and the fill. A reviewer may ask for a stronger mark in dark.
+- The active sidebar row is a weaker signal than the old blue fill. In light the active and inactive text differ by 3.54 to 1; in dark by only 2.25 to 1, so there the row leans on weight, icon weight and the fill. A reviewer may ask for a stronger mark in dark. (Dark is 3.08 since build amendment 9.)
 - 13 px text and 32 px controls are denser. Desktop users with weaker sight lose a little; touch and scan sizes do not change.
 - Inactive tabs are grey text, where the picture shows them dark, so the active tab is told apart by more than a faint fill.
 - Every pinned look value in the tests changes at once, and for two PRs the main branch shows a mix of looks.
@@ -449,7 +449,7 @@ Made while building slice 2 and answering its review.
 6. **A button in a row** is drawn 36 px tall under touch and keeps a 44 px target.
 7. **Contrast themes** drop shadows, so buttons and floating layers get a 1 px line there.
 8. **Checkbox and Switch** keep their own fill inside a FilterBar; only the text fields turn quiet.
-9. **Inactive nav text in dark** is `#8a8a8a`, through its own token `--nav-foreground`, so the active row stands out: 3.08 to 1 against it (it was 2.25), and still 5.55 on the ground. Light is unchanged. The owner approved the look, this change included, on 23 Dec 2026.
+9. **Inactive nav text in dark** is `#8a8a8a`, through its own token `--nav-foreground`, so the active row stands out: 3.08 to 1 against it (it was 2.25), and still 5.55 on the ground. Light is unchanged. The owner was told that approving the look would include this change unless they said no, and answered "Approve the look" on 23 Dec 2026.
 
 ## Follow-up
 
