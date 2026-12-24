@@ -34,7 +34,7 @@ spec [0007](../specs/0007-environments-deploy-pipeline/index.md) · `render.yaml
 - [x] Review it (fresh model): `/check review environments & deploy pipeline` ([findings](../reviews/2026-12-21-feature-3-deploy.md), 2 blockers and 1 major fixed)
 - [x] Document it: `/document pr` (PR 85, runbooks)
 - [x] Free staging first (owner, 22 Dec 2026), built in PR 98: [amendment](../specs/0007-environments-deploy-pipeline/0007-free-staging.md), AC-13 to AC-24
-- [ ] Owner: create free staging on Render (`docs/runbooks/staging-free.md` section 1)
+- [x] Owner: create free staging on Render (`docs/runbooks/staging-free.md` section 1)
 - [ ] Owner, after two weeks of beta: move to the $20 setup (same runbook, section 6); only then does a merge deploy by itself
 
 ### 4. Data model v0 · in-progress · two key
@@ -126,7 +126,7 @@ spec [0009](../specs/0009-tenant-isolation-thread/index.md) (Accepted by the own
   - [x] Slice 3: client screens and the browser thread (AC-8 to AC-11, AC-13); code in `apps/web/app/(app)/stores/`, `apps/web/components/app/client-drawer.tsx`, `apps/web/lib/clients.ts`, `apps/web/e2e/isolation-thread.spec.ts`; [verify ledger](../reviews/2026-12-22-feature-10-slice-3-verify.md) PASS, [Fable review](../reviews/2026-12-22-feature-10-slice-3.md) approve with nits, 4 minors resolved
   - [ ] Slice 4: isolation check on staging (AC-19)
     - [x] Runbook written: [isolation-check.md](../runbooks/isolation-check.md) (steps 1 to 16 tried on the local built app, 22 Dec 2026)
-    - [ ] A person walks it on staging and records the result: steps 1 to 16 pass, step 17 failed (Ayaz, 23 Dec 2026)
+    - [ ] A person walks it on staging and records the result: steps 1 to 16 pass, step 17 failed ([run 1](../reviews/2026-12-23-feature-10-verify.md), 23 Dec 2026)
     - [x] Fix step 17: count each visitor's own address, [spec 0012](../specs/0012-visitor-address-rate-limits.md); [verify ledger](../reviews/2026-12-23-visitor-address-verify.md), [Fable review](../reviews/2026-12-23-visitor-address.md) approve with nits, all resolved
     - [ ] Repeat step 17 on staging after the deploy (spec 0012, AC-9)
 
