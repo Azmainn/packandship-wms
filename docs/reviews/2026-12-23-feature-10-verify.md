@@ -5,7 +5,7 @@
 ## Staging check, run 1
 
 - Date: 23 Dec 2026, about 08:50 to 09:30 (Europe/Berlin)
-- Checked by: Ayaz (as the record is labelled; to be confirmed by the owner)
+- Checked by: Ayaz (confirmed by the owner, 24 Dec 2026)
 - Site: `pns-staging-free` on Render, made up data only
 - Web commit (`/healthz`): `7c7bb51`
 - API commit (`/api/health`): `7c7bb51`
