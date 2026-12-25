@@ -1024,6 +1024,10 @@ describe.skipIf(!baseUrl && !process.env.CI)("order lifecycle", () => {
         else for (let i = 0; i < 5; i++) results.push(await send());
         expect(results.filter((r) => !r.repeated)).toHaveLength(1);
         expect(new Set(results.map((r) => r.event?.id)).size).toBe(1);
+        // The key is spent on the cancel: a hold sent with it is a conflict.
+        await expect(apply(t, id, hold("other"), { requestKey: "k-1" })).rejects.toMatchObject({
+          code: "ORDER_REQUEST_KEY_CONFLICT",
+        });
         const after = await later(t);
         expect(after.versions).toEqual([1, 2]);
         expect(after.audit).toHaveLength(1);

@@ -286,8 +286,14 @@ describe.skipIf(!baseUrl && !process.env.CI)("orders.recheck-client (spec 0013)"
   it("250 waiting orders are all rechecked, page after page", async () => {
     const t = await makeTenant(true);
     const ids = await waiting(t, 250);
-    // Microseconds apart, 10 of them at the same instant: a cursor that drops the
-    // microseconds or the id would skip or repeat.
+    // More held orders than a page holds: those stay in the list, the others leave it.
+    await app.withScope(t.scope, async (tx) => {
+      for (const orderId of ids.slice(0, 150)) {
+        await applyOrderCommand(tx, { orderId, command: { type: "hold", reason: "other" } });
+      }
+    });
+    // All within one millisecond, 10 at each microsecond, so the cursor needs the whole
+    // time and the id: without them the held orders fill the same page again and again.
     await pg.query(
       `update orders o set placed_at = '2026-12-01Z'::timestamptz + (x.n / 10) * interval '1 microsecond'
          from (select id, row_number() over (order by id) as n from orders where org_id = $1) x
@@ -296,9 +302,19 @@ describe.skipIf(!baseUrl && !process.env.CI)("orders.recheck-client (spec 0013)"
     );
     await setStatus(t, "active");
     await recheckClientOrders(app, event(t), logger);
-    expect(new Set(await statuses(ids))).toEqual(new Set(["READY_TO_SHIP"]));
-    expect(logs[0]?.meta).toMatchObject({ moved: 250, failed: 0 });
-    expect(await eventCount(t)).toBe(500);
+    expect(new Set(await statuses(ids.slice(150)))).toEqual(new Set(["READY_TO_SHIP"]));
+    const { rows } = await pg.query(
+      `select status, readiness_blockers as blockers, count(*)::int as n from orders
+        where org_id = $1 group by 1, 2 order by 1`,
+      [t.orgId],
+    );
+    expect(rows).toEqual([
+      { status: "ON_HOLD", blockers: [], n: 150 },
+      { status: "READY_TO_SHIP", blockers: [], n: 100 },
+    ]);
+    expect(logs[0]?.meta).toMatchObject({ moved: 100, failed: 0 });
+    // Each order once: its import, its hold if any, and one recheck.
+    expect(await eventCount(t)).toBe(250 + 150 + 250);
   }, 60_000);
 
   it("runs from the outbox to the orders, and a failed job is retried by the queue", async () => {
