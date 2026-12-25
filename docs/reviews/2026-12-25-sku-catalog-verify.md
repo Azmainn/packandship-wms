@@ -68,7 +68,7 @@ In the review round, imports and the renamed call only, no change for clients: `
 On `0181758`, with migration 0010:
 
 - `pnpm run ci`: green (web 489, api 313 with 2 skipped, db 137, domain 154, worker 27, shared 15, email 5). The 2 skipped are `launch.test.ts`, which runs on Linux only; every database test ran, the journal's "is in time order" among them.
-- `pnpm e2e`: 124 of 124.
+- `pnpm e2e`: 126 of 126, after the fixes for PR 119.
 - `pnpm --filter @pns/db run db:check`: no schema changes; `check-migrations` against `0181758`: ok.
 
 One test can still fail now and then for a reason outside this branch: `backup.test.ts`, "a dump that hangs…", also sees the temporary folders of `backup-cli.test.ts`. The fix is on `fix/backup-test-collision`.
