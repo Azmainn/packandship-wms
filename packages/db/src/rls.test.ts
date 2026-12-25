@@ -9,9 +9,7 @@ import {
   AUTH_FN_ROLE,
   AUTH_ROLE,
   createDataProtection,
-  createOrderOnce,
   Database,
-  manualSourceId,
   MigratorDatabase,
   RELAY_ROLE,
   resolveScope,
@@ -26,7 +24,14 @@ import {
   urlForRole,
   withBootstrapScope,
 } from "./index";
-import { createTestDatabase, testBaseUrl, testKey, testPasswords, withRolesLock } from "./testing";
+import {
+  createTestDatabase,
+  createTestOrder,
+  testBaseUrl,
+  testKey,
+  testPasswords,
+  withRolesLock,
+} from "./testing";
 
 // Integration (spec 0003): row level security as the app login sees it. A throwaway
 // database per file. Skipped locally without a database URL, never in CI.
@@ -48,6 +53,7 @@ const GRANTS: Record<string, { app: Priv[]; relay: Priv[] }> = {
   skus: { app: SIU, relay: [] },
   orders: { app: SIU, relay: [] },
   order_lines: { app: SIU, relay: [] },
+  order_events: { app: ["SELECT", "INSERT"], relay: [] },
   org_settings: { app: SIU, relay: [] },
   org_counters: { app: SIU, relay: [] },
   idempotency_keys: { app: ALL_PRIVS, relay: [] },
@@ -58,7 +64,6 @@ const GRANTS: Record<string, { app: Priv[]; relay: Priv[] }> = {
 };
 
 const dp = createDataProtection({ encryptionKeys: `k1:${testKey()}`, indexKey: testKey() });
-const shipTo = { name: "Jane Smith", address1: "1 Main St", city: "Austin", postalCode: "78701" };
 
 /** The Postgres error behind a drizzle error, if any. */
 function pgError(e: unknown): { code?: string; message?: string } {
@@ -112,14 +117,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("tenancy and row level security", (
           .values({ orgId, clientId: c!.id, channel: "manual", name: "Manual" })
           .returning();
         await tx.insert(s.skus).values({ orgId, clientId: c!.id, sku: "TEE", name: "Tee" });
-        const { order } = await createOrderOnce(tx, dp, {
-          storeId: store!.id,
-          source: "manual",
-          sourceId: manualSourceId(randomUUID()),
-          placedAt: new Date(),
-          shipTo,
-          lines: [{ title: "Tee", quantity: 1 }],
-        });
+        const order = await createTestOrder(tx, dp, { storeId: store!.id });
         return { client: c!, store: store!, order };
       };
       const user = async (
@@ -455,6 +453,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("tenancy and row level security", (
         skus: (await tx.select().from(s.skus)).length,
         orders: (await tx.select().from(s.orders)).length,
         lines: (await tx.select().from(s.orderLines)).length,
+        events: (await tx.select().from(s.orderEvents)).length,
         warehouses: (await tx.select().from(s.warehouses)).length,
         users: (await tx.select().from(s.users)).length,
       }));
@@ -465,6 +464,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("tenancy and row level security", (
       skus: 2,
       orders: 2,
       lines: 2,
+      events: 2,
       ...org,
     });
     expect(await count([f.a1.client.id])).toEqual({
@@ -473,6 +473,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("tenancy and row level security", (
       skus: 1,
       orders: 1,
       lines: 1,
+      events: 1,
       ...org,
     });
     expect(await count([])).toEqual({
@@ -481,6 +482,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("tenancy and row level security", (
       skus: 0,
       orders: 0,
       lines: 0,
+      events: 0,
       ...org,
     });
     // A client of another org in the list shows nothing.
@@ -488,32 +490,15 @@ describe.skipIf(!baseUrl && !process.env.CI)("tenancy and row level security", (
   });
 
   it("AC-5: the app can create an order inside its scope", async () => {
-    const { order, created } = await app.withScope(scopeA1(), (tx) =>
-      createOrderOnce(tx, dp, {
-        storeId: f.a1.store.id,
-        source: "manual",
-        sourceId: manualSourceId(randomUUID()),
-        placedAt: new Date(),
-        shipTo,
-        lines: [{ title: "Tee", quantity: 2 }],
-      }),
+    const order = await app.withScope(scopeA1(), (tx) =>
+      createTestOrder(tx, dp, { storeId: f.a1.store.id }),
     );
-    expect(created).toBe(true);
     expect(order.clientId).toBe(f.a1.client.id);
     expect(order.number).toMatch(/^PS-\d{6}$/);
     // A store of a hidden client is "not found", never used.
     await expect(
-      app.withScope(scopeA1(), (tx) =>
-        createOrderOnce(tx, dp, {
-          storeId: f.a2.store.id,
-          source: "manual",
-          sourceId: manualSourceId(randomUUID()),
-          placedAt: new Date(),
-          shipTo,
-          lines: [{ title: "Tee", quantity: 1 }],
-        }),
-      ),
-    ).rejects.toThrow("store not found");
+      app.withScope(scopeA1(), (tx) => createTestOrder(tx, dp, { storeId: f.a2.store.id })),
+    ).rejects.toMatchObject({ code: "STORE_NOT_FOUND" });
   });
 
   it("AC-6: resolveScope follows the role", async () => {

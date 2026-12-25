@@ -39,6 +39,7 @@ const TABLE_CLASSES: Record<string, "global" | "org" | "client"> = {
   skus: "client",
   orders: "client",
   order_lines: "client",
+  order_events: "client",
 };
 
 const dp = createDataProtection({ encryptionKeys: `k1:${testKey()}`, indexKey: testKey() });
