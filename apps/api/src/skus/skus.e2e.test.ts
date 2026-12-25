@@ -102,12 +102,12 @@ describe.skipIf(!baseUrl && !process.env.CI)("products API and isolation (spec 0
       "select id, org_id, client_id, payload from outbox where type = $2 and payload->>'skuId' = $1",
       [id, type],
     );
-  const newClient = async (status: string, archived = false) =>
+  const newClient = async (status: string) =>
     (
       await sql1<{ id: string }>(
         `insert into clients (org_id, warehouse_id, code, name, status, archived_at)
          values ($1, $2, $3, 'Extra', $4, $5) returning id`,
-        [a.org.id, a.w1.id, `X${++n}`, status, archived ? new Date() : null],
+        [a.org.id, a.w1.id, `X${++n}`, status, status === "archived" ? new Date() : null],
       )
     )[0]!.id;
 
@@ -514,10 +514,10 @@ describe.skipIf(!baseUrl && !process.env.CI)("products API and isolation (spec 0
       const res = await create(cookies.admin, { clientId, sku: "X", name: "x" });
       expect([res.status, res.body]).toEqual([404, CLIENT_NOT_FOUND]);
     }
-    for (const clientId of [await newClient("archived"), await newClient("active", true)]) {
-      const res = await create(cookies.admin, { clientId, sku: "X", name: "x" });
-      expect([res.status, res.body.code]).toEqual([409, "CLIENT_ARCHIVED"]);
-    }
+    // The database keeps a client's two archive marks together (spec 0015 AC-12).
+    const clientId = await newClient("archived");
+    const res = await create(cookies.admin, { clientId, sku: "X", name: "x" });
+    expect([res.status, res.body.code]).toEqual([409, "CLIENT_ARCHIVED"]);
     expect(await written()).toEqual(before);
   });
 
