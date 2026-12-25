@@ -47,7 +47,7 @@ The 250 orders lie within one millisecond, 10 at each microsecond, and 150 of th
 | The comparison of lines in `writeOrderFact` | the two tests that change a line |
 
 ### Live run
-Run before the fixes of the slice 3 review, and not again; the queue test in W covers the same path on the final code.
+Run on the final code, after the move onto `main`.
 
 One stock control order on the running stack: import (New, `[stock_pending]`), short (Awaiting stock), hold, client paused (handled, nothing moved), release (New, client not active), client active again: the API's worker moved it to Awaiting stock with 1 ask, then reserved: Ready to ship. Both jobs `completed`. `EXPLAIN` shows the page query on `orders_open_by_client_idx`.
 
@@ -95,4 +95,10 @@ When the job runs out of retries: [order recheck runbook](../runbooks/order-rech
 `pnpm db:migrate` creates the queue `orders.recheck-client`. The worker refuses to start without it, so a developer runs it once after this merges; the deploy's own step already does.
 
 ## Checks run
-CHECKS
+
+On `6899719`, after the move onto `main` (`f471b50`, which holds slice 1). Only text in this file and in two reviews came after.
+
+- `TURBO_CONCURRENCY=1 pnpm run ci`: exit 0. domain 124, shared 14, db 166, worker 39, web 460, email 5, api 281 passed and 2 skipped (`launch.test.ts`, Linux only); knip, lint and format clean.
+- The run before it failed one test this change does not touch: `backup.test.ts`, "a dump that hangs". It gives the backup 1 second in all, and with other work on the Mac the check before the dump used that up. It passed 3 of 3 alone and in the full run after.
+- `E2E_PORT_OFFSET=10 pnpm e2e`: 107 of 107, exit 0.
+- No file under `packages/db/migrations` or `packages/db/src/schema` differs from `main`, and the lockfile is unchanged.

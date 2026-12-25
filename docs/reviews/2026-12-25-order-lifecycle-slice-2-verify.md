@@ -42,7 +42,7 @@ The code was broken on purpose and put back.
 AC-16, AC-17, AC-19 and AC-24, the rest of AC-18 (`order.stock_needed`, the route) and of AC-22 and AC-23. Until then an order that comes back to wanting stock after a release asks for none.
 
 ## Checks run
-On `00c764d`; only this file came after.
+On `00c764d` (`1584040` after the move onto `main`); only this file came after.
 - `TURBO_CONCURRENCY=1 pnpm run ci`: exit 0. domain 121, shared 14, db 146, worker 27, web 460, email 5, api 281 passed and 2 skipped (`launch.test.ts`, Linux only); knip, lint and format clean.
 - `E2E_PORT_OFFSET=10 pnpm e2e`: 107 of 107, exit 0.
 - `git diff 0181758 -- packages/db/migrations packages/db/src/schema`: empty.

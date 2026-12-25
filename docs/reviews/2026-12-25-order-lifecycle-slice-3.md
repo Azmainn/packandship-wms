@@ -88,7 +88,7 @@ Covered: the answers there and back and the repeated answer (AC-16); `readOrderF
 
 ## Resolution
 
-By the builder (Opus 5.6), 25 Dec 2026, commit `d03041c`.
+By the builder (Opus 5.6), 25 Dec 2026, commit `3a40254` (the hashes above are from before the move onto `main`).
 
 - **Minor, a locked order blocks the job**: fixed. Each order's transaction waits at most 3 seconds for a lock; then the order counts as failed and the rest go on. The new test holds one order's lock; without the limit it never ends.
 - **Minor, nothing after a dead letter**: fixed. The queue retries 12 times, from 5 seconds to at most 15 minutes apart, so at least 80 minutes in all. The recovery is in `docs/runbooks/order-recheck.md`. The daily sweep stays an idea for a later feature.
