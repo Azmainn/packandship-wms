@@ -1034,6 +1034,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("order lifecycle, slice 1", () => {
       expect((await addEvent({ cause: null })).code).toBe("23514");
       expect((await addEvent({ fromStatus: null })).code).toBe("23514");
       expect((await addEvent({ command: "hold", cause: null })).code).toBe("23514");
+      expect((await addEvent({ blockers: ["held" as never] })).code).toBe("23514");
       expect((await addEvent({ orderVersion: 1 })).code).toBe("23505");
 
       const setOrder = (over: Partial<typeof s.orders.$inferInsert>) =>

@@ -265,6 +265,7 @@ export const orderEvents = pgTable(
     check("order_events_to_status_check", inList("to_status", ORDER_STATUSES)),
     check("order_events_reason_code_check", inList("reason_code", HOLD_REASONS)),
     check("order_events_hold_has_reason", sql`(command = 'hold') = (reason_code IS NOT NULL)`),
+    check("order_events_blockers_check", allInList("blockers", READINESS_BLOCKERS)),
     check("order_events_actor_kind_check", inList("actor_kind", AUDIT_ACTOR_KINDS)),
     check("order_events_actor_check", sql`(actor_kind = 'user') = (actor_user_id IS NOT NULL)`),
   ],

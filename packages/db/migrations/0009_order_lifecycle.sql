@@ -29,6 +29,7 @@ CREATE TABLE "order_events" (
 	CONSTRAINT "order_events_to_status_check" CHECK (to_status IN ('NEW', 'READY_TO_SHIP', 'PROCESSING', 'SHIPPED', 'DELIVERED', 'ON_HOLD', 'AWAITING_STOCK', 'CANCELLED', 'PARTIALLY_SHIPPED', 'RETURN_IN_PROGRESS')),
 	CONSTRAINT "order_events_reason_code_check" CHECK (reason_code IN ('address_problem', 'customer_request', 'cancellation_requested', 'payment_or_fraud_check', 'stock_problem', 'client_instruction', 'other')),
 	CONSTRAINT "order_events_hold_has_reason" CHECK ((command = 'hold') = (reason_code IS NOT NULL)),
+	CONSTRAINT "order_events_blockers_check" CHECK (blockers <@ ARRAY['unpaid', 'address_incomplete', 'sku_unmapped', 'client_inactive', 'stock_pending', 'stock_short']::text[]),
 	CONSTRAINT "order_events_actor_kind_check" CHECK (actor_kind IN ('user', 'system')),
 	CONSTRAINT "order_events_actor_check" CHECK ((actor_kind = 'user') = (actor_user_id IS NOT NULL))
 );
