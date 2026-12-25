@@ -5,8 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { Tag } from "@/components/ui/tag";
 import { api } from "@/lib/api";
-import { clientIdParam, drawerStateOf } from "@/lib/clients";
-import { useDrawerParam } from "@/lib/drawer-param";
+import { drawerStateOf, recordIdParam, useDrawerParam } from "@/lib/drawer-param";
 import { dimensionsText, type Sku, SKU_PARAM, skuKeys, skuSchema } from "@/lib/skus";
 import { cn } from "@/lib/utils";
 import { DetailDrawer } from "./detail-drawer";
@@ -51,20 +50,21 @@ function Tags({ values }: { values: readonly string[] }) {
   );
 }
 
-/** The drawer's body: read only; changes go through the Edit form. */
+/** The drawer's body, under the name in its title: read only; changes go through Edit. */
 export function ProductDetailBody({ product: p }: { product: Sku }) {
   return (
     <div className="grid gap-6">
       <div className="flex items-start gap-4">
         <ProductPhoto src={p.imageUrl} alt="" size={64} />
-        <div className="grid min-w-0 justify-items-start gap-2">
-          <p className="font-medium wrap-anywhere">{p.name}</p>
+        <div className="grid min-w-0 flex-1 gap-3">
+          <dl className="grid grid-cols-2 gap-x-6 gap-y-4">
+            <Detail label="SKU">{p.sku}</Detail>
+            <Detail label="Client">{p.client.name}</Detail>
+          </dl>
           {p.status === "archived" ? <Tag>Archived</Tag> : null}
         </div>
       </div>
       <dl className="grid grid-cols-2 gap-x-6 gap-y-4">
-        <Detail label="SKU">{p.sku}</Detail>
-        <Detail label="Client">{p.client.name}</Detail>
         <Detail label="Weight">
           {p.weightOz === null ? NOT_SET : <Weight ounces={p.weightOz} />}
         </Detail>
@@ -92,7 +92,7 @@ export function ProductDetailBody({ product: p }: { product: Sku }) {
  */
 export function ProductDrawer({ canManage }: { canManage: boolean }) {
   const { value, close } = useDrawerParam(SKU_PARAM);
-  const id = clientIdParam(value); // a UUID or nothing, for any record's id
+  const id = recordIdParam(value);
   const query = useQuery({
     queryKey: skuKeys.detail(id ?? ""),
     queryFn: () => api(`/api/v1/skus/${id}`, { schema: skuSchema }),
@@ -104,7 +104,14 @@ export function ProductDrawer({ canManage }: { canManage: boolean }) {
     <DetailDrawer
       open={state !== "closed"}
       onClose={close}
-      title={product ? product.name : "Product"}
+      // The one place the name shows, so a long one wraps here instead of being cut.
+      title={
+        product ? (
+          <span className="block wrap-anywhere whitespace-normal">{product.name}</span>
+        ) : (
+          "Product"
+        )
+      }
       state={state === "closed" ? "loading" : state}
       error={query.error}
       onRetry={() => void query.refetch()}

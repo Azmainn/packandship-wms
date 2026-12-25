@@ -61,8 +61,12 @@ describe("ProductsTable (spec 0014 AC-12, AC-13)", () => {
 
   it("shows the first barcode and how many more, and says what is not set", () => {
     const t = text(render(false));
-    expect(t).toMatch(/Black tee TEE-1 Acme Tees 111 \+ ?2 1 lb 4\.5 oz/);
-    expect(t).toContain("Mug MUG-1 Acme Tees Not set Not set");
+    expect(t).toMatch(/Black tee TEE-1 TEE-1 Acme Tees 111 \+ ?2 1 lb 4\.5 oz/);
+    expect(t).toContain("Mug MUG-1 MUG-1 Acme Tees Not set Not set");
+  });
+
+  it("puts the code under the name for a phone only", () => {
+    expect(render(false)).toMatch(/<span class="[^"]*\btruncate\b[^"]*\bmd:hidden\b[^"]*">TEE-1</);
   });
 
   it("shows the photo when there is one and the neutral tile when there is none", () => {
@@ -91,6 +95,8 @@ describe("ProductDetailBody (AC-12, AC-14)", () => {
       expect(t).toContain(s);
     }
     expect(t).not.toContain("Archived");
+    // The name is the drawer's title, and shows there only.
+    expect(t).not.toContain("Black tee");
     expect(html).toContain("<img ");
     expect(html).not.toMatch(/<(input|button|form)\b/);
   });

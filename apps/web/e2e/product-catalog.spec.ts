@@ -42,7 +42,7 @@ async function search(page: Page, text: string) {
 test("the admin creates a product with two barcodes and finds it by one", async ({ page }) => {
   await signInAs(page, ADMIN);
   await openInventory(page);
-  await page.getByRole("button", { name: "New product" }).first().click();
+  await page.getByRole("button", { name: "New product" }).click();
   const dialog = form(page);
 
   // An empty form names what is missing, and sends nothing.
@@ -138,7 +138,7 @@ test("the admin edits the weight and takes a barcode off", async ({ page }) => {
 test("a taken code or barcode shows under its field; client B may use both", async ({ page }) => {
   await signInAs(page, ADMIN);
   await openInventory(page);
-  await page.getByRole("button", { name: "New product" }).first().click();
+  await page.getByRole("button", { name: "New product" }).click();
   const dialog = form(page);
   await chooseClient(page, A);
   await dialog.getByLabel("SKU").fill(SKU.toLowerCase());
@@ -174,7 +174,7 @@ test("a save with no answer keeps the form and what was typed", async ({ page })
   await openInventory(page);
   let posts = 0;
   await page.route("**/api/v1/skus", () => void posts++); // and never an answer
-  await page.getByRole("button", { name: "New product" }).first().click();
+  await page.getByRole("button", { name: "New product" }).click();
   const dialog = form(page);
   await chooseClient(page, A);
   await dialog.getByLabel("SKU").fill("CAT-LOST");
@@ -204,7 +204,7 @@ test("the sidebar's client pick narrows the list and hides the Client column", a
   await expect(row(page, ids.b)).toBeVisible();
   await expect(row(page, ids.a)).toHaveCount(0);
   // A new product starts on the picked client.
-  await page.getByRole("button", { name: "New product" }).first().click();
+  await page.getByRole("button", { name: "New product" }).click();
   await expect(form(page).getByRole("combobox", { name: "Client" })).toContainText(B);
 });
 
@@ -264,3 +264,83 @@ for (const theme of ["light", "dark"] as const) {
     });
   }
 }
+
+test.describe("answers the browser is given in place of the API's", () => {
+  const LIST = "**/api/v1/skus?*";
+  test.beforeEach(({ page }) => signInAs(page, ADMIN));
+
+  test("a list that fails says so, and Retry loads it", async ({ page }) => {
+    await page.route(LIST, (route) =>
+      route.fulfill({ status: 500, json: { code: "INTERNAL_ERROR", message: "Something broke" } }),
+    );
+    await openInventory(page);
+    await expect(table(page).getByRole("alert")).toContainText("This could not be loaded");
+    await page.unroute(LIST);
+    await table(page).getByRole("button", { name: "Retry" }).click();
+    await expect(row(page, ids.a)).toBeVisible();
+  });
+
+  test("an empty list points to the one New product button", async ({ page }) => {
+    await page.route(LIST, (route) => route.fulfill({ json: { items: [], nextCursor: null } }));
+    await openInventory(page);
+    await expect(table(page).getByText("No products yet")).toBeVisible();
+    await expect(table(page).getByText(/Add the first one with New product/)).toBeVisible();
+    await expect(page.getByRole("button", { name: "New product" })).toHaveCount(1);
+  });
+
+  test("a photo shows when it loads, and the neutral tile when it fails", async ({ page }) => {
+    await page.route(LIST, async (route) => {
+      const res = await route.fetch();
+      const body = (await res.json()) as { items: { id: string; imageUrl: string | null }[] };
+      for (const item of body.items) {
+        item.imageUrl =
+          item.id === ids.a ? "/design-system/sample-product.webp" : "/no-such-photo.png";
+      }
+      await route.fulfill({ response: res, json: body });
+    });
+    await openInventory(page, "?q=CAT-TEE");
+    await expect(row(page, ids.a).locator("img[data-slot=product-photo]")).toBeVisible();
+    await expect(row(page, ids.b).locator("span[data-slot=product-photo]")).toBeVisible();
+    await expect(row(page, ids.b).locator("img")).toHaveCount(0);
+  });
+
+  test("with the client list down, a sidebar pick is said to be left out", async ({ page }) => {
+    await page.route("**/api/v1/me/context", (route) =>
+      route.fulfill({ status: 500, json: { code: "INTERNAL_ERROR", message: "Something broke" } }),
+    );
+    await page.evaluate(() => (document.cookie = "pns_client=picked-before; path=/"));
+    await openInventory(page, "?q=CAT-TEE");
+    const note = page.getByRole("status").filter({ hasText: "Your clients could not be loaded" });
+    await expect(note).toBeVisible();
+    await expect(row(page, ids.b)).toBeVisible();
+    await page.unroute("**/api/v1/me/context");
+    await note.getByRole("button", { name: "Retry" }).click();
+    await expect(note).toHaveCount(0);
+  });
+});
+
+test("on a phone the code sits under the name; on a desktop only in its column", async ({
+  page,
+}) => {
+  await signInAs(page, OPERATOR);
+  await openInventory(page, "?q=CAT-TEE");
+  const underName = row(page, ids.a).locator("td").first().getByText(SKU, { exact: true });
+  await expect(underName).toBeHidden();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(underName).toBeInViewport();
+  expect((await row(page, ids.a).boundingBox())!.height).toBeGreaterThanOrEqual(44);
+});
+
+test("a long name is cut in the list and shown whole, once, in the drawer", async ({ page }) => {
+  await signInAs(page, ADMIN);
+  const long = `${"Long sleeve organic cotton tee ".repeat(6)}end`;
+  await page.route(`**/api/v1/skus/${ids.a}`, async (route) => {
+    const res = await route.fetch();
+    await route.fulfill({ response: res, json: { ...((await res.json()) as object), name: long } });
+  });
+  await openInventory(page, `?sku=${ids.a}`);
+  const title = page.getByRole("dialog").getByRole("heading", { name: long });
+  await expect(title).toBeVisible();
+  await expect(page.getByRole("dialog").getByText(long)).toHaveCount(1);
+  expect(await title.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+});

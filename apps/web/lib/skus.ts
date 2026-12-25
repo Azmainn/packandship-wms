@@ -5,7 +5,7 @@ import {
   SKU_CODE_MAX,
   SKU_NAME_MAX,
   skuCreateInputSchema,
-  type SkuEditInput,
+  skuEditInputSchema,
 } from "@pns/domain/browser";
 import { type Sku, skuListSchema, skuSchema } from "@pns/shared/skus";
 import { z } from "zod";
@@ -195,50 +195,67 @@ function errorsAt(paths: readonly string[]): SkuErrors {
   return out;
 }
 
-/** The product the draft describes, checked with the API's own rule before the call. */
-export function readDraft(d: SkuDraft) {
-  const parsed = skuCreateInputSchema.safeParse({
-    clientId: d.clientId,
-    sku: d.sku,
-    name: d.name,
-    barcodes: d.barcodes,
-    weightOz: joinWeight(d.pounds, d.ounces),
-    lengthIn: typedNumber(d.lengthIn),
-    widthIn: typedNumber(d.widthIn),
-    heightIn: typedNumber(d.heightIn),
-    handlingFlags: d.handlingFlags,
-    reorderLevel: typedNumber(d.reorderLevel),
-    // Left empty is none held back, the same as a product made without it.
-    safetyStock: typedNumber(d.safetyStock) ?? 0,
-  });
-  if (parsed.success) return { ok: true as const, product: parsed.data };
-  return {
-    ok: false as const,
-    errors: errorsAt(parsed.error.issues.map((i) => i.path.join("."))),
-  };
+/** The draft's values as the API takes them, not checked yet. */
+const valuesOf = (d: SkuDraft) => ({
+  sku: d.sku,
+  name: d.name,
+  barcodes: d.barcodes,
+  weightOz: joinWeight(d.pounds, d.ounces),
+  lengthIn: typedNumber(d.lengthIn),
+  widthIn: typedNumber(d.widthIn),
+  heightIn: typedNumber(d.heightIn),
+  handlingFlags: d.handlingFlags,
+  reorderLevel: typedNumber(d.reorderLevel),
+  // Left empty is none held back, the same as a product made without it.
+  safetyStock: typedNumber(d.safetyStock) ?? 0,
+});
+
+const refused = (error: z.ZodError) => ({
+  ok: false as const,
+  errors: errorsAt(error.issues.map((i) => i.path.join("."))),
+});
+
+/** The body of a new product, checked with the API's own rule before the call. */
+export function readNew(d: SkuDraft) {
+  const parsed = skuCreateInputSchema.safeParse({ clientId: d.clientId, ...valuesOf(d) });
+  return parsed.success ? { ok: true as const, body: parsed.data } : refused(parsed.error);
 }
 
-const sameSet = (a: readonly string[], b: readonly string[]) =>
-  a.length === b.length && a.every((v) => b.includes(v));
+/** Equal, with a list compared as a set: order is not a change in barcodes or flags. */
+const same = (a: unknown, b: unknown): boolean =>
+  Array.isArray(a) && Array.isArray(b)
+    ? a.length === b.length && a.every((v) => b.includes(v))
+    : Object.is(a, b);
 
-/** Only the fields that differ from the stored product (AC-16); empty when none do. */
-export function changesOf(stored: Sku, next: z.output<typeof skuCreateInputSchema>): SkuEditInput {
-  const sized =
-    stored.lengthIn !== next.lengthIn ||
-    stored.widthIn !== next.widthIn ||
-    stored.heightIn !== next.heightIn;
+const DIMENSION_KEYS = ["lengthIn", "widthIn", "heightIn"] as const;
+
+/**
+ * The body of an edit: only the fields that differ from the stored product (AC-16), checked
+ * with the API's own rule. A field the person left alone is neither checked nor sent, so an
+ * old value that a later rule refuses does not block a change to another field. Empty when
+ * nothing differs.
+ */
+export function readEdit(stored: Sku, d: SkuDraft) {
+  const now = valuesOf(d);
+  const was = valuesOf(draftOf(stored));
+  const keys = Object.keys(now) as (keyof typeof now)[];
+  const touched = new Set<string>(keys.filter((k) => !same(now[k], was[k])));
+  // The three dimensions travel together.
+  if (DIMENSION_KEYS.some((k) => touched.has(k))) DIMENSION_KEYS.forEach((k) => touched.add(k));
+  if (touched.size === 0) return { ok: true as const, body: {} };
+  const parsed = skuEditInputSchema.safeParse(
+    Object.fromEntries(Object.entries(now).filter(([k]) => touched.has(k))),
+  );
+  if (!parsed.success) return refused(parsed.error);
+  const { sku, name, ...rest } = parsed.data;
+  // A space typed at either end is trimmed away, and then it is no change.
   return {
-    ...(next.sku !== stored.sku ? { sku: next.sku } : {}),
-    ...(next.name !== stored.name ? { name: next.name } : {}),
-    ...(sameSet(next.barcodes, stored.barcodes) ? {} : { barcodes: next.barcodes }),
-    ...(next.weightOz !== stored.weightOz ? { weightOz: next.weightOz } : {}),
-    // The three travel together.
-    ...(sized ? { lengthIn: next.lengthIn, widthIn: next.widthIn, heightIn: next.heightIn } : {}),
-    ...(sameSet(next.handlingFlags, stored.handlingFlags)
-      ? {}
-      : { handlingFlags: next.handlingFlags }),
-    ...(next.reorderLevel !== stored.reorderLevel ? { reorderLevel: next.reorderLevel } : {}),
-    ...(next.safetyStock !== stored.safetyStock ? { safetyStock: next.safetyStock } : {}),
+    ok: true as const,
+    body: {
+      ...rest,
+      ...(sku !== undefined && sku !== stored.sku ? { sku } : {}),
+      ...(name !== undefined && name !== stored.name ? { name } : {}),
+    },
   };
 }
 

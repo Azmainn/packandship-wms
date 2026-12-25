@@ -2,13 +2,13 @@ import { HANDLING_FLAGS } from "@pns/domain/browser";
 import { describe, expect, it } from "vitest";
 import { ApiFailure, ApiTimeout } from "./api";
 import {
-  changesOf,
   dimensionsText,
   draftOf,
   EMPTY_SKU_DRAFT,
   FIELD_ERRORS,
   joinWeight,
-  readDraft,
+  readEdit,
+  readNew,
   saveErrors,
   searchText,
   type Sku,
@@ -41,13 +41,13 @@ const stored: Sku = {
 const filled: SkuDraft = { ...EMPTY_SKU_DRAFT, clientId: CLIENT, sku: "A", name: "B" };
 
 const errorsOf = (draft: Partial<SkuDraft>) => {
-  const r = readDraft({ ...filled, ...draft });
+  const r = readNew({ ...filled, ...draft });
   return r.ok ? {} : r.errors;
 };
 const changes = (draft: Partial<SkuDraft>) => {
-  const r = readDraft({ ...draftOf(stored), ...draft });
+  const r = readEdit(stored, { ...draftOf(stored), ...draft });
   if (!r.ok) throw new Error(JSON.stringify(r.errors));
-  return changesOf(stored, r.product);
+  return r.body;
 };
 
 describe("weight in pounds and ounces (spec 0014, Screens)", () => {
@@ -86,11 +86,11 @@ describe("weight in pounds and ounces (spec 0014, Screens)", () => {
   });
 });
 
-describe("readDraft: the API's own rule, before the call (AC-15)", () => {
+describe("readNew: the API's own rule, before the call (AC-15)", () => {
   it("passes a draft with only the needed fields", () => {
-    expect(readDraft(filled)).toEqual({
+    expect(readNew(filled)).toEqual({
       ok: true,
-      product: {
+      body: {
         clientId: CLIENT,
         sku: "A",
         name: "B",
@@ -137,7 +137,7 @@ describe("withPendingBarcode", () => {
   });
 });
 
-describe("changesOf: an edit sends only what differs (AC-16)", () => {
+describe("readEdit: an edit sends only what differs (AC-16)", () => {
   it("sends nothing for an untouched form", () => {
     expect(changes({})).toEqual({});
     // Order is not a change, in barcodes or flags.
@@ -152,6 +152,24 @@ describe("changesOf: an edit sends only what differs (AC-16)", () => {
       handlingFlags: [],
       reorderLevel: 5,
       safetyStock: 0,
+    });
+  });
+
+  it("treats a space typed at either end as no change", () => {
+    expect(changes({ sku: " TEE-1 ", name: "Black tee " })).toEqual({});
+  });
+
+  it("checks what changed, and only that", () => {
+    const bad = readEdit(stored, { ...draftOf(stored), name: " ", widthIn: "" });
+    expect(bad).toEqual({
+      ok: false,
+      errors: { name: FIELD_ERRORS.name, widthIn: FIELD_ERRORS.widthIn },
+    });
+    // The database allows a weight of 0 and the API does not: it must not block a rename.
+    const old: Sku = { ...stored, weightOz: 0, barcodes: ["a\tb"] };
+    expect(readEdit(old, { ...draftOf(old), name: "Tee" })).toEqual({
+      ok: true,
+      body: { name: "Tee" },
     });
   });
 
@@ -230,7 +248,6 @@ it("dimensions read as L × W × H, and as nothing when there are none", () => {
 
 it("a stored product survives the form unchanged, with every flag", () => {
   const p = { ...stored, handlingFlags: [...HANDLING_FLAGS] };
-  const read = readDraft(draftOf(p));
-  expect(read.ok && changesOf(p, read.product)).toEqual({});
+  expect(readEdit(p, draftOf(p))).toEqual({ ok: true, body: {} });
   expect(skuSchema.parse({ ...p, orgId: CLIENT })).toEqual(p);
 });

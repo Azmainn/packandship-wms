@@ -2,6 +2,37 @@
 
 import { usePathname, useSearchParams } from "next/navigation";
 import { useCallback } from "react";
+import { z } from "zod";
+import { ApiFailure, keepsLoaded } from "./api";
+
+/**
+ * An id from the URL, only when it is a UUID; anything else is "not available"
+ * without a call. Only a lookup key: the server decides what the caller may see.
+ */
+export function recordIdParam(raw: string | null | undefined): string | null {
+  const r = z.uuid().safeParse(raw);
+  return r.success ? r.data.toLowerCase() : null;
+}
+
+/** True for the answer "not available": a `404` (out of scope, other org, missing). */
+export const isNotFound = (error: unknown): boolean =>
+  error instanceof ApiFailure && error.status === 404;
+
+/**
+ * What a drawer shows for the URL's value and its lookup. A value that is not
+ * a UUID and a `404` read the same, so the screen never tells "not yours" from "missing".
+ */
+export function drawerStateOf(
+  rawId: string | null,
+  lookup: { data?: unknown; isPending: boolean; isError: boolean; error: unknown },
+): "closed" | "unavailable" | "error" | "loading" | "ready" {
+  if (rawId === null) return "closed";
+  if (recordIdParam(rawId) === null) return "unavailable";
+  if (isNotFound(lookup.error)) return "unavailable";
+  if (keepsLoaded(lookup)) return "ready";
+  if (lookup.isError) return "error";
+  return lookup.isPending ? "loading" : "ready";
+}
 
 /** The mark this hook leaves in the state of a history entry it pushed. */
 const MARK = "pnsDrawer";

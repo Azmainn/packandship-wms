@@ -6,7 +6,7 @@ import {
   type ClientSummary,
 } from "@pns/shared/clients";
 import { z } from "zod";
-import { ApiFailure, messageOf, keepsLoaded } from "./api";
+import { ApiFailure, messageOf } from "./api";
 
 /**
  * The client screens' pure parts (spec 0009, Screens): the URL params, the suggested
@@ -24,35 +24,6 @@ export const clientKeys = {
   lists: ["clients", "list"] as const,
   detail: (id: string) => ["clients", "detail", id] as const,
 };
-
-/**
- * An id from the URL, only when it is a UUID; anything else is "not available"
- * without a call. Only a lookup key: the server decides what the caller may see.
- */
-export function clientIdParam(raw: string | null | undefined): string | null {
-  const r = z.uuid().safeParse(raw);
-  return r.success ? r.data.toLowerCase() : null;
-}
-
-/** True for the answer "not available": a `404` (out of scope, other org, missing). */
-export const isNotFound = (error: unknown): boolean =>
-  error instanceof ApiFailure && error.status === 404;
-
-/**
- * What the client drawer shows for the URL's value and its lookup. A value that is not
- * a UUID and a `404` read the same, so the screen never tells "not yours" from "missing".
- */
-export function drawerStateOf(
-  rawId: string | null,
-  lookup: { data?: unknown; isPending: boolean; isError: boolean; error: unknown },
-): "closed" | "unavailable" | "error" | "loading" | "ready" {
-  if (rawId === null) return "closed";
-  if (clientIdParam(rawId) === null) return "unavailable";
-  if (isNotFound(lookup.error)) return "unavailable";
-  if (keepsLoaded(lookup)) return "ready";
-  if (lookup.isError) return "error";
-  return lookup.isPending ? "loading" : "ready";
-}
 
 /** ASCII letters in capitals as the person types; the rest stays and the rule refuses it. */
 const codeAsTyped = (raw: string): string => raw.replace(/[a-z]+/g, (m) => m.toUpperCase());

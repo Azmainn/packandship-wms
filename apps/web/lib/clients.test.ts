@@ -4,16 +4,14 @@ import {
   CODE_ERROR,
   CODE_TAKEN_ERROR,
   clientDetailSchema,
-  clientIdParam,
   createErrors,
   draftAfter,
   draftErrors,
-  drawerStateOf,
   EMPTY_DRAFT,
-  isNotFound,
   NAME_ERROR,
   type NewClientDraft,
 } from "./clients";
+import { drawerStateOf, isNotFound, recordIdParam } from "./drawer-param";
 
 const ID = "6f1c2a4e-8b3d-4c5e-9f60-7a8b9c0d1e2f";
 const OTHER = "0b9a8c7d-6e5f-4a3b-8c2d-1e0f9a8b7c6d";
@@ -106,12 +104,12 @@ describe("createErrors: a refused create under the field it names (AC-8)", () =>
   });
 });
 
-describe("clientIdParam: the drawer's id from the URL", () => {
+describe("recordIdParam: the drawer's id from the URL", () => {
   it("keeps a UUID only", () => {
-    expect(clientIdParam(ID)).toBe(ID);
-    expect(clientIdParam(ID.toUpperCase())).toBe(ID);
+    expect(recordIdParam(ID)).toBe(ID);
+    expect(recordIdParam(ID.toUpperCase())).toBe(ID);
     for (const junk of [null, undefined, "", "abc", "1", `${ID}x`, "../me", "' or 1=1"]) {
-      expect(clientIdParam(junk), String(junk)).toBeNull();
+      expect(recordIdParam(junk), String(junk)).toBeNull();
     }
   });
 });

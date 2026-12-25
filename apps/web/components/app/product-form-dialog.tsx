@@ -32,10 +32,10 @@ import { ME_CONTEXT_KEY, meContextSchema, selectedClientId } from "@/lib/context
 import { useDrawerParam } from "@/lib/drawer-param";
 import { useHydrated } from "@/lib/hydrated";
 import {
-  changesOf,
   draftOf,
   EMPTY_SKU_DRAFT,
-  readDraft,
+  readEdit,
+  readNew,
   saveErrors,
   type Sku,
   SKU_PARAM,
@@ -229,13 +229,12 @@ function ProductForm({
     // A barcode typed but not added yet is part of what the person sees, so it is saved.
     const complete = withPendingBarcode({ ...draft, clientId });
     setDraft(complete);
-    const read = readDraft(complete);
+    const read = product ? readEdit(product, complete) : readNew(complete);
     if (!read.ok) {
       refuse(read.errors);
       return;
     }
-    const body = product ? changesOf(product, read.product) : read.product;
-    if (Object.keys(body).length === 0) {
+    if (Object.keys(read.body).length === 0) {
       onSaved();
       return;
     }
@@ -244,7 +243,7 @@ function ProductForm({
     try {
       const saved = await api(product ? `/api/v1/skus/${product.id}` : "/api/v1/skus", {
         method: product ? "PATCH" : "POST",
-        body,
+        body: read.body,
         schema: skuSchema,
       });
       queryClient.setQueryData(skuKeys.detail(saved.id), saved);

@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { usePathname, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { useClientPick } from "@/components/shell/use-client-pick";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { api } from "@/lib/api";
 import { ME_CONTEXT_KEY, meContextSchema, selectedClientId } from "@/lib/context";
@@ -21,7 +22,6 @@ import {
 } from "@/lib/skus";
 import { FilterBar } from "./filter-bar";
 import { ProductDrawer } from "./product-drawer";
-import { NewProductDialog } from "./product-form-dialog";
 import { ProductsTable } from "./products-table";
 
 /** How long typing rests before the search runs. */
@@ -106,8 +106,9 @@ function ProductsList({
             }
           : {
               title: "No products yet",
-              description: "A product holds its SKU, barcodes, weight and size.",
-              action: canManage ? <NewProductDialog /> : null,
+              description: canManage
+                ? "Add the first one with New product, at the top of the page."
+                : "A product holds its SKU, barcodes, weight and size.",
             }
       }
     />
@@ -157,6 +158,15 @@ export function ProductsPanel({ canManage }: { canManage: boolean }) {
         ]}
         onClearAll={search.clear}
       />
+      {context.isError && !context.data && stored !== null ? (
+        // Without the client list the pick cannot be checked, so it is not used: say so.
+        <div role="status" className="flex flex-wrap items-center gap-3 px-4 pb-3 text-sm">
+          Your clients could not be loaded, so this list is not narrowed to the one you picked.
+          <Button size="sm" onClick={() => void context.refetch()}>
+            Retry
+          </Button>
+        </div>
+      ) : null}
       {context.isPending ? (
         // Until the clients are known, the pick is not: asking now would show, for a
         // moment, the products of every client.
