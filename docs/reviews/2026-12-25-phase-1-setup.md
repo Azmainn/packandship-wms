@@ -97,3 +97,9 @@ Not run, as asked: `pnpm run ci`, `pnpm e2e`, any server. Not checked: ADR 0006'
 Test signal: configured. The diff adds no product logic, so no isolation, role or visibility tests are owed. The only new logic is the offset check and `tempPath` in the test harness: the default path is covered by every `pnpm e2e` run in CI, the non zero path by nothing (see the second major). A unit test for the offset check is not worth its weight; one recorded run of two stacks side by side is.
 
 Model: `claude-fable-5-2`.
+
+## Resolution (main session, 25 Dec 2026)
+
+- **Both majors fixed.** Two key now means every path `CODEOWNERS` names below its catch all line, plus the rules agents follow, in all the places that define it. The runs are in the [verify file](2026-12-25-phase-1-setup-verify.md).
+- **Minors:** worktree setup, the Phase 1 exception and the moderator's shared files and saved plan are fixed. The shape check of the data keys is recorded under "Owed" in ADR 0006 for the first feature that reads them.
+- **Nits:** all fixed.
