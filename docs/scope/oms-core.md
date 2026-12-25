@@ -29,14 +29,14 @@ SKUs per client: SKU code unique per client, name, barcodes, weight, dimensions,
 **Done when:** admins and supervisors can create and edit SKUs per client, duplicates within a client are rejected, the same SKU code works for two clients, and every other role only reads its own clients' products.
 spec [0014](../specs/0014-product-catalog-skus/index.md) (approved by Ayaz, 25 Dec 2026) · [wave 1 plan](../reviews/2026-12-25-wave-1-plan.md)
 - [x] Design it (spec): `/architect product catalog`
-- [ ] Build it: `/develop product catalog`
-  - [ ] Migration, permission, API and the first screen (AC-1 to AC-7, AC-9 to AC-15, AC-17)
-  - [ ] Edit and search (AC-6, AC-8, AC-13, AC-16)
-  - [ ] Isolation, role and browser tests (AC-11, AC-18, AC-19)
-- [ ] Verify it: `/check verify product catalog`
-- [ ] Test it: `/test product catalog`
-- [ ] Review it (fresh model): `/check review product catalog`
-- [ ] Document it: `/document product catalog`
+- [x] Build it: `/develop product catalog`; code in `apps/api/src/skus/`, `packages/domain/src/skus/`, `apps/web/app/(app)/inventory/`, `apps/web/components/app/product-*.tsx`
+  - [x] Migration, permission, API and the first screen (AC-1 to AC-7, AC-9 to AC-15, AC-17)
+  - [x] Edit and search (AC-6, AC-8, AC-13, AC-16)
+  - [x] Isolation, role and browser tests (AC-11, AC-18, AC-19)
+- [x] Verify it: `/check verify product catalog` ([ledger](../reviews/2026-12-25-sku-catalog-verify.md) PASS)
+- [x] Test it: `/test product catalog`
+- [x] Review it (fresh model): `/check review product catalog` ([Fable review](../reviews/2026-12-25-sku-catalog.md) approve with nits, resolved)
+- [x] Document it: `/document product catalog` (PR body)
 
 ### 14. Stock ledger core & opening stock · planned · needs a decision · Ayaz · two key
 The append only stock movement ledger and `stock_balances` with locked, ordered updates and no negative stock, enough for an opening stock posting per SKU and location so reservations have something to reserve. Phase 3 adds the full movement types.

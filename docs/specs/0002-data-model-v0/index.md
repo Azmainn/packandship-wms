@@ -178,6 +178,7 @@ Tracer Bullet: one migration with the whole v0 model (it is small and every tabl
 
 ## Follow-up
 
+- [x] Changed by spec 0014 (25 Dec 2026): `skus.barcode` moved to the table `sku_barcodes` (up to 20 live barcodes per product) and the column was dropped, because nothing read it.
 - [x] Owner answers (20 Dec 2026): several stores per client sharing SKUs; a client user may see several granted clients; store's own number for Shopify, `PS-000001` for manual and CSV; encrypt every customer detail (name, address, email, phone) with blind indexes for search.
 - [ ] Feature 5: RLS policies and the three database roles on these tables.
 - [ ] Feature 6: link Better Auth's user to `users`, and decide MFA columns.

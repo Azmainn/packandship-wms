@@ -73,6 +73,7 @@ A pure table in `packages/domain` (no I/O, no Nest), a `@Can(action)` decorator 
 | `batches.manage` | ✓ | | ✓ | | | | later |
 | `dispatch.work` (scan, SCAN form, handoff) | ✓ | | ✓ | ✓ | | | later |
 | `stock.read` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | later |
+| `catalog.manage` (add and edit products; spec 0014, 25 Dec 2026) | ✓ | | ✓ | | | | `POST /skus`, `PATCH /skus/:id` |
 | `stock.work` (receive, pick, pack, count) | ✓ | | ✓ | ✓ | | | later |
 | `stock.approve` (adjustments, count variances, special work) | ✓ | | ✓ | | | | later |
 | `returns.work` | ✓ | | ✓ | ✓ | | | later |
