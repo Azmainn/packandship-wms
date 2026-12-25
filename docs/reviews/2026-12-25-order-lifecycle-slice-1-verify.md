@@ -57,7 +57,7 @@ No race test failed on the unchanged code in any run. To show that they can fail
 | The guard as `SECURITY DEFINER` | the three guard tests that expect `PO001` |
 
 ## Found during build and verify
-- **An old build hid the new code.** `dist/orders.js` from before this change wins over the new `dist/orders/` folder, so `importOrder` was missing at run time while every test passed. The package now names `./orders/index`, which works with the old file still there.
+- **An old build hid the new code.** `dist/orders.js` from before this change wins over the new `dist/orders/` folder, so `importOrder` was missing at run time while every test passed. A clean build (CI, the images) is not affected. A checkout built before this change needs `rm -rf packages/db/dist` once. Naming `./orders/index` in `packages/db/src/index.ts` would remove the trap, but that file is outside this builder's paths, so it is a request to the main session. `testing.ts` already names it.
 - **The boundary test read the word `"import"` in a list as an import statement.** Its pattern now skips the quoted word.
 - **`backup.test.ts` can fail when `backup-cli.test.ts` runs at the same moment** (both use `pns-backup-` folders in the shared temporary folder). It is on `main` already and not part of this change; it failed 2 of the full runs here and passed 4 of 4 alone.
 - **One full run ended with "remaining connection slots are reserved"** on the shared Postgres (100 connections). The later runs used one turbo task at a time.
@@ -70,5 +70,5 @@ No race test failed on the unchanged code in any run. To show that they can fail
 
 ## Checks run
 - `TURBO_CONCURRENCY=1 pnpm run ci`: exit 0. domain 114, shared 14, db 128, worker 27, web 460, email 5, api 281 passed and 2 skipped (`launch.test.ts`, Linux only); knip, lint and format clean.
-- `E2E_PORT_OFFSET=10 pnpm e2e`: 107 of 107, exit 0.
+- `E2E_PORT_OFFSET=10 pnpm e2e`: 107 of 107, exit 0, twice: before and after a one line change to `packages/db/src/index.ts` that was then taken back. `ci` ran again after that; `e2e` did not.
 - `pnpm --filter @pns/db db:check`: no schema change left. `node scripts/check-migrations.mjs origin/main`: ok.
