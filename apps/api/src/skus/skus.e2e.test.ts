@@ -348,8 +348,13 @@ describe.skipIf(!baseUrl && !process.env.CI)("products API and isolation (spec 0
           payload: { skuId: id },
         },
       ]);
-      // No code, name or barcode in either (AC-17).
-      expect(JSON.stringify([audit, events])).not.toMatch(/tee|a-1|b-2/i);
+      // No code, name or barcode in either (AC-17). Ids are taken out first: a random one can
+      // hold "a-1" by chance.
+      const written = JSON.stringify([audit, events]).replace(
+        /[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/g,
+        "id",
+      );
+      expect(written).not.toMatch(/tee|a-1|b-2/i);
       await expect
         .poll(() => count("outbox where id = $1 and sent_at is not null", [events[0]!.id]), {
           timeout: 15_000,
