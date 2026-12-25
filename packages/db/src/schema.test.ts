@@ -331,7 +331,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("data model v0", () => {
         orgId: b.org.id,
         clientId: b.client.id,
         channel: "shopify",
-        shopDomain: "SAME.myshopify.com",
+        shopDomain: "same.myshopify.com",
         name: "2",
       });
     });
@@ -395,6 +395,45 @@ describe.skipIf(!baseUrl && !process.env.CI)("data model v0", () => {
         .insert(s.stores)
         .values({ orgId: a.org.id, clientId: a.client.id, channel: "shopify", name: "no domain" }),
     );
+    // Spec 0015 AC-12: capitals, other hosts and look alikes are not a Shopify domain.
+    for (const shopDomain of [
+      "Upper.myshopify.com",
+      "acme.com",
+      "-a.myshopify.com",
+      "a.myshopify.com.evil.example",
+      "a_b.myshopify.com",
+      "a.myshopify.com\n",
+    ]) {
+      await expectPgError("23514", (tx) =>
+        tx.insert(s.stores).values({
+          orgId: a.org.id,
+          clientId: a.client.id,
+          channel: "shopify",
+          name: "x",
+          shopDomain,
+        }),
+      );
+    }
+    for (const set of [
+      { status: "paused" as const },
+      { status: "archived" as const, archivedAt: new Date() },
+      { shopDomain: "a.myshopify.com" },
+      { archivedAt: new Date() },
+    ]) {
+      await expectPgError("23514", (tx) =>
+        tx.update(s.stores).set(set).where(eq(s.stores.id, a.store.id)),
+      );
+    }
+    for (const set of [
+      { status: "archived" as const },
+      { archivedAt: new Date() },
+      { returnAddress: [] as never },
+      { returnAddress: "1 Main St" as never },
+    ]) {
+      await expectPgError("23514", (tx) =>
+        tx.update(s.clients).set(set).where(eq(s.clients.id, a.client.id)),
+      );
+    }
     await expectPgError("23514", (tx) =>
       tx.insert(s.userScopes).values({ orgId: a.org.id, userId: randomUUID() }),
     );

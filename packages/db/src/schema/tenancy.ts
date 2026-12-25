@@ -12,7 +12,7 @@ import {
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
-import { ROLES } from "@pns/domain";
+import { type ReturnAddress, ROLES } from "@pns/domain";
 import { CLIENT_STATUSES, USER_STATUSES } from "@pns/shared";
 import { archivedAt, citext, id, inList, timestamps } from "./columns";
 
@@ -72,7 +72,8 @@ export const clients = pgTable(
     name: text("name").notNull(),
     status: text("status", { enum: CLIENT_STATUSES }).notNull().default("onboarding"),
     shippingOnly: boolean("shipping_only").notNull().default(false),
-    returnAddress: jsonb("return_address"),
+    /** The client's own business address, stored plain. Null: returns go to the warehouse. */
+    returnAddress: jsonb("return_address").$type<ReturnAddress>(),
     archivedAt: archivedAt(),
     ...timestamps(),
   },
@@ -88,6 +89,12 @@ export const clients = pgTable(
     // Spec 0009 AC-7: the code is stored in capitals. The cast matters: on citext `~`
     // ignores letter case, so small letters would pass without it.
     check("clients_code_format_check", sql`code::text ~ '^[A-Z0-9][A-Z0-9-]{0,10}[A-Z0-9]$'`),
+    // Spec 0015 AC-12: both archive marks, or neither; an address is one object.
+    check("clients_archived_agree", sql`(status = 'archived') = (archived_at IS NOT NULL)`),
+    check(
+      "clients_return_address_object",
+      sql`return_address IS NULL OR jsonb_typeof(return_address) = 'object'`,
+    ),
   ],
 );
 

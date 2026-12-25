@@ -269,4 +269,91 @@ describe.skipIf(!baseUrl && !process.env.CI)("migrations on a database that hold
       await db.close();
     }
   });
+
+  // Spec 0015 AC-12: rows made before the client and store rules.
+  describe("the client and store rules", () => {
+    /** Stopped just before them, with one client per code. */
+    const before = (codes: string[]) => stoppedAt(indexOf("_client_store_rules") - 1, codes);
+    const addStore = (pg: Client, code: string, fields: Record<string, unknown>) => {
+      const row = { channel: "shopify", name: "Shop", ...fields };
+      const names = Object.keys(row);
+      return pg.query(
+        `insert into stores (org_id, client_id, ${names.join(", ")})
+         select org_id, id, ${names.map((_, i) => `$${i + 2}`).join(", ")}
+           from clients where code = $1`,
+        [code, ...Object.values(row)],
+      );
+    };
+    const hasRules = async (pg: Client) =>
+      (
+        await pg.query(
+          "select 1 from pg_constraint where conname in ('clients_archived_agree', 'stores_manual_fixed')",
+        )
+      ).rowCount === 2;
+
+    it("adds the missing manual stores, makes the marks agree and lowers the domains", async () => {
+      const { url, pg } = await before(["NONE", "HAS", "PAUSED", "HALF", "MARKED"]);
+      await addStore(pg, "HAS", { channel: "manual", name: "Kept name" });
+      await addStore(pg, "PAUSED", {
+        channel: "manual",
+        name: "M",
+        status: "archived",
+        archived_at: new Date(),
+      });
+      await addStore(pg, "HAS", { shop_domain: "Acme-Tees.MyShopify.com" });
+      await addStore(pg, "HAS", { shop_domain: "half.myshopify.com", status: "archived" });
+      await addStore(pg, "HAS", { shop_domain: "marked.myshopify.com", archived_at: new Date() });
+      await pg.query("update clients set status = 'archived' where code = 'HALF'");
+      await pg.query("update clients set archived_at = '2026-01-02Z' where code = 'MARKED'");
+      await migrateTo(url, MIGRATIONS_FOLDER);
+
+      const { rows: manual } = await pg.query(
+        `select c.code::text as code, s.name, s.status, s.archived_at, s.org_id = c.org_id as org
+           from clients c join stores s on s.client_id = c.id and s.channel = 'manual' order by 1`,
+      );
+      const active = { status: "active", archived_at: null, org: true };
+      expect(manual).toEqual([
+        { code: "HALF", name: "Manual and CSV", ...active },
+        { code: "HAS", name: "Kept name", ...active },
+        { code: "MARKED", name: "Manual and CSV", ...active },
+        { code: "NONE", name: "Manual and CSV", ...active },
+        { code: "PAUSED", name: "M", ...active },
+      ]);
+      const { rows: shops } = await pg.query(
+        `select shop_domain::text as domain, status, archived_at is not null as marked
+           from stores where channel = 'shopify' order by 1`,
+      );
+      expect(shops).toEqual([
+        { domain: "acme-tees.myshopify.com", status: "active", marked: false },
+        { domain: "half.myshopify.com", status: "archived", marked: true },
+        { domain: "marked.myshopify.com", status: "archived", marked: true },
+      ]);
+      const { rows: clients } = await pg.query(
+        `select code::text as code, status, archived_at = '2026-01-02Z' as kept
+           from clients where archived_at is not null order by 1`,
+      );
+      expect(clients).toEqual([
+        { code: "HALF", status: "archived", kept: false },
+        { code: "MARKED", status: "archived", kept: true },
+      ]);
+    });
+
+    // The check of the deploy runbook ("Before the client and store rules migration").
+    const FINDS = `select id, channel, shop_domain from stores
+       where (channel = 'manual' and shop_domain is not null)
+          or (channel = 'shopify'
+              and lower(shop_domain::text) !~ '^[a-z0-9][a-z0-9-]*\\.myshopify\\.com$')`;
+
+    it.each([
+      ["a manual store with a domain", { channel: "manual", shop_domain: "a.myshopify.com" }],
+      ["a domain that is not Shopify's", { shop_domain: "acme.com" }],
+    ])("%s stops it, applies nothing, and the runbook's query finds it", async (_, fields) => {
+      const { url, pg } = await before(["ACME", "BOLT"]);
+      await addStore(pg, "ACME", fields);
+      expect((await pg.query(FINDS)).rowCount).toBe(1);
+      await expect(migrateTo(url, MIGRATIONS_FOLDER)).rejects.toBeDefined();
+      expect(await hasRules(pg)).toBe(false);
+      expect((await pg.query("select 1 from stores")).rowCount).toBe(1);
+    });
+  });
 });

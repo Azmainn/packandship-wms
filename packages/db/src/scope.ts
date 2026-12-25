@@ -1,4 +1,4 @@
-import { and, asc, eq, isNotNull } from "drizzle-orm";
+import { and, asc, eq, isNull, ne } from "drizzle-orm";
 import { z } from "zod";
 import type { TenantScope, Tx } from "./database";
 import { clients, userScopes, users } from "./schema";
@@ -18,7 +18,9 @@ export class UnknownUserError extends Error {
  *
  * - `admin`, `finance`: every client of the org.
  * - `supervisor`, `operator`: the clients of the warehouses in their scopes.
- * - `client_admin`, `client_viewer`: exactly the clients granted to them.
+ * - `client_admin`, `client_viewer`: exactly the clients granted to them, without an
+ *   archived one (spec 0015 AC-7): its users lose access from their next request and get
+ *   it back after a restore. Staff keep archived clients, to read their history.
  * - not `active`, or no scopes: no clients.
  */
 export async function resolveScope(tx: Tx, userId: string): Promise<TenantScope> {
@@ -53,12 +55,21 @@ export async function resolveScope(tx: Tx, userId: string): Promise<TenantScope>
     case "client_admin":
     case "client_viewer": {
       const rows = await tx
-        .select({ id: userScopes.clientId })
+        .select({ id: clients.id })
         .from(userScopes)
-        .where(and(eq(userScopes.userId, userId), isNotNull(userScopes.clientId)))
-        .orderBy(asc(userScopes.clientId));
-      // The composite FK keeps every granted client inside the user's org.
-      return scope(rows.flatMap((r) => (r.id ? [r.id] : [])));
+        .innerJoin(
+          clients,
+          and(eq(clients.id, userScopes.clientId), eq(clients.orgId, userScopes.orgId)),
+        )
+        .where(
+          and(
+            eq(userScopes.userId, userId),
+            isNull(clients.archivedAt),
+            ne(clients.status, "archived"),
+          ),
+        )
+        .orderBy(asc(clients.id));
+      return scope(rows.map((r) => r.id));
     }
   }
 }
