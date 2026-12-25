@@ -54,7 +54,9 @@ const GRANTS: Record<string, { app: Priv[]; relay: Priv[] }> = {
   users: { app: SIU, relay: [] },
   user_scopes: { app: SIU, relay: [] },
   stores: { app: SIU, relay: [] },
-  skus: { app: SIU, relay: [] },
+  // UPDATE on named columns only (migration of spec 0014): pinned below.
+  skus: { app: ["SELECT", "INSERT"], relay: [] },
+  sku_barcodes: { app: ["SELECT", "INSERT"], relay: [] },
   orders: { app: SIU, relay: [] },
   order_lines: { app: SIU, relay: [] },
   order_events: { app: ["SELECT", "INSERT"], relay: [] },
@@ -120,9 +122,15 @@ describe.skipIf(!baseUrl && !process.env.CI)("tenancy and row level security", (
           .insert(s.stores)
           .values({ orgId, clientId: c!.id, channel: "manual", name: "Manual" })
           .returning();
-        await tx.insert(s.skus).values({ orgId, clientId: c!.id, sku: "TEE", name: "Tee" });
+        const [sku] = await tx
+          .insert(s.skus)
+          .values({ orgId, clientId: c!.id, sku: "TEE", name: "Tee" })
+          .returning();
+        await tx
+          .insert(s.skuBarcodes)
+          .values({ orgId, clientId: c!.id, skuId: sku!.id, barcode: "0001" });
         const order = await createTestOrder(tx, dp, { storeId: store!.id });
-        return { client: c!, store: store!, order };
+        return { client: c!, store: store!, sku: sku!, order };
       };
       const user = async (
         orgId: string,
@@ -257,6 +265,34 @@ describe.skipIf(!baseUrl && !process.env.CI)("tenancy and row level security", (
       expect(clientCols.map((x) => x.column_name).sort()).toEqual(
         ["archived_at", "name", "return_address", "shipping_only", "status", "warehouse_id"].sort(),
       );
+      // A product never changes client or org; a barcode is only taken off (spec 0014 AC-11).
+      const updatable = async (table: string) =>
+        (
+          await c.query<{ column_name: string }>(
+            `select column_name from information_schema.columns
+              where table_schema = 'public' and table_name = $2
+                and has_column_privilege($1, 'public.' || $2, column_name, 'UPDATE')
+              order by column_name`,
+            [APP_ROLE, table],
+          )
+        ).rows.map((x) => x.column_name);
+      expect(await updatable("skus")).toEqual(
+        [
+          "sku",
+          "name",
+          "image_url",
+          "weight_oz",
+          "length_in",
+          "width_in",
+          "height_in",
+          "handling_flags",
+          "reorder_level",
+          "safety_stock",
+          "status",
+          "archived_at",
+        ].sort(),
+      );
+      expect(await updatable("sku_barcodes")).toEqual(["removed_at"]);
     });
   });
 
@@ -449,12 +485,46 @@ describe.skipIf(!baseUrl && !process.env.CI)("tenancy and row level security", (
     }
   });
 
+  it("spec 0014 AC-11: a product keeps its client, and a barcode row only gets removed_at", async () => {
+    const denied: Array<(tx: Tx) => Promise<unknown>> = [
+      (tx) => tx.update(s.skus).set({ clientId: f.a1.client.id }),
+      (tx) => tx.update(s.skus).set({ orgId: f.orgA.id }),
+      (tx) => tx.update(s.skuBarcodes).set({ barcode: "x" }),
+      (tx) => tx.update(s.skuBarcodes).set({ skuId: f.a1.sku.id }),
+      (tx) => tx.delete(s.skuBarcodes),
+    ];
+    for (const run of denied) {
+      const err = await failure(app.withScope(scopeA1(), run));
+      expect(err.message).toMatch(PERMISSION_DENIED);
+    }
+    // Another client's row, or a row for it, is out of reach.
+    const forged = await failure(
+      app.withScope(scopeA1(), (tx) =>
+        tx.insert(s.skuBarcodes).values({
+          orgId: f.orgA.id,
+          clientId: f.a2.client.id,
+          skuId: f.a2.sku.id,
+          barcode: "forged",
+        }),
+      ),
+    );
+    expect(forged.message).toMatch(RLS_VIOLATION);
+    await app.withScope(scopeA1(), async (tx) => {
+      const hidden = await tx
+        .update(s.skuBarcodes)
+        .set({ removedAt: new Date() })
+        .where(eq(s.skuBarcodes.skuId, f.a2.sku.id));
+      expect(hidden.rowCount).toBe(0);
+    });
+  });
+
   it("AC-5: the client list decides visibility; org tables show in every scope", async () => {
     const count = (clientIds: TenantScope["clientIds"]) =>
       app.withScope({ orgId: f.orgA.id, clientIds, userId: null }, async (tx) => ({
         clients: (await tx.select().from(s.clients)).length,
         stores: (await tx.select().from(s.stores)).length,
         skus: (await tx.select().from(s.skus)).length,
+        barcodes: (await tx.select().from(s.skuBarcodes)).length,
         orders: (await tx.select().from(s.orders)).length,
         lines: (await tx.select().from(s.orderLines)).length,
         events: (await tx.select().from(s.orderEvents)).length,
@@ -466,6 +536,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("tenancy and row level security", (
       clients: 2,
       stores: 2,
       skus: 2,
+      barcodes: 2,
       orders: 2,
       lines: 2,
       events: 2,
@@ -475,6 +546,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("tenancy and row level security", (
       clients: 1,
       stores: 1,
       skus: 1,
+      barcodes: 1,
       orders: 1,
       lines: 1,
       events: 1,
@@ -484,6 +556,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("tenancy and row level security", (
       clients: 0,
       stores: 0,
       skus: 0,
+      barcodes: 0,
       orders: 0,
       lines: 0,
       events: 0,
@@ -537,7 +610,15 @@ describe.skipIf(!baseUrl && !process.env.CI)("tenancy and row level security", (
 
   it("AC-7: the app login deletes nothing but expired idempotency keys", async () => {
     const all: TenantScope = { orgId: f.orgA.id, clientIds: "all", userId: null };
-    for (const table of [s.orders, s.clients, s.skus, s.users, s.warehouses, s.outbox]) {
+    for (const table of [
+      s.orders,
+      s.clients,
+      s.skus,
+      s.skuBarcodes,
+      s.users,
+      s.warehouses,
+      s.outbox,
+    ]) {
       const err = await failure(app.withScope(all, (tx) => tx.delete(table)));
       expect(err.message).toMatch(PERMISSION_DENIED);
     }
