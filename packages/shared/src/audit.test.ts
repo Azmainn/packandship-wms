@@ -7,15 +7,27 @@ import { events } from "./events";
 // A free text field would let personal data in, so each one must be listed here on purpose.
 const FREE_TEXT_ALLOWED = new Set(["authz.denied.route", "system.noop.note"]);
 
-type FieldDef = { type: string; format?: string; element?: { def: FieldDef } };
+type FieldDef = {
+  type: string;
+  format?: string;
+  element?: { def: FieldDef };
+  innerType?: { def: FieldDef };
+};
+
+/** A field that may be left out is as safe as what it holds. */
+const inner = (def: FieldDef): FieldDef =>
+  def.type === "optional" && def.innerType ? inner(def.innerType.def) : def;
 
 const kinds = (shape: Record<string, { def: FieldDef }>, prefix: string) =>
-  Object.entries(shape).map(([k, v]) => ({
-    key: `${prefix}.${k}`,
-    // A list of enum values is as safe as one; a list of anything else stays an "array".
-    type: v.def.type === "array" && v.def.element?.def.type === "enum" ? "enum" : v.def.type,
-    format: v.def.format,
-  }));
+  Object.entries(shape).map(([k, v]) => {
+    const def = inner(v.def);
+    return {
+      key: `${prefix}.${k}`,
+      // A list of enum values is as safe as one; a list of anything else stays an "array".
+      type: def.type === "array" && def.element?.def.type === "enum" ? "enum" : def.type,
+      format: def.format,
+    };
+  });
 
 const SAFE_TYPES = ["enum", "boolean", "number"];
 
@@ -44,6 +56,23 @@ describe("audit and event registries", () => {
     ]) {
       expect(SAFE_TYPES).not.toContain(typeOf(free));
     }
+  });
+
+  it("see through a field that may be left out", () => {
+    const typeOf = (field: z.ZodType) => kinds({ f: field }, "x")[0]!.type;
+    expect(SAFE_TYPES).toContain(typeOf(z.boolean().optional()));
+    expect(SAFE_TYPES).not.toContain(typeOf(z.string().optional()));
+  });
+
+  it("take only the known keys of the client actions (spec 0015 AC-18)", () => {
+    const updated = auditActions["client.updated"].details;
+    expect(updated.safeParse({}).success).toBe(true);
+    expect(updated.safeParse({ shippingOnly: true }).success).toBe(true);
+    expect(updated.safeParse({ name: "Acme" }).success).toBe(false);
+    const moved = auditActions["client.status_changed"].details;
+    expect(moved.safeParse({ from: "active", to: "paused" }).success).toBe(true);
+    expect(moved.safeParse({ from: "active", to: "gone" }).success).toBe(false);
+    expect(moved.safeParse({ from: "active", to: "paused", reason: "x" }).success).toBe(false);
   });
 
   it("refuse an id inside a route pattern", () => {

@@ -1,12 +1,13 @@
+import { CLIENT_STATUSES } from "@pns/domain/browser";
 import { z } from "zod";
 
 /**
- * Client API shapes (spec 0009, API surface): `GET /api/v1/clients`,
- * `GET /api/v1/clients/:id` and the `201` of `POST /api/v1/clients`. One shape for
- * every role: no money, no customer details. A field not named
- * here never leaves (see `users.ts`). The database's CHECK constraints are built from the same lists.
+ * Client API shapes (specs 0009 and 0015, API surface): the list, and one client, which
+ * every write answers with too. One shape for every role: no money, no customer details.
+ * A field not named here never leaves (see `users.ts`). The database's CHECK constraints
+ * are built from the same lists.
  */
-export const CLIENT_STATUSES = ["onboarding", "active", "paused", "archived"] as const;
+export { CLIENT_STATUSES };
 export const STORE_STATUSES = ["active", "paused", "disconnected", "archived"] as const;
 export const STORE_CHANNELS = ["shopify", "manual"] as const;
 /** Stores returned with one client, oldest first. */
@@ -26,9 +27,33 @@ const clientStoreSchema = z.object({
   channel: z.enum(STORE_CHANNELS),
   name: z.string(),
   status: z.enum(STORE_STATUSES),
+  /** Null for a store with no shop domain (the manual store). */
+  shopDomain: z.string().nullable(),
+  /** Null until the first sync. */
+  lastSyncedAt: z.iso.datetime({ offset: true }).nullable(),
+});
+
+/** Shown as stored; what may be stored is the domain's rule (`returnAddressSchema`). */
+const returnAddressSchema = z.object({
+  name: z.string(),
+  company: z.string().optional(),
+  address1: z.string(),
+  address2: z.string().optional(),
+  city: z.string(),
+  region: z.string(),
+  postalCode: z.string(),
+  country: z.literal("US"),
+  phone: z.string().optional(),
 });
 
 export const clientDetailSchema = clientSummarySchema.extend({
+  /** True: orders skip the stock reservation. */
+  shippingOnly: z.boolean(),
+  /** Null: returns come back to the warehouse. */
+  returnAddress: returnAddressSchema.nullable(),
+  updatedAt: z.iso.datetime({ offset: true }),
+  /** Invited and active users of this client; null when the caller does not see all clients. */
+  userCount: z.number().int().min(0).nullable(),
   stores: z.array(clientStoreSchema).max(CLIENT_STORES_MAX),
   /** True when the client has more stores than `stores` holds. */
   storesTruncated: z.boolean(),

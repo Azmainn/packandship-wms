@@ -6,7 +6,9 @@ import * as browser from "./browser";
 it("lets exactly these reach the browser", () => {
   expect(Object.keys(browser).sort()).toEqual([
     "ADDRESS_PROBLEMS",
+    "CLIENT_NAME_MAX",
     "CLIENT_ROLES",
+    "CLIENT_STATUSES",
     "DIRECT_ORDER_SOURCES",
     "EARLY_ORDER_STATUSES",
     "HANDLING_FLAGS",
@@ -21,6 +23,7 @@ it("lets exactly these reach the browser", () => {
     "READINESS_BLOCKERS",
     "READINESS_BLOCKER_LABELS",
     "RECHECK_CAUSES",
+    "RETURN_ADDRESS_MAX",
     "ROLES",
     "SKU_BARCODES_MAX",
     "SKU_BARCODE_MAX",
@@ -29,7 +32,10 @@ it("lets exactly these reach the browser", () => {
     "SKU_NAME_MAX",
     "SKU_STATUSES",
     "STOCK_STATES",
+    "US_REGIONS",
+    "clientCommandsFrom",
     "clientCreateInputSchema",
+    "clientEditInputSchema",
     "isDirectOrderSource",
     "roleKind",
     "skuCreateInputSchema",

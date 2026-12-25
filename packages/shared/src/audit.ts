@@ -1,6 +1,7 @@
 import { z } from "zod";
 import {
   ACTIONS,
+  CLIENT_STATUSES,
   HOLD_REASONS,
   ORDER_SOURCES,
   ORDER_STATUSES,
@@ -36,6 +37,15 @@ export const auditActions = {
     details: z.strictObject({ role, clientCount: count, warehouseCount: count }),
   },
   "client.created": { targetType: "client", details: none },
+  // Spec 0015 AC-18: `shippingOnly` holds the new mode, only when the edit changed it.
+  "client.updated": {
+    targetType: "client",
+    details: z.strictObject({ shippingOnly: z.boolean().optional() }),
+  },
+  "client.status_changed": {
+    targetType: "client",
+    details: z.strictObject({ from: z.enum(CLIENT_STATUSES), to: z.enum(CLIENT_STATUSES) }),
+  },
   // Spec 0013 AC-20: a new order, from any source. Automatic moves are in order_events only.
   "order.imported": {
     targetType: "order",
