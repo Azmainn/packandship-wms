@@ -1,5 +1,6 @@
 "use client";
 
+import { CLIENT_NAME_MAX } from "@pns/domain/browser";
 import { PlusIcon } from "@phosphor-icons/react";
 import { useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useState } from "react";
@@ -127,7 +128,7 @@ export function NewClientDialog() {
                 {...control}
                 name="name"
                 autoComplete="off"
-                maxLength={120}
+                maxLength={CLIENT_NAME_MAX}
                 value={draft.name}
                 onChange={(ev) => change("name", ev.target.value)}
               />
