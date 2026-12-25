@@ -1,0 +1,61 @@
+# Verify: product catalog (feature 13, spec 0014)
+
+**Date**: 25 Dec 2026 · **Branch**: `phase-1/0014-sku-catalog` · **By**: builder agent (Opus 5.6)
+**Contract**: [spec 0014](../specs/0014-product-catalog-skus/index.md), AC-1 to AC-19.
+**Verdict**: PASS. Every criterion has evidence below. The migration is provisional (number 0009): its number, journal entry and snapshot are made again after slice 1 of spec 0013 merges, unless the swap rule gives this PR slot 1.
+
+"API test" is `apps/api/src/skus/skus.e2e.test.ts` (30 tests, the real API on PostgreSQL 16 as `pns_app`). "Browser test" is `apps/web/e2e/product-catalog.spec.ts` (11 tests). "Live script" is a Playwright and SQL script run by hand against the kept stack (`E2E_KEEP=1`, offset 20). "Stubbed" marks an answer the browser was given in place of the API's.
+
+## Evidence ledger
+
+| AC | Check | Where | Result |
+| --- | --- | --- | --- |
+| 1 | Product, barcodes, audit row and event in one transaction | API test `writes the product, its barcodes…`; live SQL | `201`; one row in each; event `{ skuId }` marked sent; 0 rows in `pgboss.job` for it |
+| 1 | Any failure writes nothing | API test `writes nothing when the last write fails` | a forced failure on the event answers `500`; the counts of products, barcodes, audit rows and events are unchanged |
+| 2 | Field rules, strict body | unit `packages/domain/src/skus/product.test.ts` (each rule broken on create and on edit); API test `AC-2, AC-8` | `422 VALIDATION_FAILED` naming the field; the value is not in the answer; nothing written |
+| 3 | Code unique per client | API tests `AC-3` | `Dup-1` then `dUP-1` gives `409 SKU_CODE_TAKEN`, also when the first is archived; the other client gets `201`; two at once give one `201` and one `409` |
+| 4 | Barcode unique among live ones | API tests `AC-4` | `409 BARCODE_TAKEN` with `index` 2 and the holder's `skuId`; free for another client; free again after removal; 21 or a repeat gives `422`; two requests with the same three in opposite order give `201` and `409`, no deadlock |
+| 5 | Which clients accept products | API test `AC-5` | onboarding, active, paused `201`; other org and missing `404 Client not found`; archived by status or by date `409 CLIENT_ARCHIVED`. Out of scope: the supervisor test |
+| 6 | Scope, `clientId`, `q`, paging, archived left out | API tests `AC-6`, `AC-18`; live SQL | five rows with one timestamp page with none skipped; `%`, `_` and `\` match themselves; 63 products over two pages in the exact order of the SQL query |
+| 7 | Read one | API test `GET /skus/:id` | hidden, other org and missing give the same `404 Product not found`; no audit row; an archived product still reads |
+| 8 | Edit | API tests `AC-8` | only sent fields change; one audit row and one event name them; a no change edit writes nothing; `409 SKU_ARCHIVED`, `409 CLIENT_ARCHIVED`; a taken barcode undoes the rename in the same request; two edits at once both count |
+| 9 | `catalog.manage` | policy snapshot; API test on `/me` and on writes | admin and supervisor only; the other four get `403` and one `authz.denied` row per try |
+| 10 | Migration | `packages/db/src/migrations.test.ts` | barcodes copied trimmed, empty ones skipped, column gone; a 300 character barcode fails it and leaves the old schema whole |
+| 10 | Who reads `skus.barcode` | see "AC-10 check" | nobody |
+| 11 | Database rules as `pns_app` | API test `AC-11`; `rls.test.ts`; `schema.test.ts` | `client_id`, `org_id`, `barcode` updates and `DELETE` give `permission denied`; `23503`; `23505`; other client's rows invisible; both tables' grants pinned column by column |
+| 12 | Photo | API test `AC-12`; `products-table.test.tsx`; live script | `imageUrl` always present, refused in a body; tile for null, image when set, tile when the image fails to load ([first row](evidence/2026-12-25-sku-catalog/list-1280-light.webp)) |
+| 13 | The page | browser test; live script | [light](evidence/2026-12-25-sku-catalog/list-1280-light.webp), [dark](evidence/2026-12-25-sku-catalog/list-1280-dark.webp), [390 px](evidence/2026-12-25-sku-catalog/list-390-light.webp), [390 px dark](evidence/2026-12-25-sku-catalog/list-390-dark.webp); Client column hidden for a sidebar pick and for a [one client caller](evidence/2026-12-25-sku-catalog/client-admin-1280-light.webp); `?q=` survives a reload; typing eight characters sends one request |
+| 13 | Loading, empty, error | live script (list delayed; empty and `500` stubbed); browser test | busy rows; [No products yet](evidence/2026-12-25-sku-catalog/empty-1280-light.webp) with New product; "No products match your search"; error with Retry, and Retry loads the rows |
+| 14 | Drawer | browser test; `products-table.test.tsx` | [light](evidence/2026-12-25-sku-catalog/drawer-1280-light.webp), [dark](evidence/2026-12-25-sku-catalog/drawer-1280-dark.webp), [390 px](evidence/2026-12-25-sku-catalog/drawer-390-light.webp); another client's id, an unknown id and junk all read "Not available"; Edit only with the permission. The Archived tag is checked on static markup |
+| 15 | New product | browser test; live script | missing fields named before the call; Enter adds a barcode; a taken SKU shows under SKU; [a taken barcode](evidence/2026-12-25-sku-catalog/form-409-1280-light.webp) shows under Barcodes and marks which one; toast, list and drawer after success; starts on the sidebar's client |
+| 15 | A save with no answer | browser test (the web's 30 seconds cut to 2) | the form stays with its values and "may or may not have gone through"; one POST only |
+| 16 | Edit | browser test | body sent is exactly `{ weightOz: 32, barcodes: [...] }`; toast; drawer and row show the new values; saving with no change sends nothing ([dark](evidence/2026-12-25-sku-catalog/form-1280-dark.webp), [390 px](evidence/2026-12-25-sku-catalog/form-390-light.webp)) |
+| 17 | Registries, no values | API tests; live SQL and API log | details hold counts only; 0 audit rows, events or log lines hold the test's codes, names or barcodes |
+| 18 | Isolation and roles | API test `AC-18`, in `pnpm run ci` | the whole role table, forged keys `422`, signed out `401` on all four |
+| 19 | Browser walk and axe | browser test, in `pnpm e2e` | passes; no serious or critical axe issue on the list, drawer and form, light and dark, 1280 and 390 px |
+
+The browser console showed only the failed requests these checks caused on purpose.
+
+## AC-10 check
+
+Run on 25 Dec 2026 against `origin/main` at `d17b045`, over `apps/` and `packages/` outside tests:
+
+- `barcode`: only `skus.barcode`'s own definition in `packages/db/src/schema/catalog.ts`, and the scan field's icon and showcase label in the web, which are not the column.
+- `skus`: only its definition and the foreign key of `order_lines` in `packages/db/src/schema/`. No `select()`, `returning()` or relational query on it.
+
+So the drop stays in this migration. Run the search again after the rebase on slice 1 of spec 0013, whose read of `skus.status` must name its columns.
+
+## Found during verify
+
+- Fixed: the drawer's wide details sat in an extra wrapper inside the definition list, a serious axe issue.
+- Known, from the spec: weight shows to 0.1 oz (`formatWeight`), so 5.25 oz reads "5.3 oz" on screen. The form shows the exact value.
+
+## Files outside the plan's table
+
+Allowed by the main session during the build, each the smallest edit: `apps/web/lib/api.ts` (`PATCH` in the method type; the timeout and session handling already treat every method but GET as a write), `apps/web/lib/nav.test.ts`, `packages/domain/src/browser.test.ts`, `packages/shared/src/audit.test.ts` (a list passes only when it holds enum values; a list of free text, of ids, of objects or of lists still fails, and a test proves it), `apps/web/lib/skus.test.ts` (new).
+
+## Checks run
+
+- `pnpm run ci`: green (web 486, api 311 with 2 skipped, db 98, domain 104, worker 27, shared 15, email 5). The 2 skipped are `launch.test.ts`, which runs on Linux only; every database test ran.
+- `pnpm e2e`: 118 of 118.
+- `pnpm --filter @pns/db run db:check`: no schema changes; `check-migrations`: ok.
