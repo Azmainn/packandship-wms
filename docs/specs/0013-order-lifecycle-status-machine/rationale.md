@@ -62,6 +62,7 @@ Owner answers (Ayaz, 25 Dec 2026), all the recommended picks:
 | Does an order that arrives during a client pause reserve stock? | No, not until the client is resumed |
 | A paused store | Keep both meanings: a client pause stops shipping, a store pause stops new orders, which are fetched when it resumes |
 | Is Shopify the only channel? | No, only the first. The channel changes of the wave 1 plan check are accepted, with the new wording of ADR 0006 item 5 |
+| May a cancellation request land on an order that is already on hold? (raised by the second opinion) | Yes. It replaces the hold reason. Nothing replaces a cancellation request |
 
 Calls made by the spec writer (pick, then runner up). None was overruled; calls 5 and 16 were revised to fit the pause answer.
 
@@ -74,7 +75,7 @@ Calls made by the spec writer (pick, then runner up). None was overruled; calls 
 | 5 | Gates stay true while an order is Ready, **except the client gate, which stops forward moves only** (revised) | check gates only on the way in |
 | 6 | Stock gate real before feature 18; stock control orders wait in New | let every order pass until 18 lands |
 | 7 | `stock_state` on `orders`, changed only by the stock answers | read `reservations` live |
-| 8 | One hold at a time, fields on `orders` (ARCHITECTURE section 7) | an `order_holds` table with several holds at once |
+| 8 | One hold at a time, fields on `orders` (ARCHITECTURE section 7). **Revised by the owner: a cancellation request may replace the reason of a held order; the earlier reason stays in the history** | an `order_holds` table with several holds at once |
 | 9 | Release runs the gates again | remember the status before the hold |
 | 10 | Cancelled is final | an admin reopen |
 | 11 | The system may hold and recheck; release and cancel need a user (automation cannot bypass a hold) | system cancel for storefront cancels |
@@ -113,13 +114,39 @@ Changes after the wave 1 plan check (moderator, `docs/reviews/2026-12-25-wave-1-
 | Conflict 2 | The read of `skus` names `id` and `status` |
 | Conflict 3 | `apps/worker/src/worker.ts`, `apps/web/lib/status.ts` and its test are in the file list; the web table takes its labels from the domain map and keeps only the tones |
 | Conflict 4 | Stated in the header and the build plan |
-| Existing rows against the new checks | The migration brings hand made `ON_HOLD` and `AWAITING_STOCK` rows in line before it adds the checks |
+| Existing rows against the new checks | The migration brings hand made rows in line before it adds the checks (later made fail safe, see the PR 114 findings below) |
 | Recheck order | Oldest first: `placed_at`, then `id`; the index gained `placed_at` |
 | `Canada` as a country | Unchanged; a Follow-up line tells feature 22 to show it as a row error |
 
 One change the plan check did not ask for, made by the same reasoning as its finding (b): the recheck job also takes the client's `ON_HOLD` orders. A release from hold reads the client's status without any lock on the client row, so a release that overlaps an activation could land the order in New with "Client not active" after the job had already listed the New orders, and nothing would recheck it. With held orders in the list, the job's recheck waits on that order's row lock and then decides with the new status. The cost is one extra history row per held order on activation. Runner up: leave it and accept a rare stuck order that the next edit or stock answer would free.
 
-The lock reasoning (which lock waits for which) was read from Postgres's rules by the moderator and by this writer; neither ran it. The four tests of AC-14 are the proof, and the build should treat a failing one as a finding against this design, not as a flaky test.
+The lock reasoning (which lock waits for which) was first read from Postgres's rules, then tried on PostgreSQL 16 by the main session and by the second opinion (archive cases and the deadlock case). The four tests of AC-14 are the proof, and the build should treat a failing one as a finding against this design, not as a flaky test.
+
+Second opinion (an independent Opus review of the approved spec on PR 114, passed on by the main session, 25 Dec 2026). The owner had approved the spec; these edits close gaps and change no owner answer. Every item was applied; none was judged wrong.
+
+| Finding | What changed |
+|---|---|
+| A short order that was held, or released during a client pause, or lost and regained its address, came back to Awaiting stock with no event and waited beside stock on the shelf | `order.stock_needed` now follows `stockWanted`: it fires when a command other than the import or a stock answer turns it from false to true, or passes `resetStock` and leaves it true. A repeated short answer writes nothing, so there is no loop (AC-16, AC-18) |
+| A fact change on a cancelled or shipped order (a refund, for example) would throw `ILLEGAL_TRANSITION`, roll the fact back and dead letter | One shared helper, `writeOrderFact`: lock the order, write the fact, recheck only from the four early statuses, else save the fact alone (AC-24) |
+| A Ready order could keep stock reserved for a product its line no longer names | Cause `sku_mapping` always resets the stock answer, and any change to a line's `sku_id` or `quantity` must pass `resetStock` (AC-17) |
+| One bad order would stop the resume job for every order behind it | The job catches a failure per order, carries on, and throws at the end without marking the event handled (AC-19) |
+| A request key reused for a different command returned the wrong stored result | A repeat is honoured only when the command and the hold reason match; otherwise `ORDER_REQUEST_KEY_CONFLICT` (AC-11) |
+| Smaller points | The guard function is `SECURITY INVOKER` (AC-12). Bad input is recorded as an exception and the cursor passes it, unlike a refusal (Follow-up, features 23 and 24). An unknown or foreign `skuId` and a repeated `sourceLineId` are `ORDER_INPUT_INVALID` (AC-14). A source that is not direct must equal the store's channel (AC-14). A restored product triggers a recheck (Follow-up, spec 0014). `hold` and `cancel` return the stored blockers unchanged, and the table wins over the actor rule (AC-7 and the transition notes). `createTestOrder` moves to slice 1 (AC-23). Slice 3 merges before feature 16 |
+| A second hold on a held order was always illegal, so a client's cancellation request on a held order had nowhere to go | Left for the owner, who answered the same day: a cancellation request replaces the reason; every other hold on a held order stays illegal (AC-6, AC-2, AC-20, AC-21). Binding note for feature 20 in Follow-up: whoever declines the request must see the earlier reason |
+
+Notes on how three items were read:
+- "A restored product triggers a recheck (feature 14 Follow-up)" was taken as spec 0014, the product catalog (feature 13 in the scope), since that is where archive and restore of a product will live.
+- Cause `sku_mapping` always resetting has a cost: a recheck sent for an order whose lines did not change drops it from Ready to New until feature 18 answers again. The spec says so and tells feature 23 to send it only for orders it changed.
+- "A source that is not direct must equal the store's channel" ties the two lists `ORDER_SOURCES` and `STORE_CHANNELS` together: a new channel must use the same value in both. The Follow-up for the first new channel says so.
+
+Greptile on PR 114 (25 Dec 2026), both applied:
+
+| Finding | What changed |
+|---|---|
+| Orders that exist before the migration got an empty `address_problems`, which a later recheck would read as "address complete" | Fail safe: the migration writes the code `not_checked` on them and puts any early status back to New, so they stay blocked until the address is checked. SQL cannot check an encrypted address. New orders keep the default and are always checked at import (AC-5, AC-9) |
+| The resume job paged through a list that its own work shrinks | A keyset cursor on `(placed_at, id)`, never an offset, with a test of 250 orders (AC-19) |
+
+A one time check for old orders (`checkStoredAddress`) was drafted here and struck by the main session the same day: nothing in the app could create an order before this feature, so there is nothing to check, and a row made by hand stays blocked until its address is edited (feature 21).
 
 Conflicts found between sources, and how each was settled:
 
@@ -145,6 +172,7 @@ Conflicts found between sources, and how each was settled:
 - GitHub issues #4, #6, #8, #12, #19
 - `docs/scope/oms-core.md`, rows 15 to 24
 - `docs/reviews/2026-12-25-wave-1-plan.md` (the wave 1 plan check and the owner's answers at its end)
+- PR 114: the independent second opinion on this spec and Greptile's two findings, as passed on by the main session
 - Spec 0015 (client and store commands, the other side of the import race); spec 0009 (locking reads of `clients` under a client list scope)
 
 **Practices & standards**:
