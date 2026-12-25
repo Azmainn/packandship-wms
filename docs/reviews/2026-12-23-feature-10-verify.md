@@ -1,6 +1,6 @@
 # Verify: tenant isolation on free staging (feature 10, slice 4)
 
-**Steps 1 to 16 pass. Step 17 failed on 23 Dec 2026, was fixed the same day (spec 0012), and has to be repeated on the new version. Slice 4 stays open until then.**
+**All 17 steps pass.** Steps 1 to 16 passed on 23 Dec 2026. Step 17 failed that day, was fixed the same day (spec 0012), and passed on 25 Dec 2026 (run 2).
 
 ## Staging check, run 1
 
@@ -42,16 +42,16 @@ Steps 0a and 0b don't apply to a new staging.
 
 ## Staging check, run 2 (step 17 only)
 
-Open. It needs version `e449def` or newer on `pns-staging-free`.
+**Pass.**
 
-- Date:
-- Checked by:
-- Web commit (`/healthz`):
-- API commit (`/api/health`):
+- Date: 25 Dec 2026, about 21:10 to 21:20 (Europe/Berlin)
+- Checked by: Ayaz
+- Web commit (`/healthz`): `d17b045`
+- API commit (`/api/health`): `d17b045` (holds the fix, `e449def`)
 
 | Part | Pass or fail | Notes |
 | --- | --- | --- |
-| 1. 31 wrong sign ins | | |
-| 2. Faked Cloudflare header | | |
-| 3. Phone on mobile data | | |
-| 4. No fallback line in the log | | |
+| 1. 31 wrong sign ins | Pass | 26 times `401`, then 5 times `429` to the end, none mixed. Earlier than 30 because recent sign ins from the same network count too. Output seen by Claude |
+| 2. Faked Cloudflare header | Pass | `403`, reported |
+| 3. Phone on mobile data | Pass | Signed in, reported |
+| 4. No fallback line in the log | Pass | Nothing found for `client_address_fallback`, reported |
