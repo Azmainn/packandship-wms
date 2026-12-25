@@ -1,5 +1,5 @@
 import { HOLD_REASONS, RECHECK_CAUSES, resetsStock, stockWanted, transition } from "@pns/domain";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, type SQL, sql } from "drizzle-orm";
 import { z } from "zod";
 import { emitEvent, recordAudit } from "../audit";
 import type { Tx } from "../database";
@@ -15,34 +15,52 @@ import { lockOrder, readOrderFacts } from "./facts";
 
 type OrderEventRow = typeof orderEvents.$inferSelect;
 
-const inputSchema = z.object({
-  orderId: z.uuid(),
-  /** The commands built so far. Who sent it comes from the transaction, never from here. */
-  command: z.discriminatedUnion("type", [
-    z.object({
-      type: z.literal("recheck"),
-      cause: z.enum(RECHECK_CAUSES),
-      resetStock: z.boolean().optional(),
-    }),
-    z.object({ type: z.literal("stock_reserved") }),
-    z.object({ type: z.literal("stock_short") }),
-    z.object({ type: z.literal("hold"), reason: z.enum(HOLD_REASONS) }),
-    z.object({ type: z.literal("release") }),
-    z.object({ type: z.literal("cancel") }),
-  ]),
-  /** The version the user saw. Another one means the order changed since. */
-  expectedVersion: z.number().int().min(1).optional(),
-  /** The same key sent again returns the first result and writes nothing. */
-  requestKey: z
-    .string()
-    .min(1)
-    .max(200)
-    .refine((key) => !key.includes("\u0000"))
-    .optional(),
-});
-type OrderCommandInput = z.input<typeof inputSchema>;
+const inputSchema = z
+  .object({
+    orderId: z.uuid(),
+    /** The commands built so far. Who sent it comes from the transaction, never from here. */
+    command: z.discriminatedUnion("type", [
+      z.object({
+        type: z.literal("recheck"),
+        cause: z.enum(RECHECK_CAUSES),
+        resetStock: z.boolean().optional(),
+      }),
+      z.object({ type: z.literal("stock_reserved") }),
+      z.object({ type: z.literal("stock_short") }),
+      z.object({ type: z.literal("hold"), reason: z.enum(HOLD_REASONS) }),
+      z.object({ type: z.literal("release") }),
+      z.object({ type: z.literal("cancel") }),
+    ]),
+    /**
+     * The version the user saw. Another one means the order changed since. A release must
+     * send it: a cancellation request may have replaced the hold the user read about, and a
+     * release would lose it.
+     */
+    expectedVersion: z.number().int().min(1).optional(),
+    /** The same key sent again returns the first result and writes nothing. */
+    requestKey: z
+      .string()
+      .min(1)
+      .max(200)
+      .refine((key) => !key.includes("\u0000"))
+      .optional(),
+  })
+  .refine((input) => input.command.type !== "release" || input.expectedVersion !== undefined, {
+    path: ["expectedVersion"],
+    message: "A release names the version it is about",
+  });
+type ParsedInput = z.output<typeof inputSchema>;
+type Release = Extract<ParsedInput["command"], { type: "release" }>;
+type OrderCommandInput = Omit<ParsedInput, "command" | "expectedVersion"> &
+  (
+    | { command: Release; expectedVersion: number }
+    | {
+        command: Exclude<ParsedInput["command"], Release>;
+        expectedVersion?: number | undefined;
+      }
+  );
 
-function parseInput(raw: OrderCommandInput): z.output<typeof inputSchema> {
+function parseInput(raw: OrderCommandInput): ParsedInput {
   const parsed = inputSchema.safeParse(raw);
   if (parsed.success) return parsed.data;
   const fields = [...new Set(parsed.error.issues.map((i) => i.path.join(".") || "input"))];
@@ -51,10 +69,18 @@ function parseInput(raw: OrderCommandInput): z.output<typeof inputSchema> {
   throw new OrderCommandInputError(fields);
 }
 
-/** The transaction's user, or null for a system job. */
-async function readUserId(tx: Tx): Promise<string | null> {
-  const { rows } = await tx.execute<{ id: string | null }>(sql`select app.user_id() as id`);
-  return rows[0]?.id ?? null;
+/**
+ * Who acts (null for a system job) and when. Read after the order is locked: `now()` is the
+ * start of the transaction, so one that waited for the lock would write a later version with
+ * an earlier time. The time is text, because a `Date` drops the microseconds.
+ */
+async function readActorAndTime(tx: Tx): Promise<{ userId: string | null; at: SQL }> {
+  const { rows } = await tx.execute<{ user_id: string | null; at: string }>(
+    sql`select app.user_id() as user_id, clock_timestamp()::text as at`,
+  );
+  const row = rows[0];
+  if (!row) throw new Error("the transaction's user could not be read");
+  return { userId: row.user_id, at: sql`${row.at}::timestamptz` };
 }
 
 /**
@@ -62,7 +88,8 @@ async function readUserId(tx: Tx): Promise<string | null> {
  * transaction: lock the order, read the facts, ask `transition`, and when something changed
  * save it with one `order_events` row under the next version. When nothing changed it
  * writes nothing and `event` is null. Lock the order before anything else (stock rows too).
- * A repeated `requestKey` is answered before the version is compared. A hold, release or
+ * A repeated `requestKey` is answered before the version is compared, with the first event
+ * and the order as it is now, which may have moved on since. A hold, release or
  * cancel also writes its audit row, and an order that comes to want stock asks for it. The
  * caller's route checks its own action. Code that changed a fact uses `writeOrderFact`.
  */
@@ -91,7 +118,7 @@ export async function applyOrderCommand(
     throw new OrderVersionConflictError(order.orderVersion);
   }
 
-  const userId = await readUserId(tx);
+  const { userId, at } = await readActorAndTime(tx);
   const facts = await readOrderFacts(tx, order);
   const next = transition(
     {
@@ -129,7 +156,7 @@ export async function applyOrderCommand(
     .set({
       status: next.status,
       holdReason: next.holdReason,
-      ...(command.type === "hold" && { heldAt: sql`now()`, heldBy: userId }),
+      ...(command.type === "hold" && { heldAt: at, heldBy: userId }),
       ...(next.holdReason === null && { heldAt: null, heldBy: null }),
       stockState: next.stockState,
       readinessBlockers: [...next.blockers],
@@ -153,6 +180,7 @@ export async function applyOrderCommand(
       reasonCode,
       blockers: updated.readinessBlockers,
       requestKey: requestKey ?? null,
+      occurredAt: at,
     })
     .returning();
   if (!event) throw new Error("order event insert returned no row");

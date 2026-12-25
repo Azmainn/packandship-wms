@@ -181,6 +181,18 @@ describe.skipIf(!baseUrl && !process.env.CI)("order lifecycle", () => {
   const archivedAt = (status: string | undefined) => ({
     archivedAt: status === "archived" ? new Date() : null,
   });
+  /** The input a person sends: a release names the version they see now. */
+  async function withVersion(
+    orderId: string,
+    command: Parameters<typeof applyOrderCommand>[1]["command"],
+  ): Promise<Parameters<typeof applyOrderCommand>[1]> {
+    if (command.type !== "release") return { orderId, command };
+    const [row] = await owner.transaction((tx) =>
+      tx.select({ version: s.orders.orderVersion }).from(s.orders).where(eq(s.orders.id, orderId)),
+    );
+    return { orderId, command, expectedVersion: row!.version };
+  }
+
   const setClient = (t: Tenant, fields: ClientFields) =>
     owner.transaction((tx) =>
       tx
@@ -834,13 +846,16 @@ describe.skipIf(!baseUrl && !process.env.CI)("order lifecycle", () => {
     const release = { type: "release" } as const;
     const cancel = { type: "cancel" } as const;
 
-    const apply = (
+    const apply = async (
       t: Tenant,
       orderId: string,
       command: Command,
-      rest: Partial<Input> = {},
+      rest: { expectedVersion?: number; requestKey?: string } = {},
       scope = t.scope,
-    ) => app.withScope(scope, (tx) => applyOrderCommand(tx, { orderId, command, ...rest }));
+    ) => {
+      const input = await withVersion(orderId, command);
+      return app.withScope(scope, (tx) => applyOrderCommand(tx, { ...input, ...rest }));
+    };
     const make = (
       t: Tenant,
       status: NonNullable<Parameters<typeof createTestOrder>[2]["status"]>,
@@ -995,7 +1010,13 @@ describe.skipIf(!baseUrl && !process.env.CI)("order lifecycle", () => {
       }
       const after = await later(t);
       expect(after.versions).toEqual([1, 2]);
-      expect(after.audit).toHaveLength(1);
+      expect(after.audit).toEqual([
+        expect.objectContaining({
+          action: "order.held",
+          actorKind: "system",
+          actorUserId: null,
+        }),
+      ]);
       expect(after.outbox).toEqual([]);
     });
 
@@ -1058,6 +1079,53 @@ describe.skipIf(!baseUrl && !process.env.CI)("order lifecycle", () => {
       expect((await apply(t, other.id, cancel, { requestKey: "k-1" })).repeated).toBe(false);
     });
 
+    it("AC-6, AC-11: a release for an older version cannot lose a cancellation request", async () => {
+      const t = await makeTenant();
+      const { id } = await make(t, "NEW");
+      const seen = await apply(t, id, hold("address_problem"));
+      await apply(t, id, hold("cancellation_requested"), {}, { ...t.scope, userId: null });
+      await expect(
+        apply(t, id, release, { expectedVersion: seen.order.orderVersion }),
+      ).rejects.toMatchObject({ code: "ORDER_VERSION_CONFLICT", currentVersion: 3 });
+      expect((await later(t)).order.holdReason).toBe("cancellation_requested");
+    });
+
+    it("AC-11: a command that changes nothing leaves its key free", async () => {
+      const t = await makeTenant();
+      const { id } = await make(t, "NEW");
+      expect(await apply(t, id, recheck, { requestKey: "k-1" })).toMatchObject({
+        event: null,
+        repeated: false,
+      });
+      expect(await apply(t, id, hold("other"), { requestKey: "k-1" })).toMatchObject({
+        repeated: false,
+        event: { command: "hold", requestKey: "k-1", orderVersion: 2 },
+      });
+    });
+
+    it("times follow the versions, also when the later writer's transaction began first", async () => {
+      const t = await makeTenant();
+      const { id } = await make(t, "NEW");
+      const input = { orderId: id, command: hold("cancellation_requested") };
+      await app.withScope(t.scope, async (tx) => {
+        await tx.execute(sql`select 1`); // this transaction has begun
+        await apply(t, id, hold("address_problem"));
+        await applyOrderCommand(tx, input);
+      });
+      const { rows } = await owner.transaction((tx) =>
+        tx.execute<{ version: number; held: boolean }>(
+          sql`select e.order_version as version, e.occurred_at = o.held_at as held
+                from order_events e join orders o on o.id = e.order_id
+               where o.id = ${id} order by e.occurred_at`,
+        ),
+      );
+      expect(rows).toEqual([
+        { version: 1, held: false },
+        { version: 2, held: false },
+        { version: 3, held: true },
+      ]);
+    });
+
     it("bad input names its fields and reaches no order", async () => {
       const t = await makeTenant();
       const { id } = await make(t, "NEW");
@@ -1066,6 +1134,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("order lifecycle", () => {
         [{ command: cancel, requestKey: "k".repeat(201) }, ["requestKey"]],
         [{ command: cancel, requestKey: "a\u0000" }, ["requestKey"]],
         [{ command: cancel, expectedVersion: 0 }, ["expectedVersion"]],
+        [{ command: release }, ["expectedVersion"]],
         [{ command: { type: "hold", reason: "because" } }, ["command.reason"]],
         [{ command: { type: "hold" } }, ["command.reason"]],
         // Listed in the table, but no code may issue them yet.
@@ -1075,7 +1144,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("order lifecycle", () => {
       for (const [input, fields] of cases) {
         await expect(
           app.withScope(t.scope, (tx) =>
-            applyOrderCommand(tx, { orderId: id, ...(input as Omit<Input, "orderId">) }),
+            applyOrderCommand(tx, { orderId: id, ...(input as object) } as Input),
           ),
         ).rejects.toMatchObject({
           name: "OrderCommandInputError",
@@ -1141,8 +1210,10 @@ describe.skipIf(!baseUrl && !process.env.CI)("order lifecycle", () => {
     const HOLD = { type: "hold", reason: "stock_problem" } as const;
     const RELEASE = { type: "release" } as const;
     const stocked = () => makeTenant({ shippingOnly: false });
-    const apply = (t: Tenant, orderId: string, command: Command) =>
-      app.withScope(t.scope, (tx) => applyOrderCommand(tx, { orderId, command }));
+    const apply = async (t: Tenant, orderId: string, command: Command) => {
+      const input = await withVersion(orderId, command);
+      return app.withScope(t.scope, (tx) => applyOrderCommand(tx, input));
+    };
     const read = (t: Tenant, orderId: string, scope = t.scope) =>
       app.withScope(scope, (tx) => readOrderForStock(tx, orderId));
     /** A new order of a stock control client, with the given answers applied. */

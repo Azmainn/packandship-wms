@@ -272,6 +272,8 @@ describe("the status table (spec 0013 AC-2)", () => {
           .filter((cell) => !cell.endsWith("ILLEGAL_TRANSITION"))
           .join(", ")}`,
     );
+    const request = { type: "hold", reason: "cancellation_requested", ...user } as const;
+    table.push(`hold, by reason: ON_HOLD -> ${outcome(order({ status: "ON_HOLD" }), request)}`);
     expect(table).toMatchInlineSnapshot(`
       [
         "recheck: NEW -> READY_TO_SHIP, READY_TO_SHIP -> READY_TO_SHIP, ON_HOLD -> ON_HOLD, AWAITING_STOCK -> READY_TO_SHIP",
@@ -285,6 +287,7 @@ describe("the status table (spec 0013 AC-2)", () => {
         "label_voided: SHIPPED -> TRANSITION_NOT_WIRED",
         "delivered: SHIPPED -> TRANSITION_NOT_WIRED",
         "rma_created: SHIPPED -> TRANSITION_NOT_WIRED",
+        "hold, by reason: ON_HOLD -> ON_HOLD",
       ]
     `);
   });

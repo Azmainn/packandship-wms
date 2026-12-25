@@ -215,7 +215,11 @@ describe.skipIf(!baseUrl && !process.env.CI)("orders.recheck-client (spec 0013)"
     let job: Promise<void> | undefined;
     await app.withScope(t.scope, async (tx) => {
       // Decided while the client is still inactive, and not committed yet.
-      const released = await applyOrderCommand(tx, { orderId: id!, command: { type: "release" } });
+      const released = await applyOrderCommand(tx, {
+        orderId: id!,
+        command: { type: "release" },
+        expectedVersion: 2,
+      });
       expect(released.order.status).toBe("NEW");
       await setStatus(t, "active");
       job = recheckClientOrders(app, event(t), logger);
