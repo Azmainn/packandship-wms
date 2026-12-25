@@ -198,7 +198,7 @@ export function pausedNotice(names: readonly string[]): string | null {
 }
 
 /** The return address fields of the form, in the order they show. */
-export const ADDRESS_FIELDS = [
+const ADDRESS_FIELDS = [
   "name",
   "company",
   "address1",

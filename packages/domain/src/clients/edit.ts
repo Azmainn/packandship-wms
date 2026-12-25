@@ -40,7 +40,7 @@ export interface ReturnAddress {
  * A return address as sent (spec 0015 AC-2). Format checks only. An optional field sent
  * empty is left out of the result, and the country is always US.
  */
-export const returnAddressSchema = z
+const returnAddressSchema = z
   .strictObject({
     name: line(RETURN_ADDRESS_MAX.name),
     company: lineOrEmpty(RETURN_ADDRESS_MAX.company).optional(),

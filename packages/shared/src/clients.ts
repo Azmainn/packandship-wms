@@ -33,7 +33,7 @@ const clientStoreSchema = z.object({
   lastSyncedAt: z.iso.datetime({ offset: true }).nullable(),
 });
 
-/** Shown as stored; what may be stored is the domain's rule (`returnAddressSchema`). */
+/** Shown as stored; what may be stored is the domain's rule (`clients/edit.ts`). */
 const returnAddressSchema = z.object({
   name: z.string(),
   company: z.string().optional(),
