@@ -6,30 +6,56 @@ Orders from manual entry, CSV and Shopify land once, in one normalized format, a
 
 Back to [index](index.md).
 
-### 11. Client & store management · planned · needs a decision · Alif
-Store management screens: create a client with its warehouse (default "Pack and Ship"), status, return address and contract version; add stores per client.
-**Done when:** an admin can create, edit and deactivate a client and its stores; an inactive client fails the readiness gate; client roles cannot reach this screen.
-- [ ] Design it (spec): `/architect client & store management`
+### 11. Client & store management · in-progress · Alif · two key
+Store management screens: edit a client (name, return address, shipping only), change its status (activate, pause, resume, archive, restore) and manage its stores. Create, list and read exist since feature 10.
+**Done when:** an admin can edit, pause and archive a client and its stores; an inactive client fails the readiness gate (proven by spec 0013); client roles cannot reach this screen.
+spec [0015](../specs/0015-client-store-management/index.md) (approved by Ayaz, 25 Dec 2026) · [wave 1 plan](../reviews/2026-12-25-wave-1-plan.md)
+- [x] Design it (spec): `/architect client & store management`
+- [ ] Build it: `/develop client & store management`
+  - [ ] Slice 1: the client (AC-1 to AC-9, AC-12 to AC-19, client parts)
+  - [ ] Slice 2: the stores (AC-10, AC-11, AC-13 to AC-19, store parts)
+- [ ] Verify it: `/check verify client & store management`
+- [ ] Test it: `/test client & store management`
+- [ ] Review it (fresh model): `/check review client & store management`
+- [ ] Document it: `/document client & store management`
 
 ### 12. User management & invites · planned · needs a decision · Alif
 Invite staff and client users, assign a role and its warehouse or client scope, deactivate users.
 **Done when:** an invited user can accept and sign in with the right role and scope, MFA is enforced for privileged roles, and deactivating a user ends their sessions.
 - [ ] Design it (spec): `/architect user management & invites`
 
-### 13. Product catalog (SKUs) · planned · needs a decision · Alif
-SKUs per client: SKU code unique per client, name, photo, barcodes, dimensions, weight, package preset, handling flags, reorder level and safety stock.
-**Done when:** staff can create and edit SKUs per client, duplicates within a client are rejected, the same SKU code works for two clients, and the photo shows wherever the SKU appears.
-- [ ] Design it (spec): `/architect product catalog`
+### 13. Product catalog (SKUs) · in-progress · Ayaz · two key
+SKUs per client: SKU code unique per client, name, barcodes, weight, dimensions, handling flags, reorder level and safety stock. Photos arrive with the sales channel connection (23), package presets with 30, archive after 14.
+**Done when:** admins and supervisors can create and edit SKUs per client, duplicates within a client are rejected, the same SKU code works for two clients, and every other role only reads its own clients' products.
+spec [0014](../specs/0014-product-catalog-skus/index.md) (approved by Ayaz, 25 Dec 2026) · [wave 1 plan](../reviews/2026-12-25-wave-1-plan.md)
+- [x] Design it (spec): `/architect product catalog`
+- [ ] Build it: `/develop product catalog`
+  - [ ] Migration, permission, API and the first screen (AC-1 to AC-7, AC-9 to AC-15, AC-17)
+  - [ ] Edit and search (AC-6, AC-8, AC-13, AC-16)
+  - [ ] Isolation, role and browser tests (AC-11, AC-18, AC-19)
+- [ ] Verify it: `/check verify product catalog`
+- [ ] Test it: `/test product catalog`
+- [ ] Review it (fresh model): `/check review product catalog`
+- [ ] Document it: `/document product catalog`
 
 ### 14. Stock ledger core & opening stock · planned · needs a decision · Ayaz · two key
 The append only stock movement ledger and `stock_balances` with locked, ordered updates and no negative stock, enough for an opening stock posting per SKU and location so reservations have something to reserve. Phase 3 adds the full movement types.
 **Done when:** an opening stock posting inserts a movement and updates the balance in one transaction, a repeated `scan_id` never posts twice, and on hand can never go below zero.
 - [ ] Design it (spec): `/architect stock ledger core`
 
-### 15. Order lifecycle & status machine · planned · needs a decision · two key
-The canonical order with versions, the pure `transition(order, command)` function, `order_events` written in the same transaction, the readiness gates, and shipping only mode per client.
-**Done when:** every legal transition in `ARCHITECTURE.md` section 8 works and every illegal one throws; each change writes one `order_events` row; an order missing any gate stays out of Ready to Ship.
-- [ ] Design it (spec): `/architect order lifecycle & status machine`
+### 15. Order lifecycle & status machine · in-progress · Ayaz · two key
+The canonical order with versions, the pure `transition(order, command)` function, `order_events` written in the same transaction, the readiness gates, the one import step, and shipping only mode per client.
+**Done when:** every move before a label works and every illegal one throws; the seven later moves are declared and refused; each change writes one `order_events` row; an order missing any gate stays out of Ready to Ship.
+spec [0013](../specs/0013-order-lifecycle-status-machine/index.md) (approved by Ayaz, 25 Dec 2026) · [wave 1 plan](../reviews/2026-12-25-wave-1-plan.md)
+- [x] Design it (spec): `/architect order lifecycle & status machine`
+- [ ] Build it: `/develop order lifecycle & status machine`
+  - [ ] Slice 1, its own PR and first to merge: lists, gates, migration, import to Ready
+  - [ ] Slice 2: hold, release, cancel, versions and request keys
+  - [ ] Slice 3: the stock port, the recheck job and isolation tests
+- [ ] Verify it: `/check verify order lifecycle & status machine`
+- [ ] Test it: `/test order lifecycle & status machine`
+- [ ] Review it (fresh model): `/check review order lifecycle & status machine`
+- [ ] Document it: `/document order lifecycle & status machine`
 
 ### 16. Manual order to Ready to Ship · planned · needs a decision · Alif
 The first OMS thread: staff enter a manual order for a client (ship to, SKU lines), it is validated and appears in a thin Ready to ship list.
