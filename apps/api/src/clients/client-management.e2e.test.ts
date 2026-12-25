@@ -19,7 +19,7 @@ import {
   type Role,
   ROLES,
 } from "@pns/domain";
-import { type ClientDetail, clientDetailSchema, clientListSchema } from "@pns/shared";
+import { type ClientDetail, clientDetailSchema, clientListSchema, jobs } from "@pns/shared";
 import { eq } from "drizzle-orm";
 import { Client } from "pg";
 import request from "supertest";
@@ -547,6 +547,50 @@ describe.skipIf(!baseUrl && !process.env.CI)("client management API (spec 0015)"
       );
     });
   });
+
+  // Spec 0013 slice 3 listens to our event: the whole way, through the relay and the worker.
+  it("an order that arrived during a pause moves on once the client is resumed", async () => {
+    const client = await make("active");
+    ok(await edit(cookies.admin, client.id, { shippingOnly: true }));
+    await rows("insert into skus (org_id, client_id, sku, name) values ($1, $2, 'TEE', 'Tee')", [
+      a.org.id,
+      client.id,
+    ]);
+    ok(await command(cookies.admin, client.id, "pause"));
+    const [sku] = await rows<{ id: string }>("select id from skus where client_id = $1", [
+      client.id,
+    ]);
+    const { id } = await app.withScope(allScope(), (tx) =>
+      createTestOrder(tx, dp, {
+        storeId: client.stores[0]!.id,
+        order: { lines: [{ title: "Tee", quantity: 1, skuId: sku!.id }] },
+      }),
+    );
+    const stored = async () =>
+      (await rows("select status, readiness_blockers from orders where id = $1", [id]))[0];
+    expect(await stored()).toEqual({ status: "NEW", readiness_blockers: ["client_inactive"] });
+
+    // The worker takes one job every two seconds. Once the relay has sent every event of the
+    // tests before this one, drop their jobs, so ours is the only one.
+    await expect
+      .poll(() => count("outbox where sent_at is null"), { timeout: 15_000, interval: 100 })
+      .toBe(0);
+    await rows("delete from pgboss.job where name = $1", [jobs.ordersRecheckClient.name]);
+    ok(await command(cookies.admin, client.id, "resume"));
+    await expect
+      .poll(stored, { timeout: 20_000, interval: 200 })
+      .toEqual({ status: "READY_TO_SHIP", readiness_blockers: [] });
+    // Another module moved it, by its own command: one step in its history says why.
+    expect(
+      await rows(
+        "select command, from_status, to_status from order_events where order_id = $1 order by order_version",
+        [id],
+      ),
+    ).toEqual([
+      { command: "import", from_status: null, to_status: "NEW" },
+      { command: "recheck", from_status: "NEW", to_status: "READY_TO_SHIP" },
+    ]);
+  }, 30_000);
 
   describe("AC-13: reads", () => {
     it("userCount counts invited and active people once, for an all clients scope only", async () => {
