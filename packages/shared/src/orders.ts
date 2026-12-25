@@ -1,7 +1,19 @@
 import { isDirectOrderSource, ORDER_SOURCES } from "@pns/domain/browser";
 import { z } from "zod";
 
-const optionalText = z.string().optional();
+/**
+ * Text a `text` column can hold: Postgres refuses U+0000. The limits are ours, far above
+ * what a channel sends, because an order that breaks one can never be imported.
+ */
+const text = (max: number) =>
+  z
+    .string()
+    .max(max)
+    .refine((value) => !value.includes("\u0000"), "Holds a character that cannot be stored");
+/** An address field may be left out, never `null`: a caller drops the empty ones. */
+const addressField = text(1_000).optional();
+/** In small letters, so one id is always the same text. */
+const uuid = z.uuid().toLowerCase();
 
 /**
  * What every order source hands to `importOrder` (spec 0013 AC-13, AC-14). Shape only: an
@@ -10,41 +22,43 @@ const optionalText = z.string().optional();
  */
 export const importOrderInputSchema = z
   .object({
-    storeId: z.uuid(),
+    storeId: uuid,
     source: z.enum(ORDER_SOURCES),
     /** Stable per store, so a repeat is caught (`csvSourceId`, `manualSourceId`, a channel's id). */
-    sourceId: z.string().min(1).max(200),
+    sourceId: text(200).min(1),
     /** The store's own order number: needed from a sales channel, refused from a direct source. */
-    number: z.string().min(1).max(200).optional(),
-    placedAt: z.date(),
+    number: text(200).min(1).optional(),
+    /** Bounded, because a date far outside breaks the column and the oldest first order. */
+    placedAt: z.date().min(new Date("2000-01-01T00:00:00Z")).max(new Date("2100-01-01T00:00:00Z")),
     shipTo: z.object({
-      name: optionalText,
-      company: optionalText,
-      address1: optionalText,
-      address2: optionalText,
-      city: optionalText,
-      region: optionalText,
-      postalCode: optionalText,
-      email: optionalText,
-      phone: optionalText,
-      country: z.string().min(2).max(60).default("US"),
+      name: addressField,
+      company: addressField,
+      address1: addressField,
+      address2: addressField,
+      city: addressField,
+      region: addressField,
+      postalCode: addressField,
+      email: addressField,
+      phone: addressField,
+      country: text(60).min(2).default("US"),
     }),
     lines: z
       .array(
         z.object({
-          title: z.string().min(1),
+          title: text(2_000).min(1),
           quantity: z.number().int().min(1).max(100_000),
-          skuId: z.uuid().optional(),
-          externalSku: optionalText,
-          sourceLineId: z.string().min(1).optional(),
+          skuId: uuid.optional(),
+          externalSku: text(500).optional(),
+          /** Its unique index holds about 2,700 bytes, so this limit may not grow much. */
+          sourceLineId: text(500).min(1).optional(),
         }),
       )
       .min(1)
       .max(500),
     channelPaid: z.boolean().default(false),
-    channelPaymentStatus: optionalText,
-    servicePromise: optionalText,
-    tags: z.array(z.string()).default([]),
+    channelPaymentStatus: text(200).optional(),
+    servicePromise: text(500).optional(),
+    tags: z.array(text(500)).max(1_000).default([]),
   })
   .superRefine((input, ctx) => {
     if (isDirectOrderSource(input.source) !== (input.number === undefined)) {

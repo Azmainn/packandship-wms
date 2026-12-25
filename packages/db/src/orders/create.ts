@@ -42,7 +42,7 @@ export function csvSourceId(
     .sort()
     .map((k) => [k.trim().toLowerCase(), (row.content[k] ?? "").trim()]);
   const digest = createHash("sha256")
-    .update(JSON.stringify([storeId, canonical]))
+    .update(JSON.stringify([storeId.toLowerCase(), canonical]))
     .digest("hex");
   return `csv:sha256:${digest}`;
 }
@@ -89,13 +89,14 @@ interface OrderOwner {
 /**
  * The order already stored for `(store_id, source_id)`, if any. First takes a per key
  * advisory lock, so of two imports of one order the second waits and finds the first's row.
+ * The key is text, so the store id goes in as small letters: a UUID may come in either case.
  */
 export async function findOrderOnce(
   tx: Tx,
   { storeId, sourceId }: { storeId: string; sourceId: string },
 ): Promise<OrderRow | undefined> {
   await tx.execute(
-    sql`select pg_advisory_xact_lock(hashtextextended(${`${storeId}|${sourceId}`}, 0))`,
+    sql`select pg_advisory_xact_lock(hashtextextended(${`${storeId.toLowerCase()}|${sourceId}`}, 0))`,
   );
   const [existing] = await tx
     .select()
@@ -156,8 +157,8 @@ export async function insertOrder(
 /**
  * Insert an order once per `(store_id, source_id)` (spec 0002 AC-11, CLAUDE.md rule 11). A
  * repeat returns the existing order and uses no order number. It writes no history, so the
- * app login cannot commit it alone (the status guard, migration 0009): features create
- * orders through `importOrder`; this is for fixtures made as the migrator.
+ * app login cannot commit it alone (the status guard, migration 0009). For fixtures made as
+ * the migrator only, so the package does not export it: features use `importOrder`.
  */
 export async function createOrderOnce(
   tx: Tx,

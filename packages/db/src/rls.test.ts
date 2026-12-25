@@ -41,7 +41,11 @@ type Priv = "SELECT" | "INSERT" | "UPDATE" | "DELETE";
 const ALL_PRIVS: Priv[] = ["SELECT", "INSERT", "UPDATE", "DELETE"];
 const SIU: Priv[] = ["SELECT", "INSERT", "UPDATE"];
 
-/** Table grants per role (spec 0003, grants table). A new table fails until it's listed. */
+/**
+ * Table grants per role (spec 0003, grants table). A new table fails until it's listed. The
+ * order status guard (migration 0009) checks `pns_app` by name: another login that may write
+ * `orders` needs the guard widened first.
+ */
 const GRANTS: Record<string, { app: Priv[]; relay: Priv[] }> = {
   organizations: { app: ["SELECT"], relay: [] },
   warehouses: { app: SIU, relay: [] },

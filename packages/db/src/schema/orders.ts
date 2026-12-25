@@ -36,7 +36,10 @@ const allInList = (column: string, values: readonly string[]) =>
 
 const emptyTextArray = sql`'{}'::text[]`;
 
-/** Postgres transaction id (64 bit, never reused). Written by its default only. */
+/**
+ * Postgres transaction id (64 bit). Never reused inside one cluster; after a restore into a
+ * new one old values can come round again. Written by its default only.
+ */
 const xid8 = customType<{ data: string }>({ dataType: () => "xid8" });
 
 /**

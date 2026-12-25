@@ -39,7 +39,8 @@ async function readOpenStore(tx: Tx, storeId: string, source: string) {
  * throws `ImportInputError`; a store or client that may not take orders throws
  * `ImportRefusedError`. Both leave nothing behind, also when the caller catches the error
  * and commits other work. An incomplete, unpaid or unmatched order is kept and waits in New.
- * The caller's route checks `orders.create`; row level security limits the store.
+ * Each call keeps a lock and a savepoint until the caller commits, so a long file commits in
+ * batches. The caller's route checks `orders.create`; row level security limits the store.
  */
 export async function importOrder(
   tx: Tx,
@@ -48,7 +49,9 @@ export async function importOrder(
 ): Promise<{ order: OrderRow; created: boolean }> {
   const parsed = importOrderInputSchema.safeParse(raw);
   if (!parsed.success) {
-    throw new ImportInputError([...new Set(parsed.error.issues.map((i) => i.path.join(".")))]);
+    // An input that is no object at all has an empty path.
+    const fields = parsed.error.issues.map((issue) => issue.path.join(".") || "input");
+    throw new ImportInputError([...new Set(fields)]);
   }
   const input = parsed.data;
   const { country, ...address } = normalizeShipTo(input.shipTo);
@@ -128,7 +131,7 @@ async function checkSkus(
     .where(and(inArray(skus.id, wanted), eq(skus.clientId, clientId)));
   const found = new Set(rows.map((row) => row.id));
   const bad = lines.flatMap(({ skuId }, i) =>
-    skuId !== undefined && !found.has(skuId.toLowerCase()) ? [`lines.${i}.skuId`] : [],
+    skuId !== undefined && !found.has(skuId) ? [`lines.${i}.skuId`] : [],
   );
   if (bad.length > 0) throw new ImportInputError(bad);
 }

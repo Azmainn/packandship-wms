@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   applyOrderCommand,
   createDataProtection,
+  csvSourceId,
   Database,
   decryptShipTo,
   importOrder,
@@ -16,6 +17,7 @@ import {
   type TenantScope,
   type Tx,
 } from "../index";
+import { createOrderOnce } from "./create";
 import { createTestDatabase, createTestOrder, testBaseUrl, testKey } from "../testing";
 
 // Integration (spec 0013, slice 1): imports, the writer, the history and its guard, all as
@@ -170,8 +172,17 @@ describe.skipIf(!baseUrl && !process.env.CI)("order lifecycle, slice 1", () => {
     }));
   const nothing = { orders: [], events: [], audit: [], outbox: [], counter: undefined };
 
+  /** `archived_at` goes with the status `archived`, as the app will write it (spec 0015). */
+  const archivedAt = (status: string | undefined) => ({
+    archivedAt: status === "archived" ? new Date() : null,
+  });
   const setClient = (t: Tenant, fields: ClientFields) =>
-    owner.transaction((tx) => tx.update(s.clients).set(fields).where(eq(s.clients.id, t.clientId)));
+    owner.transaction((tx) =>
+      tx
+        .update(s.clients)
+        .set({ ...fields, ...archivedAt(fields.status) })
+        .where(eq(s.clients.id, t.clientId)),
+    );
 
   describe("importOrder", () => {
     it("AC-13, AC-15, AC-20: a complete order for a shipping only client goes New, then Ready", async () => {
@@ -280,7 +291,10 @@ describe.skipIf(!baseUrl && !process.env.CI)("order lifecycle, slice 1", () => {
         readinessBlockers: ["sku_unmapped"],
       });
       await owner.transaction((tx) =>
-        tx.update(s.skus).set({ status: "archived" }).where(eq(s.skus.id, t.skuId)),
+        tx
+          .update(s.skus)
+          .set({ status: "archived", archivedAt: new Date() })
+          .where(eq(s.skus.id, t.skuId)),
       );
       expect((await run(t, manual(t))).order.readinessBlockers).toEqual(["sku_unmapped"]);
     });
@@ -317,13 +331,53 @@ describe.skipIf(!baseUrl && !process.env.CI)("order lifecycle, slice 1", () => {
       expect(w.counter).toBe(2);
     });
 
+    it("AC-13: a store id in either letter case is the same store", async () => {
+      const t = await makeTenant();
+      const capitals = t.storeId.toUpperCase();
+      for (let round = 0; round < 3; round++) {
+        const input = manual(t);
+        const results = await Promise.all(
+          Array.from({ length: 6 }, (_, i) =>
+            run(t, i % 2 ? input : { ...input, storeId: capitals }),
+          ),
+        );
+        expect(results.filter((r) => r.created)).toHaveLength(1);
+        expect(new Set(results.map((r) => r.order.id)).size).toBe(1);
+      }
+      // The same for the function fixtures use, which has no schema in front of it.
+      const direct = {
+        storeId: t.storeId,
+        source: "manual" as const,
+        sourceId: manualSourceId(randomUUID()),
+        placedAt: new Date(),
+        shipTo,
+        lines: [{ title: "Tee", quantity: 1 }],
+      };
+      const made = await Promise.all(
+        Array.from({ length: 4 }, (_, i) =>
+          owner.transaction((tx) =>
+            createOrderOnce(tx, dp, i % 2 ? direct : { ...direct, storeId: capitals }),
+          ),
+        ),
+      );
+      expect(made.filter((r) => r.created)).toHaveLength(1);
+
+      const row = { content: { sku: "TEE" } };
+      expect(csvSourceId(capitals, row)).toBe(csvSourceId(t.storeId, row));
+      const sku = { title: "Tee", quantity: 1, skuId: t.skuId.toUpperCase() };
+      expect((await run(t, manual(t, { lines: [sku] }))).order.status).toBe("READY_TO_SHIP");
+    });
+
     it("AC-13: a repeat is answered before any refusal", async () => {
       const t = await makeTenant();
       const input = channel(t);
       const { order } = await run(t, input);
       await owner.transaction(async (tx) => {
         await tx.update(s.stores).set({ status: "paused" }).where(eq(s.stores.id, t.shopId));
-        await tx.update(s.clients).set({ status: "archived" }).where(eq(s.clients.id, t.clientId));
+        await tx
+          .update(s.clients)
+          .set({ status: "archived", archivedAt: new Date() })
+          .where(eq(s.clients.id, t.clientId));
       });
       expect(await run(t, input)).toMatchObject({ created: false, order: { id: order.id } });
     });
@@ -343,7 +397,10 @@ describe.skipIf(!baseUrl && !process.env.CI)("order lifecycle, slice 1", () => {
       await refused(channel(t, { storeId: t.storeId }), "SOURCE_STORE_MISMATCH");
       for (const status of ["paused", "disconnected", "archived"] as const) {
         await owner.transaction((tx) =>
-          tx.update(s.stores).set({ status }).where(eq(s.stores.id, t.shopId)),
+          tx
+            .update(s.stores)
+            .set({ status, ...archivedAt(status) })
+            .where(eq(s.stores.id, t.shopId)),
         );
         await refused(channel(t), "STORE_NOT_ACTIVE");
       }
@@ -413,6 +470,87 @@ describe.skipIf(!baseUrl && !process.env.CI)("order lifecycle, slice 1", () => {
       expect(await written(t)).toEqual(nothing);
     });
 
+    describe("AC-14 (e): what the columns cannot hold is bad input, not a database error", () => {
+      const line = { title: "Tee", quantity: 1 };
+      type Over = Partial<ImportOrderInput>;
+      const texts: [field: string, max: number, set: (value: string) => Over][] = [
+        ["sourceId", 200, (v) => ({ sourceId: v })],
+        ["number", 200, (v) => ({ number: v })],
+        ["channelPaymentStatus", 200, (v) => ({ channelPaymentStatus: v })],
+        ["servicePromise", 500, (v) => ({ servicePromise: v })],
+        ["tags.0", 500, (v) => ({ tags: [v] })],
+        ["lines.0.title", 2_000, (v) => ({ lines: [{ ...line, title: v }] })],
+        ["lines.0.externalSku", 500, (v) => ({ lines: [{ ...line, externalSku: v }] })],
+        ["lines.0.sourceLineId", 500, (v) => ({ lines: [{ ...line, sourceLineId: v }] })],
+        ...(
+          [
+            "name",
+            "company",
+            "address1",
+            "address2",
+            "city",
+            "region",
+            "postalCode",
+            "email",
+            "phone",
+          ] as const
+        ).map((field): (typeof texts)[number] => [
+          `shipTo.${field}`,
+          1_000,
+          (v) => ({ shipTo: { ...shipTo, [field]: v } }),
+        ]),
+      ];
+
+      it("U+0000 and one character too many, in every text; the longest text is stored", async () => {
+        const t = await makeTenant();
+        const refused = (over: Over, field: string) =>
+          expect(run(t, channel(t, over)), field).rejects.toMatchObject({
+            code: "ORDER_INPUT_INVALID",
+            fields: [field],
+          });
+        for (const [field, max, set] of texts) {
+          await refused(set("a\u0000b"), field);
+          await refused(set("x".repeat(max + 1)), field);
+        }
+        await refused({ shipTo: { ...shipTo, country: "U\u0000" } }, "shipTo.country");
+        await refused({ tags: Array.from({ length: 1_001 }, () => "x") }, "tags");
+        expect(await written(t)).toEqual(nothing);
+
+        // Random text of 3 bytes a letter, so no index can shrink it below its limit.
+        const longest = (max: number) =>
+          Array.from({ length: max }, () =>
+            String.fromCharCode(0x4e00 + Math.floor(Math.random() * 20_000)),
+          ).join("");
+        for (const [field, max, set] of texts) {
+          expect((await run(t, channel(t, set(longest(max))))).created, field).toBe(true);
+        }
+        expect((await run(t, channel(t, { tags: Array(1_000).fill("x") }))).created).toBe(true);
+      });
+
+      it("a date outside 2000 to 2100", async () => {
+        const t = await makeTenant();
+        for (const placedAt of [
+          new Date(-8e15),
+          new Date(8e15),
+          new Date(NaN),
+          new Date("1999-12-31T23:59:59Z"),
+          new Date("2100-01-01T00:00:01Z"),
+        ]) {
+          await expect(run(t, manual(t, { placedAt }))).rejects.toMatchObject({
+            fields: ["placedAt"],
+          });
+        }
+        for (const placedAt of [new Date("2000-01-01Z"), new Date("2100-01-01Z")]) {
+          expect((await run(t, manual(t, { placedAt }))).order.placedAt).toEqual(placedAt);
+        }
+      });
+
+      it("an input that is no object names itself", async () => {
+        const t = await makeTenant();
+        await expect(run(t, null as never)).rejects.toMatchObject({ fields: ["input"] });
+      });
+    });
+
     it("the input defaults country to US and paid to false", () => {
       const parsed = importOrderInputSchema.parse({
         ...channel({ shopId: randomUUID(), storeId: randomUUID() } as Tenant),
@@ -476,7 +614,9 @@ describe.skipIf(!baseUrl && !process.env.CI)("order lifecycle, slice 1", () => {
       const t = await makeTenant();
       const outcome = await against(t, manual(t), async (c) => {
         await lockClient(c, t);
-        await c.query("update clients set status = 'archived' where id = $1", [t.clientId]);
+        await c.query("update clients set status = 'archived', archived_at = now() where id = $1", [
+          t.clientId,
+        ]);
       });
       expect(outcome).toMatchObject({ code: "CLIENT_ARCHIVED" });
       expect(await written(t)).toEqual(nothing);
@@ -631,7 +771,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("order lifecycle, slice 1", () => {
         app.withScope(scope, (tx) => createTestOrder(tx, dp, { storeId }));
       const hidden = await make({ ...t.scope, clientIds: "all" }, sibling.storeId);
       const foreign = await make(other.scope, other.storeId);
-      for (const orderId of [hidden.id, foreign.id, randomUUID()]) {
+      for (const orderId of [hidden.id, foreign.id, randomUUID(), "not-an-id"]) {
         await expect(
           app.withScope(t.scope, (tx) => applyOrderCommand(tx, { orderId, command: recheck })),
         ).rejects.toMatchObject({ name: "OrderNotFoundError", code: "ORDER_NOT_FOUND" });
@@ -745,6 +885,25 @@ describe.skipIf(!baseUrl && !process.env.CI)("order lifecycle, slice 1", () => {
       expect(reachedCommit).toBe(true);
       const [row] = (await written(t)).orders;
       expect(row).toMatchObject({ status: "NEW", tags: [] });
+    });
+
+    it("an upsert and a merge are status changes too", async () => {
+      const t = await makeTenant();
+      const order = await newOrder(t);
+      const set = sql`set status = 'CANCELLED'`;
+      for (const change of [
+        sql`insert into orders (id, org_id, client_id, store_id, warehouse_id, source, source_id,
+                                number, placed_at)
+            select id, org_id, client_id, store_id, warehouse_id, source, source_id, number, placed_at
+              from orders where id = ${order.id}
+            on conflict (id) do update ${set}`,
+        sql`merge into orders o using (select ${order.id}::uuid as id) x on o.id = x.id
+            when matched then update ${set}`,
+      ]) {
+        const err = await pgFailure(app.withScope(t.scope, (tx) => tx.execute(change)));
+        expect(err.code).toBe("PO001");
+      }
+      expect(await statusOf(order.id)).toBe("NEW");
     });
 
     it("an event must match both statuses and come from the same transaction", async () => {

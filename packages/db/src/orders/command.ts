@@ -1,5 +1,6 @@
 import { type OrderCommand, type OrderFacts, transition } from "@pns/domain";
 import { and, eq, sql } from "drizzle-orm";
+import { z } from "zod";
 import type { Tx } from "../database";
 import { clients, orderEvents, orderLines, orders, skus } from "../schema";
 import type { OrderRow } from "./create";
@@ -43,6 +44,7 @@ export async function applyOrderCommand(
   input: { orderId: string; command: OrderCommand },
 ): Promise<{ order: OrderRow; event: OrderEventRow | null }> {
   const { orderId, command } = input;
+  if (!z.uuid().safeParse(orderId).success) throw new OrderNotFoundError();
   const [order] = await tx.select().from(orders).where(eq(orders.id, orderId)).for("update");
   if (!order) throw new OrderNotFoundError();
 

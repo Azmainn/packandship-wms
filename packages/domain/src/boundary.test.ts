@@ -42,6 +42,7 @@ describe("packages/domain boundary", () => {
       'const c = await import("@pns/worker");',
       'const d = require("http");',
       'import { z } from "zod";',
+      'const LIST = ["import", "recheck"];', // text, not an import
     ].join("\n");
     expect(importSpecifiers(fixture).filter(forbidden).sort()).toEqual(
       ["@pns/db", "@pns/worker", "http", "node:fs", "pg"].sort(),
