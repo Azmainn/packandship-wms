@@ -34,6 +34,11 @@ export const auditActions = {
     targetType: "order",
     details: z.strictObject({ source: z.enum(ORDER_SOURCES) }),
   },
+  "sku.created": { targetType: "sku", details: z.strictObject({ barcodeCount: count }) },
+  "sku.updated": {
+    targetType: "sku",
+    details: z.strictObject({ barcodesAdded: count, barcodesRemoved: count }),
+  },
   "invite.resent": { targetType: "invite", details: none },
   "invite.revoked": { targetType: "invite", details: none },
   "invite.accepted": { targetType: "user", details: z.strictObject({ role }) },

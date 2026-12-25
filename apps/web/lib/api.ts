@@ -69,7 +69,7 @@ const ENDED_DURING_WRITE =
 export async function api<T>(
   path: string,
   init: {
-    method?: "GET" | "POST";
+    method?: "GET" | "POST" | "PATCH";
     body?: unknown;
     schema: z.ZodType<T>;
     /** A POST that changes nothing (it keeps a token out of the URL). */

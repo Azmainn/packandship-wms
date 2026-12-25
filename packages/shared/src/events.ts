@@ -1,4 +1,4 @@
-import { ORDER_SOURCES } from "@pns/domain/browser";
+import { ORDER_SOURCES, SKU_CHANGED_FIELDS } from "@pns/domain/browser";
 import { z } from "zod";
 import { CLIENT_STATUSES } from "./clients";
 import { jobs } from "./jobs";
@@ -37,6 +37,19 @@ export const events = {
       orderId: z.uuid(),
       storeId: z.uuid(),
       source: z.enum(ORDER_SOURCES),
+    }),
+    routes: [],
+  },
+  /** A product was created (spec 0014 AC-1). No consumer yet. */
+  "sku.created": {
+    payload: z.strictObject({ skuId: z.uuid() }),
+    routes: [],
+  },
+  /** A product changed (spec 0014 AC-8): which fields, never their values. No consumer yet. */
+  "sku.updated": {
+    payload: z.strictObject({
+      skuId: z.uuid(),
+      changedFields: z.array(z.enum(SKU_CHANGED_FIELDS)),
     }),
     routes: [],
   },
