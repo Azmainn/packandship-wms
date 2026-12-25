@@ -69,3 +69,6 @@ No race test failed on the unchanged code in any run. To show that they can fail
 - Before the staging deploy: `select count(*) from orders` says how many old rows the migration touches (0 expected).
 
 ## Checks run
+- `TURBO_CONCURRENCY=1 pnpm run ci`: exit 0. domain 114, shared 14, db 128, worker 27, web 460, email 5, api 281 passed and 2 skipped (`launch.test.ts`, Linux only); knip, lint and format clean.
+- `E2E_PORT_OFFSET=10 pnpm e2e`: 107 of 107, exit 0.
+- `pnpm --filter @pns/db db:check`: no schema change left. `node scripts/check-migrations.mjs origin/main`: ok.
