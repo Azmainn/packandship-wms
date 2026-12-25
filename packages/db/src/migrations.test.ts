@@ -8,7 +8,7 @@ import { Client, Pool } from "pg";
 import { afterEach, describe, expect, it } from "vitest";
 import { MigratorDatabase } from "./database";
 import { MIGRATIONS_FOLDER, runMigrations } from "./migrate";
-import { applyOrderCommand } from "./orders";
+import { applyOrderCommand } from "./orders/index";
 import { testBaseUrl } from "./testing";
 
 const baseUrl = testBaseUrl();

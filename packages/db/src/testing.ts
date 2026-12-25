@@ -4,7 +4,7 @@ import { and, eq } from "drizzle-orm";
 import { Client } from "pg";
 import { APP_ROLE, AUTH_ROLE, RELAY_ROLE, type Tx } from "./database";
 import { runMigrations } from "./migrate";
-import { importOrder, manualSourceId, type OrderRow } from "./orders";
+import { importOrder, manualSourceId, type OrderRow } from "./orders/index";
 import type { DataProtection } from "./protection";
 import { setupRoles, urlForRole, type RolePasswords } from "./roles";
 import { skus, stores } from "./schema";
