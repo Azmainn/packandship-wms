@@ -328,6 +328,12 @@ test("on a phone the code sits under the name; on a desktop only in its column",
   await expect(underName).toBeHidden();
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(underName).toBeInViewport();
+  // Both are really on screen: neither the name nor the code is squeezed or cut.
+  for (const text of [underName, row(page, ids.a).getByText(NAME, { exact: true })]) {
+    expect(
+      await text.evaluate((el) => el.clientWidth >= 40 && el.scrollWidth <= el.clientWidth),
+    ).toBe(true);
+  }
   expect((await row(page, ids.a).boundingBox())!.height).toBeGreaterThanOrEqual(44);
 });
 

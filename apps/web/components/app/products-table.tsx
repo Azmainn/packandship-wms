@@ -14,10 +14,11 @@ const PRODUCT: DataTableColumn<Sku> = {
   cell: (p) => (
     <span className="inline-flex items-center gap-3">
       <ProductPhoto src={p.imageUrl} alt="" />
-      <span className="grid max-w-80">
-        <span className="truncate font-medium">{p.name}</span>
+      {/* Blocks, not a grid: the cell must stay as wide as its text on a narrow screen. */}
+      <span className="block max-w-80">
+        <span className="block truncate font-medium">{p.name}</span>
         {/* On a phone the SKU column is off to the side, so the code comes along here. */}
-        <span className="truncate text-xs text-muted-foreground md:hidden">{p.sku}</span>
+        <span className="block truncate text-xs text-muted-foreground md:hidden">{p.sku}</span>
       </span>
     </span>
   ),
