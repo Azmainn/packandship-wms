@@ -205,6 +205,25 @@ describe.skipIf(!baseUrl && !process.env.CI)("runBackup", () => {
     }
   });
 
+  it("a pg_dump that hangs on its version check fails with the deadline's own message", async () => {
+    const fake = join(dir, "pg_dump_slow_version");
+    await writeFile(fake, "#!/bin/sh\nexec sleep 30\n", { mode: 0o755 });
+    const started = Date.now();
+    // A rejection nobody handles would fail the whole run (Vitest reports it).
+    await expect(
+      runBackup({
+        migratorUrl: tdb.url,
+        publicKey: parsePublicKey(pair.publicKeyEnv),
+        store: new MemoryStore(dir),
+        deployEnv: "staging",
+        commit: null,
+        pgDump: fake,
+        timeoutMs: 300,
+      }),
+    ).rejects.toThrow(/deadline passed while checking the database/);
+    expect(Date.now() - started).toBeLessThan(5_000);
+  });
+
   it("a dump that hangs is stopped at the deadline, with nothing left behind", async () => {
     // Answers the version check, then writes a little and hangs.
     const fake = join(dir, "pg_dump_hangs");
