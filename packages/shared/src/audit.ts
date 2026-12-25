@@ -1,5 +1,12 @@
 import { z } from "zod";
-import { ACTIONS, ORDER_SOURCES, ROLES, type Action } from "@pns/domain";
+import {
+  ACTIONS,
+  HOLD_REASONS,
+  ORDER_SOURCES,
+  ORDER_STATUSES,
+  ROLES,
+  type Action,
+} from "@pns/domain";
 
 /**
  * Every audit action and the only detail keys it may carry (spec 0006 AC-3). Details
@@ -33,6 +40,19 @@ export const auditActions = {
   "order.imported": {
     targetType: "order",
     details: z.strictObject({ source: z.enum(ORDER_SOURCES) }),
+  },
+  // Also when a cancellation request takes the place of another reason.
+  "order.held": {
+    targetType: "order",
+    details: z.strictObject({ reason: z.enum(HOLD_REASONS) }),
+  },
+  "order.released": {
+    targetType: "order",
+    details: z.strictObject({ toStatus: z.enum(ORDER_STATUSES) }),
+  },
+  "order.cancelled": {
+    targetType: "order",
+    details: z.strictObject({ fromStatus: z.enum(ORDER_STATUSES) }),
   },
   "sku.created": { targetType: "sku", details: z.strictObject({ barcodeCount: count }) },
   "sku.updated": {

@@ -48,14 +48,14 @@ The canonical order with versions, the pure `transition(order, command)` functio
 **Done when:** every move before a label works and every illegal one throws; the seven later moves are declared and refused; each change writes one `order_events` row; an order missing any gate stays out of Ready to Ship.
 spec [0013](../specs/0013-order-lifecycle-status-machine/index.md) (approved by Ayaz, 25 Dec 2026) · [wave 1 plan](../reviews/2026-12-25-wave-1-plan.md)
 - [x] Design it (spec): `/architect order lifecycle & status machine`
-- [ ] Build it: `/develop order lifecycle & status machine`
+- [x] Build it: `/develop order lifecycle & status machine`
   - [x] Slice 1, its own PR and first to merge: lists, gates, migration, import to Ready; code in `packages/domain/src/orders/`, `packages/db/src/orders/`; [verify ledger](../reviews/2026-12-25-order-lifecycle-slice-1-verify.md) PASS, [Fable review](../reviews/2026-12-25-order-lifecycle-slice-1.md) approve with nits, resolved
-  - [ ] Slice 2: hold, release, cancel, versions and request keys
-  - [ ] Slice 3: the stock port, the recheck job and isolation tests
-- [ ] Verify it: `/check verify order lifecycle & status machine`
-- [ ] Test it: `/test order lifecycle & status machine`
-- [ ] Review it (fresh model): `/check review order lifecycle & status machine`
-- [ ] Document it: `/document order lifecycle & status machine`
+  - [x] Slice 2: hold, release, cancel, versions and request keys; [verify ledger](../reviews/2026-12-25-order-lifecycle-slice-2-verify.md) PASS, [Fable review](../reviews/2026-12-25-order-lifecycle-slice-2.md) approve with nits, resolved
+  - [x] Slice 3: the stock port, the recheck job and isolation tests; [verify ledger](../reviews/2026-12-25-order-lifecycle-slice-3-verify.md) PASS (all 24 criteria mapped), [Fable review](../reviews/2026-12-25-order-lifecycle-slice-3.md) approve with nits, resolved
+- [x] Verify it: `/check verify order lifecycle & status machine` (one ledger per slice)
+- [x] Test it: `/test order lifecycle & status machine`
+- [x] Review it (fresh model): `/check review order lifecycle & status machine` (one Fable review per slice)
+- [x] Document it: `/document order lifecycle & status machine` (PR bodies, `docs/runbooks/order-recheck.md`)
 
 ### 16. Manual order to Ready to Ship · planned · needs a decision · Alif
 The first OMS thread: staff enter a manual order for a client (ship to, SKU lines), it is validated and appears in a thin Ready to ship list.

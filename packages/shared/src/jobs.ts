@@ -1,5 +1,16 @@
 import { z } from "zod";
 
+/** What the relay puts in each job it makes from an outbox event (`EventJob` in events.ts). */
+const eventJob = z.object({
+  eventId: z.uuid(),
+  /** The queue the relay sent it to, so a dead letter can name it. */
+  queue: z.string(),
+  orgId: z.uuid(),
+  clientId: z.uuid().nullable(),
+  type: z.string(),
+  payload: z.record(z.string(), z.unknown()),
+});
+
 /**
  * Job names and payload schemas. Every queue a worker listens on is listed here
  * so API, worker and tests agree on names and payloads.
@@ -10,22 +21,10 @@ export const jobs = {
     name: "system.noop",
     payload: z.object({ note: z.string().max(200) }),
   },
-  /**
-   * Outbox probe consumer (spec 0006): handles `system.noop` events once each. The
-   * payload is the relay's event job (`EventJob` in events.ts).
-   */
-  eventProbe: {
-    name: "system.event-probe",
-    payload: z.object({
-      eventId: z.uuid(),
-      /** The queue the relay sent it to, so a dead letter can name it. */
-      queue: z.string(),
-      orgId: z.uuid(),
-      clientId: z.uuid().nullable(),
-      type: z.string(),
-      payload: z.record(z.string(), z.unknown()),
-    }),
-  },
+  /** Outbox probe consumer (spec 0006): handles `system.noop` events once each. */
+  eventProbe: { name: "system.event-probe", payload: eventJob },
+  /** Rechecks a client's waiting orders once it is active again (spec 0013 AC-19). */
+  ordersRecheckClient: { name: "orders.recheck-client", payload: eventJob },
   /** Daily sweep of expired sessions, verifications, lockouts and rate limit rows (spec 0004). */
   authCleanup: {
     name: "auth.cleanup",

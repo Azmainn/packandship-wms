@@ -2,7 +2,7 @@
 
 Read this first in every new session, then `CLAUDE.md` (Autopilot loop), `AGENTS.md`, `docs/workflow.md`, `docs/scope/foundation.md`. Keep this file short and current: update it in place before a session ends and commit it with the work.
 
-Last updated: 25 Dec 2026 (Opus 5.6): Ayaz started Phase 1. Decisions, agent roles and merge rule: [ADR 0006](adr/0006-phase-1-owner-answers.md). The Phase 0 exit still needs step 17 of the staging check repeated (`docs/reviews/2026-12-23-feature-10-verify.md`, run 2), before the first Phase 1 feature merges.
+Last updated: 25 Dec 2026 (Opus 5.6): Ayaz started Phase 1. Decisions, agent roles and merge rule: [ADR 0006](adr/0006-phase-1-owner-answers.md). The staging isolation check passed in full on 25 Dec 2026 (`docs/reviews/2026-12-23-feature-10-verify.md`).
 
 ## Models and memory
 - Main session: Opus 5.6 builds, tests and fixes (owner, 22 Dec 2026; was Opus 5.5). Specs: `spec-writer` agent. Reviews: `reviewer` agent. Phase 1 adds `moderator` (Fable) and `builder` (Opus 5.6, up to 3). The Fable agents pin their model in `.claude/agents/`; pass no `model` override. Never Sonnet or smaller. If Fable can't run, say so in the file and the report and fall back to a fresh Opus subagent given the same agent file.
@@ -77,7 +77,6 @@ Two key review packet: `docs/reviews/2026-12-21-two-key-review-4-8.md` (open fin
 
 ## Next step
 - **Resume here:** Phase 1, wave 1: specs 0013 (order lifecycle), 0014 (SKU catalog) and 0015 (clients and stores), then the moderator, then builders. ADR 0006 has the waves and the rules.
-- Ayaz: repeat step 17 of `docs/runbooks/isolation-check.md` on staging, before the first Phase 1 feature merges.
 - Owner: sign off features 4 to 8 in the two key packet, and the two key review of feature 10 (auth, db, migrations); create staging on Render (`docs/runbooks/deploy.md` section 1). A staging created from today's `main` needs no extra check before its first deploy; the two checks in the deploy runbook are only for a staging that already ran before feature 10.
 - Owner: overrule or keep spec 0009's build amendments A1 to A3 (22 Dec 2026).
 - Owner: approve the look on `/design-system`; overrule or keep spec 0008's build amendments A1 to A3; the two factor issuer still reads "Pack and Ship" (renaming it changes what authenticator apps show).

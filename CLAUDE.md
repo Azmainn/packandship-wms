@@ -23,7 +23,7 @@ Models (owner, 21 Dec 2026; builder moved to Opus 5.6 on 22 Dec 2026): the main 
 3. `/test`: add the missing tests the verify and review found; `pnpm run ci` and `pnpm e2e` green.
 4. `/check review` by the `reviewer` agent: Fable 5.2 in a fresh context with no build context (never Sonnet or a smaller model; owner, 21 Dec 2026). Skip the skill's author model question and contrast table; always spawn `reviewer`. Findings in `docs/reviews/<date>-<feature>.md`; fix every blocker and major, fix or record each minor; tick `Review it`.
 5. `/document` (PR body, CHANGELOG) then `/sync` (AGENTS.md, scope, stale specs).
-6. Open the PR, watch it, answer every Greptile and CI finding. Merge when Greptile scores 5/5 and CI is green (owner's rule, 21 Dec 2026). In Phase 1 a two key PR (one that touches a path `.github/CODEOWNERS` names below its catch all line, or the rules agents follow: `CLAUDE.md`, `AGENTS.md`, `.claude/`) also waits for Ayaz and Alif (ADR 0006).
+6. Open the PR, watch it, answer every Greptile and CI finding. Merge when Greptile scores 5/5 and CI is green (owner's rule, 21 Dec 2026). In Phase 1 a two key PR (one that touches a path `.github/CODEOWNERS` names below its catch all line, or the rules agents follow: `CLAUDE.md`, `AGENTS.md`, `.claude/`) also waits for Ayaz and Alif, except a test only PR that meets every condition in ADR 0006 item 8 (ADR 0006).
 7. Report to the owner: what shipped, the verify and review verdicts, what is still open.
 
 ## Stack

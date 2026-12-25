@@ -120,15 +120,15 @@ The first real thread through every layer, on staging: an admin signs in with MF
 **Done when:** the flow works on staging end to end (DB, API, UI), the cross client read is denied in both the API and the UI, and the isolation test runs in CI.
 spec [0009](../specs/0009-tenant-isolation-thread/index.md) (Accepted by the owner, 22 Dec 2026) · [ADR 0005](../adr/0005-better-auth-own-db-login.md)
 - [x] Design it (spec): `/architect tenant isolation thread` (owner approved spec 0009, 22 Dec 2026)
-- [ ] Build it: `/develop tenant isolation thread`
+- [x] Build it: `/develop tenant isolation thread`
   - [x] Slice 1: auth login split, ADR 0005 (AC-14 to AC-18); code in `packages/db/migrations/0006_auth_login.sql`, `packages/db/src/database.ts`, `apps/api/src/invites/invite.service.ts`; [verify ledger](../reviews/2026-12-22-feature-10-slice-1-verify.md) PASS, [Fable review](../reviews/2026-12-22-feature-10-slice-1.md) approve with nits, 7 minors resolved
   - [x] Slice 2: clients API and API isolation test (AC-1 to AC-7, AC-11, AC-12); [verify ledger](../reviews/2026-12-22-feature-10-slice-2-verify.md) PASS, [Fable review](../reviews/2026-12-22-feature-10-slice-2.md) changes requested, the major and 5 minors resolved
   - [x] Slice 3: client screens and the browser thread (AC-8 to AC-11, AC-13); code in `apps/web/app/(app)/stores/`, `apps/web/components/app/client-drawer.tsx`, `apps/web/lib/clients.ts`, `apps/web/e2e/isolation-thread.spec.ts`; [verify ledger](../reviews/2026-12-22-feature-10-slice-3-verify.md) PASS, [Fable review](../reviews/2026-12-22-feature-10-slice-3.md) approve with nits, 4 minors resolved
-  - [ ] Slice 4: isolation check on staging (AC-19)
+  - [x] Slice 4: isolation check on staging (AC-19)
     - [x] Runbook written: [isolation-check.md](../runbooks/isolation-check.md) (steps 1 to 16 tried on the local built app, 22 Dec 2026)
-    - [ ] A person walks it on staging and records the result: steps 1 to 16 pass, step 17 failed ([run 1](../reviews/2026-12-23-feature-10-verify.md), 23 Dec 2026)
+    - [x] A person walks it on staging and records the result: steps 1 to 16 pass, step 17 failed ([run 1](../reviews/2026-12-23-feature-10-verify.md), 23 Dec 2026)
     - [x] Fix step 17: count each visitor's own address, [spec 0012](../specs/0012-visitor-address-rate-limits.md); [verify ledger](../reviews/2026-12-23-visitor-address-verify.md), [Fable review](../reviews/2026-12-23-visitor-address.md) approve with nits, all resolved
-    - [ ] Repeat step 17 on staging after the deploy (spec 0012, AC-9)
+    - [x] Repeat step 17 on staging after the deploy (spec 0012, AC-9): all four parts pass ([run 2](../reviews/2026-12-23-feature-10-verify.md), Ayaz, 25 Dec 2026)
 
 ### New light look · done (owner, 23 Dec 2026)
 The app moves to the "New light" look the owner picked: one white framed panel on a light ground, a quiet grey sidebar, smaller controls, thin lines, blue only, and a main button with a slightly physical feel. No change in behaviour.

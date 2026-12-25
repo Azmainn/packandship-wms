@@ -12,6 +12,11 @@
 6. **Shopify is built on the dev store first**, with credentials stored per store. The spec of feature 23 settles the app type for real clients: Shopify's docs (read 25 Dec 2026) let a custom app cover several stores only inside one Plus organization.
 7. **Agents.** Opus 5.6 builds, with up to 3 `builder` agents at once, each on one spec in its own git worktree. Fable 5.2 writes the specs, reviews, and moderates. The reviewer stays separate from the moderator, so its review is independent. Every spec is approved by Ayaz before its build starts.
 8. **Merging.** An ordinary PR merges at Greptile 5/5, green CI and a clean Fable review. A two key PR also waits for Ayaz and Alif: stock, auth, tenancy, the worker, any migration, and every other path `.github/CODEOWNERS` names below its catch all line, plus the rules agents follow (`CLAUDE.md`, `AGENTS.md`, `.claude/`). Branch protection is off, so agents hold to this by instruction, as they do to "read only" and "never push" in the agent files.
+   - **Exception for test only PRs** (Alif's suggestion on PR 116, agreed by Ayaz, 25 Dec 2026): an agent may merge one without waiting for either of them, also on a two key path, when all of this holds:
+     - Only test files change (`*.test.ts`, `*.test.tsx`, `*.spec.ts` under `apps/web/e2e/`). Shared test helpers that ship in a package, such as `packages/db/src/testing.ts`, don't count, and neither do CI, configuration or snapshots of the permission table.
+     - No check on security, tenant isolation, roles, money or stock is removed, skipped or loosened. When in doubt, it is not test only.
+     - The Fable review is clean, Greptile gives 5/5 and CI is green.
+     - The PR body says it uses this exception, and the agent tells Ayaz after the merge.
 9. **One migration open at a time.** Migrations share one numbered journal, so each merges before the next is generated.
 
 ## Build order

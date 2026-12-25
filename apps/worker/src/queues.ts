@@ -21,6 +21,12 @@ const options = {
 export const queueDefinitions = [
   { name: jobs.noop.name, options },
   { name: jobs.eventProbe.name, options },
+  {
+    name: jobs.ordersRecheckClient.name,
+    // Orders wait for this job and it is safe to repeat, so it outlasts a short outage: the
+    // pause doubles from 5 seconds to at most 15 minutes, together at least 80 minutes.
+    options: { ...options, retryLimit: 12, retryDelayMax: 15 * 60 },
+  },
   { name: jobs.authCleanup.name, options: { ...options, retryLimit: 2, retryDelay: 60 } },
 ] as const;
 
