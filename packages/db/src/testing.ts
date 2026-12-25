@@ -120,23 +120,24 @@ const TEST_SHIP_TO = {
 /**
  * An order made through the real functions, so it has its history and passes the status
  * guard as `pns_app` (spec 0013 AC-23). Tests never insert an order row themselves.
- * `NEW` (the default) has one line no product matches. `READY_TO_SHIP` needs a client that
- * is active, shipping only and has an active SKU. `order` overrides any input field.
- * `ON_HOLD` and `CANCELLED` go through the real commands after the import, and a cancel needs
- * a scope with a user. Slice 3 of spec 0013 adds Awaiting stock.
+ * `NEW` (the default) has one line no product matches. `READY_TO_SHIP` and `AWAITING_STOCK`
+ * need an active client with an active SKU; the stock answer is made up here, and
+ * `AWAITING_STOCK` needs a client that is not shipping only. `ON_HOLD` and `CANCELLED` go
+ * through the real commands, and a cancel needs a scope with a user. `order` overrides any
+ * input field.
  */
 export async function createTestOrder(
   tx: Tx,
   dp: DataProtection,
   options: {
     storeId: string;
-    status?: "NEW" | "READY_TO_SHIP" | "ON_HOLD" | "CANCELLED";
+    status?: "NEW" | "READY_TO_SHIP" | "AWAITING_STOCK" | "ON_HOLD" | "CANCELLED";
     order?: Partial<ImportOrderInput>;
   },
 ): Promise<OrderRow> {
   const { storeId, status = "NEW" } = options;
   let skuId: string | undefined;
-  if (status === "READY_TO_SHIP") {
+  if (status === "READY_TO_SHIP" || status === "AWAITING_STOCK") {
     const [sku] = await tx
       .select({ id: skus.id })
       .from(skus)
@@ -154,11 +155,16 @@ export async function createTestOrder(
     lines: [{ title: "Tee", quantity: 1, skuId }],
     ...options.order,
   });
-  if (status === "ON_HOLD" || status === "CANCELLED") {
-    ({ order } = await applyOrderCommand(tx, {
-      orderId: order.id,
-      command: status === "ON_HOLD" ? { type: "hold", reason: "other" } : { type: "cancel" },
-    }));
+  if (order.status !== status) {
+    const command = {
+      READY_TO_SHIP: { type: "stock_reserved" },
+      AWAITING_STOCK: { type: "stock_short" },
+      ON_HOLD: { type: "hold", reason: "other" },
+      CANCELLED: { type: "cancel" },
+      NEW: undefined,
+    } as const;
+    const next = command[status];
+    if (next) ({ order } = await applyOrderCommand(tx, { orderId: order.id, command: next }));
   }
   if (order.status !== status) {
     throw new Error(

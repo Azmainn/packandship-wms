@@ -1,9 +1,9 @@
-import { HOLD_REASONS, type OrderFacts, RECHECK_CAUSES, transition } from "@pns/domain";
+import { HOLD_REASONS, RECHECK_CAUSES, resetsStock, stockWanted, transition } from "@pns/domain";
 import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { emitEvent, recordAudit } from "../audit";
 import type { Tx } from "../database";
-import { clients, orderEvents, orderLines, orders, skus } from "../schema";
+import { orderEvents, orders } from "../schema";
 import type { OrderRow } from "./create";
 import {
   OrderCommandInputError,
@@ -11,33 +11,9 @@ import {
   OrderRequestKeyConflictError,
   OrderVersionConflictError,
 } from "./errors";
+import { lockOrder, readOrderFacts } from "./facts";
 
 type OrderEventRow = typeof orderEvents.$inferSelect;
-
-/**
- * What the gates look at, read in the caller's transaction (spec 0013, Value sourcing).
- * Plain reads: a locking read of `clients` returns no rows under a client list scope.
- */
-export async function readOrderFacts(tx: Tx, order: OrderRow): Promise<OrderFacts> {
-  const [client] = await tx
-    .select({ status: clients.status, shippingOnly: clients.shippingOnly })
-    .from(clients)
-    .where(and(eq(clients.id, order.clientId), eq(clients.orgId, order.orgId)));
-  if (!client) throw new Error("the order's client is not readable in this scope");
-  const lines = await tx
-    .select({ skuId: skus.id, skuStatus: skus.status })
-    .from(orderLines)
-    .leftJoin(skus, and(eq(skus.id, orderLines.skuId), eq(skus.clientId, orderLines.clientId)))
-    .where(eq(orderLines.orderId, order.id));
-  return {
-    source: order.source,
-    channelPaid: order.channelPaid,
-    addressComplete: order.addressProblems.length === 0,
-    allLinesMapped: lines.length > 0 && lines.every((line) => line.skuStatus === "active"),
-    clientActive: client.status === "active",
-    shippingOnly: client.shippingOnly,
-  };
-}
 
 const inputSchema = z.object({
   orderId: z.uuid(),
@@ -45,8 +21,11 @@ const inputSchema = z.object({
   command: z.discriminatedUnion("type", [
     z.object({
       type: z.literal("recheck"),
-      cause: z.enum(RECHECK_CAUSES).exclude(["edited", "sku_mapping"]),
+      cause: z.enum(RECHECK_CAUSES),
+      resetStock: z.boolean().optional(),
     }),
+    z.object({ type: z.literal("stock_reserved") }),
+    z.object({ type: z.literal("stock_short") }),
     z.object({ type: z.literal("hold"), reason: z.enum(HOLD_REASONS) }),
     z.object({ type: z.literal("release") }),
     z.object({ type: z.literal("cancel") }),
@@ -72,26 +51,28 @@ function parseInput(raw: OrderCommandInput): z.output<typeof inputSchema> {
   throw new OrderCommandInputError(fields);
 }
 
+/** The transaction's user, or null for a system job. */
+async function readUserId(tx: Tx): Promise<string | null> {
+  const { rows } = await tx.execute<{ id: string | null }>(sql`select app.user_id() as id`);
+  return rows[0]?.id ?? null;
+}
+
 /**
  * The one writer of an order's status (spec 0013 AC-10, CLAUDE.md rule 3). In the caller's
  * transaction: lock the order, read the facts, ask `transition`, and when something changed
  * save it with one `order_events` row under the next version. When nothing changed it
  * writes nothing and `event` is null. Lock the order before anything else (stock rows too).
  * A repeated `requestKey` is answered before the version is compared. A hold, release or
- * cancel also writes its audit row. The caller's route checks its own action.
+ * cancel also writes its audit row, and an order that comes to want stock asks for it. The
+ * caller's route checks its own action. Code that changed a fact uses `writeOrderFact`.
  */
 export async function applyOrderCommand(
   tx: Tx,
   raw: OrderCommandInput,
 ): Promise<{ order: OrderRow; event: OrderEventRow | null; repeated: boolean }> {
   const { orderId, command, expectedVersion, requestKey } = parseInput(raw);
-  const [locked] = await tx
-    .select({ order: orders, userId: sql<string | null>`app.user_id()` })
-    .from(orders)
-    .where(eq(orders.id, orderId))
-    .for("update");
-  if (!locked) throw new OrderNotFoundError();
-  const { order, userId } = locked;
+  const order = await lockOrder(tx, orderId);
+  if (!order) throw new OrderNotFoundError();
   const reasonCode = command.type === "hold" ? command.reason : null;
 
   if (requestKey !== undefined) {
@@ -110,16 +91,37 @@ export async function applyOrderCommand(
     throw new OrderVersionConflictError(order.orderVersion);
   }
 
+  const userId = await readUserId(tx);
+  const facts = await readOrderFacts(tx, order);
   const next = transition(
     {
       status: order.status,
       holdReason: order.holdReason,
       stockState: order.stockState,
       blockers: order.readinessBlockers,
-      facts: await readOrderFacts(tx, order),
+      facts,
     },
     { ...command, actor: userId ? "user" : "system" },
   );
+  // The import and the stock answers never ask: order.imported already did, and an answer
+  // comes from the stock module itself. A reset asks again even when the order wanted stock
+  // before, because what it wants may have changed (AC-18).
+  const mayAsk =
+    command.type !== "stock_reserved" &&
+    command.type !== "stock_short" &&
+    !(command.type === "recheck" && command.cause === "imported");
+  const wanted = stockWanted(
+    { status: order.status, blockers: order.readinessBlockers },
+    facts.shippingOnly,
+  );
+  if (mayAsk && stockWanted(next, facts.shippingOnly) && (!wanted || resetsStock(command))) {
+    await emitEvent(tx, {
+      type: "order.stock_needed",
+      orgId: order.orgId,
+      clientId: order.clientId,
+      payload: { orderId: order.id },
+    });
+  }
   if (!next.changed) return { order, event: null, repeated: false };
 
   const [updated] = await tx
@@ -158,6 +160,8 @@ export async function applyOrderCommand(
   const target = { orgId, clientId, targetId: order.id };
   switch (command.type) {
     case "recheck":
+    case "stock_reserved":
+    case "stock_short":
       break; // An automatic move is in order_events only.
     case "hold":
       await recordAudit(tx, {

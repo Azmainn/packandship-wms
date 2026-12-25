@@ -24,11 +24,12 @@ export interface OrderState {
 type CommandType = Exclude<(typeof ORDER_COMMANDS)[number], "import">;
 
 /**
- * What can be asked of an order. The recheck causes `edited` and `sku_mapping` carry rules
- * of their own (AC-17) and arrive with slice 3 of spec 0013.
+ * What can be asked of an order. A recheck forgets the last stock answer with `resetStock`,
+ * which every change of a line's SKU or quantity needs, and always with cause `sku_mapping`
+ * (AC-17).
  */
 export type OrderCommand =
-  | { type: "recheck"; cause: Exclude<RecheckCause, "edited" | "sku_mapping"> }
+  | { type: "recheck"; cause: RecheckCause; resetStock?: boolean | undefined }
   | { type: "hold"; reason: HoldReason }
   | { type: Exclude<CommandType, "recheck" | "hold"> };
 
@@ -90,6 +91,10 @@ const MOVES: Record<CommandType, Partial<Record<OrderStatus, Move>>> = {
   rma_created: { SHIPPED: "not_wired" },
 };
 
+/** Whether the command drops the last stock answer, so that stock is asked for again. */
+export const resetsStock = (command: OrderCommand): boolean =>
+  command.type === "recheck" && (command.resetStock === true || command.cause === "sku_mapping");
+
 const sameList = (a: readonly string[], b: readonly string[]) =>
   a.length === b.length && a.every((value, i) => value === b[i]);
 
@@ -129,13 +134,19 @@ export function transition(
       ? "reserved"
       : command.type === "stock_short"
         ? "short"
-        : stockState;
+        : resetsStock(command)
+          ? "pending"
+          : stockState;
   const decided = readiness({ ...order.facts, stockState: answer }, from);
   const held = move === "facts";
   const status = held ? from : decided.target;
   return {
     changed:
-      status !== from || answer !== stockState || !sameList(decided.blockers, order.blockers),
+      // An edit is always in the history, also when the order stays where it is.
+      (command.type === "recheck" && command.cause === "edited") ||
+      status !== from ||
+      answer !== stockState ||
+      !sameList(decided.blockers, order.blockers),
     status,
     holdReason: held ? order.holdReason : null,
     stockState: answer,

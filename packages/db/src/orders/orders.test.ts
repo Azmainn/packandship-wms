@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import type { Role } from "@pns/domain";
 import { importOrderInputSchema, type ImportOrderInput } from "@pns/shared";
 import { asc, eq, sql } from "drizzle-orm";
 import { Client } from "pg";
@@ -13,9 +14,13 @@ import {
   manualSourceId,
   MigratorDatabase,
   nextOrderNumber,
+  readOrderForStock,
+  resolveScope,
   schema as s,
   type TenantScope,
   type Tx,
+  withBootstrapScope,
+  writeOrderFact,
 } from "../index";
 import { createOrderOnce } from "./create";
 import { createTestDatabase, createTestOrder, testBaseUrl, testKey } from "../testing";
@@ -794,43 +799,16 @@ describe.skipIf(!baseUrl && !process.env.CI)("order lifecycle", () => {
     });
 
     it("AC-4: pausing a client moves no order, and one that arrives waits in New", async () => {
-      const t = await makeTenant();
-      const make = (status: "NEW" | "READY_TO_SHIP") =>
+      const t = await makeTenant({ shippingOnly: false });
+      const make = (status: "NEW" | "READY_TO_SHIP" | "AWAITING_STOCK" | "ON_HOLD") =>
         app.withScope(t.scope, (tx) => createTestOrder(tx, dp, { storeId: t.storeId, status }));
       const orders = {
         NEW: await make("NEW"),
         READY_TO_SHIP: await make("READY_TO_SHIP"),
-        AWAITING_STOCK: await make("NEW"),
-        ON_HOLD: await make("READY_TO_SHIP"),
+        AWAITING_STOCK: await make("AWAITING_STOCK"),
+        ON_HOLD: await make("ON_HOLD"),
       };
-      // The commands that lead to these two arrive in slices 2 and 3, so the owner sets them.
-      await owner.transaction(async (tx) => {
-        await tx
-          .update(s.orders)
-          .set({ status: "ON_HOLD", holdReason: "other", heldAt: new Date() })
-          .where(eq(s.orders.id, orders.ON_HOLD.id));
-        await tx
-          .update(s.orderLines)
-          .set({ skuId: t.skuId })
-          .where(eq(s.orderLines.orderId, orders.AWAITING_STOCK.id));
-        await tx
-          .update(s.orders)
-          .set({
-            status: "AWAITING_STOCK",
-            stockState: "short",
-            readinessBlockers: ["stock_short"],
-          })
-          .where(eq(s.orders.id, orders.AWAITING_STOCK.id));
-        await tx
-          .update(s.clients)
-          .set({ status: "paused", shippingOnly: false })
-          .where(eq(s.clients.id, t.clientId));
-        // Ready under stock control means its stock is reserved.
-        await tx
-          .update(s.orders)
-          .set({ stockState: "reserved" })
-          .where(eq(s.orders.id, orders.READY_TO_SHIP.id));
-      });
+      await setClient(t, { status: "paused" });
       for (const [status, order] of Object.entries(orders)) {
         const after = await app.withScope(t.scope, (tx) =>
           applyOrderCommand(tx, { orderId: order.id, command: recheck }),
@@ -1088,8 +1066,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("order lifecycle", () => {
         [{ command: { type: "hold" } }, ["command.reason"]],
         // Listed in the table, but no code may issue them yet.
         [{ command: { type: "claim" } }, ["command.type"]],
-        [{ command: { type: "stock_reserved" } }, ["command.type"]],
-        [{ command: { type: "recheck", cause: "sku_mapping" } }, ["command.cause"]],
+        [{ command: { type: "recheck", cause: "because" } }, ["command.cause"]],
       ];
       for (const [input, fields] of cases) {
         await expect(
@@ -1150,6 +1127,385 @@ describe.skipIf(!baseUrl && !process.env.CI)("order lifecycle", () => {
         expect(after.order).toMatchObject({ status: "CANCELLED", holdReason: null });
       }
     });
+  });
+
+  // Slice 3. Feature 18 does not exist yet, so a test plays its part.
+  describe("the stock port and the facts", () => {
+    type Command = Parameters<typeof applyOrderCommand>[1]["command"];
+    const RESERVED = { type: "stock_reserved" } as const;
+    const SHORT = { type: "stock_short" } as const;
+    const HOLD = { type: "hold", reason: "stock_problem" } as const;
+    const RELEASE = { type: "release" } as const;
+    const stocked = () => makeTenant({ shippingOnly: false });
+    const apply = (t: Tenant, orderId: string, command: Command) =>
+      app.withScope(t.scope, (tx) => applyOrderCommand(tx, { orderId, command }));
+    const read = (t: Tenant, orderId: string, scope = t.scope) =>
+      app.withScope(scope, (tx) => readOrderForStock(tx, orderId));
+    /** A new order of a stock control client, with the given answers applied. */
+    const orderWith = async (t: Tenant, ...commands: Command[]) => {
+      const { order } = await run(t, manual(t));
+      for (const command of commands) await apply(t, order.id, command);
+      return order.id;
+    };
+    const eventsOf = async (t: Tenant, type: string) =>
+      (await written(t)).outbox.filter((row) => row.type === type);
+    const asks = async (t: Tenant) => (await eventsOf(t, "order.stock_needed")).length;
+
+    it("AC-16: answers move the order to Ready, to Awaiting stock and back", async () => {
+      const t = await stocked();
+      const id = await orderWith(t);
+      const seen = [];
+      for (const answer of [SHORT, RESERVED, SHORT, SHORT, RESERVED, RESERVED]) {
+        const wanted = (await read(t, id))?.stockWanted;
+        const { order, event } = await apply(t, id, answer);
+        seen.push([wanted, order.status, order.stockState, event !== null]);
+      }
+      expect(seen).toEqual([
+        [true, "AWAITING_STOCK", "short", true],
+        [true, "READY_TO_SHIP", "reserved", true],
+        [false, "AWAITING_STOCK", "short", true],
+        [true, "AWAITING_STOCK", "short", false], // the same answer writes nothing
+        [true, "READY_TO_SHIP", "reserved", true],
+        [false, "READY_TO_SHIP", "reserved", false],
+      ]);
+      const w = await written(t);
+      expect(w.events.map((e) => e.orderVersion)).toEqual([1, 2, 3, 4, 5]);
+      expect(w.audit).toHaveLength(1); // the import only
+      expect(await asks(t)).toBe(0);
+    });
+
+    it("AC-16: readOrderForStock gives what a reservation needs and locks the order", async () => {
+      const t = await stocked();
+      const { order } = await run(
+        t,
+        manual(t, {
+          lines: [
+            { title: "A", quantity: 2, skuId: t.skuId },
+            { title: "B", quantity: 5, skuId: t.skuId },
+          ],
+        }),
+      );
+      await app.withScope(t.scope, async (tx) => {
+        const found = await readOrderForStock(tx, order.id);
+        expect(found).toEqual({
+          order: {
+            id: order.id,
+            orgId: t.orgId,
+            clientId: t.clientId,
+            warehouseId: t.warehouseId,
+            status: "NEW",
+            stockState: "pending",
+            orderVersion: 1,
+          },
+          stockWanted: true,
+          lines: [
+            { id: expect.any(String) as string, skuId: t.skuId, quantity: 2 },
+            { id: expect.any(String) as string, skuId: t.skuId, quantity: 5 },
+          ],
+        });
+        const err = await pgFailure(
+          app.withScope(t.scope, (other) =>
+            other.execute(sql`select 1 from orders where id = ${order.id} for update nowait`),
+          ),
+        );
+        expect(err.code).toBe("55P03");
+      });
+      const stranger = await makeTenant();
+      expect(await read(t, order.id, stranger.scope)).toBeNull();
+      expect(await read(t, order.id, { ...t.scope, clientIds: [] })).toBeNull();
+      expect(await read(t, "not-an-id")).toBeNull();
+    });
+
+    it("AC-16: a shipping only, an unpaid and a paused client's order want no stock", async () => {
+      const only = await makeTenant();
+      expect((await read(only, await orderWith(only)))?.stockWanted).toBe(false);
+      const t = await stocked();
+      const unpaid = await run(t, channel(t, { channelPaid: false }));
+      expect((await read(t, unpaid.order.id))?.stockWanted).toBe(false);
+      await setClient(t, { status: "paused" });
+      expect((await read(t, await orderWith(t)))?.stockWanted).toBe(false);
+    });
+
+    it("AC-6, AC-16: an answer on a held order is kept for the release", async () => {
+      const t = await stocked();
+      const id = await orderWith(t, HOLD);
+      expect((await apply(t, id, RESERVED)).order).toMatchObject({
+        status: "ON_HOLD",
+        holdReason: "stock_problem",
+        stockState: "reserved",
+        readinessBlockers: [],
+      });
+      expect((await apply(t, id, RELEASE)).order.status).toBe("READY_TO_SHIP");
+      expect(await asks(t)).toBe(0);
+    });
+
+    // The three ways a short order comes back to Awaiting stock (AC-18).
+    const edit = (t: Tenant, id: string, problems: ("city_missing" | "not_checked")[]) =>
+      app.withScope(t.scope, (tx) =>
+        writeOrderFact(
+          tx,
+          id,
+          async () => {
+            await tx.update(s.orders).set({ addressProblems: problems }).where(eq(s.orders.id, id));
+          },
+          { cause: "edited" },
+        ),
+      );
+    const statusOf = async (t: Tenant, id: string) => (await read(t, id))?.order.status;
+
+    it("AC-18: short, hold, release asks once more", async () => {
+      const t = await stocked();
+      const id = await orderWith(t, SHORT, HOLD);
+      expect(await asks(t)).toBe(0);
+      await apply(t, id, RELEASE);
+      expect(await statusOf(t, id)).toBe("AWAITING_STOCK");
+      const [ask, ...more] = await eventsOf(t, "order.stock_needed");
+      expect(more).toEqual([]);
+      expect(ask).toMatchObject({ clientId: t.clientId, payload: { orderId: id } });
+      // The answer to it starts no loop.
+      await apply(t, id, SHORT);
+      expect(await asks(t)).toBe(1);
+    });
+
+    it("AC-18: short, hold, client pause, release, resume asks once more", async () => {
+      const t = await stocked();
+      const id = await orderWith(t, SHORT, HOLD);
+      await setClient(t, { status: "paused" });
+      await apply(t, id, RELEASE);
+      expect(await statusOf(t, id)).toBe("NEW");
+      expect(await asks(t)).toBe(0);
+      await setClient(t, { status: "active" });
+      await apply(t, id, recheck);
+      expect(await statusOf(t, id)).toBe("AWAITING_STOCK");
+      expect(await asks(t)).toBe(1);
+    });
+
+    it("AC-18: short, address broken, address fixed asks once more", async () => {
+      const t = await stocked();
+      const id = await orderWith(t, SHORT);
+      expect((await edit(t, id, ["city_missing"])).order).toMatchObject({
+        status: "NEW",
+        readinessBlockers: ["address_incomplete", "stock_short"],
+      });
+      expect(await asks(t)).toBe(0);
+      expect((await edit(t, id, [])).order.status).toBe("AWAITING_STOCK");
+      expect(await asks(t)).toBe(1);
+    });
+
+    it("AC-18: a second short answer, an import and a cancel ask nothing", async () => {
+      const t = await stocked();
+      const id = await orderWith(t, SHORT, SHORT);
+      await apply(t, id, { type: "cancel" });
+      expect(await asks(t)).toBe(0);
+      expect(await eventsOf(t, "order.imported")).toHaveLength(1);
+      expect(await eventsOf(t, "order.cancelled")).toHaveLength(1);
+    });
+
+    it("AC-17: a new SKU on a Ready order drops the reservation answer and asks once", async () => {
+      const t = await stocked();
+      const id = await orderWith(t, RESERVED);
+      const [other] = await owner.transaction((tx) =>
+        tx
+          .insert(s.skus)
+          .values({ orgId: t.orgId, clientId: t.clientId, sku: "MUG", name: "Mug" })
+          .returning(),
+      );
+      const swap = (cause: "sku_mapping" | "edited", quantity: number) =>
+        app.withScope(t.scope, (tx) =>
+          writeOrderFact(
+            tx,
+            id,
+            async (order) => {
+              await tx
+                .update(s.orderLines)
+                .set({ skuId: other!.id, quantity })
+                .where(eq(s.orderLines.orderId, order.id));
+            },
+            // `sku_mapping` resets by itself, an edit must say so.
+            cause === "edited" ? { cause, resetStock: true } : { cause },
+          ),
+        );
+      expect(await swap("sku_mapping", 1)).toMatchObject({
+        rechecked: true,
+        order: { status: "NEW", stockState: "pending", readinessBlockers: ["stock_pending"] },
+        event: { command: "recheck", cause: "sku_mapping", fromStatus: "READY_TO_SHIP" },
+      });
+      expect(await asks(t)).toBe(1);
+      // From Awaiting stock the order wants stock before and after, for something else.
+      await apply(t, id, SHORT);
+      expect((await swap("edited", 3)).order).toMatchObject({ status: "NEW", orderVersion: 5 });
+      expect(await asks(t)).toBe(2);
+      // Still unanswered, and the quantity changed again: the last ask must be newer.
+      await swap("sku_mapping", 4);
+      expect(await asks(t)).toBe(3);
+    });
+
+    it("AC-17: a Ready order whose facts fail falls back, and an edit is always in the history", async () => {
+      const t = await stocked();
+      const id = await orderWith(t, RESERVED);
+      // Nothing about the gates changed, still one event.
+      const same = await edit(t, id, []);
+      expect(same).toMatchObject({
+        order: { status: "READY_TO_SHIP", orderVersion: 3 },
+        event: { cause: "edited", fromStatus: "READY_TO_SHIP", toStatus: "READY_TO_SHIP" },
+      });
+      expect((await edit(t, id, ["city_missing"])).order).toMatchObject({
+        status: "NEW",
+        readinessBlockers: ["address_incomplete"],
+      });
+      expect((await edit(t, id, [])).order.status).toBe("READY_TO_SHIP");
+      const unmatched = await app.withScope(t.scope, (tx) =>
+        writeOrderFact(
+          tx,
+          id,
+          async () => {
+            await tx.update(s.orderLines).set({ skuId: null }).where(eq(s.orderLines.orderId, id));
+          },
+          { cause: "edited", resetStock: true },
+        ),
+      );
+      expect(unmatched.order).toMatchObject({
+        status: "NEW",
+        readinessBlockers: ["sku_unmapped", "stock_pending"],
+      });
+      expect(await asks(t)).toBe(0);
+    });
+
+    it("AC-9: an unchecked address leaves New only when an edit checks it", async () => {
+      const t = await stocked();
+      const id = await orderWith(t, RESERVED);
+      await edit(t, id, ["not_checked"]);
+      expect(await statusOf(t, id)).toBe("NEW");
+      expect((await edit(t, id, [])).order.status).toBe("READY_TO_SHIP");
+    });
+
+    it("AC-24: a payment change is saved on every order and rechecks only the early ones", async () => {
+      const t = await makeTenant();
+      const refund = (id: string) =>
+        app.withScope(t.scope, (tx) =>
+          writeOrderFact(
+            tx,
+            id,
+            async (order) => {
+              await tx
+                .update(s.orders)
+                .set({ channelPaid: false, channelPaymentStatus: "refunded" })
+                .where(eq(s.orders.id, order.id));
+            },
+            { cause: "payment" },
+          ),
+        );
+      const paid = async () => (await run(t, channel(t))).order.id;
+      const saved = { channelPaid: false, channelPaymentStatus: "refunded" };
+
+      expect(await refund(await paid())).toMatchObject({
+        rechecked: true,
+        order: { status: "NEW", readinessBlockers: ["unpaid"], ...saved },
+        event: { cause: "payment" },
+      });
+
+      const cancelled = await paid();
+      await apply(t, cancelled, { type: "cancel" });
+      const shipped = await paid();
+      await owner.transaction((tx) =>
+        tx.update(s.orders).set({ status: "SHIPPED" }).where(eq(s.orders.id, shipped)),
+      );
+      const before = (await written(t)).events.length;
+      expect(await refund(cancelled)).toMatchObject({
+        rechecked: false,
+        event: null,
+        order: { status: "CANCELLED", orderVersion: 3, ...saved },
+      });
+      expect(await refund(shipped)).toMatchObject({
+        rechecked: false,
+        event: null,
+        order: { status: "SHIPPED", orderVersion: 2, ...saved },
+      });
+      expect((await written(t)).events).toHaveLength(before);
+    });
+
+    it("AC-24: a hidden order is not found and its write never runs; a failed write keeps nothing", async () => {
+      const t = await makeTenant();
+      const other = await makeTenant();
+      const { order } = await run(other, manual(other));
+      const write = vi.fn(() => Promise.resolve());
+      for (const id of [order.id, randomUUID(), "not-an-id"]) {
+        await expect(
+          app.withScope(t.scope, (tx) => writeOrderFact(tx, id, write, { cause: "payment" })),
+        ).rejects.toMatchObject({ code: "ORDER_NOT_FOUND" });
+      }
+      expect(write).not.toHaveBeenCalled();
+      await expect(
+        app.withScope(other.scope, (tx) =>
+          writeOrderFact(tx, order.id, () => Promise.reject(new Error("no")), { cause: "payment" }),
+        ),
+      ).rejects.toThrow("no");
+      expect((await written(other)).events).toHaveLength(2);
+    });
+  });
+
+  // AC-22 with the scopes real users get, not made up ones.
+  it("AC-22: each role reaches the orders and history of its own clients only", async () => {
+    const t = await makeTenant();
+    const f = await owner.transaction(async (tx) => {
+      const [w2] = await tx
+        .insert(s.warehouses)
+        .values({ orgId: t.orgId, code: "W2", name: "W2" })
+        .returning();
+      const far = await addClient(tx, t.orgId, w2!.id, "C2");
+      const person = async (role: Role, target: { warehouseId?: string; clientId?: string }) => {
+        const [u] = await tx
+          .insert(s.users)
+          .values({
+            orgId: t.orgId,
+            email: `${randomUUID()}@a.test`,
+            name: role,
+            role,
+            status: "active",
+          })
+          .returning();
+        await tx.insert(s.userScopes).values({ orgId: t.orgId, userId: u!.id, ...target });
+        return u!.id;
+      };
+      return {
+        far,
+        supervisor: await person("supervisor", { warehouseId: t.warehouseId }),
+        operator: await person("operator", { warehouseId: w2!.id }),
+        clientAdmin: await person("client_admin", { clientId: t.clientId }),
+        clientViewer: await person("client_viewer", { clientId: far.clientId }),
+      };
+    });
+    const foreign = await makeTenant();
+    const make = (scope: TenantScope, storeId: string) =>
+      app.withScope(scope, (tx) => createTestOrder(tx, dp, { storeId }));
+    const near = await make(t.scope, t.storeId);
+    const far = await make({ ...t.scope, clientIds: "all" }, f.far.storeId);
+    const outside = await make(foreign.scope, foreign.storeId);
+
+    for (const [userId, own, hidden] of [
+      [f.supervisor, near, far],
+      [f.operator, far, near],
+      [f.clientAdmin, near, far],
+      [f.clientViewer, far, near],
+    ] as const) {
+      const scope = await withBootstrapScope(app, t.orgId, (tx) => resolveScope(tx, userId));
+      const seen = await app.withScope(scope, async (tx) =>
+        (await tx.select().from(s.orderEvents)).map((e) => e.orderId),
+      );
+      expect(seen).toEqual([own.id]);
+      for (const { id } of [hidden, outside]) {
+        await expect(
+          app.withScope(scope, (tx) => applyOrderCommand(tx, { orderId: id, command: recheck })),
+        ).rejects.toMatchObject({ code: "ORDER_NOT_FOUND" });
+        expect(await app.withScope(scope, (tx) => readOrderForStock(tx, id))).toBeNull();
+      }
+      for (const change of [
+        (tx: Tx) => tx.update(s.orderEvents).set({ orderVersion: 9 }),
+        (tx: Tx) => tx.delete(s.orderEvents),
+      ]) {
+        expect((await pgFailure(app.withScope(scope, change))).code).toBe("42501");
+      }
+    }
   });
 
   describe("AC-12: the status guard, as pns_app", () => {

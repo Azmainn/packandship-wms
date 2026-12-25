@@ -21,6 +21,7 @@ const options = {
 export const queueDefinitions = [
   { name: jobs.noop.name, options },
   { name: jobs.eventProbe.name, options },
+  { name: jobs.ordersRecheckClient.name, options },
   { name: jobs.authCleanup.name, options: { ...options, retryLimit: 2, retryDelay: 60 } },
 ] as const;
 

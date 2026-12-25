@@ -13,6 +13,7 @@ import {
   READINESS_BLOCKERS,
   type ReadinessBlocker,
   type StockState,
+  stockWanted,
   transition,
 } from "./index";
 
@@ -286,6 +287,65 @@ describe("the status table (spec 0013 AC-2)", () => {
         "rma_created: SHIPPED -> TRANSITION_NOT_WIRED",
       ]
     `);
+  });
+});
+
+describe("transition: a recheck after an edit or a new SKU match (AC-17)", () => {
+  const recheck = (cause: "edited" | "sku_mapping" | "payment", resetStock?: boolean) =>
+    ({ type: "recheck", cause, resetStock, ...system }) as const;
+
+  it("an edit is always a change, also of a held order that stays as it is", () => {
+    for (const status of ["READY_TO_SHIP", "ON_HOLD"] as const) {
+      expect(transition(order({ status }), recheck("edited"))).toMatchObject({
+        changed: true,
+        status,
+        stockState: "reserved",
+        blockers: [],
+      });
+      expect(transition(order({ status }), recheck("payment")).changed).toBe(false);
+    }
+  });
+
+  it("resetStock, and every new SKU match, forgets the stock answer", () => {
+    for (const command of [
+      recheck("edited", true),
+      recheck("payment", true),
+      recheck("sku_mapping"),
+      recheck("sku_mapping", false),
+    ]) {
+      expect(transition(order({ status: "READY_TO_SHIP" }), command)).toMatchObject({
+        changed: true,
+        status: "NEW",
+        stockState: "pending",
+        blockers: ["stock_pending"],
+      });
+      expect(transition(order({ status: "ON_HOLD" }), command)).toMatchObject({
+        status: "ON_HOLD",
+        holdReason: "other",
+        stockState: "pending",
+      });
+    }
+    expect(transition(order({ status: "READY_TO_SHIP" }), recheck("edited", false))).toMatchObject({
+      status: "READY_TO_SHIP",
+      stockState: "reserved",
+    });
+  });
+});
+
+describe("stockWanted (AC-16)", () => {
+  it("New with only the stock check left, or Awaiting stock, and never shipping only", () => {
+    const wanted = (status: OrderState["status"], blockers: ReadinessBlocker[]) =>
+      stockWanted({ status, blockers }, false);
+    expect(wanted("NEW", ["stock_pending"])).toBe(true);
+    expect(wanted("AWAITING_STOCK", ["stock_short"])).toBe(true);
+    expect(wanted("NEW", [])).toBe(false);
+    expect(wanted("NEW", ["unpaid"])).toBe(false);
+    expect(wanted("NEW", ["unpaid", "stock_pending"])).toBe(false);
+    for (const status of ORDER_STATUSES) {
+      if (status === "NEW" || status === "AWAITING_STOCK") continue;
+      expect(wanted(status, ["stock_pending"]), status).toBe(false);
+    }
+    expect(stockWanted({ status: "NEW", blockers: ["stock_pending"] }, true)).toBe(false);
   });
 });
 
