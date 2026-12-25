@@ -1,12 +1,12 @@
 import { execFileSync } from "node:child_process";
-import { createReadStream, readdirSync } from "node:fs";
-import { copyFile, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { createReadStream } from "node:fs";
+import { copyFile, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { createServer, type AddressInfo, type Socket } from "node:net";
 import { join } from "node:path";
 import { Readable } from "node:stream";
 import { Client } from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createTestDatabase, testBaseUrl, type TestDatabase } from "@pns/db/testing";
 import { runSeed } from "@pns/db";
 import { decryptFile, generateBackupKeyPair, parsePublicKey } from "./backup-crypto";
@@ -225,19 +225,22 @@ describe.skipIf(!baseUrl && !process.env.CI)("runBackup", () => {
   });
 
   it("a dump that hangs is stopped at the deadline, with nothing left behind", async () => {
-    // Answers the version check, then writes a little and hangs.
+    // A temporary folder of its own: other test files make `pns-backup-*` folders in the
+    // shared one at the same time.
+    const temp = await mkdtemp(join(dir, "temp-"));
+    const seen = join(dir, "seen-while-dumping");
+    // Answers the version check, lists the folder, then writes a little and hangs.
     const fake = join(dir, "pg_dump_hangs");
     await writeFile(
       fake,
-      '#!/bin/sh\n[ "$1" = "--version" ] && { echo "pg_dump (PostgreSQL) 16.9"; exit; }\necho start\nexec sleep 30\n',
+      `#!/bin/sh\n[ "$1" = "--version" ] && { echo "pg_dump (PostgreSQL) 16.9"; exit; }\nls "${temp}" > "${seen}"\necho start\nexec sleep 30\n`,
       { mode: 0o755 },
     );
-    const folders = () => readdirSync(tmpdir()).filter((f) => f.startsWith("pns-backup-"));
-    const before = folders();
     // Node ends the process on a rejection nobody handles, so the clean up would not run.
     const unhandled: unknown[] = [];
     const listen = (reason: unknown) => unhandled.push(reason);
     process.on("unhandledRejection", listen);
+    vi.stubEnv("TMPDIR", temp); // what `os.tmpdir()` reads
     try {
       await expect(
         runBackup({
@@ -252,8 +255,11 @@ describe.skipIf(!baseUrl && !process.env.CI)("runBackup", () => {
       ).rejects.toThrow(/deadline passed while dumping the database/);
       await new Promise((done) => setTimeout(done, 100));
       expect(unhandled).toEqual([]);
-      expect(folders()).toEqual(before);
+      // The backup worked in this folder, and cleaned it up.
+      expect(await readFile(seen, "utf8")).toMatch(/^pns-backup-\w+\n$/);
+      expect(await readdir(temp)).toEqual([]);
     } finally {
+      vi.unstubAllEnvs();
       process.off("unhandledRejection", listen);
     }
   });
