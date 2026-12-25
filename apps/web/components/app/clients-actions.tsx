@@ -17,6 +17,7 @@ import { useClientWrites } from "@/lib/clients-query";
 import { inviteLink } from "@/lib/invites";
 import { ConfirmDialog } from "./confirm-dialog";
 import { EditClientDialog } from "./clients-edit-dialog";
+import { useMounted } from "./clients-mounted";
 
 const LABELS: Record<ClientAction, string> = {
   edit: "Edit",
@@ -50,6 +51,7 @@ export function ClientActions({ client, canInvite }: { client: ClientDetail; can
   const [dialog, setDialog] = useState<"edit" | Asks | null>(null);
   const [busy, setBusy] = useState(false);
   const writes = useClientWrites(client.id);
+  const mounted = useMounted();
   const { main, menu } = clientActions(client.status);
   const close = (open: boolean) => {
     if (!open) setDialog(null);
@@ -113,8 +115,14 @@ export function ClientActions({ client, canInvite }: { client: ClientDetail; can
           actionLabel={`${LABELS[action]} client`}
           variant={action === "archive" ? "danger" : "normal"}
           onConfirm={async () => {
-            await writes.command(action);
-            toast.success(DONE[action]);
+            try {
+              await writes.command(action);
+              toast.success(DONE[action]);
+            } catch (error) {
+              // The dialog shows it; with the drawer gone, a toast does.
+              if (mounted.current) throw error;
+              toast.error(messageOf(error));
+            }
           }}
         />
       ))}

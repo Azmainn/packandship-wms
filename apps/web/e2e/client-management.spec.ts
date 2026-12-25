@@ -381,6 +381,113 @@ test("a command the server refuses says why, and the drawer shows what is true",
   await expect(mainButton(page)).toHaveText("Edit");
 });
 
+test("an edit is compared with the client as it was when the form opened", async ({ page }) => {
+  await signInAs(page, ADMIN);
+  await openClient(page);
+  await mainButton(page).click();
+  const form = page.getByRole("dialog", { name: "Edit client" });
+  await expect(form.getByLabel("Name", { exact: true })).toHaveValue(NAME);
+  // While it is open, someone else renames the client and a read brings the new name.
+  const rename = (name: string) =>
+    page.evaluate(
+      async ([id, n]) => {
+        const res = await fetch(`/api/v1/clients/${id}`, {
+          method: "PATCH",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ name: n }),
+        });
+        return res.status;
+      },
+      [client.id, name] as const,
+    );
+  expect(await rename("Renamed Elsewhere")).toBe(200);
+  const read = page.waitForResponse((r) => r.url().endsWith(`/clients/${client.id}`) && r.ok());
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event("offline"));
+    window.dispatchEvent(new Event("online"));
+  });
+  await read;
+  await expect(page.locator("[data-slot=detail-drawer]")).toContainText("Renamed Elsewhere");
+  await form.getByLabel("Company").fill("Harbor Inc");
+  const sent = page.waitForRequest((r) => r.method() === "PATCH");
+  await form.getByRole("button", { name: "Save client" }).click();
+  // Only the person's own change: the old name must not undo the other one.
+  expect(Object.keys((await sent).postDataJSON() as object)).toEqual(["returnAddress"]);
+  await expect(form).toHaveCount(0);
+  await expect(drawerOf(page, "Renamed Elsewhere")).toBeVisible();
+  expect(await rename(NAME)).toBe(200);
+});
+
+test("after a save with no answer, putting the old value back still sends it", async ({ page }) => {
+  await signInAs(page, ADMIN);
+  await openClient(page);
+  await mainButton(page).click();
+  const form = page.getByRole("dialog", { name: "Edit client" });
+  const name = form.getByLabel("Name", { exact: true });
+  const url = `**/api/v1/clients/${client.id}`;
+  const bodies: unknown[] = [];
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  // The server saves the change; its answer never reaches the browser.
+  await page.route(url, async (route) => {
+    if (route.request().method() !== "PATCH") return route.continue();
+    bodies.push(route.request().postDataJSON());
+    if (bodies.length > 1) return route.continue();
+    await held;
+    await route.fetch();
+    await route.abort("connectionreset");
+  });
+  await name.fill("Saved Unseen");
+  await form.getByRole("button", { name: "Save client" }).click();
+  // While it runs the fields take nothing.
+  await expect(form.locator("[inert]")).toHaveCount(1);
+  release();
+  await expect(form.getByRole("alert")).toBeVisible();
+  await expect(form.locator("[inert]")).toHaveCount(0);
+  // The drawer behind shows what the server holds, and nothing was sent again by itself.
+  await expect(page.locator("[data-slot=detail-drawer]")).toContainText("Saved Unseen");
+  expect(bodies).toEqual([{ name: "Saved Unseen" }]);
+
+  await name.fill(NAME);
+  await form.getByRole("button", { name: "Save client" }).click();
+  await expect(form).toHaveCount(0);
+  expect(bodies).toEqual([{ name: "Saved Unseen" }, { name: NAME }]);
+  await expect(drawerOf(page)).toBeVisible();
+});
+
+test("a new client's slow answer does not follow the person to another page", async ({ page }) => {
+  await signInAs(page, ADMIN);
+  await page.getByRole("link", { name: "Store management" }).click();
+  await expect(page).toHaveURL(/\/stores$/);
+  for (const [answer, says] of [
+    ["created", "Client created"],
+    ["refused", "This code is already used"],
+  ] as const) {
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    await page.route("**/api/v1/clients", async (route) => {
+      await held;
+      await route.continue();
+    });
+    await page.getByRole("button", { name: "New client" }).click();
+    const form = page.getByRole("dialog", { name: "New client" });
+    await form.getByLabel("Name").fill("Slow Answer Co");
+    await form.getByLabel("Code").fill("SLOW");
+    const sent = page.waitForRequest((r) => r.method() === "POST");
+    await form.getByRole("button", { name: "Create client" }).click();
+    await sent;
+    await page.goBack();
+    await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
+    release();
+    await expect(page.getByText(says), answer).toBeVisible();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    expect(new URL(page.url()).pathname + new URL(page.url()).search).toBe("/");
+    await page.unroute("**/api/v1/clients");
+    await page.goForward();
+    await expect(page.getByRole("heading", { name: "Store management" })).toBeVisible();
+  }
+});
+
 for (const theme of ["light", "dark"] as const) {
   for (const width of [1280, 390]) {
     test(`no serious axe issue: list, drawer, menu, dialog and form, ${theme} at ${width} px`, async ({
@@ -439,10 +546,9 @@ test("every step left its audit row, with no name, address or phone (AC-18)", as
     { from: "archived", to: "paused" },
     { from: "paused", to: "active" },
   ]);
-  expect(rows.filter((r) => r.action === "client.updated").map((r) => r.details)).toEqual([
-    { shippingOnly: true },
-    {},
-  ]);
+  const edits = rows.filter((r) => r.action === "client.updated").map((r) => r.details);
+  expect(edits.filter((d) => "shippingOnly" in d)).toEqual([{ shippingOnly: true }]);
+  expect(edits.length).toBeGreaterThanOrEqual(2);
   const raw = JSON.stringify(rows);
   for (const value of [FIRST_NAME, CODE, CONTACT, STREET, PHONE, "Austin", VIEWER]) {
     expect(raw, value).not.toContain(value);

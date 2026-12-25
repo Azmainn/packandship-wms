@@ -6,6 +6,7 @@ import {
   addressLines,
   clientActions,
   type ClientDetail,
+  isUnsure,
   clientEditErrors,
   clientsUrl,
   EDIT_ERRORS,
@@ -328,6 +329,30 @@ describe("the edit form (spec 0015 AC-15)", () => {
       ok: true,
       body: { returnAddress: { ...ADDRESS, phone: "512 555 0100" } },
     });
+  });
+
+  it("sends a field again after a save with no clear answer, even with the old value back", () => {
+    expect(readClientEdit(STORED, draft, new Set(["name", "shippingOnly"]))).toEqual({
+      ok: true,
+      body: { name: "Acme Tees", shippingOnly: false },
+    });
+    const none = { ...STORED, returnAddress: null };
+    expect(readClientEdit(none, editDraftOf(none), new Set(["returnAddress"]))).toEqual({
+      ok: true,
+      body: { returnAddress: null },
+    });
+  });
+
+  it("knows a refusal from a save that may have landed", () => {
+    for (const status of [401, 403, 404, 409, 422, 429])
+      expect(isUnsure(new ApiFailure(status, "X", "x")), String(status)).toBe(false);
+    for (const error of [
+      new ApiFailure(500, "X", "x"),
+      new ApiFailure(503, "X", "x"),
+      new ApiTimeout(true),
+      new TypeError("fetch failed"),
+    ])
+      expect(isUnsure(error)).toBe(true);
   });
 
   it("clears the address when every field is empty, and only then", () => {

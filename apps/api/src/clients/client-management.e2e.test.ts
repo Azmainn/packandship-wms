@@ -151,7 +151,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("client management API (spec 0015)"
     h = await startHarness(baseUrl ?? "");
     a = await makeOrg(h, "mng-a");
     b = await makeOrg(h, "mng-b");
-    app = new Database({ connectionString: h.tdb.appUrl, poolMax: 4, applicationName: "t" });
+    app = new Database({ connectionString: h.tdb.appUrl, poolMax: 2, applicationName: "t" });
     pg = new Client({ connectionString: h.tdb.url });
     await pg.connect();
     ({ cookies, ids } = await makeRoles(h, await makeAdmin(h, a.org.id, "admin@mng-a.test"), {
@@ -239,7 +239,8 @@ describe.skipIf(!baseUrl && !process.env.CI)("client management API (spec 0015)"
           edit(cookies.admin, a.c1.id, { name: "Forged", ...extra }),
           ...CLIENT_COMMANDS.map((c) => command(cookies.admin, a.c1.id, c, extra)),
         ];
-        for (const res of await Promise.all(sent)) {
+        for (const next of sent) {
+          const res = await next;
           expect([res.status, res.body.code]).toEqual([422, "VALIDATION_FAILED"]);
         }
       }

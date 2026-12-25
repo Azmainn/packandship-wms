@@ -281,17 +281,36 @@ function editErrorsAt(paths: readonly string[]): ClientEditErrors {
   return out;
 }
 
+/** What an edit can change, as the body names it. */
+export type ClientEditKey = "name" | "shippingOnly" | "returnAddress";
+const NONE: ReadonlySet<ClientEditKey> = new Set();
+
 /**
- * The body of an edit: only what differs from the stored client, checked with the API's own
- * rule. An address with every field empty clears it. Empty when nothing differs.
+ * True when a failed write may still have been saved: no answer, a lost connection, a
+ * server error or an answer that cannot be read. Only a clear refusal says it was not.
  */
-export function readClientEdit(stored: ClientDetail, draft: ClientEditDraft) {
-  const was = editDraftOf(stored);
+export const isUnsure = (error: unknown): boolean =>
+  !(error instanceof ApiFailure) || error.status >= 500;
+
+/**
+ * The body of an edit: only what differs from the client as it was when the form opened,
+ * checked with the API's own rule. `unsure` names what an earlier save sent without a clear
+ * answer: the server may hold that value, so it is sent again even when the person put the
+ * old one back. An address with every field empty clears it. Empty when nothing differs.
+ */
+export function readClientEdit(
+  opened: ClientDetail,
+  draft: ClientEditDraft,
+  unsure: ReadonlySet<ClientEditKey> = NONE,
+) {
+  const was = editDraftOf(opened);
   const sameAddress = ADDRESS_FIELDS.every((f) => draft.address[f].trim() === was.address[f]);
   const body = {
-    ...(draft.name.trim() === was.name ? {} : { name: draft.name }),
-    ...(draft.shippingOnly === was.shippingOnly ? {} : { shippingOnly: draft.shippingOnly }),
-    ...(sameAddress
+    ...(draft.name.trim() === was.name && !unsure.has("name") ? {} : { name: draft.name }),
+    ...(draft.shippingOnly === was.shippingOnly && !unsure.has("shippingOnly")
+      ? {}
+      : { shippingOnly: draft.shippingOnly }),
+    ...(sameAddress && !unsure.has("returnAddress")
       ? {}
       : { returnAddress: addressIsEmpty(draft.address) ? null : { ...draft.address } }),
   };

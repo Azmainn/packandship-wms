@@ -23,6 +23,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
+import { messageOf } from "@/lib/api";
 import {
   addressIsEmpty,
   type AddressField,
@@ -31,11 +32,14 @@ import {
   type ClientEditErrors,
   clientEditErrors,
   type ClientEditField,
+  type ClientEditKey,
   editDraftOf,
   EMPTY_ADDRESS,
+  isUnsure,
   readClientEdit,
 } from "@/lib/clients";
 import { useClientWrites } from "@/lib/clients-query";
+import { useMounted } from "./clients-mounted";
 
 const LABELS: Record<AddressField, string> = {
   name: "Contact or business name",
@@ -59,10 +63,17 @@ function EditForm({
   setBusy: (busy: boolean) => void;
   onDone: () => void;
 }) {
-  const [draft, setDraft] = useState<ClientEditDraft>(() => editDraftOf(client));
+  // The client as it was when the form opened. A read that lands while the form is open
+  // changes `client`, and must not change what counts as the person's edit.
+  const [opened] = useState(client);
+  const [draft, setDraft] = useState<ClientEditDraft>(() => editDraftOf(opened));
+  // What a save without a clear answer sent: the server may hold it.
+  const [unsure, setUnsure] = useState<ReadonlySet<ClientEditKey>>(new Set());
   const [errors, setErrors] = useState<ClientEditErrors>({});
   const form = useRef<HTMLFormElement>(null);
   const firstAddressField = useRef<HTMLInputElement>(null);
+  const saveButton = useRef<HTMLButtonElement>(null);
+  const mounted = useMounted();
   const writes = useClientWrites(client.id);
 
   /** Takes a change, and drops the errors of what changed (the form's on any change). */
@@ -89,7 +100,7 @@ function EditForm({
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (busy) return;
-    const read = readClientEdit(client, draft);
+    const read = readClientEdit(opened, draft, unsure);
     if (!read.ok) {
       refuse(read.errors);
       return;
@@ -98,6 +109,8 @@ function EditForm({
       onDone();
       return;
     }
+    // The fields are inert from here, so the keyboard waits on the button.
+    saveButton.current?.focus();
     setBusy(true);
     setErrors({});
     try {
@@ -105,6 +118,15 @@ function EditForm({
       toast.success("Client saved");
       onDone();
     } catch (error) {
+      if (!mounted.current) {
+        // The form is gone (Back, a link): say it where the person is now.
+        toast.error(messageOf(error));
+        return;
+      }
+      if (isUnsure(error)) {
+        const sent = Object.keys(read.body) as ClientEditKey[];
+        setUnsure((before) => new Set([...before, ...sent]));
+      }
       refuse(clientEditErrors(error));
     } finally {
       setBusy(false);
@@ -136,7 +158,7 @@ function EditForm({
       onSubmit={(e) => void onSubmit(e)}
       className="flex min-h-0 flex-1 flex-col"
     >
-      <div className="grid min-h-0 flex-1 gap-6 overflow-y-auto px-6 pb-6">
+      <div inert={busy} className="grid min-h-0 flex-1 gap-6 overflow-y-auto px-6 pb-6">
         <Field label="Name" error={errors.name}>
           {(control) => (
             <Input
@@ -225,7 +247,7 @@ function EditForm({
           <DialogClose asChild>
             <Button disabled={busy}>Cancel</Button>
           </DialogClose>
-          <Button variant="primary" type="submit" loading={busy}>
+          <Button ref={saveButton} variant="primary" type="submit" loading={busy}>
             Save client
           </Button>
         </DialogFooter>
