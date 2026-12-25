@@ -1,5 +1,5 @@
 import { type Role, roleKind } from "@pns/domain/browser";
-import { clientIdParam } from "./clients";
+import { recordIdParam } from "./drawer-param";
 
 /** Query key of the invites list: the form refreshes it after a send. */
 export const invitesKey = ["invites"] as const;
@@ -20,7 +20,7 @@ export function invitePrefill(
   params: { clientId: string | null; role: string | null },
   allowed: { roles: readonly Role[]; clientIds: readonly string[] },
 ): { role: Role; clientId: string } | null {
-  const clientId = clientIdParam(params.clientId);
+  const clientId = recordIdParam(params.clientId);
   const role = allowed.roles.find((r) => r === params.role);
   if (!clientId || !role || roleKind(role) !== "client") return null;
   const match = allowed.clientIds.find((id) => id.toLowerCase() === clientId);

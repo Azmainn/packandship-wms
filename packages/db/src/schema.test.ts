@@ -37,6 +37,7 @@ const TABLE_CLASSES: Record<string, "global" | "org" | "client"> = {
   invites: "org",
   stores: "client",
   skus: "client",
+  sku_barcodes: "client",
   orders: "client",
   order_lines: "client",
   order_events: "client",
@@ -418,6 +419,61 @@ describe.skipIf(!baseUrl && !process.env.CI)("data model v0", () => {
         and not exists (select 1 from information_schema.triggers t
                         where t.event_object_table = c.table_name and t.trigger_name = c.table_name || '_set_updated_at')`);
     expect(missing).toEqual([]);
+  });
+
+  // Spec 0014 AC-4, AC-10, AC-11: the product rules the database holds by itself.
+  it("spec 0014: product checks, and one live barcode per client", async () => {
+    const product = { orgId: a.org.id, clientId: a.client.id, name: "x" };
+    for (const [label, bad] of Object.entries({
+      "empty code": { sku: "" },
+      "space at the end of a code": { sku: "BAD " },
+      "long code": { sku: "x".repeat(256) },
+      "empty name": { sku: "BAD", name: "" },
+      "long name": { sku: "BAD", name: "x".repeat(201) },
+      "one dimension": { sku: "BAD", lengthIn: "1" },
+      "two dimensions": { sku: "BAD", lengthIn: "1", widthIn: "1" },
+      "unknown flag": { sku: "BAD", handlingFlags: ["sharp" as never] },
+      "reorder level below zero": { sku: "BAD", reorderLevel: -1 },
+      "safety stock below zero": { sku: "BAD", safetyStock: -1 },
+    })) {
+      await expectPgError("23514", (tx) => tx.insert(s.skus).values({ ...product, ...bad })).catch(
+        (e: unknown) => {
+          throw new Error(label, { cause: e });
+        },
+      );
+    }
+    const barcode = (over: Partial<typeof s.skuBarcodes.$inferInsert> = {}) => ({
+      orgId: a.org.id,
+      clientId: a.client.id,
+      skuId: a.sku.id,
+      barcode: "0123",
+      ...over,
+    });
+    for (const text of ["", " 1", "x".repeat(256)]) {
+      await expectPgError("23514", (tx) =>
+        tx.insert(s.skuBarcodes).values(barcode({ barcode: text })),
+      );
+    }
+    // A product of another client, and one of this client under another org.
+    await expectPgError("23503", (tx) =>
+      tx.insert(s.skuBarcodes).values(barcode({ skuId: b.sku.id })),
+    );
+    await expectPgError("23503", (tx) =>
+      tx.insert(s.skuBarcodes).values(barcode({ orgId: b.org.id })),
+    );
+    await expectPgError("23505", (tx) => tx.insert(s.skuBarcodes).values([barcode(), barcode()]));
+    await rollback(async (tx) => {
+      // Letter case counts; another client may hold the same one; a removed one is free again.
+      await tx
+        .insert(s.skuBarcodes)
+        .values([
+          barcode({ barcode: "ab" }),
+          barcode({ barcode: "AB" }),
+          barcode({ removedAt: new Date() }),
+          barcode(),
+          barcode({ orgId: b.org.id, clientId: b.client.id, skuId: b.sku.id }),
+        ]);
+    });
   });
 
   it("AC-6: customer details are ciphertext at rest and decrypt back", async () => {

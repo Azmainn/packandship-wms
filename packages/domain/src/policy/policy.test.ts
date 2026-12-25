@@ -24,6 +24,7 @@ describe("permission table (spec 0005 AC-1)", () => {
         "batches.manage": "admin - supervisor - - -",
         "billing.manage": "admin finance - - - -",
         "billing.read": "admin finance - - client_admin client_viewer",
+        "catalog.manage": "admin - supervisor - - -",
         "clients.manage": "admin - - - - -",
         "clients.read": "admin finance supervisor operator client_admin client_viewer",
         "dispatch.work": "admin - supervisor operator - -",

@@ -26,7 +26,7 @@ export const NAV = [
     label: "Inventory",
     href: "/inventory",
     actions: ["stock.read"],
-    phase: "Phase 1: OMS core",
+    phase: null,
   },
   {
     key: "warehouse",

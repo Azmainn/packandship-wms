@@ -14,6 +14,7 @@ export const PERMISSIONS = {
   "invites.manage": ["admin", "client_admin"],
   "clients.read": ["admin", "finance", "supervisor", "operator", "client_admin", "client_viewer"],
   "clients.manage": ["admin"],
+  "catalog.manage": ["admin", "supervisor"],
   "orders.read": ["admin", "finance", "supervisor", "operator", "client_admin", "client_viewer"],
   "orders.create": ["admin", "supervisor", "client_admin"],
   "orders.hold": ["admin", "supervisor", "client_admin"],

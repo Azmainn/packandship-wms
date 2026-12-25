@@ -1,4 +1,4 @@
-import { ORDER_SOURCES } from "@pns/domain/browser";
+import { ORDER_SOURCES, SKU_CHANGED_FIELDS } from "@pns/domain/browser";
 import { z } from "zod";
 import { CLIENT_STATUSES } from "./clients";
 import { jobs } from "./jobs";
@@ -45,6 +45,19 @@ export const events = {
   /** Once per cancel (spec 0013 AC-18). Feature 18 will give its stock back. */
   "order.cancelled": {
     payload: z.strictObject({ orderId: z.uuid() }),
+    routes: [],
+  },
+  /** A product was created (spec 0014 AC-1). No consumer yet. */
+  "sku.created": {
+    payload: z.strictObject({ skuId: z.uuid() }),
+    routes: [],
+  },
+  /** A product changed (spec 0014 AC-8): which fields, never their values. No consumer yet. */
+  "sku.updated": {
+    payload: z.strictObject({
+      skuId: z.uuid(),
+      changedFields: z.array(z.enum(SKU_CHANGED_FIELDS)),
+    }),
     routes: [],
   },
 } as const satisfies Record<string, { payload: z.ZodObject; routes: readonly string[] }>;

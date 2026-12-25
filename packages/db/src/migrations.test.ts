@@ -15,6 +15,15 @@ const baseUrl = testBaseUrl();
 
 type Journal = { entries: { idx: number; tag: string }[] };
 
+/** The position of the migration whose file name ends in `name`; its number may still change. */
+function indexOf(name: string): number {
+  const file = path.join(MIGRATIONS_FOLDER, "meta", "_journal.json");
+  const { entries } = JSON.parse(readFileSync(file, "utf8")) as Journal;
+  const entry = entries.find((e) => e.tag.endsWith(name));
+  if (!entry) throw new Error(`no migration named ${name}`);
+  return entry.idx;
+}
+
 /** The migrations folder cut off after `lastIdx`, so a database can stop there. */
 function foldersUpTo(lastIdx: number): string {
   const dir = mkdtempSync(path.join(tmpdir(), "pns-migrations-"));
@@ -113,6 +122,52 @@ describe.skipIf(!baseUrl && !process.env.CI)("migrations on a database that hold
       "select 1 from pg_constraint where conname = 'clients_code_format_check'",
     );
     expect(check.rowCount).toBe(0);
+  });
+
+  /** One product per barcode (null for none) on the first client, before the catalog migration. */
+  async function withProducts(barcodes: (string | null)[]) {
+    const db = await stoppedAt(indexOf("_sku_catalog") - 1, ["ACME"]);
+    for (const [i, barcode] of barcodes.entries()) {
+      await db.pg.query(
+        `insert into skus (org_id, client_id, sku, name, barcode)
+         select org_id, id, 'S' || $1::text, 'Product', $2 from clients`,
+        [i, barcode],
+      );
+    }
+    return db;
+  }
+  const hasBarcodeColumn = async (pg: Client) =>
+    (
+      await pg.query(
+        "select 1 from information_schema.columns where table_name = 'skus' and column_name = 'barcode'",
+      )
+    ).rowCount === 1;
+
+  // The product catalog (spec 0014 AC-10).
+  it("moves each barcode to sku_barcodes, trimmed, and drops the column", async () => {
+    const { url, pg } = await withProducts([" 012345 ", null, "", "  ", "abc"]);
+    await migrateTo(url, MIGRATIONS_FOLDER);
+    const { rows } = await pg.query(
+      `select k.sku::text as sku, b.barcode, b.removed_at, b.client_id = k.client_id as same_client
+         from sku_barcodes b join skus k on k.id = b.sku_id order by 1`,
+    );
+    expect(rows).toEqual([
+      { sku: "S0", barcode: "012345", removed_at: null, same_client: true },
+      { sku: "S4", barcode: "abc", removed_at: null, same_client: true },
+    ]);
+    expect(await hasBarcodeColumn(pg)).toBe(false);
+    const { rows: fresh } = await pg.query(
+      "select distinct handling_flags, reorder_level, safety_stock from skus",
+    );
+    expect(fresh).toEqual([{ handling_flags: [], reorder_level: null, safety_stock: 0 }]);
+  });
+
+  it("a barcode over 255 characters stops the catalog migration and applies nothing", async () => {
+    const { url, pg } = await withProducts(["9".repeat(300)]);
+    await expect(migrateTo(url, MIGRATIONS_FOLDER)).rejects.toBeDefined();
+    expect(await hasBarcodeColumn(pg)).toBe(true);
+    const { rows } = await pg.query("select to_regclass('public.sku_barcodes') as t");
+    expect(rows).toEqual([{ t: null }]);
   });
 
   it("0008 applies after pg_restore --no-owner, and forgets trusted devices", async () => {

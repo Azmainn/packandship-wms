@@ -82,7 +82,6 @@ describe("nav (spec 0008 AC-15 to AC-17)", () => {
     expect(unbuilt).toEqual([
       "Orders",
       "Dispatch",
-      "Inventory",
       "Warehouse",
       "Shipments",
       "Returns",

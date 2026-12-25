@@ -5,6 +5,20 @@
  * (CLAUDE.md rule 8).
  */
 export { clientCreateInputSchema, suggestClientCode } from "./clients/code";
+export {
+  HANDLING_FLAG_LABELS,
+  HANDLING_FLAGS,
+  type HandlingFlag,
+  SKU_BARCODE_MAX,
+  SKU_BARCODES_MAX,
+  SKU_CHANGED_FIELDS,
+  SKU_CODE_MAX,
+  SKU_NAME_MAX,
+  SKU_STATUSES,
+  skuCreateInputSchema,
+  type SkuEditInput,
+  skuEditInputSchema,
+} from "./skus/product";
 export { CLIENT_ROLES, roleKind, ROLES, type Role } from "./policy/roles";
 export {
   DIRECT_ORDER_SOURCES,
