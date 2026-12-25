@@ -51,6 +51,6 @@ pnpm run ci                   # typecheck, tests, lint, format (note: `pnpm ci` 
 pnpm e2e                      # browser tests of every screen (Playwright, needs DATABASE_MIGRATOR_URL)
 ```
 
-`pnpm e2e` builds everything, then starts its own API (:4100) and web apps (:3100 and :3101) on a throwaway database, so your dev stack can keep running. Set `E2E_KEEP=1` to leave that stack up afterwards (stop it before the next run), and `PW_CHROMIUM_PATH` to use a Chromium you already have.
+`pnpm e2e` builds everything, then starts its own API (:4100) and web apps (:3100 and :3101) on a throwaway database, so your dev stack can keep running. Set `E2E_KEEP=1` to leave that stack up afterwards (stop it before the next run), `E2E_PORT_OFFSET=10` (any multiple of 10) to run beside another checkout's tests, and `PW_CHROMIUM_PATH` to use a Chromium you already have.
 
 Integration tests (database, worker, API health) run when `DATABASE_MIGRATOR_URL` points at a Postgres 16 and are skipped otherwise. Each test file makes its own throwaway database; the login needs CREATEDB and CREATEROLE. Also export `DATABASE_APP_PASSWORD`, `DATABASE_RELAY_PASSWORD` and `DATABASE_AUTH_PASSWORD` (the values in your `.env`): the logins are shared by the whole Postgres server, so tests set the same passwords `db:roles` does and refuse to run without them. Conventions for contributors and coding agents are in `AGENTS.md`. To keep tool telemetry off, set `TURBO_TELEMETRY_DISABLED=1` and `NEXT_TELEMETRY_DISABLED=1` in your shell.

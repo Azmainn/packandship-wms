@@ -1,0 +1,35 @@
+# 0006: Phase 1 answers, agent roles and merge rule
+
+- Status: accepted by Ayaz, 25 Dec 2026. Items 2 and 3 are on Azman's list (issue #19) and wait for his confirmation; we build on them until he says otherwise.
+
+## Decisions
+
+1. **Phase 1 starts now, built by Ayaz.** Step 17 of the staging isolation check is repeated before the first Phase 1 feature merges. Knowingly still open from Phase 0: the four unticked owner decisions under "Before Phase 0 exits" in `docs/phases.md`, the two key reviews in `docs/scope/foundation.md`, and the developers' self test in `docs/learn/`.
+2. **Clients request a cancellation, they don't cancel.** A request from a client admin puts the order on hold until staff confirm or decline it. `client_admin` leaves the `orders.hold` permission, which settles the conflict between `ARCHITECTURE.md` section 8 and the table in spec 0005. The change ships with the feature that builds the request (20).
+3. **Hold reasons:** address problem, customer request, cancellation requested, payment or fraud check, stock problem, client instruction, other. "Other" needs a note.
+4. **Stock control is the default** for new clients. Shipping only is a switch per client and skips the reservation.
+5. **The paid gate is for orders that come from a sales channel.** Manual and CSV orders always pass it; staff can still place a hold. Shopify is only the first channel: clients also sell on Walmart, Etsy, Amazon and others, which are connected later, so rules are written for any channel and Shopify's details stay in its own branch or adapter.
+6. **Shopify is built on the dev store first**, with credentials stored per store. The spec of feature 23 settles the app type for real clients: Shopify's docs (read 25 Dec 2026) let a custom app cover several stores only inside one Plus organization.
+7. **Agents.** Opus 5.6 builds, with up to 3 `builder` agents at once, each on one spec in its own git worktree. Fable 5.2 writes the specs, reviews, and moderates. The reviewer stays separate from the moderator, so its review is independent. Every spec is approved by Ayaz before its build starts.
+8. **Merging.** An ordinary PR merges at Greptile 5/5, green CI and a clean Fable review. A two key PR also waits for Ayaz and Alif: stock, auth, tenancy, the worker, any migration, and every other path `.github/CODEOWNERS` names below its catch all line, plus the rules agents follow (`CLAUDE.md`, `AGENTS.md`, `.claude/`). Branch protection is off, so agents hold to this by instruction, as they do to "read only" and "never push" in the agent files.
+9. **One migration open at a time.** Migrations share one numbered journal, so each merges before the next is generated.
+
+## Build order
+
+| Wave | Screens | Stock and data | Orders and channels |
+| --- | --- | --- | --- |
+| 1 | 11 Client and store management | 13 SKU catalog | 15 Order lifecycle and gates |
+| 2 | 16 Manual order to Ready to ship | 14 Stock ledger, opening stock | 19 Order drawer and notes |
+| 3 | 17 Orders queue | 18 Reservations, Awaiting stock | 23 Shopify connect, mapping, backfill |
+| 4 | 20 Holds, cancels, exception queue | 24 Shopify webhooks and polling | 22 CSV import |
+| 5 | 25 By SKU view | 24 Shopify edits and cancels, Sync orders button | 21 Address and item edits (merges first) |
+
+Feature 24 is split over two waves. Until reservations land in wave 3, a stock controlled client's order waits in New and a shipping only client's order can reach Ready to ship, so wave 2 is shown with a shipping only client.
+
+Feature 12 (user management) goes to the first free builder after wave 1.
+
+One import pipeline serves all three sources. It ends by emitting `order.imported`; the reservation step (18) consumes it, which removes the loop between issues #4 and #8.
+
+## Owed
+
+- The first feature that reads `DATA_ENCRYPTION_KEYS` and `DATA_INDEX_KEY` checks their shape when the app starts, so a wrong key stops the deploy and not a later save.

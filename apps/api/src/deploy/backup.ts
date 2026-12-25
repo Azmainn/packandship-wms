@@ -53,7 +53,8 @@ async function assertMatchingPgDump(
   url: string,
   signal: AbortSignal,
 ): Promise<void> {
-  const { stdout } = await execFileP(pgDump, ["--version"], { signal });
+  // `withDeadline` here too, or a deadline in this step reads "The operation was aborted".
+  const { stdout } = await withDeadline(execFileP(pgDump, ["--version"], { signal }), signal);
   const dump = pgDumpMajor(stdout);
   const server = await withDeadline(serverMajor(url), signal);
   if (dump !== server) {

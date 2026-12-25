@@ -20,6 +20,8 @@ const rowBox = (page: Page, n: number) =>
 async function openShowcase(page: Page, query = "") {
   await page.goto(`/design-system${query}`);
   await expect(orderRow(page, 1023)).toBeVisible();
+  // While the page streams in, the document can hold the showcase twice for a moment.
+  await expect(page.getByRole("table", { name: "Orders", includeHidden: true })).toHaveCount(1);
 }
 
 async function showTableAs(page: Page, mode: "Live" | "Loading" | "Empty" | "Error") {

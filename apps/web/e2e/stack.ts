@@ -3,11 +3,26 @@ import { openSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
-export const E2E_WEB_PORT = 3100;
-export const E2E_API_PORT = 4100;
+/**
+ * Moves every port and temporary file of a run, so two checkouts can test at the same
+ * time: `E2E_PORT_OFFSET=10 pnpm e2e`. Steps of 10, because a run uses 3100 and 3101.
+ * The root `e2e` script adds the same offset to the API address it builds into the web app.
+ */
+const offset = process.env.E2E_PORT_OFFSET || "0";
+const PORT_OFFSET = Number(offset);
+// Plain digits only: the shell in that script reads `010` as 8.
+if (!/^(0|[1-9]\d?0)$/.test(offset) || PORT_OFFSET > 890) {
+  throw new Error("E2E_PORT_OFFSET must be a multiple of 10 from 0 to 890");
+}
+
+export const E2E_WEB_PORT = 3100 + PORT_OFFSET;
+export const E2E_API_PORT = 4100 + PORT_OFFSET;
 /** A second web app, for the test where the API is down (`api-down.spec.ts`). */
-export const API_DOWN_WEB_PORT = 3101;
-export const STATE_FILE = join(tmpdir(), "pns-e2e-state.json");
+export const API_DOWN_WEB_PORT = 3101 + PORT_OFFSET;
+/** This run's own name for a file or folder in the system's temporary folder. */
+export const tempPath = (name: string): string =>
+  join(tmpdir(), `pns-e2e-${PORT_OFFSET ? `${PORT_OFFSET}-` : ""}${name}`);
+export const STATE_FILE = tempPath("state.json");
 
 export interface StackState {
   dbName: string;
@@ -35,7 +50,7 @@ export function startServer(
   script: string,
   env: NodeJS.ProcessEnv,
 ): Server {
-  const log = join(tmpdir(), `pns-e2e-${name}-${Date.now()}.log`);
+  const log = tempPath(`${name}-${Date.now()}.log`);
   const fd = openSync(log, "a");
   const child = spawn(process.execPath, [script], { cwd, env, stdio: ["ignore", fd, fd] });
   return { name, child, log };

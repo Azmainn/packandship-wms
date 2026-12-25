@@ -7,7 +7,7 @@ An OMS first warehouse platform for a multi client 3PL (US domestic parcel). Sta
 
 _After `/develop`, the closing steps (`/check verify`, `/test`, a fresh model `/check review`, `/document`, `/sync`) are mandatory and run automatically (`CLAUDE.md`, Autopilot loop); skipping one needs the owner's explicit say so. Only `/architect` may be skipped, when you already know the build. A feature is `done` only after those steps and `CLAUDE.md`'s Definition of done hold (CI, tests, isolation and role tests, staging check)._
 
-**Sources this scope follows:** `ARCHITECTURE.md` (v3), `CLAUDE.md`, `docs/blueprint.md`, `docs/phases.md` (lanes, exit checks, owner decisions), ADR 0001 and ADR 0002. Phases run strictly in order: a phase starts only after the previous exit check passes on staging and is marked here.
+**Sources this scope follows:** `ARCHITECTURE.md` (v3), `CLAUDE.md`, `docs/blueprint.md`, `docs/phases.md` (lanes, exit checks, owner decisions), ADR 0001 and ADR 0002. Phases run strictly in order: a phase starts only after the previous exit check passes on staging and is marked here. Phase 1 started early, on 25 Dec 2026, on the conditions in [ADR 0006](../adr/0006-phase-1-owner-answers.md).
 
 ## Phases
 

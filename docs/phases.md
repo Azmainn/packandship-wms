@@ -68,7 +68,7 @@ Goal: orders from Shopify, CSV and manual entry land once, in one normalized for
 
 | Who | Delivers |
 | --- | --- |
-| Owner | Pilot client's store access; hold reasons and status wording |
+| Owner | Pilot client's store access; hold reasons and status wording (hold reasons answered in [ADR 0006](adr/0006-phase-1-owner-answers.md), Azman to confirm) |
 | Alif | Approved specs, checked on staging, for: the Orders queue (tabs Ready to ship, On hold, Shipped, All orders; list and By SKU views; time filters; Sync orders), order notes, order detail drawer, filters and saved views, manual orders, CSV import with an error file, address and item edits, holds |
 | Ayaz | The same for: the Shopify connector (backfill, webhooks plus polling, signature checks, retries, dead-letter queue), idempotent import, stock reservations |
 | Claude | Clients, users and stores; the canonical order schema with versions; the status machine with a logged transition for every change; readiness gates; the slices above. Tests: the same webhook or CSV retried 5 times gives one order; two orders competing for the last unit give one reservation |
@@ -142,10 +142,10 @@ All clients are prepaid (ADR 0001). Postpaid billing is not planned; if it is ev
 
 ## Rules for two developers working with Claude
 
-- **Phase gate.** No phase starts until the previous exit check passes on staging and is marked in docs/scope.
+- **Phase gate.** No phase starts until the previous exit check passes on staging and is marked in docs/scope. Phase 1 is the one exception, with its conditions in [ADR 0006](adr/0006-phase-1-owner-answers.md).
 - **Specs before builds.** A spec PR merges before its build session starts. Never run two sessions on one spec.
-- **Two keys.** CODEOWNERS names both of you on the auth, tenancy, billing, pricing, stock-ledger and migration paths, and branch protection requires code-owner review.
-- **Session limits.** Each of you runs at most 2 build sessions at a time. Sessions use the plan of whoever starts them.
+- **Two keys.** CODEOWNERS names both of you on the auth, tenancy, billing, pricing, stock-ledger and migration paths, among others. Branch protection is off, so agents hold to it by instruction ([ADR 0006](adr/0006-phase-1-owner-answers.md), item 8).
+- **Session limits.** Each of you runs at most 2 build sessions at a time. In Phase 1 one session may run up to 3 `builder` agents instead ([ADR 0006](adr/0006-phase-1-owner-answers.md)). Sessions use the plan of whoever starts them.
 - **Scheduled tasks** belong to one claude.ai account and aren't shared, so they run on Alif's, as workflow owner.
 - **Shared files.** AGENTS.md and docs/scope change only through PRs; `/sync` proposes the edits and a person merges them.
 - **Money and live accounts.** Claude works in sandbox and test mode only. Real label purchases, top-ups, production deploys and secrets are human actions.

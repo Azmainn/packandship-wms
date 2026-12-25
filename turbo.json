@@ -37,6 +37,8 @@
         "WORKER_IN_PROCESS",
         "LOG_LEVEL",
         "API_INTERNAL_URL",
+        "DATA_ENCRYPTION_KEYS",
+        "DATA_INDEX_KEY",
         "BETTER_AUTH_SECRET",
         "BETTER_AUTH_URL",
         "ARGON2_MEMORY_KIB",

@@ -2,14 +2,14 @@
 
 Read this first in every new session, then `CLAUDE.md` (Autopilot loop), `AGENTS.md`, `docs/workflow.md`, `docs/scope/foundation.md`. Keep this file short and current: update it in place before a session ends and commit it with the work.
 
-Last updated: 22 Dec 2026 (Opus 5.6): free staging merged (PR 98), ready for the owner to create on Render with `docs/runbooks/staging-free.md`. Phase 0 close out running: web fixes and clean up, then the security fixes (app, migration 0008, deploys). The overview page and quiz are `docs/learn/phase-0.html`.
+Last updated: 25 Dec 2026 (Opus 5.6): Ayaz started Phase 1. Decisions, agent roles and merge rule: [ADR 0006](adr/0006-phase-1-owner-answers.md). The Phase 0 exit still needs step 17 of the staging check repeated (`docs/reviews/2026-12-23-feature-10-verify.md`, run 2), before the first Phase 1 feature merges.
 
 ## Models and memory
-- Main session: Opus 5.6 builds, tests and fixes (owner, 22 Dec 2026; was Opus 5.5). Specs: `spec-writer` agent. Reviews: `reviewer` agent. Both pin Fable 5.2 in `.claude/agents/`; pass no `model` override. Never Sonnet or smaller. If Fable can't run, say so in the file and the report and fall back to a fresh Opus subagent given the same agent file.
+- Main session: Opus 5.6 builds, tests and fixes (owner, 22 Dec 2026; was Opus 5.5). Specs: `spec-writer` agent. Reviews: `reviewer` agent. Phase 1 adds `moderator` (Fable) and `builder` (Opus 5.6, up to 3). The Fable agents pin their model in `.claude/agents/`; pass no `model` override. Never Sonnet or smaller. If Fable can't run, say so in the file and the report and fall back to a fresh Opus subagent given the same agent file.
 - No project memory on this account. This file is the memory. One fresh session per feature.
 
 ## Owner standing rules
-- **Phase 1 is not ours to start** (owner, 22 Dec 2026): a teammate builds it, and only after the developers have studied Phase 0 with the guide in `docs/learn/` and tested themselves. In this session: no Phase 1 code and no Phase 1 specs. The guide and exam come first, with the last Phase 0 fixes.
+- **Phase 1 is Ayaz's** and started 25 Dec 2026. The earlier note here (22 Dec 2026) kept it for "a teammate"; that is Ayaz. Wave order: [ADR 0006](adr/0006-phase-1-owner-answers.md).
 - Don't wait for the owner (21 Dec 2026). Run the whole Autopilot loop without stopping for a go-ahead: open the PR, answer Greptile, and merge as soon as Greptile scores 5/5 and CI is green. Only spec decisions that are the owner's alone, and outside actions only they can do (Render, two key sign off), wait for them.
 
 ## Where things stand (main after PR 88)
@@ -61,7 +61,8 @@ Two key review packet: `docs/reviews/2026-12-21-two-key-review-4-8.md` (open fin
 - pnpm 12 blocks packages under a day old; pick the previous version.
 - Nest uses explicit `@Inject` everywhere.
 - Cloud sessions have no Docker: `service postgresql start`, set `DATABASE_MIGRATOR_URL` and the three role passwords, or integration tests skip.
-- Kill leftover `next-server` and `node dist/main.js` before `pnpm e2e`.
+- Leftover e2e servers block `pnpm e2e`: stop the process ids in its state file. Never kill every `next-server` by name while builders run. `E2E_PORT_OFFSET` runs two at once.
+- Without Docker on a Mac: Homebrew `postgresql@16` with the same user, password and database as `docker-compose.yml`. Its default `pg_hba.conf` accepts any password: set the `host` lines to `scram-sha-256`, or `roles.test.ts` fails. `PG_BIN=/opt/homebrew/opt/postgresql@16/bin` runs the backup tests.
 - Next bakes `API_INTERNAL_URL` at build time. Empty env values count as unset. pg_dump major must match the server.
 - `packages/db/migrations` is prettier-ignored; CI runs `db:check`.
 - `pnpm run ci` is our check; `pnpm ci` is pnpm's install.
@@ -75,8 +76,8 @@ Two key review packet: `docs/reviews/2026-12-21-two-key-review-4-8.md` (open fin
 - The "Client created" toast covers the drawer's "Invite user" button for a few seconds.
 
 ## Next step
-- **Resume here (new session):** feature 10 slice 4. The runbook `docs/runbooks/isolation-check.md` is written; a person walks it once staging exists on Render, then the result is recorded (AC-19).
-- **After Phase 0 passes its exit check, before Phase 1 (owner, 22 Dec 2026):** the "Phase 0 close out" in `docs/scope/foundation.md`: audit all the code, fix the findings, then an easy study guide and an exam for the developers.
+- **Resume here:** Phase 1, wave 1: specs 0013 (order lifecycle), 0014 (SKU catalog) and 0015 (clients and stores), then the moderator, then builders. ADR 0006 has the waves and the rules.
+- Ayaz: repeat step 17 of `docs/runbooks/isolation-check.md` on staging, before the first Phase 1 feature merges.
 - Owner: sign off features 4 to 8 in the two key packet, and the two key review of feature 10 (auth, db, migrations); create staging on Render (`docs/runbooks/deploy.md` section 1). A staging created from today's `main` needs no extra check before its first deploy; the two checks in the deploy runbook are only for a staging that already ran before feature 10.
 - Owner: overrule or keep spec 0009's build amendments A1 to A3 (22 Dec 2026).
 - Owner: approve the look on `/design-system`; overrule or keep spec 0008's build amendments A1 to A3; the two factor issuer still reads "Pack and Ship" (renaming it changes what authenticator apps show).
