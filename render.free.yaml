@@ -54,6 +54,13 @@ services:
         generateValue: true
       - key: DATABASE_AUTH_PASSWORD
         generateValue: true
+      # Customer details at rest (spec 0002). The keyring is typed by hand, because it needs a
+      # key id: "k1:" and then the output of `openssl rand -base64 32`. Keep a copy of both
+      # in the password manager: without them stored addresses can't be read again.
+      - key: DATA_ENCRYPTION_KEYS
+        sync: false
+      - key: DATA_INDEX_KEY
+        generateValue: true
       # The database owner's login: used by the start step only, gone before the apps run.
       - key: DATABASE_MIGRATOR_URL
         fromDatabase:

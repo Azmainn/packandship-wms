@@ -1,8 +1,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, type BrowserContext, type Page } from "@playwright/test";
-import { lastMailLink } from "./stack";
+import { lastMailLink, tempPath } from "./stack";
 import { freshCode } from "./totp";
 
 /**
@@ -11,7 +10,7 @@ import { freshCode } from "./totp";
  * through the form only where that is what it tests. Everyone else reuses the session
  * the person got when they accepted their invite, saved here in one file per person.
  */
-export const SESSIONS_DIR = join(tmpdir(), "pns-e2e-sessions");
+export const SESSIONS_DIR = tempPath("sessions");
 
 interface Account {
   password: string;

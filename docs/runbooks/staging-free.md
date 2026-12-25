@@ -10,7 +10,7 @@ Staging runs free on Render while we are still developing. This page is written 
 - [ ] **2. New > Blueprint.** Pick `Azmainn/packandship-wms`, branch `main`.
 - [ ] **3. Blueprint Path: type `render.free.yaml`.** Don't skip this. The path Render fills in by itself creates the paid setup.
 - [ ] **4. Check the list Render shows:** one database `pns-staging-free-db` and one web service `pns-staging-free`, both **Free**. If you see more than these two, or a price, stop and go back to step 3.
-- [ ] **5. Type the two values it asks for:** `FIRST_ADMIN_EMAIL` (your email) and `FIRST_ADMIN_NAME` (your name). Leave `SENTRY_DSN` empty. Click **Apply**.
+- [ ] **5. Type the values it asks for:** `FIRST_ADMIN_EMAIL` (your email), `FIRST_ADMIN_NAME` (your name) and `DATA_ENCRYPTION_KEYS` (`k1:` followed by the output of `openssl rand -base64 32`; keep a copy in the password manager). A staging made before 25 Dec 2026 needs `DATA_ENCRYPTION_KEYS` and `DATA_INDEX_KEY` (the plain output of the same command, run again) added by hand under **Environment**. Leave `SENTRY_DSN` empty. Click **Apply**.
 - [ ] **6. Wait** until `pns-staging-free` says **Live** (10 to 15 minutes the first time). If the service failed because the database wasn't ready yet, click **Manual Deploy > Deploy latest commit**.
 - [ ] **7. Set a reminder for 25 days from today** in your calendar: "Free staging database expires in 5 days". Tell the team the creation date, so it goes into `docs/handoff.md`.
 

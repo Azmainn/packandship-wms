@@ -2,14 +2,14 @@
 
 Read this first in every new session, then `CLAUDE.md` (Autopilot loop), `AGENTS.md`, `docs/workflow.md`, `docs/scope/foundation.md`. Keep this file short and current: update it in place before a session ends and commit it with the work.
 
-Last updated: 22 Dec 2026 (Opus 5.6): free staging merged (PR 98), ready for the owner to create on Render with `docs/runbooks/staging-free.md`. Phase 0 close out running: web fixes and clean up, then the security fixes (app, migration 0008, deploys). The overview page and quiz are `docs/learn/phase-0.html`.
+Last updated: 25 Dec 2026 (Opus 5.6): Ayaz started Phase 1. Decisions, agent roles and merge rule: [ADR 0006](adr/0006-phase-1-owner-answers.md). The Phase 0 exit still needs step 17 of the staging check repeated (`docs/reviews/2026-12-23-feature-10-verify.md`, run 2), before the first Phase 1 feature merges.
 
 ## Models and memory
 - Main session: Opus 5.6 builds, tests and fixes (owner, 22 Dec 2026; was Opus 5.5). Specs: `spec-writer` agent. Reviews: `reviewer` agent. Both pin Fable 5.2 in `.claude/agents/`; pass no `model` override. Never Sonnet or smaller. If Fable can't run, say so in the file and the report and fall back to a fresh Opus subagent given the same agent file.
 - No project memory on this account. This file is the memory. One fresh session per feature.
 
 ## Owner standing rules
-- **Phase 1 is not ours to start** (owner, 22 Dec 2026): a teammate builds it, and only after the developers have studied Phase 0 with the guide in `docs/learn/` and tested themselves. In this session: no Phase 1 code and no Phase 1 specs. The guide and exam come first, with the last Phase 0 fixes.
+- **Phase 1 is Ayaz's** and started 25 Dec 2026. The earlier note here (22 Dec 2026) kept it for "a teammate"; that is Ayaz. Wave order: [ADR 0006](adr/0006-phase-1-owner-answers.md).
 - Don't wait for the owner (21 Dec 2026). Run the whole Autopilot loop without stopping for a go-ahead: open the PR, answer Greptile, and merge as soon as Greptile scores 5/5 and CI is green. Only spec decisions that are the owner's alone, and outside actions only they can do (Render, two key sign off), wait for them.
 
 ## Where things stand (main after PR 88)
