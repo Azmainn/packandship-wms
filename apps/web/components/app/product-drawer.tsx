@@ -117,7 +117,7 @@ export function ProductDrawer({ canManage }: { canManage: boolean }) {
       onRetry={() => void query.refetch()}
       footer={
         canManage && product && product.status !== "archived" ? (
-          <EditProductDialog product={product} />
+          <EditProductDialog key={product.id} product={product} />
         ) : null
       }
     >

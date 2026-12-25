@@ -350,3 +350,81 @@ test("a long name is cut in the list and shown whole, once, in the drawer", asyn
   await expect(page.getByRole("dialog").getByText(long)).toHaveCount(1);
   expect(await title.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
 });
+
+test.describe("a drawer opened again shows what it had while it loads", () => {
+  /** Opens A's product, closes it, and opens it again with the new answer held back. */
+  async function reopenWithSlowAnswer(page: Page, meanwhile: () => Promise<void>) {
+    const url = `**/api/v1/skus/${ids.a}`;
+    const drawer = page.getByRole("dialog").first();
+    await openInventory(page, "?q=CAT-TEE");
+    await row(page, ids.a).click();
+    await expect(drawer.getByText(SKU, { exact: true })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await meanwhile();
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    let answered = () => {};
+    const fetched = new Promise<void>((resolve) => (answered = resolve));
+    await page.route(url, async (route) => {
+      if (route.request().method() !== "GET") return route.continue();
+      const res = await route.fetch(); // the server's answer at this moment, given later
+      answered();
+      await held;
+      await route.fulfill({ response: res });
+    });
+    await row(page, ids.a).click();
+    await page.getByRole("button", { name: "Edit" }).click();
+    await fetched;
+    const arrived = page.waitForResponse(
+      (r) => r.url().endsWith(`/skus/${ids.a}`) && r.request().method() === "GET",
+    );
+    return async () => {
+      release();
+      await (await arrived).finished();
+    };
+  }
+
+  test("an edit never undoes what a colleague changed in the meantime", async ({ page }) => {
+    await signInAs(page, ADMIN);
+    // A colleague saves another weight and one more barcode while the drawer is closed.
+    const finish = await reopenWithSlowAnswer(page, async () => {
+      const status = await page.evaluate(async (id) => {
+        const res = await fetch(`/api/v1/skus/${id}`, {
+          method: "PATCH",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ weightOz: 48, barcodes: ["4006381333948", "colleague-1"] }),
+        });
+        return res.status;
+      }, ids.a);
+      expect(status).toBe(200);
+    });
+    const dialog = form(page, "Edit product");
+    await expect(dialog.getByLabel("Weight (lb)")).toHaveValue("2"); // still the old one
+    await finish();
+    // The drawer behind the form has the new values now; the form keeps what it opened with.
+    await expect(page.locator("[data-slot=detail-drawer]")).toContainText("colleague-1");
+    await dialog.getByLabel("Name").fill("Renamed tee");
+    const sent = page.waitForRequest((r) => r.method() === "PATCH");
+    await dialog.getByRole("button", { name: "Save product" }).click();
+    expect((await sent).postDataJSON()).toEqual({ name: "Renamed tee" });
+    const drawer = page.getByRole("dialog", { name: "Renamed tee" });
+    await expect(drawer.getByText("3 lb", { exact: true })).toBeVisible();
+    await expect(drawer.getByText("colleague-1")).toBeVisible();
+  });
+
+  test("an old answer that arrives after a save does not bring the old values back", async ({
+    page,
+  }) => {
+    await signInAs(page, ADMIN);
+    const finish = await reopenWithSlowAnswer(page, () => Promise.resolve());
+    const dialog = form(page, "Edit product");
+    await dialog.getByLabel("Name").fill(NAME);
+    await dialog.getByRole("button", { name: "Save product" }).click();
+    await expect(page.getByText("Product saved")).toBeVisible();
+    await finish();
+    // Give a wrong redraw the time to happen, then look.
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 200))));
+    await expect(page.getByRole("dialog", { name: NAME })).toBeVisible();
+  });
+});

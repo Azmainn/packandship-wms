@@ -53,7 +53,7 @@ Not covered: the crossing edits of the first minor (no test, and today the answe
 
 ## Resolution
 
-By the builder (Opus 5.6), 25 Dec 2026. All findings are fixed.
+By the builder (Opus 5.6), 25 Dec 2026. All findings are fixed; what PR 119 brought up is at the end.
 
 - **Crossing edits deadlock**: fixed. `SkusService` runs the whole transaction once more on `40P01`, for a create and an edit; a second one in a row still answers `500`. The comment on `addBarcodes` says what the order covers. Two tests force the deadlock every time and fail without the retry. Two edits that trade barcodes both get `409`, as they would one after the other: each barcode is still on the other product.
 - **No index for the list**: fixed. `skus (client_id, created_at DESC, id DESC)` is in the migration and the schema, `NULLS FIRST`, because Drizzle's own `NULLS LAST` would not serve the query's order. A plan over 50,000 products reads it with no sort. The substring search still scans: when a catalog grows, `pg_trgm` indexes on `sku` and `name` are one small migration (for the spec's Follow-up, which the main session edits).
@@ -64,3 +64,6 @@ By the builder (Opus 5.6), 25 Dec 2026. All findings are fixed.
 - **`clientIdParam` and `drawerStateOf`**: fixed. Both, with `isNotFound`, are in `lib/drawer-param.ts`; the first is now `recordIdParam`.
 - **`stoppedAt(8, ...)`**: fixed. The test finds the migration by its name, so a new number needs no edit there. The migration is now 0010, on slice 1 of spec 0013, and the AC-10 search was repeated there (verify file).
 - **Moderator, states resting on a hand run script**: fixed. Browser tests cover the error state with Retry, the empty state and the failed photo.
+- **Greptile P1 on PR 119, an edit could undo a colleague's change**: fixed. The form keeps the product it opened with and compares with that until it closes. "Only touched fields are sent" did not cover it because "touched" was worked out against the drawer's product, which could be refreshed under the open form, so fields nobody touched looked changed, the barcode list among them. A browser test holds the answer back until Edit is open, and fails without the fix.
+- **Found while looking for the same pattern**: a read still on its way when a save finished could put the old values back on screen; such reads are now dropped (browser test, fails without it). And focus on the first field with an error could come before React had drawn the error; it now waits for the drawing.
+- **Left as the spec has it**: a list or a group that the person does change is sent whole (barcodes, and the three dimensions together), so the later save wins on those (spec 0014, AC-8 and Consequences).

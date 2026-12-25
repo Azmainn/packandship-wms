@@ -10,6 +10,7 @@ import {
 import { PlusIcon, XIcon } from "@phosphor-icons/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, type ReactNode, useId, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { toast } from "sonner";
 import { useClientPick } from "@/components/shell/use-client-pick";
 import { Button } from "@/components/ui/button";
@@ -159,7 +160,7 @@ function Barcodes({
  * by itself.
  */
 function ProductForm({
-  product,
+  product: current,
   busy,
   setBusy,
   onSaved,
@@ -171,6 +172,10 @@ function ProductForm({
   /** With the saved product, or nothing when an edit changed nothing. */
   onSaved: (saved?: Sku) => void;
 }) {
+  // The product as it was when the form opened. A drawer opened again shows its last answer
+  // while it asks for a new one, so `current` can change under an open form; compared with
+  // that, a field nobody touched would look changed and send its old value.
+  const [product] = useState(current);
   const [draft, setDraft] = useState<SkuDraft>(product ? draftOf(product) : EMPTY_SKU_DRAFT);
   const [errors, setErrors] = useState<SkuErrors>({});
   const hydrated = useHydrated();
@@ -216,11 +221,10 @@ function ProductForm({
   }
 
   function refuse(next: SkuErrors) {
-    setErrors(next);
-    // The form scrolls: bring the first field with an error into view.
-    requestAnimationFrame(() => {
-      form.current?.querySelector<HTMLElement>(":not(form)[aria-invalid=true]")?.focus();
-    });
+    // Drawn at once, so the first field with an error is known: the form scrolls, and focus
+    // brings that field into view. A later frame could still come before React has drawn it.
+    flushSync(() => setErrors(next));
+    form.current?.querySelector<HTMLElement>(":not(form)[aria-invalid=true]")?.focus();
   }
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
@@ -246,6 +250,9 @@ function ProductForm({
         body: read.body,
         schema: skuSchema,
       });
+      // A read still on its way may hold the values from before this save: its answer is
+      // dropped, or it would put them back on screen. The list then asks again.
+      await queryClient.cancelQueries({ queryKey: skuKeys.all });
       queryClient.setQueryData(skuKeys.detail(saved.id), saved);
       void queryClient.invalidateQueries({ queryKey: skuKeys.lists, refetchType: "active" });
       onSaved(saved);

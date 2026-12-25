@@ -33,6 +33,7 @@ export interface SkuFilter {
 
 /** Query keys, all under the per user cache (`UserQueryScope`). */
 export const skuKeys = {
+  all: ["skus"] as const,
   lists: ["skus", "list"] as const,
   list: (f: SkuFilter) => ["skus", "list", f.clientId, f.q] as const,
   detail: (id: string) => ["skus", "detail", id] as const,
@@ -230,10 +231,11 @@ const same = (a: unknown, b: unknown): boolean =>
 const DIMENSION_KEYS = ["lengthIn", "widthIn", "heightIn"] as const;
 
 /**
- * The body of an edit: only the fields that differ from the stored product (AC-16), checked
- * with the API's own rule. A field the person left alone is neither checked nor sent, so an
- * old value that a later rule refuses does not block a change to another field. Empty when
- * nothing differs.
+ * The body of an edit: only the fields that differ from `stored`, checked with the API's own
+ * rule (AC-16). `stored` is the product the draft was filled from, never a newer answer. A
+ * field the person left alone is neither checked nor sent, so it cannot undo someone else's
+ * change, and an old value that a later rule refuses does not block a change to another
+ * field. Empty when nothing differs.
  */
 export function readEdit(stored: Sku, d: SkuDraft) {
   const now = valuesOf(d);
