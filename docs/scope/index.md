@@ -35,11 +35,11 @@ _After `/develop`, the closing steps (`/check verify`, `/test`, a fresh model `/
 | 8 | Audit log, outbox & job queue | Foundation | in-progress |
 | 9 | Design system & app shell | Foundation | done |
 | 10 | Tenant isolation thread (walking skeleton) | Foundation | planned |
-| 11 | Client & store management | 1 OMS core | planned |
+| 11 | Client & store management | 1 OMS core | in-progress |
 | 12 | User management & invites | 1 OMS core | planned |
-| 13 | Product catalog (SKUs) | 1 OMS core | planned |
+| 13 | Product catalog (SKUs) | 1 OMS core | in-progress |
 | 14 | Stock ledger core & opening stock | 1 OMS core | planned |
-| 15 | Order lifecycle & status machine | 1 OMS core | planned |
+| 15 | Order lifecycle & status machine | 1 OMS core | in-progress |
 | 16 | Manual order to Ready to Ship | 1 OMS core | planned |
 | 17 | Orders queue: tabs, columns, filters, saved views | 1 OMS core | planned |
 | 18 | Stock reservation & Awaiting stock | 1 OMS core | planned |
