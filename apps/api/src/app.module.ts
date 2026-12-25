@@ -12,6 +12,7 @@ import { HealthController } from "./health/health.controller";
 import { InfraModule } from "./infra.module";
 import { InvitesModule } from "./invites/invites.module";
 import { logSettings, loggerParams } from "./observability/logging";
+import { SkusModule } from "./skus/skus.module";
 import { UsersModule } from "./users/users.module";
 
 @Module({
@@ -28,6 +29,7 @@ import { UsersModule } from "./users/users.module";
     UsersModule,
     AuditModule,
     ClientsModule,
+    SkusModule,
     TerminusModule.forRoot({ logger: false }),
   ],
   controllers: [HealthController],
