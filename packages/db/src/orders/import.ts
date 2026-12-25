@@ -5,9 +5,10 @@ import { emitEvent, recordAudit } from "../audit";
 import type { Tx } from "../database";
 import type { DataProtection } from "../protection";
 import { clients, orderEvents, orders, skus, stores } from "../schema";
-import { applyOrderCommand, readOrderFacts } from "./command";
+import { applyOrderCommand } from "./command";
 import { findOrderOnce, insertOrder, type OrderRow } from "./create";
 import { ImportInputError, ImportRefusedError } from "./errors";
+import { readOrderFacts } from "./facts";
 
 /** The store and its client, or a refusal when they may not take this order. */
 async function readOpenStore(tx: Tx, storeId: string, source: string) {

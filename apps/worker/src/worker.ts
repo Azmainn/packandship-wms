@@ -6,6 +6,7 @@ import { DEAD_LETTER_QUEUE, PGBOSS_SCHEMA, queueDefinitions } from "./queues";
 import { startRelay, type RunningRelay } from "./relay";
 import { allQueueNames } from "./setup";
 import { runAuthCleanup } from "./auth-cleanup";
+import { recheckClientOrders } from "./orders-recheck";
 
 export interface WorkerLogger {
   info(message: string, meta?: Record<string, unknown>): void;
@@ -127,6 +128,9 @@ export async function startWorker(options: StartWorkerOptions): Promise<RunningW
         );
         logger.info("event probe handled", { eventId: ev.eventId, first });
       }
+    });
+    await boss.work(jobs.ordersRecheckClient.name, async (batch) => {
+      for (const job of batch) await recheckClientOrders(consumers, job.data, logger, job.signal);
     });
     // Spec 0006 AC-10: a job out of retries lands here; say so loudly, without payload values.
     // pg-boss keeps the source queue and original job id on the dead letter copy

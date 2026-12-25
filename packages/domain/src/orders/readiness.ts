@@ -1,6 +1,7 @@
 import {
   isDirectOrderSource,
   type EarlyOrderStatus,
+  type OrderStatus,
   type ReadinessBlocker,
   type StockState,
 } from "./statuses";
@@ -49,4 +50,19 @@ export function readiness(
     return { blockers, target: "AWAITING_STOCK" };
   }
   return { blockers, target: "NEW" };
+}
+
+/**
+ * True when only stock stands between the order and Ready to ship (spec 0013 AC-16), so the
+ * stock module should try to reserve for it. A shipping only client never asks.
+ */
+export function stockWanted(
+  order: { status: OrderStatus; blockers: readonly ReadinessBlocker[] },
+  shippingOnly: boolean,
+): boolean {
+  if (shippingOnly) return false;
+  if (order.status === "AWAITING_STOCK") return true;
+  return (
+    order.status === "NEW" && order.blockers.length === 1 && order.blockers[0] === "stock_pending"
+  );
 }

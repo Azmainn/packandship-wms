@@ -19,17 +19,14 @@ export const events = {
     payload: z.strictObject({ clientId: z.uuid() }),
     routes: [],
   },
-  /**
-   * A client's status changed. Spec 0015 emits it; spec 0013 slice 3 routes it to the
-   * recheck of that client's waiting orders.
-   */
+  /** A client's status changed (spec 0015). Its waiting orders are rechecked (spec 0013). */
   "client.status_changed": {
     payload: z.strictObject({
       clientId: z.uuid(),
       from: z.enum(CLIENT_STATUSES),
       to: z.enum(CLIENT_STATUSES),
     }),
-    routes: [],
+    routes: [jobs.ordersRecheckClient.name],
   },
   /** Once per new order (spec 0013 AC-18). Feature 18 will answer with stock. */
   "order.imported": {
@@ -38,6 +35,16 @@ export const events = {
       storeId: z.uuid(),
       source: z.enum(ORDER_SOURCES),
     }),
+    routes: [],
+  },
+  /** The order wants stock and must ask again (spec 0013 AC-18). Feature 18 will answer. */
+  "order.stock_needed": {
+    payload: z.strictObject({ orderId: z.uuid() }),
+    routes: [],
+  },
+  /** Once per cancel (spec 0013 AC-18). Feature 18 will give its stock back. */
+  "order.cancelled": {
+    payload: z.strictObject({ orderId: z.uuid() }),
     routes: [],
   },
 } as const satisfies Record<string, { payload: z.ZodObject; routes: readonly string[] }>;
