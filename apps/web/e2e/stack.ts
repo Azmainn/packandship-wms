@@ -8,8 +8,10 @@ import { join, resolve } from "node:path";
  * time: `E2E_PORT_OFFSET=10 pnpm e2e`. Steps of 10, because a run uses 3100 and 3101.
  * The root `e2e` script adds the same offset to the API address it builds into the web app.
  */
-const PORT_OFFSET = Number(process.env.E2E_PORT_OFFSET || 0);
-if (!Number.isInteger(PORT_OFFSET) || PORT_OFFSET < 0 || PORT_OFFSET > 890 || PORT_OFFSET % 10) {
+const offset = process.env.E2E_PORT_OFFSET || "0";
+const PORT_OFFSET = Number(offset);
+// Plain digits only: the shell in that script reads `010` as 8.
+if (!/^(0|[1-9]\d?0)$/.test(offset) || PORT_OFFSET > 890) {
   throw new Error("E2E_PORT_OFFSET must be a multiple of 10 from 0 to 890");
 }
 

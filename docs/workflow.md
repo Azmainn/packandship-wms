@@ -76,7 +76,7 @@ Keep every session on Opus 5.6; you never switch models by hand. Two project age
 | `spec-writer` | 1 Decide | The `/architect` job. Phase `questions` returns the owner questions round by round, each with a recommended pick (the last round shows the data model to confirm when tables change); the session asks you; phase `write` writes `docs/specs/NNNN-*` from your answers. |
 | `reviewer` | 4 Lock in | The `/check review` job, in a fresh context with no build history. Reads the diff against `main` and writes `docs/reviews/<date>-<feature>.md`. Read only on code. |
 | `moderator` | Phase 1, between steps | Checks new specs against each other, gives each builder its files, orders the migrations, checks a PR against its spec, and says go or no go for the next wave. Read only (ADR 0006). |
-| `builder` | 2 to 4, Phase 1 | Builds one approved spec in its own git worktree, on Opus 5.6. At most 3 at once. |
+| `builder` | Build, verify and test, Phase 1 | Builds one approved spec in its own git worktree, on Opus 5.6. At most 3 at once. |
 
 The session passes no `model` override when it calls them, because a per call model beats the agent's frontmatter. If `CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1` is set, or an `availableModels` setting leaves Fable out, the agents quietly run on another model, so fix that first. If Fable can't run at all (for example no usage credits), the session says so in the review or spec file and falls back to a fresh Opus subagent with the same agent file. To check they load, ask the session "which subagents can you call?" and look for all four names; `claude plugin validate .claude/agents` checks the frontmatter.
 

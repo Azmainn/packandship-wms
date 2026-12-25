@@ -142,9 +142,9 @@ All clients are prepaid (ADR 0001). Postpaid billing is not planned; if it is ev
 
 ## Rules for two developers working with Claude
 
-- **Phase gate.** No phase starts until the previous exit check passes on staging and is marked in docs/scope.
+- **Phase gate.** No phase starts until the previous exit check passes on staging and is marked in docs/scope. Phase 1 is the one exception, with its conditions in [ADR 0006](adr/0006-phase-1-owner-answers.md).
 - **Specs before builds.** A spec PR merges before its build session starts. Never run two sessions on one spec.
-- **Two keys.** CODEOWNERS names both of you on the auth, tenancy, billing, pricing, stock-ledger and migration paths, and branch protection requires code-owner review.
+- **Two keys.** CODEOWNERS names both of you on the auth, tenancy, billing, pricing, stock-ledger and migration paths, among others. Branch protection is off, so agents hold to it by instruction ([ADR 0006](adr/0006-phase-1-owner-answers.md), item 8).
 - **Session limits.** Each of you runs at most 2 build sessions at a time. In Phase 1 one session may run up to 3 `builder` agents instead ([ADR 0006](adr/0006-phase-1-owner-answers.md)). Sessions use the plan of whoever starts them.
 - **Scheduled tasks** belong to one claude.ai account and aren't shared, so they run on Alif's, as workflow owner.
 - **Shared files.** AGENTS.md and docs/scope change only through PRs; `/sync` proposes the edits and a person merges them.

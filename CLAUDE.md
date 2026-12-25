@@ -7,7 +7,7 @@ Full design: `ARCHITECTURE.md` (v3; founder decisions of 15 Dec 2026 are in `doc
 
 ## How to work
 - Plan first (plan mode) for each task, then build in thin vertical slices: schema, domain logic, API, UI, tests.
-- Follow the phases in `ARCHITECTURE.md` section 17. Do not start a phase before the previous exit criteria pass.
+- Follow the phases in `ARCHITECTURE.md` section 17. Do not start a phase before the previous exit criteria pass. One exception: Phase 1 started on 25 Dec 2026 with the Phase 0 items in ADR 0006 still open; no Phase 1 feature merges before step 17 of the staging check passes.
 - If the spec is silent or conflicts with the task, ask. Record decisions in `docs/adr/NNNN-title.md`.
 - Commit small and often. Never commit secrets or `.env` files.
 - Run typecheck, lint and tests before saying a task is done, and show the results.
@@ -23,7 +23,7 @@ Models (owner, 21 Dec 2026; builder moved to Opus 5.6 on 22 Dec 2026): the main 
 3. `/test`: add the missing tests the verify and review found; `pnpm run ci` and `pnpm e2e` green.
 4. `/check review` by the `reviewer` agent: Fable 5.2 in a fresh context with no build context (never Sonnet or a smaller model; owner, 21 Dec 2026). Skip the skill's author model question and contrast table; always spawn `reviewer`. Findings in `docs/reviews/<date>-<feature>.md`; fix every blocker and major, fix or record each minor; tick `Review it`.
 5. `/document` (PR body, CHANGELOG) then `/sync` (AGENTS.md, scope, stale specs).
-6. Open the PR, watch it, answer every Greptile and CI finding. Merge when Greptile scores 5/5 and CI is green (owner's rule, 21 Dec 2026). In Phase 1 a two key PR (stock, auth, tenancy, worker, any migration) also waits for Ayaz and Alif (ADR 0006).
+6. Open the PR, watch it, answer every Greptile and CI finding. Merge when Greptile scores 5/5 and CI is green (owner's rule, 21 Dec 2026). In Phase 1 a two key PR (one that touches a path `.github/CODEOWNERS` names below its catch all line, or the rules agents follow: `CLAUDE.md`, `AGENTS.md`, `.claude/`) also waits for Ayaz and Alif (ADR 0006).
 7. Report to the owner: what shipped, the verify and review verdicts, what is still open.
 
 ## Stack
