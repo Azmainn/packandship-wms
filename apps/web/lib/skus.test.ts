@@ -7,6 +7,7 @@ import {
   EMPTY_SKU_DRAFT,
   FIELD_ERRORS,
   joinWeight,
+  outcomeUnknown,
   readEdit,
   readNew,
   saveErrors,
@@ -173,6 +174,13 @@ describe("readEdit: an edit sends only what differs (AC-16)", () => {
     });
   });
 
+  it("sends the fields of an unsure save again, also when they are back at the old value", () => {
+    const back = readEdit(stored, draftOf(stored), new Set(["name", "weightOz"]));
+    expect(back).toEqual({ ok: true, body: { name: "Black tee", weightOz: 20.5 } });
+    const more = readEdit(stored, { ...draftOf(stored), safetyStock: "9" }, new Set(["sku"]));
+    expect(more).toEqual({ ok: true, body: { sku: "TEE-1", safetyStock: 9 } });
+  });
+
   it("sends the three dimensions together", () => {
     expect(changes({ widthIn: "9" })).toEqual({ lengthIn: 10, widthIn: 9, heightIn: 0.29 });
     expect(changes({ lengthIn: "", widthIn: "", heightIn: "" })).toEqual({
@@ -181,6 +189,16 @@ describe("readEdit: an edit sends only what differs (AC-16)", () => {
       heightIn: null,
     });
   });
+});
+
+it("outcomeUnknown: anything but a plain no from the server", () => {
+  for (const e of [new ApiTimeout(true), new TypeError("fetch failed")]) {
+    expect(outcomeUnknown(e)).toBe(true);
+  }
+  expect(outcomeUnknown(new ApiFailure(502, "HTTP_502", "x"))).toBe(true);
+  for (const status of [400, 401, 403, 404, 409, 422, 429]) {
+    expect(outcomeUnknown(new ApiFailure(status, "X", "x")), String(status)).toBe(false);
+  }
 });
 
 describe("saveErrors: a refused save under the field it names (AC-15, AC-16)", () => {

@@ -4,7 +4,7 @@
 **Contract**: [spec 0014](../specs/0014-product-catalog-skus/index.md), AC-1 to AC-19.
 **Verdict**: PASS. Every criterion has evidence below. The branch sits on slice 1 of spec 0013 (PR 115, `0181758`), and the migration is `0010_sku_catalog`, with its number, journal entry and snapshot made on top of that slice's 0009.
 
-"API test" is `apps/api/src/skus/skus.e2e.test.ts` (32 tests, the real API on PostgreSQL 16 as `pns_app`). "Browser test" is `apps/web/e2e/product-catalog.spec.ts` (19 tests). "Live script" is a Playwright and SQL script run by hand against the kept stack (`E2E_KEEP=1`, offset 20). "Stubbed" marks an answer the browser was given in place of the API's.
+"API test" is `apps/api/src/skus/skus.e2e.test.ts` (32 tests, the real API on PostgreSQL 16 as `pns_app`). "Browser test" is `apps/web/e2e/product-catalog.spec.ts` (23 tests). "Live script" is a Playwright and SQL script run by hand against the kept stack (`E2E_KEEP=1`, offset 20). "Stubbed" marks an answer the browser was given in place of the API's.
 
 ## Evidence ledger
 
@@ -32,9 +32,11 @@
 | 13 | Loading, empty, error | live script (list delayed); browser tests (empty and `500` stubbed) | busy rows; [No products yet](evidence/2026-12-25-sku-catalog/empty-1280-light.webp) ([390 px](evidence/2026-12-25-sku-catalog/empty-390-light.webp)) points to the one New product button in the title bar (owner, 25 Dec 2026); "No products match your search"; error with Retry, and Retry loads the rows |
 | 14 | Drawer | browser test; `products-table.test.tsx` | [light](evidence/2026-12-25-sku-catalog/drawer-1280-light.webp), [dark](evidence/2026-12-25-sku-catalog/drawer-1280-dark.webp), [390 px](evidence/2026-12-25-sku-catalog/drawer-390-light.webp); another client's id, an unknown id and junk all read "Not available"; Edit only with the permission. The name shows once, as the title, and a long one wraps there in full (owner, 25 Dec 2026; browser test `a long name…`). The Archived tag: static markup, and seen in the live script |
 | 15 | New product | browser test; live script | missing fields named before the call; Enter adds a barcode; a taken SKU shows under SKU; [a taken barcode](evidence/2026-12-25-sku-catalog/form-409-1280-light.webp) shows under Barcodes and marks which one; toast, list and drawer after success; starts on the sidebar's client |
-| 15 | A save with no answer | browser test (the web's 30 seconds cut to 2) | the form stays with its values and "may or may not have gone through"; one POST only |
+| 15 | A save with no answer | browser test (the web's 30 seconds cut to 2) | the form stays with its values and "may or may not have gone through"; one POST only; the fields take no typing while the save runs |
 | 16 | Edit | browser test | body sent is exactly `{ weightOz: 32, barcodes: [...] }`; a field left alone is neither checked nor sent (unit test); toast; drawer and row show the new values; saving with no change sends nothing ([dark](evidence/2026-12-25-sku-catalog/form-1280-dark.webp), [390 px](evidence/2026-12-25-sku-catalog/form-390-light.webp)) |
 | 16 | The product changes elsewhere while the form is open | browser tests `an edit never undoes what a colleague changed…` and `an old answer that arrives after a save…` | a rename sends `{ name }` only, and the colleague's weight and barcode stay; a late old answer does not bring old values back. Each fails without its fix |
+| 15, 16 | The person moves on while a save runs | browser tests `it leaves another product that is still loading alone`, `a refusal nobody is there to see…`, `a create that ends on another page…` | the other product loads; a refusal becomes a toast; a create on another page shows its toast and leaves the address alone |
+| 16 | A lost answer, then the old value put back | browser test `after a lost answer…`; unit tests of `readEdit` and `outcomeUnknown` | the drawer shows what the server holds; the second save sends the old value; two requests in all, none repeated by itself |
 | 17 | Registries, no values | API tests; live SQL and API log | details hold counts only; 0 audit rows, events or log lines hold the test's codes, names or barcodes |
 | 18 | Isolation and roles | API test `AC-18`, in `pnpm run ci` | the whole role table, forged keys `422`, signed out `401` on all four |
 | 19 | Browser walk and axe | browser test, in `pnpm e2e` | passes; no serious or critical axe issue on the list, drawer and form, light and dark, 1280 and 390 px |
@@ -67,8 +69,8 @@ In the review round, imports and the renamed call only, no change for clients: `
 
 On `0181758`, with migration 0010:
 
-- `pnpm run ci`: green (web 489, api 313 with 2 skipped, db 137, domain 154, worker 27, shared 15, email 5). The 2 skipped are `launch.test.ts`, which runs on Linux only; every database test ran, the journal's "is in time order" among them.
-- `pnpm e2e`: 126 of 126, after the fixes for PR 119.
+- `pnpm run ci`: green (web 491 after the last fixes, which touched only the web; api 313 with 2 skipped, db 137, domain 154, worker 27, shared 15, email 5). The 2 skipped are `launch.test.ts`, which runs on Linux only; every database test ran, the journal's "is in time order" among them.
+- `pnpm e2e`: 130 of 130, after the last fixes for PR 119.
 - `pnpm --filter @pns/db run db:check`: no schema changes; `check-migrations` against `0181758`: ok.
 
 One test can still fail now and then for a reason outside this branch: `backup.test.ts`, "a dump that hangs…", also sees the temporary folders of `backup-cli.test.ts`. The fix is on `fix/backup-test-collision`.

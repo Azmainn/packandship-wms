@@ -33,7 +33,6 @@ export interface SkuFilter {
 
 /** Query keys, all under the per user cache (`UserQueryScope`). */
 export const skuKeys = {
-  all: ["skus"] as const,
   lists: ["skus", "list"] as const,
   list: (f: SkuFilter) => ["skus", "list", f.clientId, f.q] as const,
   detail: (id: string) => ["skus", "detail", id] as const,
@@ -236,12 +235,15 @@ const DIMENSION_KEYS = ["lengthIn", "widthIn", "heightIn"] as const;
  * field the person left alone is neither checked nor sent, so it cannot undo someone else's
  * change, and an old value that a later rule refuses does not block a change to another
  * field. Empty when nothing differs.
+ *
+ * `unsure` holds the fields of an earlier save whose outcome is not known: the server may
+ * hold those values now, so they are sent again even when they match `stored`.
  */
-export function readEdit(stored: Sku, d: SkuDraft) {
+export function readEdit(stored: Sku, d: SkuDraft, unsure: ReadonlySet<string> = new Set()) {
   const now = valuesOf(d);
   const was = valuesOf(draftOf(stored));
   const keys = Object.keys(now) as (keyof typeof now)[];
-  const touched = new Set<string>(keys.filter((k) => !same(now[k], was[k])));
+  const touched = new Set<string>(keys.filter((k) => unsure.has(k) || !same(now[k], was[k])));
   // The three dimensions travel together.
   if (DIMENSION_KEYS.some((k) => touched.has(k))) DIMENSION_KEYS.forEach((k) => touched.add(k));
   if (touched.size === 0) return { ok: true as const, body: {} };
@@ -251,15 +253,25 @@ export function readEdit(stored: Sku, d: SkuDraft) {
   if (!parsed.success) return refused(parsed.error);
   const { sku, name, ...rest } = parsed.data;
   // A space typed at either end is trimmed away, and then it is no change.
+  const send = (k: "sku" | "name", v: string | undefined): v is string =>
+    v !== undefined && (unsure.has(k) || v !== stored[k]);
   return {
     ok: true as const,
     body: {
       ...rest,
-      ...(sku !== undefined && sku !== stored.sku ? { sku } : {}),
-      ...(name !== undefined && name !== stored.name ? { name } : {}),
+      ...(send("sku", sku) ? { sku } : {}),
+      ...(send("name", name) ? { name } : {}),
     },
   };
 }
+
+/**
+ * True when a save that failed may still have been done: no answer in time, a lost
+ * connection, an answer that could not be read, or an error of the server's own. Any 4xx is
+ * a plain no.
+ */
+export const outcomeUnknown = (error: unknown): boolean =>
+  !(error instanceof ApiFailure) || error.status >= 500;
 
 const issuesSchema = z.object({ issues: z.array(z.object({ path: z.string() })) });
 const takenSchema = z.object({ index: z.number().int().min(0) });

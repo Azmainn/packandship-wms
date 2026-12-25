@@ -186,6 +186,11 @@ test("a save with no answer keeps the form and what was typed", async ({ page })
   await expect(dialog.getByRole("button", { name: "Cancel" })).toBeDisabled();
   await page.keyboard.press("Escape");
   await expect(dialog).toBeVisible();
+  // Nor do the fields take what would not be part of this save.
+  await dialog.getByLabel("Name").evaluate((el) => (el as HTMLElement).focus());
+  await page.keyboard.type(" typed too late");
+  await expect(dialog.getByRole("button", { name: "Create product" })).toBeFocused();
+  await expect(dialog.getByLabel("Name")).toHaveValue("Lost");
   await expect(dialog.getByText(/this may or may not have gone through/)).toBeVisible();
   await expect(dialog.getByLabel("SKU")).toHaveValue("CAT-LOST");
   expect(posts).toBe(1);
@@ -425,6 +430,106 @@ test.describe("a drawer opened again shows what it had while it loads", () => {
     await finish();
     // Give a wrong redraw the time to happen, then look.
     await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 200))));
+    await expect(page.getByRole("dialog", { name: NAME })).toBeVisible();
+  });
+});
+
+test.describe("a save that ends after the person moved on, or ends unclear", () => {
+  /** Holds the answers to `method` calls on `url`, with the server's work already done. */
+  async function hold(page: Page, url: string, method: string, stub?: { code: string }) {
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    let reached = () => {};
+    const arrived = new Promise<void>((resolve) => (reached = resolve));
+    await page.route(url, async (route) => {
+      if (route.request().method() !== method) return route.fallback();
+      const res = stub ? null : await route.fetch();
+      reached();
+      await held;
+      if (res) await route.fulfill({ response: res });
+      else await route.fulfill({ status: 409, json: { ...stub, message: "Refused for a test." } });
+    });
+    return { release: () => release(), arrived };
+  }
+  const drawerOf = (page: Page) => page.locator("[data-slot=detail-drawer]");
+  async function openEdit(page: Page) {
+    await signInAs(page, ADMIN);
+    await openInventory(page, "?q=CAT-TEE");
+    await row(page, ids.a).click();
+    await page.getByRole("button", { name: "Edit" }).click();
+    return form(page, "Edit product");
+  }
+
+  test("it leaves another product that is still loading alone", async ({ page }) => {
+    const dialog = await openEdit(page);
+    await dialog.getByLabel("Safety stock").fill("6");
+    const save = await hold(page, `**/api/v1/skus/${ids.a}`, "PATCH");
+    const read = await hold(page, `**/api/v1/skus/${ids.b}`, "GET");
+    await dialog.getByRole("button", { name: "Save product" }).click();
+    await save.arrived;
+    await page.goBack();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await row(page, ids.b).click();
+    await read.arrived;
+    save.release();
+    await expect(page.getByText("Product saved")).toBeVisible();
+    read.release();
+    await expect(drawerOf(page).getByText(B, { exact: true })).toBeVisible();
+  });
+
+  test("a refusal nobody is there to see becomes a toast", async ({ page }) => {
+    const dialog = await openEdit(page);
+    await dialog.getByLabel("Name").fill("Never saved");
+    const save = await hold(page, `**/api/v1/skus/${ids.a}`, "PATCH", { code: "SKU_ARCHIVED" });
+    await dialog.getByRole("button", { name: "Save product" }).click();
+    await save.arrived;
+    await page.goBack();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    save.release();
+    await expect(page.getByText("Product not saved. Refused for a test.")).toBeVisible();
+  });
+
+  test("a create that ends on another page says so and stays there", async ({ page }) => {
+    await signInAs(page, ADMIN);
+    await expect(page.locator("[data-shell-ready]")).toHaveCount(1);
+    await page.getByRole("link", { name: "Inventory" }).click();
+    await page.getByRole("button", { name: "New product" }).click();
+    const dialog = form(page);
+    await chooseClient(page, A);
+    await dialog.getByLabel("SKU").fill("CAT-SLOW");
+    await dialog.getByLabel("Name").fill("Slow to answer");
+    const save = await hold(page, "**/api/v1/skus", "POST");
+    await dialog.getByRole("button", { name: "Create product" }).click();
+    await save.arrived;
+    await page.goBack();
+    await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
+    save.release();
+    await expect(page.getByText("Product created")).toBeVisible();
+    expect(new URL(page.url()).pathname + new URL(page.url()).search).toBe("/");
+  });
+
+  test("after a lost answer, putting the old value back is sent too", async ({ page }) => {
+    const dialog = await openEdit(page);
+    const bodies: unknown[] = [];
+    let lose = true;
+    await page.route(`**/api/v1/skus/${ids.a}`, async (route) => {
+      if (route.request().method() !== "PATCH") return route.fallback();
+      bodies.push(route.request().postDataJSON());
+      const res = await route.fetch(); // saved on the server
+      if (lose) await route.abort("connectionreset");
+      else await route.fulfill({ response: res });
+    });
+    await dialog.getByLabel("Name").fill("Saved but lost");
+    await dialog.getByRole("button", { name: "Save product" }).click();
+    await expect(dialog.getByRole("alert")).toBeVisible();
+    // The drawer behind the form asks again and shows what the server holds.
+    await expect(drawerOf(page)).toContainText("Saved but lost");
+    expect(bodies).toEqual([{ name: "Saved but lost" }]); // never repeated by itself
+    lose = false;
+    await dialog.getByLabel("Name").fill(NAME);
+    await dialog.getByRole("button", { name: "Save product" }).click();
+    await expect(page.getByText("Product saved")).toBeVisible();
+    expect(bodies).toEqual([{ name: "Saved but lost" }, { name: NAME }]);
     await expect(page.getByRole("dialog", { name: NAME })).toBeVisible();
   });
 });

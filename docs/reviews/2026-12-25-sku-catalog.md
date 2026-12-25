@@ -67,3 +67,13 @@ By the builder (Opus 5.6), 25 Dec 2026. All findings are fixed; what PR 119 brou
 - **Greptile P1 on PR 119, an edit could undo a colleague's change**: fixed. The form keeps the product it opened with and compares with that until it closes. "Only touched fields are sent" did not cover it because "touched" was worked out against the drawer's product, which could be refreshed under the open form, so fields nobody touched looked changed, the barcode list among them. A browser test holds the answer back until Edit is open, and fails without the fix.
 - **Found while looking for the same pattern**: a read still on its way when a save finished could put the old values back on screen; such reads are now dropped (browser test, fails without it). And focus on the first field with an error could come before React had drawn the error; it now waits for the drawing.
 - **Left as the spec has it**: a list or a group that the person does change is sent whole (barcodes, and the three dimensions together), so the later save wins on those (spec 0014, AC-8 and Consequences).
+
+### Independent review of PR 119 after the P1 fix (Greptile was out of credits)
+
+Five findings, all in the product form, all fixed. Each has a browser test that fails on the form as it was.
+
+- **A save cancelled another product's first read**: fixed. Only the lists and the saved product's own read are dropped, so a drawer opened meanwhile finishes loading.
+- **After a save with no clear answer, putting the old value back was not sent**: fixed. The fields of such a save (no answer, a lost connection, a 5xx) go out with the next one, also at their old value, and the list and the drawer ask the server again. Nothing is repeated by itself.
+- **A slow create opened its drawer on another page**: fixed. The toast shows; the address changes only while the form is there.
+- **A refused save after Back was silent**: fixed with a toast, "Product not saved." and the reason. When the outcome is not known it says "The product may not be saved.", because it may be.
+- **Typing during a save was lost**: fixed. The fields are inert while it runs, focus waits on the button, and the fields are usable again before focus moves to an error.

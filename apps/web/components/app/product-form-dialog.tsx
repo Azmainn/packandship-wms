@@ -9,7 +9,7 @@ import {
 } from "@pns/domain/browser";
 import { PlusIcon, XIcon } from "@phosphor-icons/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { type FormEvent, type ReactNode, useId, useRef, useState } from "react";
+import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { toast } from "sonner";
 import { useClientPick } from "@/components/shell/use-client-pick";
@@ -28,13 +28,14 @@ import {
 import { Field, FormError } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Tag } from "@/components/ui/tag";
-import { api } from "@/lib/api";
+import { api, messageOf } from "@/lib/api";
 import { ME_CONTEXT_KEY, meContextSchema, selectedClientId } from "@/lib/context";
 import { useDrawerParam } from "@/lib/drawer-param";
 import { useHydrated } from "@/lib/hydrated";
 import {
   draftOf,
   EMPTY_SKU_DRAFT,
+  outcomeUnknown,
   readEdit,
   readNew,
   saveErrors,
@@ -169,7 +170,10 @@ function ProductForm({
   product?: Sku;
   busy: boolean;
   setBusy: (busy: boolean) => void;
-  /** With the saved product, or nothing when an edit changed nothing. */
+  /**
+   * With the saved product, or nothing when an edit changed nothing. Only while the form is
+   * still there; the form shows the toast itself either way.
+   */
   onSaved: (saved?: Sku) => void;
 }) {
   // The product as it was when the form opened. A drawer opened again shows its last answer
@@ -180,6 +184,7 @@ function ProductForm({
   const [errors, setErrors] = useState<SkuErrors>({});
   const hydrated = useHydrated();
   const form = useRef<HTMLFormElement>(null);
+  const submit = useRef<HTMLButtonElement>(null);
   const flagsId = useId();
   const queryClient = useQueryClient();
 
@@ -220,10 +225,24 @@ function ProductForm({
     };
   }
 
+  // A save can outlive its form: Back closes the drawer or leaves the page.
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  /** The fields of a save whose outcome is not known; the next save sends them again. */
+  const unsure = useRef<ReadonlySet<string>>(new Set());
+
   function refuse(next: SkuErrors) {
-    // Drawn at once, so the first field with an error is known: the form scrolls, and focus
-    // brings that field into view. A later frame could still come before React has drawn it.
-    flushSync(() => setErrors(next));
+    // Drawn at once, with the fields usable again, so the first one with an error can take
+    // focus: the form scrolls, and focus brings that field into view.
+    flushSync(() => {
+      setBusy(false);
+      setErrors(next);
+    });
     form.current?.querySelector<HTMLElement>(":not(form)[aria-invalid=true]")?.focus();
   }
 
@@ -233,7 +252,7 @@ function ProductForm({
     // A barcode typed but not added yet is part of what the person sees, so it is saved.
     const complete = withPendingBarcode({ ...draft, clientId });
     setDraft(complete);
-    const read = product ? readEdit(product, complete) : readNew(complete);
+    const read = product ? readEdit(product, complete, unsure.current) : readNew(complete);
     if (!read.ok) {
       refuse(read.errors);
       return;
@@ -242,25 +261,50 @@ function ProductForm({
       onSaved();
       return;
     }
+    // The fields go inert while the save runs, so focus waits on the button.
+    submit.current?.focus();
     setBusy(true);
     setErrors({});
+    const refreshLists = () =>
+      queryClient.invalidateQueries({ queryKey: skuKeys.lists, refetchType: "active" });
+    let saved: Sku;
     try {
-      const saved = await api(product ? `/api/v1/skus/${product.id}` : "/api/v1/skus", {
+      saved = await api(product ? `/api/v1/skus/${product.id}` : "/api/v1/skus", {
         method: product ? "PATCH" : "POST",
         body: read.body,
         schema: skuSchema,
       });
-      // A read still on its way may hold the values from before this save: its answer is
-      // dropped, or it would put them back on screen. The list then asks again.
-      await queryClient.cancelQueries({ queryKey: skuKeys.all });
-      queryClient.setQueryData(skuKeys.detail(saved.id), saved);
-      void queryClient.invalidateQueries({ queryKey: skuKeys.lists, refetchType: "active" });
-      onSaved(saved);
     } catch (error) {
-      refuse(saveErrors(error, { barcodes: complete.barcodes, isNew: !product }));
-    } finally {
-      setBusy(false);
+      const unknown = outcomeUnknown(error);
+      if (unknown) {
+        unsure.current = new Set([...unsure.current, ...Object.keys(read.body)]);
+        void refreshLists();
+        if (product) {
+          void queryClient.invalidateQueries({ queryKey: skuKeys.detail(product.id) });
+        }
+      }
+      if (mounted.current) {
+        refuse(saveErrors(error, { barcodes: complete.barcodes, isNew: !product }));
+      } else {
+        toast.error(
+          `${unknown ? "The product may not be saved." : "Product not saved."} ${messageOf(error)}`,
+        );
+      }
+      return;
     }
+    // A read of this product or the lists still on its way may hold the values from before
+    // this save: its answer is dropped, or it would put them back on screen. Only these: the
+    // person may have another product open by now, still loading.
+    await Promise.all([
+      queryClient.cancelQueries({ queryKey: skuKeys.lists }),
+      queryClient.cancelQueries({ queryKey: skuKeys.detail(saved.id) }),
+    ]);
+    queryClient.setQueryData(skuKeys.detail(saved.id), saved);
+    void refreshLists();
+    toast.success(product ? "Product saved" : "Product created");
+    if (!mounted.current) return;
+    setBusy(false);
+    onSaved(saved);
   }
 
   return (
@@ -271,7 +315,8 @@ function ProductForm({
       onSubmit={(e) => void onSubmit(e)}
       className="flex min-h-0 flex-1 flex-col"
     >
-      <div className="grid min-h-0 flex-1 gap-6 overflow-y-auto px-6 pb-6">
+      {/* Inert while a save runs: what is typed then would not be part of it. */}
+      <div inert={busy} className="grid min-h-0 flex-1 gap-6 overflow-y-auto px-6 pb-6">
         <Group title="Product">
           {product || only ? (
             <div className="grid gap-1">
@@ -403,7 +448,7 @@ function ProductForm({
           <DialogClose asChild>
             <Button disabled={busy}>Cancel</Button>
           </DialogClose>
-          <Button variant="primary" type="submit" loading={busy} disabled={!hydrated}>
+          <Button ref={submit} variant="primary" type="submit" loading={busy} disabled={!hydrated}>
             {product ? "Save product" : "Create product"}
           </Button>
         </DialogFooter>
@@ -424,7 +469,7 @@ function ProductDialog({
   title: string;
   description: string;
   product?: Sku;
-  onSaved: (saved?: Sku) => void;
+  onSaved?: (saved?: Sku) => void;
 }) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -448,7 +493,7 @@ function ProductDialog({
           setBusy={setBusy}
           onSaved={(saved) => {
             setOpen(false);
-            onSaved(saved);
+            onSaved?.(saved);
           }}
         />
       </DialogContent>
@@ -470,9 +515,7 @@ export function NewProductDialog() {
       title="New product"
       description="Only the client, the SKU and the name are needed. The rest can be added later."
       onSaved={(saved) => {
-        if (!saved) return;
-        toast.success("Product created");
-        drawer.open(saved.id);
+        if (saved) drawer.open(saved.id);
       }}
     />
   );
@@ -486,9 +529,6 @@ export function EditProductDialog({ product }: { product: Sku }) {
       title="Edit product"
       description="A product stays with its client."
       product={product}
-      onSaved={(saved) => {
-        if (saved) toast.success("Product saved");
-      }}
     />
   );
 }
