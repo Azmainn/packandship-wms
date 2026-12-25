@@ -62,7 +62,7 @@ interface NewOrderLine {
   sourceLineId?: string | null | undefined;
 }
 
-export interface NewOrder {
+interface NewOrder {
   storeId: string;
   source: OrderSource;
   sourceId: string;

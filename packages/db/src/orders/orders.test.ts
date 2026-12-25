@@ -51,7 +51,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("order lifecycle, slice 1", () => {
   beforeAll(async () => {
     tdb = await createTestDatabase(baseUrl ?? "");
     owner = new MigratorDatabase({ connectionString: tdb.url, poolMax: 4, applicationName: "t" });
-    app = new Database({ connectionString: tdb.appUrl, poolMax: 10, applicationName: "t" });
+    app = new Database({ connectionString: tdb.appUrl, poolMax: 6, applicationName: "t" });
   }, 30_000);
 
   afterAll(async () => {

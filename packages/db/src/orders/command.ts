@@ -5,7 +5,7 @@ import { clients, orderEvents, orderLines, orders, skus } from "../schema";
 import type { OrderRow } from "./create";
 import { OrderNotFoundError } from "./errors";
 
-export type OrderEventRow = typeof orderEvents.$inferSelect;
+type OrderEventRow = typeof orderEvents.$inferSelect;
 
 /**
  * What the gates look at, read in the caller's transaction (spec 0013, Value sourcing).

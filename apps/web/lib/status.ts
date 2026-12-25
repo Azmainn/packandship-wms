@@ -11,6 +11,8 @@ import type { CLIENT_STATUSES, STORE_CHANNELS, STORE_STATUSES } from "@pns/share
 export const TONES = ["grey", "blue", "green", "amber", "red"] as const;
 export type Tone = (typeof TONES)[number];
 
+export type { OrderStatus };
+
 const display = (status: OrderStatus, tone: Tone) => ({ label: ORDER_STATUS_LABELS[status], tone });
 
 export const ORDER_STATUS_DISPLAY: Record<OrderStatus, { label: string; tone: Tone }> = {
