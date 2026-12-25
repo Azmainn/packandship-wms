@@ -1,6 +1,14 @@
 import { Inject, Injectable, Logger } from "@nestjs/common";
-import { emitEvent, recordAudit, schema as s, type Database } from "@pns/db";
-import type { ClientCreateInput } from "@pns/domain";
+import { emitEvent, recordAudit, schema as s, type Database, type Tx } from "@pns/db";
+import {
+  type ClientCommand,
+  type ClientCreateInput,
+  type ClientEditInput,
+  type ClientStatus,
+  nextClientStatus,
+  OPEN_ORDER_STATUSES,
+  sameReturnAddress,
+} from "@pns/domain";
 import {
   CLIENT_STORES_MAX,
   clientDetailSchema,
@@ -9,7 +17,7 @@ import {
   type ClientList,
   type ClientSummary,
 } from "@pns/shared";
-import { and, asc, desc, eq, isNull, ne } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, ne, or, type SQL, sql } from "drizzle-orm";
 import type { RequestAuth } from "../auth/request-auth";
 import { afterCursor, exactTime, toPage } from "../common/cursor";
 import { ApiError } from "../common/errors";
@@ -19,6 +27,15 @@ import { DATABASE } from "../infra.module";
 const MANUAL_STORE = { channel: "manual", name: "Manual and CSV", status: "active" } as const;
 
 const notFound = () => new ApiError(404, "NOT_FOUND", "Client not found");
+
+/** Refused while orders are open: the count is in the message, for the person who reads it. */
+const hasOpenOrders = (count: number, then: string) =>
+  new ApiError(
+    409,
+    "CLIENT_HAS_OPEN_ORDERS",
+    `This client has ${count} open ${count === 1 ? "order" : "orders"}. ${then}`,
+    { count },
+  );
 
 /** The columns of a `ClientSummary`, joined to the client's warehouse. */
 const summaryColumns = {
@@ -49,9 +66,99 @@ const toSummary = (r: SummaryRow) => ({
 });
 
 /**
- * Clients (spec 0009): create and read. Every query runs in the caller's scope, so
- * row level security decides which clients exist for them; org and client ids come
- * from the session only.
+ * The client row under `FOR UPDATE`, which every client edit and command takes (spec 0015,
+ * Locks). An order insert holds `FOR KEY SHARE` on its client, and only this lock excludes
+ * it: so an import in flight is counted, and a later one reads what we commit.
+ */
+async function lockClient(tx: Tx, id: string) {
+  const [row] = await tx
+    .select({
+      name: s.clients.name,
+      status: s.clients.status,
+      shippingOnly: s.clients.shippingOnly,
+      returnAddress: s.clients.returnAddress,
+    })
+    .from(s.clients)
+    .where(eq(s.clients.id, id))
+    .for("update");
+  if (!row) throw notFound();
+  return row;
+}
+
+/** The client's unfinished orders. Only counted here, never written (spec 0015 AC-6). */
+const countOpenOrders = (tx: Tx, clientId: string): Promise<number> =>
+  tx.$count(
+    s.orders,
+    and(eq(s.orders.clientId, clientId), inArray(s.orders.status, [...OPEN_ORDER_STATUSES])),
+  );
+
+/** Invited and active people who hold a scope row for this client. */
+async function countUsers(tx: Tx, clientId: string): Promise<number> {
+  const [row] = await tx
+    .select({ n: sql<number>`count(distinct ${s.userScopes.userId})::int` })
+    .from(s.userScopes)
+    .innerJoin(s.users, eq(s.users.id, s.userScopes.userId))
+    .where(
+      and(eq(s.userScopes.clientId, clientId), inArray(s.users.status, ["invited", "active"])),
+    );
+  return row!.n;
+}
+
+/** One client in the caller's scope, or the same 404 for hidden and missing. */
+async function readDetail(tx: Tx, actor: RequestAuth, id: string): Promise<ClientDetail> {
+  const [client] = await tx
+    .select({
+      ...summaryColumns,
+      shippingOnly: s.clients.shippingOnly,
+      returnAddress: s.clients.returnAddress,
+      updatedAt: s.clients.updatedAt,
+    })
+    .from(s.clients)
+    .innerJoin(s.warehouses, eq(s.warehouses.id, s.clients.warehouseId))
+    .where(eq(s.clients.id, id));
+  if (!client) throw notFound();
+  const stores = await tx
+    .select({
+      id: s.stores.id,
+      channel: s.stores.channel,
+      name: s.stores.name,
+      status: s.stores.status,
+      shopDomain: s.stores.shopDomain,
+      lastSyncedAt: s.stores.lastSyncedAt,
+    })
+    .from(s.stores)
+    .where(eq(s.stores.clientId, id))
+    .orderBy(asc(s.stores.createdAt), asc(s.stores.id))
+    .limit(CLIENT_STORES_MAX + 1);
+  return clientDetailSchema.parse({
+    ...toSummary(client),
+    shippingOnly: client.shippingOnly,
+    returnAddress: client.returnAddress,
+    updatedAt: client.updatedAt.toISOString(),
+    // Under a narrower scope the count would differ by who asks, so it is not given.
+    userCount: actor.scope.clientIds === "all" ? await countUsers(tx, id) : null,
+    stores: stores.slice(0, CLIENT_STORES_MAX).map((store) => ({
+      ...store,
+      lastSyncedAt: store.lastSyncedAt?.toISOString() ?? null,
+    })),
+    storesTruncated: stores.length > CLIENT_STORES_MAX,
+  });
+}
+
+/** Clients whose name contains `q` or whose code starts with it, in any letter case. */
+function matches(q: string): SQL | undefined {
+  const plain = q.replace(/[\\%_]/g, "\\$&");
+  return or(
+    sql`${s.clients.name} ilike ${`%${plain}%`}`,
+    sql`${s.clients.code}::text ilike ${`${plain}%`}`,
+  );
+}
+
+/**
+ * Clients: create and read (spec 0009), edit and the five status commands (spec 0015).
+ * Every query runs in the caller's scope, so row level security decides which clients
+ * exist for them; the org comes from the session, a client id from the path. Logs carry
+ * ids and statuses, never a name or an address.
  */
 @Injectable()
 export class ClientsService {
@@ -69,7 +176,7 @@ export class ClientsService {
       // RLS limits warehouses to the caller's org. Archived means either mark. The
       // share lock holds off an archive until this client is committed on it.
       const [warehouse] = await tx
-        .select({ id: s.warehouses.id, code: s.warehouses.code, name: s.warehouses.name })
+        .select({ id: s.warehouses.id })
         .from(s.warehouses)
         .where(
           and(
@@ -101,27 +208,13 @@ export class ClientsService {
           returnAddress: null,
         })
         .onConflictDoNothing({ target: [s.clients.orgId, s.clients.code] })
-        .returning({
-          id: s.clients.id,
-          code: s.clients.code,
-          name: s.clients.name,
-          status: s.clients.status,
-          createdAt: s.clients.createdAt,
-        });
+        .returning({ id: s.clients.id });
       if (!client) {
         throw new ApiError(409, "CLIENT_CODE_TAKEN", "This code is already used", {
           field: "code",
         });
       }
-      const [store] = await tx
-        .insert(s.stores)
-        .values({ orgId, clientId: client.id, ...MANUAL_STORE })
-        .returning({
-          id: s.stores.id,
-          channel: s.stores.channel,
-          name: s.stores.name,
-          status: s.stores.status,
-        });
+      await tx.insert(s.stores).values({ orgId, clientId: client.id, ...MANUAL_STORE });
       await recordAudit(tx, {
         action: "client.created",
         orgId,
@@ -136,18 +229,25 @@ export class ClientsService {
       });
       // Parsed inside the transaction: a shape mismatch rolls the create back
       // rather than answering 500 for a client that now exists.
-      return clientDetailSchema.parse({
-        ...toSummary({ ...client, warehouse }),
-        stores: [store!],
-        storesTruncated: false,
-      });
+      return readDetail(tx, actor, client.id);
     });
     this.#log.log({ event: "client.created", orgId, clientId: detail.id });
     return detail;
   }
 
-  /** `GET /clients` (AC-5): newest first, archived left out, keyset paged. */
-  async list(actor: RequestAuth, cursor: string | undefined, limit: number): Promise<ClientList> {
+  /**
+   * `GET /clients` (AC-5): newest first, keyset paged. Archived ones are left out unless
+   * the caller asks for them by status (spec 0015 AC-13).
+   */
+  async list(
+    actor: RequestAuth,
+    query: {
+      cursor?: string | undefined;
+      limit: number;
+      status?: ClientStatus | undefined;
+      q?: string | undefined;
+    },
+  ): Promise<ClientList> {
     const rows = await this.db.withScope(actor.scope, (tx) =>
       tx
         .select({ ...summaryColumns, at: exactTime(s.clients.createdAt) })
@@ -155,15 +255,17 @@ export class ClientsService {
         .innerJoin(s.warehouses, eq(s.warehouses.id, s.clients.warehouseId))
         .where(
           and(
-            isNull(s.clients.archivedAt),
-            ne(s.clients.status, "archived"),
-            afterCursor(s.clients.createdAt, s.clients.id, cursor),
+            query.status
+              ? eq(s.clients.status, query.status)
+              : and(isNull(s.clients.archivedAt), ne(s.clients.status, "archived")),
+            query.q ? matches(query.q) : undefined,
+            afterCursor(s.clients.createdAt, s.clients.id, query.cursor),
           ),
         )
         .orderBy(desc(s.clients.createdAt), desc(s.clients.id))
-        .limit(limit + 1),
+        .limit(query.limit + 1),
     );
-    const { page, nextCursor } = toPage(rows, limit);
+    const { page, nextCursor } = toPage(rows, query.limit);
     return clientListSchema.parse({ items: page.map(toSummary), nextCursor });
   }
 
@@ -171,31 +273,103 @@ export class ClientsService {
    * `GET /clients/:id` (AC-6). Out of scope, another org's and missing all look the
    * same: 404, and no audit row.
    */
-  async get(actor: RequestAuth, id: string): Promise<ClientDetail> {
-    const detail = await this.db.withScope(actor.scope, async (tx) => {
-      const [client] = await tx
-        .select(summaryColumns)
-        .from(s.clients)
-        .innerJoin(s.warehouses, eq(s.warehouses.id, s.clients.warehouseId))
-        .where(eq(s.clients.id, id));
-      if (!client) throw notFound();
-      const stores = await tx
-        .select({
-          id: s.stores.id,
-          channel: s.stores.channel,
-          name: s.stores.name,
-          status: s.stores.status,
-        })
-        .from(s.stores)
-        .where(eq(s.stores.clientId, id))
-        .orderBy(asc(s.stores.createdAt), asc(s.stores.id))
-        .limit(CLIENT_STORES_MAX + 1);
-      return {
-        ...toSummary(client),
-        stores: stores.slice(0, CLIENT_STORES_MAX),
-        storesTruncated: stores.length > CLIENT_STORES_MAX,
-      };
+  get(actor: RequestAuth, id: string): Promise<ClientDetail> {
+    return this.db.withScope(actor.scope, (tx) => readDetail(tx, actor, id));
+  }
+
+  /**
+   * `PATCH /clients/:id` (spec 0015 AC-1 to AC-3): saves only what differs from the stored
+   * row. An edit that changes nothing writes nothing.
+   */
+  async edit(actor: RequestAuth, id: string, input: ClientEditInput): Promise<ClientDetail> {
+    const orgId = actor.scope.orgId;
+    const { detail, changed } = await this.db.withScope(actor.scope, async (tx) => {
+      const row = await lockClient(tx, id);
+      if (row.status === "archived") {
+        throw new ApiError(409, "CLIENT_ARCHIVED", "This client is archived");
+      }
+      const set: Partial<typeof s.clients.$inferInsert> = {};
+      const changed: string[] = [];
+      if (input.name !== undefined && input.name !== row.name) {
+        set.name = input.name;
+        changed.push("name");
+      }
+      if (
+        input.returnAddress !== undefined &&
+        !sameReturnAddress(input.returnAddress, row.returnAddress)
+      ) {
+        set.returnAddress = input.returnAddress;
+        changed.push("return_address");
+      }
+      if (input.shippingOnly !== undefined && input.shippingOnly !== row.shippingOnly) {
+        // Open orders were decided under the old mode, with or without reserved stock.
+        const open = await countOpenOrders(tx, id);
+        if (open > 0) {
+          throw hasOpenOrders(open, "Shipping only can change once none is open.");
+        }
+        set.shippingOnly = input.shippingOnly;
+        changed.push("shipping_only");
+      }
+      if (changed.length > 0) {
+        await tx.update(s.clients).set(set).where(eq(s.clients.id, id));
+        await recordAudit(tx, {
+          action: "client.updated",
+          orgId,
+          clientId: id,
+          targetId: id,
+          changedFields: changed,
+          details: set.shippingOnly === undefined ? {} : { shippingOnly: set.shippingOnly },
+        });
+      }
+      return { detail: await readDetail(tx, actor, id), changed };
     });
-    return clientDetailSchema.parse(detail);
+    if (changed.length > 0) {
+      this.#log.log({ event: "client.updated", orgId, clientId: id, fields: changed });
+    }
+    return detail;
+  }
+
+  /**
+   * The five status commands (spec 0015 AC-4 to AC-6): the status, its audit row and its
+   * event, or none. Other modules read the status or the event; no order is touched here.
+   */
+  async command(actor: RequestAuth, id: string, command: ClientCommand): Promise<ClientDetail> {
+    const orgId = actor.scope.orgId;
+    const { detail, from, to } = await this.db.withScope(actor.scope, async (tx) => {
+      const { status: from } = await lockClient(tx, id);
+      const to = nextClientStatus(command, from);
+      if (!to) {
+        throw new ApiError(
+          409,
+          "CLIENT_STATUS_CONFLICT",
+          `This client is now ${from}, so this can't be done`,
+          { status: from },
+        );
+      }
+      if (to === "archived") {
+        const open = await countOpenOrders(tx, id);
+        if (open > 0) throw hasOpenOrders(open, "Finish or cancel every open order first.");
+      }
+      await tx
+        .update(s.clients)
+        .set({ status: to, archivedAt: to === "archived" ? sql`now()` : null })
+        .where(eq(s.clients.id, id));
+      await recordAudit(tx, {
+        action: "client.status_changed",
+        orgId,
+        clientId: id,
+        targetId: id,
+        details: { from, to },
+      });
+      await emitEvent(tx, {
+        type: "client.status_changed",
+        orgId,
+        clientId: id,
+        payload: { clientId: id, from, to },
+      });
+      return { detail: await readDetail(tx, actor, id), from, to };
+    });
+    this.#log.log({ event: "client.status_changed", orgId, clientId: id, from, to });
+    return detail;
   }
 }
