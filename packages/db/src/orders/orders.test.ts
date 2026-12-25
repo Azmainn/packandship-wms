@@ -431,6 +431,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("order lifecycle, slice 1", () => {
       t: Tenant,
       input: ImportOrderInput,
       command: (c: Client) => Promise<unknown>,
+      importing: () => Promise<unknown> = () => run(t, input),
     ) {
       const c = new Client({ connectionString: tdb.appUrl });
       await c.connect();
@@ -444,7 +445,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("order lifecycle, slice 1", () => {
         await command(c);
         const { rows } = await c.query<{ pid: number }>("select pg_backend_pid() as pid");
         let settled = false;
-        const outcome = run(t, input)
+        const outcome = importing()
           .catch((e: unknown) => e as Error & { code?: string })
           .finally(() => (settled = true));
         // The import is past its first read and waits for this very transaction.
@@ -479,6 +480,30 @@ describe.skipIf(!baseUrl && !process.env.CI)("order lifecycle, slice 1", () => {
       });
       expect(outcome).toMatchObject({ code: "CLIENT_ARCHIVED" });
       expect(await written(t)).toEqual(nothing);
+    });
+
+    it("AC-14 (b): a refusal after the insert leaves nothing when the caller catches it", async () => {
+      const t = await makeTenant();
+      const input = channel(t);
+      const direct = manual(t);
+      const outcome = await against(
+        t,
+        input,
+        async (c) => {
+          await c.query("select id from clients where id = $1 for no key update", [t.clientId]);
+          await c.query("select id from stores where id = $1 for update", [t.shopId]);
+          await c.query("update stores set status = 'paused' where id = $1", [t.shopId]);
+        },
+        () =>
+          app.withScope(t.scope, async (tx) => {
+            await expect(importOrder(tx, dp, input)).rejects.toMatchObject({
+              code: "STORE_NOT_ACTIVE",
+            });
+            return importOrder(tx, dp, direct);
+          }),
+      );
+      expect(outcome).toMatchObject({ created: true, order: { number: "PS-000001" } });
+      expect((await written(t)).orders.map((o) => o.sourceId)).toEqual([direct.sourceId]);
     });
 
     it("a store pause: refused, no order is left", async () => {
