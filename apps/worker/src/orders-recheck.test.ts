@@ -181,14 +181,21 @@ describe.skipIf(!baseUrl && !process.env.CI)("orders.recheck-client (spec 0013)"
     const t = await makeTenant(false);
     const newestFirst = await waiting(t, 3);
     await setStatus(t, "active");
-    await recheckClientOrders(app, event(t), logger);
+    const ev = event(t);
+    const asked = async () =>
+      (
+        await pg.query<{ id: string }>(
+          `select payload->>'orderId' as id from outbox
+            where org_id = $1 and type = 'order.stock_needed' order by occurred_at, id`,
+          [t.orgId],
+        )
+      ).rows.map((row) => row.id);
+    await recheckClientOrders(app, ev, logger);
     expect(await statuses(newestFirst)).toEqual(["NEW", "NEW", "NEW"]);
-    const { rows } = await pg.query<{ id: string }>(
-      `select payload->>'orderId' as id from outbox
-        where org_id = $1 and type = 'order.stock_needed' order by occurred_at, id`,
-      [t.orgId],
-    );
-    expect(rows.map((row) => row.id)).toEqual([...newestFirst].reverse());
+    expect(await asked()).toEqual([...newestFirst].reverse());
+    // Delivered again: they still want stock, and have already asked.
+    await recheckClientOrders(app, ev, logger);
+    expect(await asked()).toEqual([...newestFirst].reverse());
   });
 
   it("a held order stays held and loses the reason Client not active", async () => {
@@ -274,7 +281,11 @@ describe.skipIf(!baseUrl && !process.env.CI)("orders.recheck-client (spec 0013)"
       expect(await statuses(ids)).toEqual([ready, ready, stuck, ready, ready]);
       expect(await marked(ev)).toBe(false);
       const line = logs.find((l) => l.message === "order recheck failed");
-      expect(line?.meta).toEqual({ orderId: ids[2], error: expect.any(String) as string });
+      expect(line?.meta).toEqual({
+        orderId: ids[2],
+        error: expect.any(String) as string,
+        code: "P0001",
+      });
 
       const before = await eventCount(t);
       await expect(recheckClientOrders(app, ev, logger)).rejects.toThrow(/^1 orders/);
@@ -285,6 +296,45 @@ describe.skipIf(!baseUrl && !process.env.CI)("orders.recheck-client (spec 0013)"
     await recheckClientOrders(app, ev, logger);
     expect(await statuses(ids)).toEqual(Array(5).fill(ready));
     expect(await marked(ev)).toBe(true);
+  });
+
+  it("a locked order counts as failed after a few seconds and the rest go on", async () => {
+    const t = await makeTenant(true);
+    const ids = await waiting(t, 3);
+    await setStatus(t, "active");
+    const ev = event(t);
+    await pg.query("begin");
+    try {
+      await pg.query("select 1 from orders where id = $1 for update", [ids[1]]);
+      await expect(recheckClientOrders(app, ev, logger)).rejects.toThrow(/^1 orders/);
+      expect(await statuses(ids)).toEqual(["READY_TO_SHIP", "NEW", "READY_TO_SHIP"]);
+      const line = logs.find((l) => l.message === "order recheck failed");
+      expect(line?.meta).toMatchObject({ orderId: ids[1], code: "55P03" });
+      expect(await marked(ev)).toBe(false);
+    } finally {
+      await pg.query("rollback");
+    }
+    await recheckClientOrders(app, ev, logger);
+    expect(await statuses(ids)).toEqual(Array(3).fill("READY_TO_SHIP"));
+  }, 20_000);
+
+  it("a shutdown ends the job between two orders, unmarked", async () => {
+    const t = await makeTenant(true);
+    const ids = await waiting(t, 3);
+    await setStatus(t, "active");
+    const ev = event(t);
+    const stop = new AbortController();
+    stop.abort();
+    await expect(recheckClientOrders(app, ev, logger, stop.signal)).rejects.toThrow(/abort/i);
+    expect(await statuses(ids)).toEqual(["NEW", "NEW", "NEW"]);
+    expect(await marked(ev)).toBe(false);
+  });
+
+  it("an event that names two clients is refused", async () => {
+    const t = await makeTenant(true);
+    await expect(
+      recheckClientOrders(app, { ...event(t), clientId: randomUUID() }, logger),
+    ).rejects.toThrow("the event names two clients");
   });
 
   it("250 waiting orders are all rechecked, page after page", async () => {
@@ -348,6 +398,12 @@ describe.skipIf(!baseUrl && !process.env.CI)("orders.recheck-client (spec 0013)"
       await expect
         .poll(() => statuses(goodIds), { timeout: 20_000, interval: 250 })
         .toEqual(["READY_TO_SHIP", "READY_TO_SHIP"]);
+      // Enough retries for a short outage: 12, at most 15 minutes apart.
+      const { rows: settings } = await pg.query(
+        "select retry_limit, retry_backoff, retry_delay_max from pgboss.queue where name = $1",
+        [QUEUE],
+      );
+      expect(settings).toEqual([{ retry_limit: 12, retry_backoff: true, retry_delay_max: 900 }]);
       const state = async () =>
         (
           await pg.query<{ state: string }>(

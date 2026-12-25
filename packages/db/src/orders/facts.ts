@@ -17,15 +17,21 @@ export async function lockOrder(tx: Tx, orderId: string): Promise<OrderRow | und
 }
 
 /**
- * What the gates look at, read in the caller's transaction (spec 0013, Value sourcing).
- * Plain reads: a locking read of `clients` returns no rows under a client list scope.
+ * The client as the gates see it now. A plain read: a locking read of `clients` returns no
+ * rows under a client list scope.
  */
-export async function readOrderFacts(tx: Tx, order: OrderRow): Promise<OrderFacts> {
+async function readClient(tx: Tx, order: OrderRow) {
   const [client] = await tx
     .select({ status: clients.status, shippingOnly: clients.shippingOnly })
     .from(clients)
     .where(and(eq(clients.id, order.clientId), eq(clients.orgId, order.orgId)));
   if (!client) throw new Error("the order's client is not readable in this scope");
+  return client;
+}
+
+/** What the gates look at, read in the caller's transaction (spec 0013, Value sourcing). */
+export async function readOrderFacts(tx: Tx, order: OrderRow): Promise<OrderFacts> {
+  const client = await readClient(tx, order);
   const lines = await tx
     .select({ skuId: skus.id, skuStatus: skus.status })
     .from(orderLines)
@@ -41,23 +47,27 @@ export async function readOrderFacts(tx: Tx, order: OrderRow): Promise<OrderFact
   };
 }
 
+/** What a reservation is made for: each line's SKU and quantity. */
+export const readLines = (tx: Tx, orderId: string) =>
+  tx
+    .select({ id: orderLines.id, skuId: orderLines.skuId, quantity: orderLines.quantity })
+    .from(orderLines)
+    .where(eq(orderLines.orderId, orderId))
+    .orderBy(asc(orderLines.lineNo));
+
 /**
  * What the stock module needs to answer for an order (spec 0013 AC-16). Null when the scope
  * does not see it. The order stays locked, so the answer (`stock_reserved` or `stock_short`
- * through `applyOrderCommand`) belongs in the same transaction. Answer only while
- * `stockWanted`; an ask may come twice.
+ * through `applyOrderCommand`) belongs in the same transaction. An ask may come twice, and an
+ * ask needs an answer only while `stockWanted`.
  *
  * @public Feature 18 (reservations) will call it.
  */
 export async function readOrderForStock(tx: Tx, orderId: string) {
   const order = await lockOrder(tx, orderId);
   if (!order) return null;
-  const { shippingOnly } = await readOrderFacts(tx, order);
-  const lines = await tx
-    .select({ id: orderLines.id, skuId: orderLines.skuId, quantity: orderLines.quantity })
-    .from(orderLines)
-    .where(eq(orderLines.orderId, order.id))
-    .orderBy(asc(orderLines.lineNo));
+  const { shippingOnly } = await readClient(tx, order);
+  const lines = await readLines(tx, order.id);
   const { id, orgId, clientId, warehouseId, status, stockState, orderVersion } = order;
   return {
     order: { id, orgId, clientId, warehouseId, status, stockState, orderVersion },

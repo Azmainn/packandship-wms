@@ -1396,8 +1396,8 @@ describe.skipIf(!baseUrl && !process.env.CI)("order lifecycle", () => {
                 .set({ skuId: other!.id, quantity })
                 .where(eq(s.orderLines.orderId, order.id));
             },
-            // `sku_mapping` resets by itself, an edit must say so.
-            cause === "edited" ? { cause, resetStock: true } : { cause },
+            // Nobody passes resetStock: writeOrderFact sees that the line changed.
+            { cause },
           ),
         );
       expect(await swap("sku_mapping", 1)).toMatchObject({
@@ -1411,8 +1411,78 @@ describe.skipIf(!baseUrl && !process.env.CI)("order lifecycle", () => {
       expect((await swap("edited", 3)).order).toMatchObject({ status: "NEW", orderVersion: 5 });
       expect(await asks(t)).toBe(2);
       // Still unanswered, and the quantity changed again: the last ask must be newer.
-      await swap("sku_mapping", 4);
+      expect(await swap("sku_mapping", 4)).toMatchObject({
+        event: null,
+        order: { orderVersion: 5 },
+      });
       expect(await asks(t)).toBe(3);
+    });
+
+    it("AC-17: a changed quantity resets the answer though the caller forgets to say so", async () => {
+      const t = await stocked();
+      const id = await orderWith(t, RESERVED);
+      const write = (change: Partial<typeof s.orderLines.$inferInsert>, resetStock?: boolean) =>
+        app.withScope(t.scope, (tx) =>
+          writeOrderFact(
+            tx,
+            id,
+            async () => {
+              await tx.update(s.orderLines).set(change).where(eq(s.orderLines.orderId, id));
+            },
+            { cause: "edited", resetStock },
+          ),
+        );
+      // A new title is no reason to reserve again; the caller may still ask for it.
+      expect((await write({ title: "Shirt" })).order).toMatchObject({
+        status: "READY_TO_SHIP",
+        stockState: "reserved",
+      });
+      // Saying no does not help either.
+      expect((await write({ quantity: 7 }, false)).order).toMatchObject({
+        status: "NEW",
+        stockState: "pending",
+        readinessBlockers: ["stock_pending"],
+      });
+      expect(await asks(t)).toBe(1);
+      await apply(t, id, RESERVED);
+      expect((await write({ title: "Tee" }, true)).order.stockState).toBe("pending");
+      expect(await asks(t)).toBe(2);
+    });
+
+    it("AC-17, AC-24: a fact written on a held order is in its history and leaves the hold alone", async () => {
+      const t = await stocked();
+      const id = await orderWith(t, RESERVED, HOLD);
+      const [before] = (await written(t)).orders;
+      const after = await edit(t, id, ["city_missing"]);
+      expect(after).toMatchObject({
+        rechecked: true,
+        event: { cause: "edited", fromStatus: "ON_HOLD", toStatus: "ON_HOLD", orderVersion: 4 },
+        order: { status: "ON_HOLD", readinessBlockers: ["address_incomplete"] },
+      });
+      const holdOf = (o: typeof before) => [o?.holdReason, o?.heldAt, o?.heldBy];
+      expect(holdOf(after.order)).toEqual(holdOf(before));
+      expect(after.order.heldBy).toBe(t.userId);
+    });
+
+    it("AC-16: read and answer in one transaction, as feature 18 will; two at once answer once", async () => {
+      const t = await stocked();
+      const id = await orderWith(t);
+      const system: TenantScope = { ...t.scope, userId: null };
+      const reserve = () =>
+        app.withScope(system, async (tx) => {
+          const found = await readOrderForStock(tx, id);
+          if (!found?.stockWanted) return "nothing to do";
+          const { order } = await applyOrderCommand(tx, { orderId: id, command: RESERVED });
+          return order.status;
+        });
+      expect((await Promise.all([reserve(), reserve()])).sort()).toEqual([
+        "READY_TO_SHIP",
+        "nothing to do",
+      ]);
+      expect((await written(t)).events).toMatchObject([
+        { command: "import" },
+        { command: "stock_reserved", actorKind: "system" },
+      ]);
     });
 
     it("AC-17: a Ready order whose facts fail falls back, and an edit is always in the history", async () => {

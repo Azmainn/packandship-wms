@@ -37,7 +37,10 @@ const inputSchema = z
      * release would lose it.
      */
     expectedVersion: z.number().int().min(1).optional(),
-    /** The same key sent again returns the first result and writes nothing. */
+    /**
+     * The same key sent again returns the first result and writes nothing. Only a command that
+     * changed the order stores its key: a stock reset that changes nothing asks again each time.
+     */
     requestKey: z
       .string()
       .min(1)
@@ -91,7 +94,8 @@ async function readActorAndTime(tx: Tx): Promise<{ userId: string | null; at: SQ
  * A repeated `requestKey` is answered before the version is compared, with the first event
  * and the order as it is now, which may have moved on since. A hold, release or
  * cancel also writes its audit row, and an order that comes to want stock asks for it. The
- * caller's route checks its own action. Code that changed a fact uses `writeOrderFact`.
+ * caller's route checks its own action. Code that changed a fact uses `writeOrderFact`. The
+ * recheck cause `imported` belongs to `importOrder` alone: it never asks for stock.
  */
 export async function applyOrderCommand(
   tx: Tx,

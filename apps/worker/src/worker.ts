@@ -130,7 +130,7 @@ export async function startWorker(options: StartWorkerOptions): Promise<RunningW
       }
     });
     await boss.work(jobs.ordersRecheckClient.name, async (batch) => {
-      for (const job of batch) await recheckClientOrders(consumers, job.data, logger);
+      for (const job of batch) await recheckClientOrders(consumers, job.data, logger, job.signal);
     });
     // Spec 0006 AC-10: a job out of retries lands here; say so loudly, without payload values.
     // pg-boss keeps the source queue and original job id on the dead letter copy
