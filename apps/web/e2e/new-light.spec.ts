@@ -37,6 +37,8 @@ async function openShowcase(page: Page, theme: Theme = "light", query = "") {
   await page.addInitScript((t) => window.localStorage.setItem("theme", t), theme);
   await page.goto(`/design-system${query}`);
   await expect(page.getByRole("table", { name: "Orders" }).getByRole("row").nth(1)).toBeVisible();
+  // While the page streams in, the document can hold the showcase twice for a moment.
+  await expect(page.getByRole("table", { name: "Orders", includeHidden: true })).toHaveCount(1);
   await page.mouse.move(0, 0);
 }
 
