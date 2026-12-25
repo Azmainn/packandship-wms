@@ -1,29 +1,31 @@
 /**
- * Order status labels and dot tones (spec 0008, AC-25). One table; the test compares
- * its keys with ORDER_STATUSES from @pns/db, so a new status cannot ship unlabelled.
+ * Order status labels and dot tones (spec 0008, AC-25). The labels are the domain's
+ * (spec 0013 AC-1); only the tones live here. The test compares the keys with
+ * ORDER_STATUSES, so a new status cannot ship without a tone.
  * Red is kept for failures, which later features map.
  */
 
-import type { schema } from "@pns/db";
+import { ORDER_STATUS_LABELS, type OrderStatus } from "@pns/domain/browser";
 import type { CLIENT_STATUSES, STORE_CHANNELS, STORE_STATUSES } from "@pns/shared";
 
 export const TONES = ["grey", "blue", "green", "amber", "red"] as const;
 export type Tone = (typeof TONES)[number];
 
-/** Type only: the web app never loads @pns/db at run time. */
-export type OrderStatus = (typeof schema.ORDER_STATUSES)[number];
+export type { OrderStatus };
+
+const display = (status: OrderStatus, tone: Tone) => ({ label: ORDER_STATUS_LABELS[status], tone });
 
 export const ORDER_STATUS_DISPLAY: Record<OrderStatus, { label: string; tone: Tone }> = {
-  NEW: { label: "New", tone: "grey" },
-  READY_TO_SHIP: { label: "Ready to ship", tone: "blue" },
-  PROCESSING: { label: "Processing", tone: "blue" },
-  SHIPPED: { label: "Shipped", tone: "green" },
-  DELIVERED: { label: "Delivered", tone: "green" },
-  ON_HOLD: { label: "On hold", tone: "amber" },
-  AWAITING_STOCK: { label: "Awaiting stock", tone: "amber" },
-  PARTIALLY_SHIPPED: { label: "Partially shipped", tone: "amber" },
-  RETURN_IN_PROGRESS: { label: "Return in progress", tone: "amber" },
-  CANCELLED: { label: "Cancelled", tone: "grey" },
+  NEW: display("NEW", "grey"),
+  READY_TO_SHIP: display("READY_TO_SHIP", "blue"),
+  PROCESSING: display("PROCESSING", "blue"),
+  SHIPPED: display("SHIPPED", "green"),
+  DELIVERED: display("DELIVERED", "green"),
+  ON_HOLD: display("ON_HOLD", "amber"),
+  AWAITING_STOCK: display("AWAITING_STOCK", "amber"),
+  PARTIALLY_SHIPPED: display("PARTIALLY_SHIPPED", "amber"),
+  RETURN_IN_PROGRESS: display("RETURN_IN_PROGRESS", "amber"),
+  CANCELLED: display("CANCELLED", "grey"),
 };
 
 export type ClientStatus = (typeof CLIENT_STATUSES)[number];

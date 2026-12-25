@@ -1,8 +1,21 @@
 import { sql } from "drizzle-orm";
 import {
+  ADDRESS_PROBLEMS,
+  DIRECT_ORDER_SOURCES,
+  HOLD_REASONS,
+  ORDER_COMMANDS,
+  ORDER_SOURCES,
+  ORDER_STATUSES,
+  READINESS_BLOCKERS,
+  RECHECK_CAUSES,
+  STOCK_STATES,
+} from "@pns/domain";
+import { AUDIT_ACTOR_KINDS } from "@pns/shared";
+import {
   boolean,
   char,
   check,
+  customType,
   foreignKey,
   index,
   integer,
@@ -15,23 +28,25 @@ import {
 } from "drizzle-orm/pg-core";
 import { id, inList, timestamps } from "./columns";
 import { skus, stores } from "./catalog";
-import { warehouses } from "./tenancy";
+import { clients, users, warehouses } from "./tenancy";
 
-export const ORDER_SOURCES = ["shopify", "csv", "manual"] as const;
-/** CLAUDE.md rule 4. Transitions belong to feature 15; this only constrains the column. */
-export const ORDER_STATUSES = [
-  "NEW",
-  "READY_TO_SHIP",
-  "PROCESSING",
-  "SHIPPED",
-  "DELIVERED",
-  "ON_HOLD",
-  "AWAITING_STOCK",
-  "CANCELLED",
-  "PARTIALLY_SHIPPED",
-  "RETURN_IN_PROGRESS",
-] as const;
+/** `CHECK` text: every value of a text array comes from the list. Code constants, never user input. */
+const allInList = (column: string, values: readonly string[]) =>
+  sql.raw(`${column} <@ ARRAY[${values.map((v) => `'${v}'`).join(", ")}]::text[]`);
 
+const emptyTextArray = sql`'{}'::text[]`;
+
+/**
+ * Postgres transaction id (64 bit). Never reused inside one cluster; after a restore into a
+ * new one old values can come round again. Written by its default only.
+ */
+const xid8 = customType<{ data: string }>({ dataType: () => "xid8" });
+
+/**
+ * Spec 0013: after an order is created only `applyOrderCommand` writes `status`,
+ * `order_version`, the hold fields, `stock_state` and `readiness_blockers`. A deferred
+ * trigger (migration 0009) refuses a status without its `order_events` row.
+ */
 export const orders = pgTable(
   "orders",
   {
@@ -45,6 +60,22 @@ export const orders = pgTable(
     number: text("number").notNull(),
     orderVersion: integer("order_version").notNull().default(1),
     status: text("status", { enum: ORDER_STATUSES }).notNull().default("NEW"),
+    holdReason: text("hold_reason", { enum: HOLD_REASONS }),
+    heldAt: timestamp("held_at", { withTimezone: true }),
+    /** None when the system placed the hold. */
+    heldBy: uuid("held_by"),
+    /** The last answer of the stock module (feature 18); the order module's own record. */
+    stockState: text("stock_state", { enum: STOCK_STATES }).notNull().default("pending"),
+    /** From `checkAddress`: field codes, never values. Empty means complete. */
+    addressProblems: text("address_problems", { enum: ADDRESS_PROBLEMS })
+      .array()
+      .notNull()
+      .default(emptyTextArray),
+    /** The gates that failed at the last decision. */
+    readinessBlockers: text("readiness_blockers", { enum: READINESS_BLOCKERS })
+      .array()
+      .notNull()
+      .default(emptyTextArray),
     channelPaid: boolean("channel_paid").notNull().default(false),
     channelPaymentStatus: text("channel_payment_status"),
     placedAt: timestamp("placed_at", { withTimezone: true }).notNull(),
@@ -86,14 +117,29 @@ export const orders = pgTable(
       columns: [t.warehouseId, t.orgId],
       foreignColumns: [warehouses.id, warehouses.orgId],
     }).onDelete("restrict"),
+    // Makes every order insert take a key share lock on its client row, so an import and a
+    // change of that client (spec 0015) wait for each other (AC-14).
+    foreignKey({
+      name: "orders_client_fk",
+      columns: [t.clientId, t.orgId],
+      foreignColumns: [clients.id, clients.orgId],
+    }).onDelete("restrict"),
+    foreignKey({
+      name: "orders_held_by_fk",
+      columns: [t.heldBy, t.orgId],
+      foreignColumns: [users.id, users.orgId],
+    }).onDelete("restrict"),
     unique("orders_store_id_source_id_key").on(t.storeId, t.sourceId),
     unique("orders_id_client_id_org_id_key").on(t.id, t.clientId, t.orgId),
     index("orders_org_status_placed_idx").on(t.orgId, t.status, t.placedAt.desc()),
     index("orders_org_number_idx").on(t.orgId, t.number),
-    // Our own PS numbers are unique per org; store numbers (Shopify) may repeat across stores.
+    // Our own PS numbers are unique per org; a sales channel's numbers may repeat across stores.
     uniqueIndex("orders_org_own_number_key")
       .on(t.orgId, t.number)
-      .where(sql`source <> 'shopify'`),
+      .where(inList("source", DIRECT_ORDER_SOURCES)),
+    index("orders_open_by_client_idx")
+      .on(t.orgId, t.clientId, t.placedAt, t.id)
+      .where(sql`status NOT IN ('SHIPPED', 'DELIVERED', 'CANCELLED')`),
     index("orders_ship_to_name_bidx_idx").using("gin", t.shipToNameBidx),
     index("orders_ship_to_email_bidx_idx").on(t.orgId, t.shipToEmailBidx),
     index("orders_ship_to_phone_bidx_idx").on(t.orgId, t.shipToPhoneBidx),
@@ -102,6 +148,20 @@ export const orders = pgTable(
     check("orders_source_check", inList("source", ORDER_SOURCES)),
     check("orders_status_check", inList("status", ORDER_STATUSES)),
     check("orders_order_version_check", sql`order_version >= 1`),
+    check("orders_hold_reason_check", inList("hold_reason", HOLD_REASONS)),
+    check("orders_stock_state_check", inList("stock_state", STOCK_STATES)),
+    check("orders_address_problems_check", allInList("address_problems", ADDRESS_PROBLEMS)),
+    check("orders_readiness_blockers_check", allInList("readiness_blockers", READINESS_BLOCKERS)),
+    check("orders_hold_has_reason", sql`(status = 'ON_HOLD') = (hold_reason IS NOT NULL)`),
+    check("orders_hold_has_time", sql`(hold_reason IS NULL) = (held_at IS NULL)`),
+    check(
+      "orders_ready_has_no_blocker",
+      sql`status <> 'READY_TO_SHIP' OR cardinality(readiness_blockers) = 0`,
+    ),
+    check(
+      "orders_awaiting_stock_is_short",
+      sql`status <> 'AWAITING_STOCK' OR readiness_blockers = ARRAY['stock_short']::text[]`,
+    ),
     check("orders_ship_to_country_check", sql`ship_to_country ~ '^[A-Z]{2}$'`),
   ],
 );
@@ -115,7 +175,7 @@ export const orderLines = pgTable(
     orderId: uuid("order_id").notNull(),
     lineNo: integer("line_no").notNull(),
     sourceLineId: text("source_line_id"),
-    /** NULL = not mapped to a SKU yet (a readiness gate in feature 16). */
+    /** NULL = not mapped to a SKU yet (a readiness gate, spec 0013). */
     skuId: uuid("sku_id"),
     externalSku: text("external_sku"),
     title: text("title").notNull(),
@@ -139,5 +199,74 @@ export const orderLines = pgTable(
       .where(sql`source_line_id IS NOT NULL`),
     check("order_lines_quantity_check", sql`quantity > 0`),
     check("order_lines_line_no_check", sql`line_no >= 1`),
+  ],
+);
+
+/**
+ * The history of every order (spec 0013), append only: `pns_app` may only SELECT and
+ * INSERT. The actor defaults to the transaction's `app.user_id`, and RLS rejects any
+ * other value. Holds ids and codes, never customer details.
+ */
+export const orderEvents = pgTable(
+  "order_events",
+  {
+    id: id(),
+    orgId: uuid("org_id").notNull(),
+    clientId: uuid("client_id").notNull(),
+    orderId: uuid("order_id").notNull(),
+    /** The order's version after this event. */
+    orderVersion: integer("order_version").notNull(),
+    command: text("command", { enum: ORDER_COMMANDS }).notNull(),
+    cause: text("cause", { enum: RECHECK_CAUSES }),
+    fromStatus: text("from_status", { enum: ORDER_STATUSES }),
+    toStatus: text("to_status", { enum: ORDER_STATUSES }).notNull(),
+    reasonCode: text("reason_code", { enum: HOLD_REASONS }),
+    /** The gates that failed after this event. */
+    blockers: text("blockers", { enum: READINESS_BLOCKERS })
+      .array()
+      .notNull()
+      .default(emptyTextArray),
+    actorKind: text("actor_kind", { enum: AUDIT_ACTOR_KINDS })
+      .notNull()
+      .default(
+        sql`CASE WHEN nullif(current_setting('app.user_id', true), '') IS NULL THEN 'system' ELSE 'user' END`,
+      ),
+    actorUserId: uuid("actor_user_id").default(
+      sql`nullif(current_setting('app.user_id', true), '')::uuid`,
+    ),
+    requestKey: text("request_key"),
+    /** Read by the status guard: an event counts only in the transaction that wrote it. */
+    xactId: xid8("xact_id")
+      .notNull()
+      .default(sql`pg_current_xact_id()`),
+    occurredAt: timestamp("occurred_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({
+      name: "order_events_order_fk",
+      columns: [t.orderId, t.clientId, t.orgId],
+      foreignColumns: [orders.id, orders.clientId, orders.orgId],
+    }).onDelete("restrict"),
+    foreignKey({
+      name: "order_events_actor_fk",
+      columns: [t.actorUserId, t.orgId],
+      foreignColumns: [users.id, users.orgId],
+    }).onDelete("restrict"),
+    unique("order_events_order_id_order_version_key").on(t.orderId, t.orderVersion),
+    uniqueIndex("order_events_order_id_request_key_key")
+      .on(t.orderId, t.requestKey)
+      .where(sql`request_key IS NOT NULL`),
+    check("order_events_order_version_check", sql`order_version >= 1`),
+    check("order_events_command_check", inList("command", ORDER_COMMANDS)),
+    check("order_events_cause_check", inList("cause", RECHECK_CAUSES)),
+    check("order_events_recheck_has_cause", sql`(command = 'recheck') = (cause IS NOT NULL)`),
+    check("order_events_from_status_check", inList("from_status", ORDER_STATUSES)),
+    check("order_events_import_has_no_from", sql`(command = 'import') = (from_status IS NULL)`),
+    check("order_events_to_status_check", inList("to_status", ORDER_STATUSES)),
+    check("order_events_reason_code_check", inList("reason_code", HOLD_REASONS)),
+    check("order_events_hold_has_reason", sql`(command = 'hold') = (reason_code IS NOT NULL)`),
+    check("order_events_blockers_check", allInList("blockers", READINESS_BLOCKERS)),
+    check("order_events_actor_kind_check", inList("actor_kind", AUDIT_ACTOR_KINDS)),
+    check("order_events_actor_check", sql`(actor_kind = 'user') = (actor_user_id IS NOT NULL)`),
   ],
 );

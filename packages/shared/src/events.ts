@@ -1,4 +1,6 @@
+import { ORDER_SOURCES } from "@pns/domain/browser";
 import { z } from "zod";
+import { CLIENT_STATUSES } from "./clients";
 import { jobs } from "./jobs";
 
 /**
@@ -15,6 +17,27 @@ export const events = {
   /** A client was created (spec 0009 AC-1). No consumer yet: the relay marks it sent. */
   "client.created": {
     payload: z.strictObject({ clientId: z.uuid() }),
+    routes: [],
+  },
+  /**
+   * A client's status changed. Spec 0015 emits it; spec 0013 slice 3 routes it to the
+   * recheck of that client's waiting orders.
+   */
+  "client.status_changed": {
+    payload: z.strictObject({
+      clientId: z.uuid(),
+      from: z.enum(CLIENT_STATUSES),
+      to: z.enum(CLIENT_STATUSES),
+    }),
+    routes: [],
+  },
+  /** Once per new order (spec 0013 AC-18). Feature 18 will answer with stock. */
+  "order.imported": {
+    payload: z.strictObject({
+      orderId: z.uuid(),
+      storeId: z.uuid(),
+      source: z.enum(ORDER_SOURCES),
+    }),
     routes: [],
   },
 } as const satisfies Record<string, { payload: z.ZodObject; routes: readonly string[] }>;

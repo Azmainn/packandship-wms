@@ -1,7 +1,7 @@
 # 0013. Order lifecycle and status machine
 
 **Date**: 2026-12-25
-**Status**: Proposed
+**Status**: In Progress
 
 ## Summary
 
@@ -128,7 +128,7 @@ Rebuilt index: `orders_org_own_number_key`, unique on `(org_id, number)`, is dro
 | `from_status` | `text NULL` | CHECK in `ORDER_STATUSES`; none exactly when `command = 'import'` |
 | `to_status` | `text NOT NULL` | CHECK in `ORDER_STATUSES` |
 | `reason_code` | `text NULL` | CHECK in `HOLD_REASONS`; set exactly when `command = 'hold'` |
-| `blockers` | `text[] NOT NULL DEFAULT '{}'` | the blockers after the event |
+| `blockers` | `text[] NOT NULL DEFAULT '{}'` | the blockers after the event; a check allows only the known codes, because a wrong value could never be corrected (review, 25 Dec 2026) |
 | `actor_kind` | `text NOT NULL` | `user` or `system`, default as in `audit_log` |
 | `actor_user_id` | `uuid NULL` | default the transaction's `app.user_id`; FK `(actor_user_id, org_id)` to `users`; CHECK `(actor_kind = 'user') = (actor_user_id IS NOT NULL)` |
 | `request_key` | `text NULL` | unique `(order_id, request_key) WHERE request_key IS NOT NULL` |
@@ -348,6 +348,10 @@ Slice 3, the stock port and the job:
 - [ ] Feature 18: consume `order.imported`, `order.stock_needed`, `order.cancelled`; answer only through `stock_reserved` and `stock_short` in the transaction of its reservation; lock the order first; sweep waiting orders on first deploy; decide whether a held order in Awaiting stock keeps its place in line; sort its own waiting line if it needs an order other than `placed_at`.
 - [ ] Feature 20: routes for hold, release, cancel and the cancellation request; the note row in the same transaction; the rule that "Other" needs a note; a cancellation request on a held order replaces the reason (AC-6), and this is binding for that spec: when staff decline the request they must be shown the earlier hold reason from the history, because a problem no gate checks (a payment or fraud check, for example) may still be open, and that spec decides whether declining puts the earlier hold back or releases the order; the permission change of ADR 0006 item 2; a cancel reason list if the owner wants one.
 - [ ] Feature 21: edits go through `writeOrderFact` and end with `recheck` cause `edited`, with `resetStock` whenever a line's `sku_id` or `quantity` changed; an address edit replaces `not_checked` with the real codes; decide when the reservation of a held order with edited items is brought in line.
+- [ ] Input limits of `importOrder`, set in slice 1 (25 Dec 2026; anything outside is `ORDER_INPUT_INVALID`): no U+0000 in any text; `number` 1 to 200; `placedAt` from 2000 to 2100; each address field 1,000; line `title` 1 to 2,000, `externalSku` 500, `sourceLineId` 1 to 500; `channelPaymentStatus` 200; `servicePromise` 500; at most 1,000 tags of 500 each. Address fields are left out when empty, never `null`.
+- [ ] Features 22, 23 and 24: always send a line title. When the source has none, send the SKU or a fixed text, because an empty title is bad input and the order could never be imported.
+- [ ] Feature 22: commit a long file in batches. Each import holds a lock and a savepoint until its transaction ends.
+- [ ] Feature 23: decide how a US territory sent as the country (`PR`, `GU`, `VI`) becomes a US address. Until then such an order waits in New with `country_not_us`.
 - [ ] Feature 22: a country the file gives as a name (`Canada`) is bad input here; show it as a row error in the preview and the error file.
 - [ ] Features 23 and 24: a pull cursor never passes an order that `importOrder` refused, and a store's resume or reconnect starts a catch up that fetches what was refused or missed meanwhile; an order that is bad input (`ORDER_INPUT_INVALID`) is recorded as an exception for staff and the cursor passes it; SKU matching goes through `writeOrderFact` with cause `sku_mapping`, which always resets the stock answer, and only for orders whose lines it changed; payment changes go through `writeOrderFact` too, so a refund on a cancelled or shipped order is stored without a recheck; a storefront cancel on a held order may use the hold over hold of AC-6; feature 23 sets a store `active` before its first import; what counts as paid for a partly paid or authorized order on each channel; whether a storefront cancel becomes a cancellation request; fact writers for payment and SKU matching in `packages/db/src/orders/`.
 - [ ] Features 31, 36, 49: check `clients.status = 'active'` again at claim and at label purchase; define the moves section 8 lacks (unclaim, hold or cancel from Processing, void from Partially shipped).

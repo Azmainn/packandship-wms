@@ -11,7 +11,7 @@ const ALLOWED_PACKAGES = new Set(["zod"]);
 export function importSpecifiers(text: string): string[] {
   const patterns = [
     /\bfrom\s*["']([^"']+)["']/g, // import x from "a", export * from "a"
-    /\bimport\s*["']([^"']+)["']/g, // import "a" (side effect)
+    /(?<!["'])\bimport\s*["']([^"']+)["']/g, // import "a" (side effect), not the text "import"
     /\bimport\s*\(\s*["']([^"']+)["']/g, // import("a")
     /\brequire\s*\(\s*["']([^"']+)["']/g, // require("a")
   ];
@@ -42,6 +42,7 @@ describe("packages/domain boundary", () => {
       'const c = await import("@pns/worker");',
       'const d = require("http");',
       'import { z } from "zod";',
+      'const LIST = ["import", "recheck"];', // text, not an import
     ].join("\n");
     expect(importSpecifiers(fixture).filter(forbidden).sort()).toEqual(
       ["@pns/db", "@pns/worker", "http", "node:fs", "pg"].sort(),

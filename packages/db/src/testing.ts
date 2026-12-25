@@ -1,8 +1,13 @@
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
+import type { ImportOrderInput } from "@pns/shared";
+import { and, eq } from "drizzle-orm";
 import { Client } from "pg";
-import { APP_ROLE, AUTH_ROLE, RELAY_ROLE } from "./database";
+import { APP_ROLE, AUTH_ROLE, RELAY_ROLE, type Tx } from "./database";
 import { runMigrations } from "./migrate";
+import { importOrder, manualSourceId, type OrderRow } from "./orders/index";
+import type { DataProtection } from "./protection";
 import { setupRoles, urlForRole, type RolePasswords } from "./roles";
+import { skus, stores } from "./schema";
 
 /**
  * The passwords `db:roles` uses (`DATABASE_APP_PASSWORD`, `DATABASE_RELAY_PASSWORD`,
@@ -103,3 +108,55 @@ export async function createTestDatabase(baseUrl: string): Promise<TestDatabase>
 
 /** Fresh 32 byte base64 keys for tests. */
 export const testKey = () => randomBytes(32).toString("base64");
+
+const TEST_SHIP_TO = {
+  name: "Jane Smith",
+  address1: "1 Main St",
+  city: "Austin",
+  region: "TX",
+  postalCode: "78701",
+} as const;
+
+/**
+ * An order made through the real functions, so it has its history and passes the status
+ * guard as `pns_app` (spec 0013 AC-23). Tests never insert an order row themselves.
+ * `NEW` (the default) has one line no product matches. `READY_TO_SHIP` needs a client that
+ * is active, shipping only and has an active SKU. `order` overrides any input field.
+ * Slices 2 and 3 of spec 0013 add On hold, Cancelled and Awaiting stock.
+ */
+export async function createTestOrder(
+  tx: Tx,
+  dp: DataProtection,
+  options: {
+    storeId: string;
+    status?: "NEW" | "READY_TO_SHIP";
+    order?: Partial<ImportOrderInput>;
+  },
+): Promise<OrderRow> {
+  const { storeId, status = "NEW" } = options;
+  let skuId: string | undefined;
+  if (status === "READY_TO_SHIP") {
+    const [sku] = await tx
+      .select({ id: skus.id })
+      .from(skus)
+      .innerJoin(stores, eq(stores.clientId, skus.clientId))
+      .where(and(eq(stores.id, storeId), eq(skus.status, "active")))
+      .limit(1);
+    skuId = sku?.id;
+  }
+  const { order } = await importOrder(tx, dp, {
+    storeId,
+    source: "manual",
+    sourceId: manualSourceId(randomUUID()),
+    placedAt: new Date(),
+    shipTo: TEST_SHIP_TO,
+    lines: [{ title: "Tee", quantity: 1, skuId }],
+    ...options.order,
+  });
+  if (order.status !== status) {
+    throw new Error(
+      `createTestOrder: wanted ${status}, got ${order.status} (${order.readinessBlockers.join(", ")})`,
+    );
+  }
+  return order;
+}

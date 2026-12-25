@@ -6,7 +6,9 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { Client, Pool } from "pg";
 import { afterEach, describe, expect, it } from "vitest";
+import { MigratorDatabase } from "./database";
 import { MIGRATIONS_FOLDER, runMigrations } from "./migrate";
+import { applyOrderCommand } from "./orders/index";
 import { testBaseUrl } from "./testing";
 
 const baseUrl = testBaseUrl();
@@ -130,5 +132,86 @@ describe.skipIf(!baseUrl && !process.env.CI)("migrations on a database that hold
     expect(owners).toEqual([{ owner: "pns_auth_fn" }]);
     const { rows } = await pg.query("select identifier from auth.verification");
     expect(rows).toEqual([{ identifier: "reset-password:x" }]);
+  });
+
+  // Spec 0013 AC-9: rows made by hand before the order lifecycle existed.
+  it("0009 brings old orders in line, and an unchecked address never becomes Ready", async () => {
+    const { url, pg } = await stoppedAt(8, ["ACME"]);
+    const { rows: stores } = await pg.query<{ id: string }>(
+      `insert into stores (org_id, client_id, channel, name)
+       select org_id, id, 'manual', 'Manual' from clients returning id`,
+    );
+    const statuses = ["NEW", "READY_TO_SHIP", "AWAITING_STOCK", "ON_HOLD", "SHIPPED", "CANCELLED"];
+    for (const [i, status] of statuses.entries()) {
+      // No address at all, and one order whose version already moved.
+      await pg.query(
+        `insert into orders (org_id, client_id, store_id, warehouse_id, source, source_id,
+                             number, status, order_version, placed_at, updated_at)
+         select c.org_id, c.id, $1, c.warehouse_id, 'manual', $2, $2, $2, $3, now(), '2026-01-02Z'
+           from clients c`,
+        [stores[0]!.id, status, i + 1],
+      );
+    }
+    // Everything else passes, so only the address can hold these orders back.
+    await pg.query("update clients set status = 'active', shipping_only = true");
+    await pg.query(
+      `insert into skus (org_id, client_id, sku, name) select org_id, id, 'TEE', 'Tee' from clients`,
+    );
+    await pg.query(
+      `insert into order_lines (org_id, client_id, order_id, line_no, title, quantity, sku_id)
+       select o.org_id, o.client_id, o.id, 1, 'Tee', 1, k.id from orders o, skus k`,
+    );
+    await migrateTo(url, MIGRATIONS_FOLDER);
+
+    const { rows } = await pg.query(
+      `select o.number, o.status, o.readiness_blockers as blockers, o.address_problems as address,
+              o.hold_reason, o.held_at = '2026-01-02Z' as held_then, e.command, e.from_status,
+              e.to_status = o.status as same, e.order_version = o.order_version as version,
+              e.actor_kind
+         from orders o left join order_events e on e.order_id = o.id order by o.order_version`,
+    );
+    const row = (number: string, status: string, blockers: string[], held = false) => ({
+      number,
+      status,
+      blockers,
+      address: ["not_checked"],
+      hold_reason: held ? "other" : null,
+      held_then: held ? true : null,
+      command: "import",
+      from_status: null,
+      same: true,
+      version: true,
+      actor_kind: "system",
+    });
+    expect(rows).toEqual([
+      row("NEW", "NEW", ["address_incomplete"]),
+      row("READY_TO_SHIP", "NEW", ["address_incomplete"]),
+      row("AWAITING_STOCK", "NEW", ["address_incomplete"]),
+      row("ON_HOLD", "ON_HOLD", [], true),
+      row("SHIPPED", "SHIPPED", []),
+      row("CANCELLED", "CANCELLED", []),
+    ]);
+
+    const db = new MigratorDatabase({ connectionString: url, poolMax: 1, applicationName: "t" });
+    try {
+      const { rows: early } = await pg.query<{ id: string }>(
+        "select id from orders where status = 'NEW'",
+      );
+      expect(early).toHaveLength(3);
+      for (const { id } of early) {
+        const after = await db.transaction((tx) =>
+          applyOrderCommand(tx, {
+            orderId: id,
+            command: { type: "recheck", cause: "client_change" },
+          }),
+        );
+        expect(after).toMatchObject({
+          event: null,
+          order: { status: "NEW", readinessBlockers: ["address_incomplete"] },
+        });
+      }
+    } finally {
+      await db.close();
+    }
   });
 });

@@ -1,0 +1,117 @@
+import { describe, expect, it } from "vitest";
+import { ADDRESS_PROBLEMS, checkAddress, normalizeShipTo, type RawShipTo } from "./address";
+
+const good: RawShipTo = {
+  name: "Jane Smith",
+  address1: "1 Main St",
+  city: "Austin",
+  region: "TX",
+  postalCode: "78701",
+  country: "US",
+};
+const problems = (over: RawShipTo) => checkAddress(normalizeShipTo({ ...good, ...over }));
+
+/** 50 states, DC, 5 territories, 3 freely associated states, 3 military codes. */
+const CODES = (
+  "AL AK AZ AR CA CO CT DE FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ " +
+  "NM NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY DC AS GU MP PR VI FM MH PW AA AE AP"
+).split(" ");
+
+describe("normalizeShipTo (spec 0013 AC-5)", () => {
+  it("trims every field and turns an empty value into none", () => {
+    expect(
+      normalizeShipTo({
+        ...good,
+        name: "  Jane Smith ",
+        company: "   ",
+        address2: "",
+        phone: " 1 ",
+      }),
+    ).toEqual({
+      ...good,
+      company: null,
+      address2: null,
+      email: null,
+      phone: "1",
+    });
+  });
+
+  it.each(["us", "USA", "usa", "United States", "united states of america "])(
+    "writes country %s as US",
+    (country) => expect(normalizeShipTo({ country }).country).toBe("US"),
+  );
+
+  it.each([
+    ["tx", "TX"],
+    ["Texas", "TX"],
+    ["nEW yORK", "NY"],
+    ["District of Columbia", "DC"],
+    ["puerto rico", "PR"],
+    ["Ontario", "ONTARIO"],
+    // Not an own key of the table, so never a state.
+    ["constructor", "CONSTRUCTOR"],
+  ])("writes region %s as %s", (region, expected) =>
+    expect(normalizeShipTo({ region }).region).toBe(expected),
+  );
+
+  it("writes a 9 digit ZIP with its hyphen and leaves others alone", () => {
+    const zip = (postalCode: string) => normalizeShipTo({ postalCode }).postalCode;
+    expect(zip("787010001")).toBe("78701-0001");
+    expect(zip("78701-0001")).toBe("78701-0001");
+    expect(zip(" 78701 ")).toBe("78701");
+    expect(zip("7870")).toBe("7870");
+  });
+
+  it("changes nothing the second time", () => {
+    const once = normalizeShipTo({ ...good, region: "texas", postalCode: "787010001" });
+    expect(normalizeShipTo(once)).toEqual(once);
+  });
+});
+
+describe("checkAddress (spec 0013 AC-5)", () => {
+  it("accepts a complete address, with no phone or email", () => {
+    expect(problems({})).toEqual([]);
+    expect(problems({ name: null, company: "Acme" })).toEqual([]);
+    expect(problems({ postalCode: "787010001" })).toEqual([]);
+  });
+
+  it.each<[RawShipTo, string]>([
+    [{ name: " " }, "name_missing"],
+    [{ address1: "" }, "address1_missing"],
+    [{ city: undefined }, "city_missing"],
+    [{ region: null }, "region_missing"],
+    [{ region: "ZZ" }, "region_invalid"],
+    [{ region: "constructor" }, "region_invalid"],
+    [{ postalCode: "" }, "postal_code_missing"],
+    [{ postalCode: "7870" }, "postal_code_invalid"],
+    [{ postalCode: "78701-1" }, "postal_code_invalid"],
+    [{ country: "CA" }, "country_not_us"],
+    [{ country: null }, "country_not_us"],
+  ])("%j gives %s", (over, code) => expect(problems(over)).toEqual([code]));
+
+  it("lists every problem of an address, and never not_checked", () => {
+    expect(checkAddress(normalizeShipTo({}))).toEqual([
+      "name_missing",
+      "address1_missing",
+      "city_missing",
+      "region_missing",
+      "postal_code_missing",
+      "country_not_us",
+    ]);
+    expect(problems({ region: "ON", postalCode: "K1A 0B1", country: "CA" })).toEqual([
+      "region_invalid",
+      "postal_code_invalid",
+      "country_not_us",
+    ]);
+    expect(ADDRESS_PROBLEMS).toContain("not_checked");
+  });
+
+  it("knows exactly the 62 USPS codes", () => {
+    expect(new Set(CODES).size).toBe(62);
+    const letters = [..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"];
+    const accepted = letters
+      .flatMap((a) => letters.map((b) => a + b))
+      .filter((region) => problems({ region }).length === 0);
+    expect(accepted).toEqual([...CODES].sort());
+  });
+});

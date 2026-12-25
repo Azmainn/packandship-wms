@@ -1,0 +1,1052 @@
+import { randomUUID } from "node:crypto";
+import { importOrderInputSchema, type ImportOrderInput } from "@pns/shared";
+import { asc, eq, sql } from "drizzle-orm";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import {
+  applyOrderCommand,
+  createDataProtection,
+  csvSourceId,
+  Database,
+  decryptShipTo,
+  importOrder,
+  manualSourceId,
+  MigratorDatabase,
+  nextOrderNumber,
+  schema as s,
+  type TenantScope,
+  type Tx,
+} from "../index";
+import { createOrderOnce } from "./create";
+import { createTestDatabase, createTestOrder, testBaseUrl, testKey } from "../testing";
+
+// Integration (spec 0013, slice 1): imports, the writer, the history and its guard, all as
+// `pns_app` under real scopes. Skipped locally without a database URL, never in CI.
+const baseUrl = testBaseUrl();
+const dp = createDataProtection({ encryptionKeys: `k1:${testKey()}`, indexKey: testKey() });
+const recheck = { type: "recheck", cause: "client_change" } as const;
+
+const shipTo = {
+  name: "Jane Smith",
+  address1: "1 Main St",
+  city: "Austin",
+  region: "texas",
+  postalCode: "787010001",
+};
+
+/** The Postgres error behind a drizzle error, if any. */
+async function pgFailure(p: Promise<unknown>): Promise<{ code?: string; message: string }> {
+  try {
+    await p;
+  } catch (e) {
+    const err = e as Error & { code?: string; cause?: { code?: string; message: string } };
+    return err.cause?.code ? err.cause : err;
+  }
+  throw new Error("expected a failure");
+}
+
+describe.skipIf(!baseUrl && !process.env.CI)("order lifecycle, slice 1", () => {
+  let tdb: Awaited<ReturnType<typeof createTestDatabase>>;
+  let owner: MigratorDatabase;
+  let app: Database;
+
+  beforeAll(async () => {
+    tdb = await createTestDatabase(baseUrl ?? "");
+    owner = new MigratorDatabase({ connectionString: tdb.url, poolMax: 4, applicationName: "t" });
+    app = new Database({ connectionString: tdb.appUrl, poolMax: 6, applicationName: "t" });
+  }, 30_000);
+
+  afterAll(async () => {
+    await app?.close();
+    await owner?.close();
+    await tdb?.drop();
+  });
+
+  type ClientFields = Partial<Pick<typeof s.clients.$inferInsert, "status" | "shippingOnly">>;
+
+  /** A new org with one client, its manual store, a Shopify store, one SKU and a staff user. */
+  async function makeTenant(client: ClientFields = {}) {
+    return owner.transaction(async (tx) => {
+      const [org] = await tx
+        .insert(s.organizations)
+        .values({ slug: `o-${randomUUID()}`, name: "O" })
+        .returning();
+      const orgId = org!.id;
+      const [wh] = await tx
+        .insert(s.warehouses)
+        .values({ orgId, code: "W1", name: "W1" })
+        .returning();
+      const [user] = await tx
+        .insert(s.users)
+        .values({ orgId, email: `${randomUUID()}@a.test`, name: "U", role: "admin" })
+        .returning();
+      const add = await addClient(tx, orgId, wh!.id, "C1", client);
+      const scope: TenantScope = { orgId, clientIds: [add.clientId], userId: user!.id };
+      return { orgId, warehouseId: wh!.id, userId: user!.id, scope, ...add };
+    });
+  }
+
+  async function addClient(
+    tx: Tx,
+    orgId: string,
+    warehouseId: string,
+    code: string,
+    fields: ClientFields = {},
+  ) {
+    const [c] = await tx
+      .insert(s.clients)
+      .values({
+        orgId,
+        warehouseId,
+        code,
+        name: code,
+        status: "active",
+        shippingOnly: true,
+        ...fields,
+      })
+      .returning();
+    const clientId = c!.id;
+    const [manual, shop] = await tx
+      .insert(s.stores)
+      .values([
+        { orgId, clientId, channel: "manual", name: "Manual and CSV" },
+        {
+          orgId,
+          clientId,
+          channel: "shopify",
+          name: "Shop",
+          shopDomain: `${randomUUID()}.myshopify.com`,
+        },
+      ])
+      .returning();
+    const [sku] = await tx
+      .insert(s.skus)
+      .values({ orgId, clientId, sku: "TEE", name: "Tee" })
+      .returning();
+    return { clientId, storeId: manual!.id, shopId: shop!.id, skuId: sku!.id };
+  }
+
+  type Tenant = Awaited<ReturnType<typeof makeTenant>>;
+
+  /** A manual order that passes every gate of an active, shipping only client. */
+  const manual = (t: Tenant, over: Partial<ImportOrderInput> = {}): ImportOrderInput => ({
+    storeId: t.storeId,
+    source: "manual",
+    sourceId: manualSourceId(randomUUID()),
+    placedAt: new Date("2026-12-01T10:00:00Z"),
+    shipTo,
+    lines: [{ title: "Tee", quantity: 1, skuId: t.skuId }],
+    ...over,
+  });
+  /** The same from the client's Shopify store, paid. */
+  const channel = (t: Tenant, over: Partial<ImportOrderInput> = {}): ImportOrderInput =>
+    manual(t, {
+      storeId: t.shopId,
+      source: "shopify",
+      sourceId: `gid-${randomUUID()}`,
+      number: "#1001",
+      channelPaid: true,
+      ...over,
+    });
+
+  const run = (t: Tenant, input: ImportOrderInput) =>
+    app.withScope(t.scope, (tx) => importOrder(tx, dp, input));
+
+  /** Everything the import wrote for a tenant, read as the owner. */
+  const written = (t: Tenant) =>
+    owner.transaction(async (tx) => ({
+      orders: await tx.select().from(s.orders).where(eq(s.orders.orgId, t.orgId)),
+      events: await tx
+        .select()
+        .from(s.orderEvents)
+        .where(eq(s.orderEvents.orgId, t.orgId))
+        .orderBy(asc(s.orderEvents.orderId), asc(s.orderEvents.orderVersion)),
+      audit: await tx.select().from(s.auditLog).where(eq(s.auditLog.orgId, t.orgId)),
+      outbox: await tx.select().from(s.outbox).where(eq(s.outbox.orgId, t.orgId)),
+      counter: (
+        await tx
+          .select({ value: s.orgCounters.value })
+          .from(s.orgCounters)
+          .where(eq(s.orgCounters.orgId, t.orgId))
+      )[0]?.value,
+    }));
+  const nothing = { orders: [], events: [], audit: [], outbox: [], counter: undefined };
+
+  /** `archived_at` goes with the status `archived`, as the app will write it (spec 0015). */
+  const archivedAt = (status: string | undefined) => ({
+    archivedAt: status === "archived" ? new Date() : null,
+  });
+  const setClient = (t: Tenant, fields: ClientFields) =>
+    owner.transaction((tx) =>
+      tx
+        .update(s.clients)
+        .set({ ...fields, ...archivedAt(fields.status) })
+        .where(eq(s.clients.id, t.clientId)),
+    );
+
+  describe("importOrder", () => {
+    it("AC-13, AC-15, AC-20: a complete order for a shipping only client goes New, then Ready", async () => {
+      const t = await makeTenant();
+      const { order, created } = await run(t, manual(t));
+      expect(created).toBe(true);
+      expect(order).toMatchObject({
+        orgId: t.orgId,
+        clientId: t.clientId,
+        warehouseId: t.warehouseId,
+        status: "READY_TO_SHIP",
+        orderVersion: 2,
+        number: "PS-000001",
+        addressProblems: [],
+        readinessBlockers: [],
+        stockState: "pending",
+      });
+      // Stored as normalized, encrypted.
+      expect(decryptShipTo(dp, { orgId: t.orgId, orderId: order.id }, order)).toMatchObject({
+        region: "TX",
+        postalCode: "78701-0001",
+        country: "US",
+      });
+      const w = await written(t);
+      const actor = { actorKind: "user", actorUserId: t.userId };
+      expect(w.events).toMatchObject([
+        { orderVersion: 1, command: "import", cause: null, fromStatus: null, toStatus: "NEW" },
+        {
+          orderVersion: 2,
+          command: "recheck",
+          cause: "imported",
+          fromStatus: "NEW",
+          toStatus: "READY_TO_SHIP",
+        },
+      ]);
+      for (const event of w.events) expect(event).toMatchObject({ ...actor, blockers: [] });
+      expect(w.audit).toHaveLength(1);
+      expect(w.audit[0]).toMatchObject({
+        action: "order.imported",
+        targetType: "order",
+        targetId: order.id,
+        clientId: t.clientId,
+        details: { source: "manual" },
+        ...actor,
+      });
+      expect(w.outbox).toHaveLength(1);
+      expect(w.outbox[0]).toMatchObject({
+        type: "order.imported",
+        clientId: t.clientId,
+        payload: { orderId: order.id, storeId: t.storeId, source: "manual" },
+      });
+    });
+
+    it("AC-16: a stock control client's order waits in New for a stock answer", async () => {
+      const t = await makeTenant({ shippingOnly: false });
+      const { order } = await run(t, manual(t));
+      expect(order).toMatchObject({
+        status: "NEW",
+        orderVersion: 1,
+        readinessBlockers: ["stock_pending"],
+      });
+      expect((await written(t)).events).toMatchObject([
+        { command: "import", toStatus: "NEW", blockers: ["stock_pending"] },
+      ]);
+    });
+
+    it("AC-3: an unpaid channel order waits, a CSV order never needs a payment", async () => {
+      const t = await makeTenant();
+      const unpaid = await run(t, channel(t, { channelPaid: false }));
+      expect(unpaid.order).toMatchObject({ status: "NEW", readinessBlockers: ["unpaid"] });
+      expect((await run(t, channel(t))).order.status).toBe("READY_TO_SHIP");
+      const csv = await run(t, manual(t, { source: "csv", sourceId: "csv:1" }));
+      expect(csv.order).toMatchObject({ status: "READY_TO_SHIP", number: "PS-000001" });
+    });
+
+    it("AC-9, AC-13: two channel orders may share a number, in one org and one store", async () => {
+      const t = await makeTenant();
+      const [a, b] = [await run(t, channel(t)), await run(t, channel(t))];
+      expect([a.order.number, b.order.number]).toEqual(["#1001", "#1001"]);
+      expect(a.order.id).not.toBe(b.order.id);
+      expect((await written(t)).counter).toBeUndefined(); // took none of our numbers
+    });
+
+    it("AC-14 (f): an incomplete, foreign or unmatched order is kept in New with its reasons", async () => {
+      const t = await makeTenant();
+      const incomplete = await run(t, manual(t, { shipTo: { name: "Jane" } }));
+      expect(incomplete.order).toMatchObject({
+        status: "NEW",
+        readinessBlockers: ["address_incomplete"],
+        addressProblems: [
+          "address1_missing",
+          "city_missing",
+          "region_missing",
+          "postal_code_missing",
+        ],
+      });
+      const abroad = await run(t, manual(t, { shipTo: { ...shipTo, country: "ca" } }));
+      expect(abroad.order).toMatchObject({
+        status: "NEW",
+        shipToCountry: "CA",
+        addressProblems: ["country_not_us"],
+      });
+      const unmatched = await run(t, manual(t, { lines: [{ title: "?", quantity: 1 }] }));
+      expect(unmatched.order).toMatchObject({
+        status: "NEW",
+        readinessBlockers: ["sku_unmapped"],
+      });
+      await owner.transaction((tx) =>
+        tx
+          .update(s.skus)
+          .set({ status: "archived", archivedAt: new Date() })
+          .where(eq(s.skus.id, t.skuId)),
+      );
+      expect((await run(t, manual(t))).order.readinessBlockers).toEqual(["sku_unmapped"]);
+    });
+
+    it.each(["onboarding", "paused"] as const)(
+      "AC-4, AC-14 (f): an order for a client that is %s is accepted and waits in New",
+      async (status) => {
+        const t = await makeTenant({ status });
+        expect((await run(t, manual(t))).order).toMatchObject({
+          status: "NEW",
+          readinessBlockers: ["client_inactive"],
+        });
+      },
+    );
+
+    it("AC-13: the same order 5 times in a row and 5 times at once is one order", async () => {
+      const t = await makeTenant();
+      const first = manual(t);
+      const inARow = [];
+      for (let i = 0; i < 5; i++) inARow.push(await run(t, first));
+      expect(inARow.map((r) => r.created)).toEqual([true, false, false, false, false]);
+
+      const second = manual(t);
+      const atOnce = await Promise.all(Array.from({ length: 5 }, () => run(t, second)));
+      expect(atOnce.filter((r) => r.created)).toHaveLength(1);
+      expect(new Set(atOnce.map((r) => r.order.id)).size).toBe(1);
+
+      const w = await written(t);
+      expect(w.orders).toHaveLength(2);
+      expect(w.events.filter((e) => e.command === "import")).toHaveLength(2);
+      expect(w.events).toHaveLength(4);
+      expect(w.audit).toHaveLength(2);
+      expect(w.outbox).toHaveLength(2);
+      expect(w.counter).toBe(2);
+    });
+
+    it("AC-13: a store id in either letter case is the same store", async () => {
+      const t = await makeTenant();
+      const capitals = t.storeId.toUpperCase();
+      for (let round = 0; round < 3; round++) {
+        const input = manual(t);
+        const results = await Promise.all(
+          Array.from({ length: 6 }, (_, i) =>
+            run(t, i % 2 ? input : { ...input, storeId: capitals }),
+          ),
+        );
+        expect(results.filter((r) => r.created)).toHaveLength(1);
+        expect(new Set(results.map((r) => r.order.id)).size).toBe(1);
+      }
+      // The same for the function fixtures use, which has no schema in front of it.
+      const direct = {
+        storeId: t.storeId,
+        source: "manual" as const,
+        sourceId: manualSourceId(randomUUID()),
+        placedAt: new Date(),
+        shipTo,
+        lines: [{ title: "Tee", quantity: 1 }],
+      };
+      const made = await Promise.all(
+        Array.from({ length: 4 }, (_, i) =>
+          owner.transaction((tx) =>
+            createOrderOnce(tx, dp, i % 2 ? direct : { ...direct, storeId: capitals }),
+          ),
+        ),
+      );
+      expect(made.filter((r) => r.created)).toHaveLength(1);
+
+      const row = { content: { sku: "TEE" } };
+      expect(csvSourceId(capitals, row)).toBe(csvSourceId(t.storeId, row));
+      const sku = { title: "Tee", quantity: 1, skuId: t.skuId.toUpperCase() };
+      expect((await run(t, manual(t, { lines: [sku] }))).order.status).toBe("READY_TO_SHIP");
+    });
+
+    it("AC-13: a repeat is answered before any refusal", async () => {
+      const t = await makeTenant();
+      const input = channel(t);
+      const { order } = await run(t, input);
+      await owner.transaction(async (tx) => {
+        await tx.update(s.stores).set({ status: "paused" }).where(eq(s.stores.id, t.shopId));
+        await tx
+          .update(s.clients)
+          .set({ status: "archived", archivedAt: new Date() })
+          .where(eq(s.clients.id, t.clientId));
+      });
+      expect(await run(t, input)).toMatchObject({ created: false, order: { id: order.id } });
+    });
+
+    it("AC-14 (a): refuses a store or client that may not take the order", async () => {
+      const t = await makeTenant();
+      const other = await makeTenant();
+      const refused = (input: ImportOrderInput, code: string) =>
+        expect(run(t, input)).rejects.toMatchObject({ name: "ImportRefusedError", code });
+      await refused(manual(t, { storeId: randomUUID() }), "STORE_NOT_FOUND");
+      await refused(manual(t, { storeId: other.storeId }), "STORE_NOT_FOUND");
+      await refused(manual(t, { storeId: t.shopId }), "SOURCE_STORE_MISMATCH");
+      await refused(
+        manual(t, { storeId: t.shopId, source: "csv", sourceId: "csv:1" }),
+        "SOURCE_STORE_MISMATCH",
+      );
+      await refused(channel(t, { storeId: t.storeId }), "SOURCE_STORE_MISMATCH");
+      for (const status of ["paused", "disconnected", "archived"] as const) {
+        await owner.transaction((tx) =>
+          tx
+            .update(s.stores)
+            .set({ status, ...archivedAt(status) })
+            .where(eq(s.stores.id, t.shopId)),
+        );
+        await refused(channel(t), "STORE_NOT_ACTIVE");
+      }
+      await setClient(t, { status: "archived" });
+      await refused(manual(t), "CLIENT_ARCHIVED");
+      expect(await written(t)).toEqual(nothing);
+    });
+
+    it("AC-14 (b): a refusal leaves nothing even when the caller carries on, and may be sent again", async () => {
+      const t = await makeTenant();
+      const input = channel(t);
+      await owner.transaction((tx) =>
+        tx.update(s.stores).set({ status: "paused" }).where(eq(s.stores.id, t.shopId)),
+      );
+      const kept = await app.withScope(t.scope, async (tx) => {
+        await expect(importOrder(tx, dp, input)).rejects.toMatchObject({
+          code: "STORE_NOT_ACTIVE",
+        });
+        return importOrder(tx, dp, manual(t));
+      });
+      expect(kept.order.number).toBe("PS-000001");
+      expect((await written(t)).orders.map((o) => o.id)).toEqual([kept.order.id]);
+
+      await owner.transaction((tx) =>
+        tx.update(s.stores).set({ status: "active" }).where(eq(s.stores.id, t.shopId)),
+      );
+      expect((await run(t, input)).created).toBe(true);
+    });
+
+    it("AC-14 (e): bad input names fields, never values, and stores nothing", async () => {
+      const t = await makeTenant();
+      const other = await makeTenant();
+      const sibling = await owner.transaction((tx) => addClient(tx, t.orgId, t.warehouseId, "C2"));
+      const line = { title: "Tee", quantity: 1 };
+      const all: Tenant = { ...t, scope: { ...t.scope, clientIds: "all" } };
+      const cases: [ImportOrderInput, string[]][] = [
+        [manual(t, { shipTo: { ...shipTo, country: "Canada" } }), ["shipTo.country"]],
+        [manual(t, { shipTo: { ...shipTo, country: "  " } }), ["shipTo.country"]],
+        [manual(t, { number: "PS-SECRET" }), ["number"]],
+        [channel(t, { number: undefined }), ["number"]],
+        [manual(t, { lines: [] }), ["lines"]],
+        [manual(t, { lines: [{ title: "Tee", quantity: 0 }] }), ["lines.0.quantity"]],
+        [manual(t, { sourceId: "x".repeat(201) }), ["sourceId"]],
+        [manual(t, { lines: [line, { ...line, skuId: randomUUID() }] }), ["lines.1.skuId"]],
+        [manual(t, { lines: [{ ...line, skuId: other.skuId }] }), ["lines.0.skuId"]],
+        // Readable in this scope, but another client's.
+        [manual(t, { lines: [{ ...line, skuId: sibling.skuId }] }), ["lines.0.skuId"]],
+        [
+          channel(t, {
+            lines: [
+              { ...line, sourceLineId: "li-secret" },
+              { ...line, sourceLineId: "li-secret" },
+            ],
+          }),
+          ["lines.1.sourceLineId"],
+        ],
+      ];
+      for (const [input, fields] of cases) {
+        const err = (await run(all, input).catch((e: unknown) => e)) as Error;
+        expect(err, fields[0]).toMatchObject({
+          name: "ImportInputError",
+          code: "ORDER_INPUT_INVALID",
+          fields,
+        });
+        expect(err.message).not.toMatch(/Canada|SECRET|li-secret/);
+      }
+      expect(await written(t)).toEqual(nothing);
+    });
+
+    describe("AC-14 (e): what the columns cannot hold is bad input, not a database error", () => {
+      const line = { title: "Tee", quantity: 1 };
+      type Over = Partial<ImportOrderInput>;
+      const texts: [field: string, max: number, set: (value: string) => Over][] = [
+        ["sourceId", 200, (v) => ({ sourceId: v })],
+        ["number", 200, (v) => ({ number: v })],
+        ["channelPaymentStatus", 200, (v) => ({ channelPaymentStatus: v })],
+        ["servicePromise", 500, (v) => ({ servicePromise: v })],
+        ["tags.0", 500, (v) => ({ tags: [v] })],
+        ["lines.0.title", 2_000, (v) => ({ lines: [{ ...line, title: v }] })],
+        ["lines.0.externalSku", 500, (v) => ({ lines: [{ ...line, externalSku: v }] })],
+        ["lines.0.sourceLineId", 500, (v) => ({ lines: [{ ...line, sourceLineId: v }] })],
+        ...(
+          [
+            "name",
+            "company",
+            "address1",
+            "address2",
+            "city",
+            "region",
+            "postalCode",
+            "email",
+            "phone",
+          ] as const
+        ).map((field): (typeof texts)[number] => [
+          `shipTo.${field}`,
+          1_000,
+          (v) => ({ shipTo: { ...shipTo, [field]: v } }),
+        ]),
+      ];
+
+      it("U+0000 and one character too many, in every text; the longest text is stored", async () => {
+        const t = await makeTenant();
+        const refused = (over: Over, field: string) =>
+          expect(run(t, channel(t, over)), field).rejects.toMatchObject({
+            code: "ORDER_INPUT_INVALID",
+            fields: [field],
+          });
+        for (const [field, max, set] of texts) {
+          await refused(set("a\u0000b"), field);
+          await refused(set("x".repeat(max + 1)), field);
+        }
+        await refused({ shipTo: { ...shipTo, country: "U\u0000" } }, "shipTo.country");
+        await refused({ tags: Array.from({ length: 1_001 }, () => "x") }, "tags");
+        expect(await written(t)).toEqual(nothing);
+
+        // Random text of 3 bytes a letter, so no index can shrink it below its limit.
+        const longest = (max: number) =>
+          Array.from({ length: max }, () =>
+            String.fromCharCode(0x4e00 + Math.floor(Math.random() * 20_000)),
+          ).join("");
+        for (const [field, max, set] of texts) {
+          expect((await run(t, channel(t, set(longest(max))))).created, field).toBe(true);
+        }
+        expect((await run(t, channel(t, { tags: Array(1_000).fill("x") }))).created).toBe(true);
+      });
+
+      it("a date outside 2000 to 2100", async () => {
+        const t = await makeTenant();
+        for (const placedAt of [
+          new Date(-8e15),
+          new Date(8e15),
+          new Date(NaN),
+          new Date("1999-12-31T23:59:59Z"),
+          new Date("2100-01-01T00:00:01Z"),
+        ]) {
+          await expect(run(t, manual(t, { placedAt }))).rejects.toMatchObject({
+            fields: ["placedAt"],
+          });
+        }
+        for (const placedAt of [new Date("2000-01-01Z"), new Date("2100-01-01Z")]) {
+          expect((await run(t, manual(t, { placedAt }))).order.placedAt).toEqual(placedAt);
+        }
+      });
+
+      it("an input that is no object names itself", async () => {
+        const t = await makeTenant();
+        await expect(run(t, null as never)).rejects.toMatchObject({ fields: ["input"] });
+      });
+    });
+
+    it("the input defaults country to US and paid to false", () => {
+      const parsed = importOrderInputSchema.parse({
+        ...channel({ shopId: randomUUID(), storeId: randomUUID() } as Tenant),
+        lines: [{ title: "Tee", quantity: 1 }],
+        channelPaid: undefined,
+      });
+      expect(parsed).toMatchObject({ channelPaid: false, shipTo: { country: "US" }, tags: [] });
+    });
+  });
+
+  // AC-14 (c), (d): the proof of the lock design. A failure here is a finding against the
+  // spec ("An import against a change to its client or store"), never a flaky test.
+  describe("an import against a command on its client or store", () => {
+    /** The other side as spec 0015 writes it: lock the row FOR UPDATE, change it, commit. */
+    async function against(
+      t: Tenant,
+      input: ImportOrderInput,
+      command: (c: Client) => Promise<unknown>,
+      importing: () => Promise<unknown> = () => run(t, input),
+    ) {
+      const c = new Client({ connectionString: tdb.appUrl });
+      await c.connect();
+      try {
+        await c.query("begin");
+        await c.query(
+          `select set_config('app.org_id', $1, true), set_config('app.client_ids', '*', true),
+                  set_config('app.user_id', $2, true)`,
+          [t.orgId, t.userId],
+        );
+        await command(c);
+        const { rows } = await c.query<{ pid: number }>("select pg_backend_pid() as pid");
+        let settled = false;
+        const outcome = importing()
+          .catch((e: unknown) => e as Error & { code?: string })
+          .finally(() => (settled = true));
+        // The import is past its first read and waits for this very transaction.
+        await vi.waitFor(
+          async () => {
+            const blocked = await owner.transaction((tx) =>
+              tx.execute<{ n: number }>(
+                sql`select count(*)::int as n from pg_stat_activity
+                     where datname = current_database()
+                       and ${rows[0]!.pid}::int = any(pg_blocking_pids(pid))`,
+              ),
+            );
+            expect(blocked.rows[0]?.n).toBe(1);
+          },
+          { timeout: 5_000, interval: 20 },
+        );
+        expect(settled).toBe(false);
+        await c.query("commit");
+        return await outcome;
+      } finally {
+        await c.end();
+      }
+    }
+    const lockClient = (c: Client, t: Tenant) =>
+      c.query("select id from clients where id = $1 for update", [t.clientId]);
+
+    it("a client archive: refused, no order is left", async () => {
+      const t = await makeTenant();
+      const outcome = await against(t, manual(t), async (c) => {
+        await lockClient(c, t);
+        await c.query("update clients set status = 'archived', archived_at = now() where id = $1", [
+          t.clientId,
+        ]);
+      });
+      expect(outcome).toMatchObject({ code: "CLIENT_ARCHIVED" });
+      expect(await written(t)).toEqual(nothing);
+    });
+
+    it("AC-14 (b): a refusal after the insert leaves nothing when the caller catches it", async () => {
+      const t = await makeTenant();
+      const input = channel(t);
+      const direct = manual(t);
+      const outcome = await against(
+        t,
+        input,
+        async (c) => {
+          await c.query("select id from clients where id = $1 for no key update", [t.clientId]);
+          await c.query("select id from stores where id = $1 for update", [t.shopId]);
+          await c.query("update stores set status = 'paused' where id = $1", [t.shopId]);
+        },
+        () =>
+          app.withScope(t.scope, async (tx) => {
+            await expect(importOrder(tx, dp, input)).rejects.toMatchObject({
+              code: "STORE_NOT_ACTIVE",
+            });
+            return importOrder(tx, dp, direct);
+          }),
+      );
+      expect(outcome).toMatchObject({ created: true, order: { number: "PS-000001" } });
+      expect((await written(t)).orders.map((o) => o.sourceId)).toEqual([direct.sourceId]);
+    });
+
+    it("a store pause: refused, no order is left", async () => {
+      const t = await makeTenant();
+      const outcome = await against(t, channel(t), async (c) => {
+        await c.query("select id from clients where id = $1 for no key update", [t.clientId]);
+        await c.query("select id from stores where id = $1 for update", [t.shopId]);
+        await c.query("update stores set status = 'paused' where id = $1", [t.shopId]);
+      });
+      expect(outcome).toMatchObject({ code: "STORE_NOT_ACTIVE" });
+      expect(await written(t)).toEqual(nothing);
+    });
+
+    it("a client activation: decided as active", async () => {
+      const t = await makeTenant({ status: "onboarding" });
+      const outcome = await against(t, manual(t), async (c) => {
+        await lockClient(c, t);
+        await c.query("update clients set status = 'active' where id = $1", [t.clientId]);
+      });
+      expect(outcome).toMatchObject({
+        created: true,
+        order: { status: "READY_TO_SHIP", readinessBlockers: [] },
+      });
+      for (const e of (await written(t)).events) expect(e.blockers).toEqual([]);
+    });
+
+    it.each([
+      [false, true, "READY_TO_SHIP", []],
+      [true, false, "NEW", ["stock_pending"]],
+    ] as const)(
+      "a shipping only switch from %s to %s: decided under the new mode",
+      async (from, to, status, blockers) => {
+        const t = await makeTenant({ shippingOnly: from });
+        const outcome = await against(t, manual(t), async (c) => {
+          await lockClient(c, t);
+          await c.query("update clients set shipping_only = $2 where id = $1", [t.clientId, to]);
+        });
+        expect(outcome).toMatchObject({
+          created: true,
+          order: { status, readinessBlockers: blockers },
+        });
+      },
+    );
+
+    it("an import that is first makes both commands wait", async () => {
+      const t = await makeTenant();
+      const all: TenantScope = { ...t.scope, clientIds: "all" };
+      await app.withScope(t.scope, async (tx) => {
+        await importOrder(tx, dp, channel(t));
+        for (const [table, id] of [
+          ["clients", t.clientId],
+          ["stores", t.shopId],
+        ] as const) {
+          const err = await pgFailure(
+            app.withScope(all, (other) =>
+              other.execute(
+                sql`select id from ${sql.identifier(table)} where id = ${id} for update nowait`,
+              ),
+            ),
+          );
+          expect(err.code, table).toBe("55P03"); // lock_not_available
+        }
+      });
+    });
+  });
+
+  describe("applyOrderCommand", () => {
+    it("AC-10: a recheck that changes nothing writes nothing", async () => {
+      const t = await makeTenant();
+      const order = await app.withScope(t.scope, (tx) =>
+        createTestOrder(tx, dp, { storeId: t.storeId, status: "READY_TO_SHIP" }),
+      );
+      const again = await app.withScope(t.scope, (tx) =>
+        applyOrderCommand(tx, { orderId: order.id, command: recheck }),
+      );
+      expect(again).toMatchObject({ event: null, order: { orderVersion: 2 } });
+      expect((await written(t)).events).toHaveLength(2);
+    });
+
+    it("AC-10: a changed fact moves the order with one event under the next version", async () => {
+      const t = await makeTenant({ status: "onboarding" });
+      const { order } = await run(t, manual(t));
+      await setClient(t, { status: "active" });
+      const system: TenantScope = { ...t.scope, userId: null };
+      const moved = await app.withScope(system, (tx) =>
+        applyOrderCommand(tx, { orderId: order.id, command: recheck }),
+      );
+      expect(moved).toMatchObject({
+        order: { status: "READY_TO_SHIP", orderVersion: 2, readinessBlockers: [] },
+        event: {
+          orderVersion: 2,
+          command: "recheck",
+          cause: "client_change",
+          fromStatus: "NEW",
+          toStatus: "READY_TO_SHIP",
+          actorKind: "system",
+          actorUserId: null,
+        },
+      });
+      expect((await written(t)).events.map((e) => e.orderVersion)).toEqual([1, 2]);
+      // An automatic move is in the history only.
+      expect((await written(t)).audit).toHaveLength(1);
+    });
+
+    it("AC-10: 10 rechecks at once write one event", async () => {
+      const t = await makeTenant({ status: "onboarding" });
+      const { order } = await run(t, manual(t));
+      await setClient(t, { status: "active" });
+      const results = await Promise.all(
+        Array.from({ length: 10 }, () =>
+          app.withScope(t.scope, (tx) =>
+            applyOrderCommand(tx, { orderId: order.id, command: recheck }),
+          ),
+        ),
+      );
+      expect(results.filter((r) => r.event)).toHaveLength(1);
+      expect((await written(t)).events.map((e) => e.orderVersion)).toEqual([1, 2]);
+    });
+
+    it("AC-10, AC-22: hidden, foreign and unknown orders are all not found", async () => {
+      const t = await makeTenant();
+      const other = await makeTenant();
+      const sibling = await owner.transaction((tx) => addClient(tx, t.orgId, t.warehouseId, "C2"));
+      const make = (scope: TenantScope, storeId: string) =>
+        app.withScope(scope, (tx) => createTestOrder(tx, dp, { storeId }));
+      const hidden = await make({ ...t.scope, clientIds: "all" }, sibling.storeId);
+      const foreign = await make(other.scope, other.storeId);
+      for (const orderId of [hidden.id, foreign.id, randomUUID(), "not-an-id"]) {
+        await expect(
+          app.withScope(t.scope, (tx) => applyOrderCommand(tx, { orderId, command: recheck })),
+        ).rejects.toMatchObject({ name: "OrderNotFoundError", code: "ORDER_NOT_FOUND" });
+      }
+    });
+
+    it("an illegal command throws before any write", async () => {
+      const t = await makeTenant();
+      const order = await owner.transaction(async (tx) => {
+        const made = await createTestOrder(tx, dp, { storeId: t.storeId });
+        await tx.update(s.orders).set({ status: "SHIPPED" }).where(eq(s.orders.id, made.id));
+        return made;
+      });
+      await expect(
+        app.withScope(t.scope, (tx) =>
+          applyOrderCommand(tx, { orderId: order.id, command: recheck }),
+        ),
+      ).rejects.toMatchObject({ code: "ILLEGAL_TRANSITION" });
+      expect((await written(t)).events).toHaveLength(1);
+    });
+
+    it("AC-4: pausing a client moves no order, and one that arrives waits in New", async () => {
+      const t = await makeTenant();
+      const make = (status: "NEW" | "READY_TO_SHIP") =>
+        app.withScope(t.scope, (tx) => createTestOrder(tx, dp, { storeId: t.storeId, status }));
+      const orders = {
+        NEW: await make("NEW"),
+        READY_TO_SHIP: await make("READY_TO_SHIP"),
+        AWAITING_STOCK: await make("NEW"),
+        ON_HOLD: await make("READY_TO_SHIP"),
+      };
+      // The commands that lead to these two arrive in slices 2 and 3, so the owner sets them.
+      await owner.transaction(async (tx) => {
+        await tx
+          .update(s.orders)
+          .set({ status: "ON_HOLD", holdReason: "other", heldAt: new Date() })
+          .where(eq(s.orders.id, orders.ON_HOLD.id));
+        await tx
+          .update(s.orderLines)
+          .set({ skuId: t.skuId })
+          .where(eq(s.orderLines.orderId, orders.AWAITING_STOCK.id));
+        await tx
+          .update(s.orders)
+          .set({
+            status: "AWAITING_STOCK",
+            stockState: "short",
+            readinessBlockers: ["stock_short"],
+          })
+          .where(eq(s.orders.id, orders.AWAITING_STOCK.id));
+        await tx
+          .update(s.clients)
+          .set({ status: "paused", shippingOnly: false })
+          .where(eq(s.clients.id, t.clientId));
+        // Ready under stock control means its stock is reserved.
+        await tx
+          .update(s.orders)
+          .set({ stockState: "reserved" })
+          .where(eq(s.orders.id, orders.READY_TO_SHIP.id));
+      });
+      for (const [status, order] of Object.entries(orders)) {
+        const after = await app.withScope(t.scope, (tx) =>
+          applyOrderCommand(tx, { orderId: order.id, command: recheck }),
+        );
+        expect(after.order.status, status).toBe(status);
+        expect(after.order.readinessBlockers.includes("client_inactive"), status).toBe(
+          status === "NEW" || status === "ON_HOLD",
+        );
+      }
+      expect((await run(t, manual(t))).order).toMatchObject({
+        status: "NEW",
+        readinessBlockers: ["client_inactive", "stock_pending"],
+      });
+    });
+  });
+
+  describe("AC-12: the status guard, as pns_app", () => {
+    const ready = { status: "READY_TO_SHIP" as const, readinessBlockers: [] };
+    const event = (t: Tenant, orderId: string) => ({
+      orgId: t.orgId,
+      clientId: t.clientId,
+      orderId,
+      orderVersion: 2,
+      command: "recheck" as const,
+      cause: "payment" as const,
+      fromStatus: "NEW" as const,
+      toStatus: "READY_TO_SHIP" as const,
+    });
+    const newOrder = async (t: Tenant) =>
+      app.withScope(t.scope, (tx) => createTestOrder(tx, dp, { storeId: t.storeId }));
+    const statusOf = async (id: string) =>
+      (
+        await owner.transaction((tx) =>
+          tx.select({ status: s.orders.status }).from(s.orders).where(eq(s.orders.id, id)),
+        )
+      )[0]?.status;
+
+    it("a direct status change fails at commit and keeps nothing", async () => {
+      const t = await makeTenant();
+      const order = await newOrder(t);
+      let reachedCommit = false;
+      const err = await pgFailure(
+        app.withScope(t.scope, async (tx) => {
+          await tx
+            .update(s.orders)
+            .set({ ...ready, tags: ["x"] })
+            .where(eq(s.orders.id, order.id));
+          reachedCommit = true;
+        }),
+      );
+      expect(err.code).toBe("PO001");
+      expect(reachedCommit).toBe(true);
+      const [row] = (await written(t)).orders;
+      expect(row).toMatchObject({ status: "NEW", tags: [] });
+    });
+
+    it("an upsert and a merge are status changes too", async () => {
+      const t = await makeTenant();
+      const order = await newOrder(t);
+      const set = sql`set status = 'CANCELLED'`;
+      for (const change of [
+        sql`insert into orders (id, org_id, client_id, store_id, warehouse_id, source, source_id,
+                                number, placed_at)
+            select id, org_id, client_id, store_id, warehouse_id, source, source_id, number, placed_at
+              from orders where id = ${order.id}
+            on conflict (id) do update ${set}`,
+        sql`merge into orders o using (select ${order.id}::uuid as id) x on o.id = x.id
+            when matched then update ${set}`,
+      ]) {
+        const err = await pgFailure(app.withScope(t.scope, (tx) => tx.execute(change)));
+        expect(err.code).toBe("PO001");
+      }
+      expect(await statusOf(order.id)).toBe("NEW");
+    });
+
+    it("an event must match both statuses and come from the same transaction", async () => {
+      const t = await makeTenant();
+      const order = await newOrder(t);
+      const change = (values: Partial<typeof s.orderEvents.$inferInsert> | null) =>
+        app.withScope(t.scope, async (tx) => {
+          await tx.update(s.orders).set(ready).where(eq(s.orders.id, order.id));
+          if (values) await tx.insert(s.orderEvents).values({ ...event(t, order.id), ...values });
+        });
+      for (const wrong of [{ fromStatus: "ON_HOLD" }, { toStatus: "NEW" }] as const) {
+        expect((await pgFailure(change(wrong))).code).toBe("PO001");
+      }
+      // A matching event that an earlier transaction left behind does not count.
+      await app.withScope(t.scope, (tx) => tx.insert(s.orderEvents).values(event(t, order.id)));
+      expect((await pgFailure(change(null))).code).toBe("PO001");
+      expect(await statusOf(order.id)).toBe("NEW");
+      await change({ orderVersion: 3 });
+      expect(await statusOf(order.id)).toBe("READY_TO_SHIP");
+    });
+
+    it("a new order without its import event fails at commit", async () => {
+      const t = await makeTenant();
+      const err = await pgFailure(
+        app.withScope(t.scope, async (tx) =>
+          tx.insert(s.orders).values({
+            orgId: t.orgId,
+            clientId: t.clientId,
+            storeId: t.storeId,
+            warehouseId: t.warehouseId,
+            source: "manual",
+            sourceId: "manual:direct",
+            number: await nextOrderNumber(tx, t.orgId),
+            placedAt: new Date(),
+          }),
+        ),
+      );
+      expect(err.code).toBe("PO001");
+      expect(await written(t)).toEqual(nothing);
+    });
+
+    it("an update that leaves the status alone needs no event", async () => {
+      const t = await makeTenant();
+      const order = await newOrder(t);
+      await app.withScope(t.scope, (tx) =>
+        tx
+          .update(s.orders)
+          .set({ tags: ["vip"] })
+          .where(eq(s.orders.id, order.id)),
+      );
+      expect((await written(t)).orders[0]?.tags).toEqual(["vip"]);
+    });
+  });
+
+  describe("AC-9, AC-22: order_events", () => {
+    it("is append only for the app", async () => {
+      const t = await makeTenant();
+      await app.withScope(t.scope, (tx) => createTestOrder(tx, dp, { storeId: t.storeId }));
+      for (const change of [
+        (tx: Tx) => tx.update(s.orderEvents).set({ orderVersion: 9 }),
+        (tx: Tx) => tx.delete(s.orderEvents),
+        (tx: Tx) => tx.execute(sql`truncate order_events`),
+      ]) {
+        expect((await pgFailure(app.withScope(t.scope, change))).code).toBe("42501");
+      }
+      expect((await written(t)).events).toHaveLength(1);
+    });
+
+    it("shows and takes rows of the scope's clients only, and never a forged actor", async () => {
+      const t = await makeTenant();
+      const other = await makeTenant();
+      const sibling = await owner.transaction((tx) => addClient(tx, t.orgId, t.warehouseId, "C2"));
+      const all: TenantScope = { ...t.scope, clientIds: "all" };
+      const make = (scope: TenantScope, storeId: string) =>
+        app.withScope(scope, (tx) => createTestOrder(tx, dp, { storeId }));
+      const own = await make(t.scope, t.storeId);
+      const hidden = await make(all, sibling.storeId);
+      const foreign = await make(other.scope, other.storeId);
+      const visible = (scope: TenantScope) =>
+        app.withScope(scope, async (tx) =>
+          (await tx.select().from(s.orderEvents)).map((e) => e.orderId).sort(),
+        );
+      expect(await visible(t.scope)).toEqual([own.id]);
+      expect(await visible(all)).toEqual([own.id, hidden.id].sort());
+      expect(await visible({ ...all, clientIds: [] })).toEqual([]);
+      expect(await visible({ ...t.scope, clientIds: [other.clientId] })).toEqual([]);
+
+      const row = (o: { id: string; orgId: string; clientId: string }) => ({
+        orgId: o.orgId,
+        clientId: o.clientId,
+        orderId: o.id,
+        orderVersion: 2,
+        command: "recheck" as const,
+        cause: "payment" as const,
+        fromStatus: "NEW" as const,
+        toStatus: "NEW" as const,
+      });
+      const insert = (values: typeof s.orderEvents.$inferInsert) =>
+        app.withScope(t.scope, (tx) => tx.insert(s.orderEvents).values(values));
+      for (const bad of [
+        row(hidden),
+        row(foreign),
+        { ...row(own), actorKind: "system" as const, actorUserId: null },
+        { ...row(own), actorUserId: other.userId },
+      ]) {
+        expect((await pgFailure(insert(bad))).code).toBe("42501");
+      }
+      await insert(row(own));
+    });
+
+    it("the database holds the shape of an event and of an order's hold", async () => {
+      const t = await makeTenant();
+      const order = await app.withScope(t.scope, (tx) =>
+        createTestOrder(tx, dp, { storeId: t.storeId }),
+      );
+      const base = {
+        orgId: t.orgId,
+        clientId: t.clientId,
+        orderId: order.id,
+        orderVersion: 2,
+        command: "recheck" as const,
+        cause: "payment" as const,
+        fromStatus: "NEW" as const,
+        toStatus: "NEW" as const,
+      };
+      const addEvent = (over: Partial<typeof s.orderEvents.$inferInsert>) =>
+        pgFailure(owner.transaction((tx) => tx.insert(s.orderEvents).values({ ...base, ...over })));
+      expect((await addEvent({ cause: null })).code).toBe("23514");
+      expect((await addEvent({ fromStatus: null })).code).toBe("23514");
+      expect((await addEvent({ command: "hold", cause: null })).code).toBe("23514");
+      expect((await addEvent({ blockers: ["held" as never] })).code).toBe("23514");
+      expect((await addEvent({ orderVersion: 1 })).code).toBe("23505");
+
+      const setOrder = (over: Partial<typeof s.orders.$inferInsert>) =>
+        pgFailure(
+          owner.transaction((tx) => tx.update(s.orders).set(over).where(eq(s.orders.id, order.id))),
+        );
+      expect((await setOrder({ status: "ON_HOLD" })).code).toBe("23514");
+      expect((await setOrder({ holdReason: "other" })).code).toBe("23514");
+      expect((await setOrder({ status: "READY_TO_SHIP" })).code).toBe("23514");
+      expect((await setOrder({ status: "AWAITING_STOCK" })).code).toBe("23514");
+      expect((await setOrder({ addressProblems: ["zip" as never] })).code).toBe("23514");
+      expect((await setOrder({ readinessBlockers: ["held" as never] })).code).toBe("23514");
+    });
+  });
+});

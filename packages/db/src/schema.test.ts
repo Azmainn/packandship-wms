@@ -3,7 +3,6 @@ import { and, arrayContains, eq } from "drizzle-orm";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
-  createOrderOnce,
   createDataProtection,
   csvSourceId,
   decryptShipTo,
@@ -15,6 +14,7 @@ import {
   MigratorDatabase,
   shipToSearch,
 } from "./index";
+import { createOrderOnce } from "./orders/create";
 import { createTestDatabase, testBaseUrl, testKey } from "./testing";
 
 // Integration (spec 0002): a throwaway migrated database per file. Skipped locally
@@ -39,6 +39,7 @@ const TABLE_CLASSES: Record<string, "global" | "org" | "client"> = {
   skus: "client",
   orders: "client",
   order_lines: "client",
+  order_events: "client",
 };
 
 const dp = createDataProtection({ encryptionKeys: `k1:${testKey()}`, indexKey: testKey() });
