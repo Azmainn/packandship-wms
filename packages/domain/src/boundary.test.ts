@@ -11,7 +11,7 @@ const ALLOWED_PACKAGES = new Set(["zod"]);
 export function importSpecifiers(text: string): string[] {
   const patterns = [
     /\bfrom\s*["']([^"']+)["']/g, // import x from "a", export * from "a"
-    /\bimport\s*["']([^"']+)["']/g, // import "a" (side effect)
+    /(?<!["'])\bimport\s*["']([^"']+)["']/g, // import "a" (side effect), not the text "import"
     /\bimport\s*\(\s*["']([^"']+)["']/g, // import("a")
     /\brequire\s*\(\s*["']([^"']+)["']/g, // require("a")
   ];

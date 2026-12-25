@@ -1,4 +1,4 @@
-import { schema } from "@pns/db";
+import { ORDER_STATUSES } from "@pns/domain/browser";
 import { CLIENT_STATUSES, STORE_CHANNELS, STORE_STATUSES } from "@pns/shared";
 import { describe, expect, it } from "vitest";
 import {
@@ -9,10 +9,8 @@ import {
   TONES,
 } from "./status";
 
-const { ORDER_STATUSES } = schema;
-
 describe("order status table (AC-25)", () => {
-  it("labels every status in the database list, and nothing else", () => {
+  it("labels every status of the domain list, and nothing else", () => {
     expect(Object.keys(ORDER_STATUS_DISPLAY).sort()).toEqual([...ORDER_STATUSES].sort());
   });
 

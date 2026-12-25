@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ACTIONS, ROLES, type Action } from "@pns/domain";
+import { ACTIONS, ORDER_SOURCES, ROLES, type Action } from "@pns/domain";
 
 /**
  * Every audit action and the only detail keys it may carry (spec 0006 AC-3). Details
@@ -29,6 +29,11 @@ export const auditActions = {
     details: z.strictObject({ role, clientCount: count, warehouseCount: count }),
   },
   "client.created": { targetType: "client", details: none },
+  // Spec 0013 AC-20: a new order, from any source. Automatic moves are in order_events only.
+  "order.imported": {
+    targetType: "order",
+    details: z.strictObject({ source: z.enum(ORDER_SOURCES) }),
+  },
   "invite.resent": { targetType: "invite", details: none },
   "invite.revoked": { targetType: "invite", details: none },
   "invite.accepted": { targetType: "user", details: z.strictObject({ role }) },

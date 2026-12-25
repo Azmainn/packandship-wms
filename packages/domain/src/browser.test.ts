@@ -5,9 +5,24 @@ import * as browser from "./browser";
 // web app, a client included. Never pricing, markup or cost (CLAUDE.md rule 8).
 it("lets exactly these reach the browser", () => {
   expect(Object.keys(browser).sort()).toEqual([
+    "ADDRESS_PROBLEMS",
     "CLIENT_ROLES",
+    "DIRECT_ORDER_SOURCES",
+    "EARLY_ORDER_STATUSES",
+    "HOLD_REASONS",
+    "HOLD_REASON_LABELS",
+    "OPEN_ORDER_STATUSES",
+    "ORDER_COMMANDS",
+    "ORDER_SOURCES",
+    "ORDER_STATUSES",
+    "ORDER_STATUS_LABELS",
+    "READINESS_BLOCKERS",
+    "READINESS_BLOCKER_LABELS",
+    "RECHECK_CAUSES",
     "ROLES",
+    "STOCK_STATES",
     "clientCreateInputSchema",
+    "isDirectOrderSource",
     "roleKind",
     "suggestClientCode",
   ]);
