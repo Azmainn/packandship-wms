@@ -8,6 +8,7 @@ import { api } from "@/lib/api";
 import { clientIdParam, drawerStateOf } from "@/lib/clients";
 import { useDrawerParam } from "@/lib/drawer-param";
 import { dimensionsText, type Sku, SKU_PARAM, skuKeys, skuSchema } from "@/lib/skus";
+import { cn } from "@/lib/utils";
 import { DetailDrawer } from "./detail-drawer";
 import { LocalDate } from "./local-date";
 import { Weight } from "./money";
@@ -16,9 +17,18 @@ import { ProductPhoto } from "./product-photo";
 
 const NOT_SET = <span className="text-muted-foreground">Not set</span>;
 
-function Detail({ label, children }: { label: string; children: ReactNode }) {
+function Detail({
+  label,
+  wide = false,
+  children,
+}: {
+  label: string;
+  /** Takes the whole row: a list that can grow long. */
+  wide?: boolean;
+  children: ReactNode;
+}) {
   return (
-    <div className="grid min-w-0 content-start gap-1">
+    <div className={cn("grid min-w-0 content-start gap-1", wide && "col-span-2")}>
       <dt className="text-xs text-muted-foreground">{label}</dt>
       <dd className="wrap-anywhere">{children}</dd>
     </div>
@@ -59,16 +69,12 @@ export function ProductDetailBody({ product: p }: { product: Sku }) {
           {p.weightOz === null ? NOT_SET : <Weight ounces={p.weightOz} />}
         </Detail>
         <Detail label="Dimensions">{dimensionsText(p) ?? NOT_SET}</Detail>
-        <div className="col-span-2">
-          <Detail label="Barcodes">
-            <Tags values={p.barcodes} />
-          </Detail>
-        </div>
-        <div className="col-span-2">
-          <Detail label="Handling">
-            <Tags values={p.handlingFlags.map((f) => HANDLING_FLAG_LABELS[f])} />
-          </Detail>
-        </div>
+        <Detail label="Barcodes" wide>
+          <Tags values={p.barcodes} />
+        </Detail>
+        <Detail label="Handling" wide>
+          <Tags values={p.handlingFlags.map((f) => HANDLING_FLAG_LABELS[f])} />
+        </Detail>
         <Detail label="Reorder level">{p.reorderLevel ?? NOT_SET}</Detail>
         <Detail label="Safety stock">{p.safetyStock}</Detail>
         <Detail label="Created">

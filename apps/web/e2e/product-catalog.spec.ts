@@ -1,0 +1,266 @@
+import { expect, test, type Page } from "@playwright/test";
+import { seriousAxe } from "./axe";
+import { signInAs } from "./session";
+import { ADMIN, CLIENT_ADMIN, OPERATOR } from "./users";
+
+// Spec 0014 AC-19, the product catalog in a real browser: the admin creates, finds, edits
+// and mistypes products for clients A and B; the operator only reads; A's client admin sees
+// only A's product. Made up products only.
+test.describe.configure({ mode: "serial" });
+
+const A = "Acme Tees";
+const B = "Bolt Goods";
+const SKU = "CAT-TEE-1";
+const NAME = "Catalog black tee";
+const ids = { a: "", b: "" };
+
+const table = (page: Page) => page.getByRole("table", { name: "Products" });
+const row = (page: Page, id: string) => table(page).locator(`[data-row-id="${id}"]`);
+const form = (page: Page, title = "New product") => page.getByRole("dialog", { name: title });
+const drawerId = (page: Page) => new URL(page.url()).searchParams.get("sku") ?? "";
+
+async function openInventory(page: Page, query = "") {
+  await page.goto(`/inventory${query}`);
+  await expect(page.locator("[data-shell-ready]")).toHaveCount(1);
+}
+
+async function chooseClient(page: Page, name: string) {
+  await form(page).getByRole("combobox", { name: "Client" }).click();
+  await page.getByRole("combobox", { name: "Search clients" }).fill(name);
+  await page.getByRole("option", { name }).click();
+}
+
+/** Waits for the list to answer for exactly this search. */
+async function search(page: Page, text: string) {
+  await page.getByLabel("Search", { exact: true }).fill(text);
+  await expect
+    .poll(() => new URL(page.url()).searchParams.get("q") ?? "", { message: "?q=" })
+    .toBe(text);
+  await expect(table(page)).not.toHaveAttribute("aria-busy", "true");
+}
+
+test("the admin creates a product with two barcodes and finds it by one", async ({ page }) => {
+  await signInAs(page, ADMIN);
+  await openInventory(page);
+  await page.getByRole("button", { name: "New product" }).first().click();
+  const dialog = form(page);
+
+  // An empty form names what is missing, and sends nothing.
+  await dialog.getByRole("button", { name: "Create product" }).click();
+  await expect(dialog.getByText("Choose a client.")).toBeVisible();
+  await expect(dialog.getByLabel("SKU")).toHaveAttribute("aria-invalid", "true");
+  await expect(dialog.getByLabel("Name")).toHaveAttribute("aria-invalid", "true");
+
+  await chooseClient(page, A);
+  await dialog.getByLabel("SKU").fill(SKU);
+  await dialog.getByLabel("Name").fill(NAME);
+  // A scanner types and presses Enter: the barcode is added and the form stays open.
+  const barcode = dialog.getByRole("textbox", { name: "Barcodes" });
+  await barcode.fill("4006381333931");
+  await barcode.press("Enter");
+  await expect(barcode).toHaveValue("");
+  // Typed and not added with Enter: saved all the same.
+  await barcode.fill("4006381333948");
+  await dialog.getByLabel("Weight (lb)").fill("1");
+  await dialog.getByLabel("Weight (oz)").fill("4.5");
+  await dialog.getByLabel("Length (in)").fill("10");
+  await dialog.getByLabel("Width (in)").fill("8.5");
+  await dialog.getByLabel("Height (in)").fill("1");
+  await dialog.getByLabel("Fragile").check();
+  await dialog.getByLabel("Safety stock").fill("5");
+  await dialog.getByRole("button", { name: "Create product" }).click();
+
+  await expect(page.getByText("Product created")).toBeVisible();
+  const drawer = page.getByRole("dialog", { name: NAME });
+  await expect(drawer).toBeVisible();
+  ids.a = drawerId(page);
+  for (const text of [SKU, A, "1 lb 4.5 oz", "10 × 8.5 × 1 in", "Fragile", "4006381333931"]) {
+    await expect(drawer.getByText(text, { exact: true })).toBeVisible();
+  }
+  await page.keyboard.press("Escape");
+  await expect(drawer).toHaveCount(0);
+  await expect(table(page).locator("[data-row-id]").first()).toHaveAttribute("data-row-id", ids.a);
+
+  await search(page, "nothing like this");
+  await expect(page.getByText("No products match your search")).toBeVisible();
+  await search(page, "4006381333948");
+  await expect(table(page).locator("[data-row-id]")).toHaveCount(1);
+  await expect(row(page, ids.a)).toContainText("+1");
+  // The search is in the URL, so a reload keeps it; Clear all drops it.
+  await page.reload();
+  await expect(page.getByLabel("Search", { exact: true })).toHaveValue("4006381333948");
+  await expect(row(page, ids.a)).toBeVisible();
+  await page.getByRole("button", { name: "Clear all" }).click();
+  await expect(page).toHaveURL(/\/inventory$/);
+});
+
+test("the admin edits the weight and takes a barcode off", async ({ page }) => {
+  await signInAs(page, ADMIN);
+  await openInventory(page, "?q=cat-tee");
+  await row(page, ids.a).click();
+  const drawer = page.getByRole("dialog", { name: NAME });
+  await drawer.getByRole("button", { name: "Edit" }).click();
+  const dialog = form(page, "Edit product");
+  // The client is text here, and the stored values are filled in.
+  await expect(dialog.getByRole("combobox")).toHaveCount(0);
+  await expect(dialog.getByText(A, { exact: true })).toBeVisible();
+  await expect(dialog.getByLabel("Weight (oz)")).toHaveValue("4.5");
+  await dialog.getByLabel("Weight (lb)").fill("2");
+  await dialog.getByLabel("Weight (oz)").fill("");
+  await dialog.getByRole("button", { name: "Remove barcode 4006381333931" }).click();
+  const sent = page.waitForRequest((r) => r.method() === "PATCH");
+  await dialog.getByRole("button", { name: "Save product" }).click();
+  expect((await sent).postDataJSON()).toEqual({ weightOz: 32, barcodes: ["4006381333948"] });
+
+  await expect(page.getByText("Product saved")).toBeVisible();
+  await expect(dialog).toHaveCount(0);
+  await expect(drawer.getByText("2 lb", { exact: true })).toBeVisible();
+  await expect(drawer.getByText("4006381333931")).toHaveCount(0);
+  await expect(drawer.getByText("4006381333948")).toBeVisible();
+  // Closing the drawer keeps the search, and the row shows the saved values.
+  await page.keyboard.press("Escape");
+  await expect(page).toHaveURL(/\?q=cat-tee$/);
+  await expect(row(page, ids.a)).toContainText("2 lb");
+  await expect(row(page, ids.a)).not.toContainText("+1");
+
+  // Saving with nothing changed closes the form and sends nothing.
+  await row(page, ids.a).click();
+  await drawer.getByRole("button", { name: "Edit" }).click();
+  let patches = 0;
+  page.on("request", (r) => {
+    if (r.method() === "PATCH") patches++;
+  });
+  await dialog.getByRole("button", { name: "Save product" }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(patches).toBe(0);
+});
+
+test("a taken code or barcode shows under its field; client B may use both", async ({ page }) => {
+  await signInAs(page, ADMIN);
+  await openInventory(page);
+  await page.getByRole("button", { name: "New product" }).first().click();
+  const dialog = form(page);
+  await chooseClient(page, A);
+  await dialog.getByLabel("SKU").fill(SKU.toLowerCase());
+  await dialog.getByLabel("Name").fill("Second tee");
+  await dialog.getByRole("textbox", { name: "Barcodes" }).fill("4006381333948");
+  const save = dialog.getByRole("button", { name: "Create product" });
+  await save.click();
+  await expect(dialog.getByText("This client already has a product with this SKU.")).toBeVisible();
+  await expect(dialog.getByLabel("SKU")).toHaveAttribute("aria-invalid", "true");
+  await expect(dialog.getByLabel("SKU")).toBeFocused();
+
+  await dialog.getByLabel("SKU").fill("CAT-TEE-2");
+  await save.click();
+  await expect(
+    dialog.getByText("4006381333948 is already on another product of this client."),
+  ).toBeVisible();
+
+  await chooseClient(page, B);
+  await dialog.getByLabel("SKU").fill(SKU);
+  await save.click();
+  await expect(page.getByRole("dialog", { name: "Second tee" })).toBeVisible();
+  ids.b = drawerId(page);
+  expect(ids.b).not.toBe(ids.a);
+});
+
+test("a save with no answer keeps the form and what was typed", async ({ page }) => {
+  // The web gives up after 30 seconds; here after 2.
+  await page.addInitScript(() => {
+    const real = AbortSignal.timeout.bind(AbortSignal);
+    AbortSignal.timeout = (ms) => real(ms === 30_000 ? 2_000 : ms);
+  });
+  await signInAs(page, ADMIN);
+  await openInventory(page);
+  let posts = 0;
+  await page.route("**/api/v1/skus", () => void posts++); // and never an answer
+  await page.getByRole("button", { name: "New product" }).first().click();
+  const dialog = form(page);
+  await chooseClient(page, A);
+  await dialog.getByLabel("SKU").fill("CAT-LOST");
+  await dialog.getByLabel("Name").fill("Lost");
+  const request = page.waitForRequest((r) => r.method() === "POST");
+  await dialog.getByRole("button", { name: "Create product" }).click();
+  await request;
+  // The save may still land, so neither Esc nor Cancel closes the form.
+  await expect(dialog.getByRole("button", { name: "Cancel" })).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByText(/this may or may not have gone through/)).toBeVisible();
+  await expect(dialog.getByLabel("SKU")).toHaveValue("CAT-LOST");
+  expect(posts).toBe(1);
+});
+
+test("the sidebar's client pick narrows the list and hides the Client column", async ({ page }) => {
+  await signInAs(page, ADMIN);
+  await openInventory(page, "?q=CAT-TEE");
+  const headers = table(page).getByRole("columnheader");
+  await expect(headers).toHaveText(["Product", "SKU", "Client", "Barcode", "Weight"]);
+  await expect(row(page, ids.a)).toBeVisible();
+  await expect(row(page, ids.b)).toBeVisible();
+  await page.locator("[data-slot=sidebar] [data-slot=client-switcher]").click();
+  await page.getByRole("menuitem", { name: B }).click();
+  await expect(headers).toHaveText(["Product", "SKU", "Barcode", "Weight"]);
+  await expect(row(page, ids.b)).toBeVisible();
+  await expect(row(page, ids.a)).toHaveCount(0);
+  // A new product starts on the picked client.
+  await page.getByRole("button", { name: "New product" }).first().click();
+  await expect(form(page).getByRole("combobox", { name: "Client" })).toContainText(B);
+});
+
+test("the operator sees both products and may change neither", async ({ page }) => {
+  await signInAs(page, OPERATOR);
+  await openInventory(page, "?q=CAT-TEE");
+  await expect(row(page, ids.a)).toBeVisible();
+  await expect(row(page, ids.b)).toBeVisible();
+  await expect(page.getByRole("button", { name: "New product" })).toHaveCount(0);
+  await row(page, ids.a).click();
+  const drawer = page.getByRole("dialog", { name: NAME });
+  await expect(drawer.getByText(SKU, { exact: true })).toBeVisible();
+  await expect(drawer.getByRole("button", { name: "Edit" })).toHaveCount(0);
+});
+
+test("the client admin of A sees only A's product; B's link is not available", async ({ page }) => {
+  await signInAs(page, CLIENT_ADMIN);
+  await openInventory(page);
+  await expect(row(page, ids.a)).toBeVisible();
+  await expect(table(page).locator("[data-row-id]")).toHaveCount(1);
+  await expect(table(page).getByRole("columnheader", { name: "Client" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "New product" })).toHaveCount(0);
+  // Another client's product reads exactly like one that does not exist, or a junk id.
+  for (const id of [ids.b, crypto.randomUUID(), "junk"]) {
+    await openInventory(page, `?sku=${id}`);
+    const drawer = page.getByRole("dialog", { name: "Product" });
+    await expect(drawer.getByText("Not available")).toBeVisible();
+  }
+});
+
+for (const theme of ["light", "dark"] as const) {
+  for (const width of [1280, 390]) {
+    test(`no serious axe issue: list, drawer and form, ${theme} at ${width} px`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 844 });
+      await page.addInitScript((t) => window.localStorage.setItem("theme", t), theme);
+      await signInAs(page, ADMIN);
+      await openInventory(page, "?q=CAT-TEE");
+      await expect(row(page, ids.a)).toBeVisible();
+      expect(await seriousAxe(page)).toEqual([]);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+        width,
+      );
+      await row(page, ids.a).click();
+      const drawer = page.getByRole("dialog", { name: NAME });
+      await expect(drawer.getByText(SKU, { exact: true })).toBeVisible();
+      expect(await seriousAxe(page)).toEqual([]);
+      await drawer.getByRole("button", { name: "Edit" }).click();
+      const dialog = form(page, "Edit product");
+      await dialog.getByLabel("Name").fill("");
+      await dialog.getByRole("button", { name: "Save product" }).click();
+      await expect(dialog.getByLabel("Name")).toBeFocused();
+      expect(await seriousAxe(page)).toEqual([]);
+      // The buttons stay in view however long the form is.
+      await expect(dialog.getByRole("button", { name: "Save product" })).toBeInViewport();
+    });
+  }
+}
