@@ -40,6 +40,9 @@ const inputSchema = z
     /**
      * The same key sent again returns the first result and writes nothing. Only a command that
      * changed the order stores its key: a stock reset that changes nothing asks again each time.
+     * A key used for another command, hold reason or recheck cause is refused. `resetStock` is
+     * not in the history, so a key reused with only that changed counts as a repeat: a new
+     * change of the lines needs a new key.
      */
     requestKey: z
       .string()
@@ -105,6 +108,7 @@ export async function applyOrderCommand(
   const order = await lockOrder(tx, orderId);
   if (!order) throw new OrderNotFoundError();
   const reasonCode = command.type === "hold" ? command.reason : null;
+  const cause = command.type === "recheck" ? command.cause : null;
 
   if (requestKey !== undefined) {
     const [first] = await tx
@@ -112,7 +116,9 @@ export async function applyOrderCommand(
       .from(orderEvents)
       .where(and(eq(orderEvents.orderId, order.id), eq(orderEvents.requestKey, requestKey)));
     if (first) {
-      if (first.command !== command.type || first.reasonCode !== reasonCode) {
+      const same =
+        first.command === command.type && first.reasonCode === reasonCode && first.cause === cause;
+      if (!same) {
         throw new OrderRequestKeyConflictError();
       }
       return { order, event: first, repeated: true };
@@ -178,7 +184,7 @@ export async function applyOrderCommand(
       orderId: order.id,
       orderVersion: updated.orderVersion,
       command: command.type,
-      cause: command.type === "recheck" ? command.cause : null,
+      cause,
       fromStatus: order.status,
       toStatus: updated.status,
       reasonCode,

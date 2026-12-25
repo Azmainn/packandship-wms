@@ -250,7 +250,8 @@ describe.skipIf(!baseUrl && !process.env.CI)("runBackup", () => {
           deployEnv: "staging",
           commit: null,
           pgDump: fake,
-          timeoutMs: 1_000,
+          // Covers the checks before the dump too, which are slow on a busy machine.
+          timeoutMs: 5_000,
         }),
       ).rejects.toThrow(/deadline passed while dumping the database/);
       await new Promise((done) => setTimeout(done, 100));

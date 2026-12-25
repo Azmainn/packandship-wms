@@ -1079,6 +1079,34 @@ describe.skipIf(!baseUrl && !process.env.CI)("order lifecycle", () => {
       expect((await apply(t, other.id, cancel, { requestKey: "k-1" })).repeated).toBe(false);
     });
 
+    it("AC-11: a key of one recheck does not swallow a recheck with another cause", async () => {
+      const t = await makeTenant({ shippingOnly: false });
+      const { order } = await run(t, channel(t, { channelPaid: false }));
+      const { id } = order;
+      await apply(t, id, { type: "stock_reserved" });
+      await app.withScope(t.scope, (tx) =>
+        tx.update(s.orders).set({ channelPaid: true }).where(eq(s.orders.id, id)),
+      );
+      const payment = { type: "recheck", cause: "payment" } as const;
+      const newSku = { type: "recheck", cause: "sku_mapping" } as const;
+      const first = await apply(t, id, payment, { requestKey: "k" });
+      expect(first.order.status).toBe("READY_TO_SHIP");
+      await apply(t, id, recheck);
+      await expect(apply(t, id, newSku, { requestKey: "k" })).rejects.toMatchObject({
+        code: "ORDER_REQUEST_KEY_CONFLICT",
+      });
+      expect(await apply(t, id, payment, { requestKey: "k" })).toMatchObject({
+        repeated: true,
+        event: { id: first.event!.id },
+        order: { status: "READY_TO_SHIP", stockState: "reserved" },
+      });
+      // With a key of its own the second command does its work.
+      expect((await apply(t, id, newSku, { requestKey: "k-2" })).order).toMatchObject({
+        status: "NEW",
+        stockState: "pending",
+      });
+    });
+
     it("AC-6, AC-11: a release for an older version cannot lose a cancellation request", async () => {
       const t = await makeTenant();
       const { id } = await make(t, "NEW");
