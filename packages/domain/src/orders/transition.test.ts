@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
-  EARLY_ORDER_STATUSES,
+  type EarlyOrderStatus,
+  HOLD_REASONS,
   IllegalTransitionError,
+  ORDER_COMMANDS,
   ORDER_SOURCES,
   ORDER_STATUSES,
+  type OrderCommand,
   type OrderFacts,
   type OrderState,
   readiness,
@@ -78,8 +81,7 @@ describe("readiness (spec 0013 AC-3)", () => {
   });
 
   it("AC-4: an inactive client stops New and On hold only", () => {
-    const from = (status: (typeof EARLY_ORDER_STATUSES)[number]) =>
-      readiness({ ...ready, clientActive: false }, status);
+    const from = (status: EarlyOrderStatus) => readiness({ ...ready, clientActive: false }, status);
     expect(from("NEW").blockers).toEqual(["client_inactive"]);
     expect(from("ON_HOLD").blockers).toEqual(["client_inactive"]);
     expect(from("AWAITING_STOCK")).toEqual({ blockers: [], target: "READY_TO_SHIP" });
@@ -87,20 +89,26 @@ describe("readiness (spec 0013 AC-3)", () => {
   });
 });
 
+/** An order whose every gate passes, unless told otherwise. */
+const order = (over: Partial<OrderState> = {}, facts: Partial<OrderFacts> = {}): OrderState => ({
+  status: "NEW",
+  holdReason: over.status === "ON_HOLD" ? "other" : null,
+  stockState: "reserved",
+  blockers: [],
+  facts: { ...ready, ...facts },
+  ...over,
+});
+const user = { actor: "user" } as const;
+const system = { actor: "system" } as const;
+
 describe("transition: recheck", () => {
-  const order = (over: Partial<OrderState>, facts: Partial<OrderFacts> = {}): OrderState => ({
-    status: "NEW",
-    stockState: "reserved",
-    blockers: [],
-    facts: { ...ready, ...facts },
-    ...over,
-  });
-  const recheck = { type: "recheck", cause: "client_change" } as const;
+  const recheck = { type: "recheck", cause: "client_change", ...system } as const;
 
   it("moves an early order to what the gates say, and back", () => {
     expect(transition(order({ blockers: ["client_inactive"] }), recheck)).toEqual({
       changed: true,
       status: "READY_TO_SHIP",
+      holdReason: null,
       stockState: "reserved",
       blockers: [],
     });
@@ -141,16 +149,205 @@ describe("transition: recheck", () => {
     ).toMatchObject({ changed: true, status: "ON_HOLD", blockers: ["client_inactive"] });
     expect(transition(order({ status: "ON_HOLD" }), recheck).changed).toBe(false);
   });
+});
 
-  it("is refused from every later status", () => {
-    const early: readonly string[] = EARLY_ORDER_STATUSES;
-    for (const status of ORDER_STATUSES) {
-      const run = () => transition(order({ status }), recheck);
-      if (early.includes(status)) expect(run, status).not.toThrow();
-      else {
-        expect(run, status).toThrow(IllegalTransitionError);
-        expect(run, status).toThrow(expect.objectContaining({ code: "ILLEGAL_TRANSITION" }));
+type Command = OrderCommand["type"];
+const COMMANDS = ORDER_COMMANDS.filter((c): c is Command => c !== "import");
+/** A command as sent, with a plain hold reason and the actor that may do everything. */
+const send = (type: Command): Parameters<typeof transition>[1] =>
+  type === "hold"
+    ? { type, reason: "customer_request", ...user }
+    : type === "recheck"
+      ? { type, cause: "payment", ...user }
+      : { type, ...user };
+const outcome = (state: OrderState, command: Parameters<typeof transition>[1]): string => {
+  try {
+    return transition(state, command).status;
+  } catch (e) {
+    if (e instanceof IllegalTransitionError) return e.code;
+    throw e;
+  }
+};
+
+describe("the status table (spec 0013 AC-2)", () => {
+  // Written out by hand from the spec, so the code's own table is not its own judge.
+  const EARLY = ["NEW", "AWAITING_STOCK", "READY_TO_SHIP"];
+  const LEGAL: Partial<Record<Command, readonly string[]>> = {
+    recheck: [...EARLY, "ON_HOLD"],
+    stock_reserved: [...EARLY, "ON_HOLD"],
+    stock_short: [...EARLY, "ON_HOLD"],
+    hold: EARLY,
+    release: ["ON_HOLD"],
+    cancel: [...EARLY, "ON_HOLD"],
+  };
+  const DECLARED: Partial<Record<Command, readonly string[]>> = {
+    claim: ["READY_TO_SHIP"],
+    label_purchased: ["PROCESSING", "PARTIALLY_SHIPPED"],
+    label_voided: ["SHIPPED"],
+    delivered: ["SHIPPED"],
+    rma_created: ["SHIPPED"],
+  };
+  const cells = COMMANDS.flatMap((command) =>
+    ORDER_STATUSES.map((status) => ({
+      command,
+      status,
+      kind: LEGAL[command]?.includes(status)
+        ? "legal"
+        : DECLARED[command]?.includes(status)
+          ? "declared"
+          : command === "hold" && status === "ON_HOLD"
+            ? "by reason"
+            : "illegal",
+    })),
+  );
+
+  it("has 110 cells: 20 legal, 1 by reason, 6 declared, 83 illegal", () => {
+    const count = (kind: string) => cells.filter((c) => c.kind === kind).length;
+    expect(cells).toHaveLength(110);
+    expect(["legal", "by reason", "declared", "illegal"].map(count)).toEqual([20, 1, 6, 83]);
+  });
+
+  it("every refused cell throws its code, whoever asks", () => {
+    for (const { command, status, kind } of cells) {
+      if (kind !== "declared" && kind !== "illegal") continue;
+      for (const actor of [user, system]) {
+        expect(
+          outcome(order({ status }), { ...send(command), ...actor }),
+          `${command} ${status}`,
+        ).toBe(kind === "declared" ? "TRANSITION_NOT_WIRED" : "ILLEGAL_TRANSITION");
       }
     }
+  });
+
+  it("every legal cell gives exactly the result of the table, for each outcome of the gates", () => {
+    const worlds = [
+      { facts: {}, blockers: [], target: "READY_TO_SHIP" },
+      { facts: { shippingOnly: true }, blockers: [], target: "READY_TO_SHIP" },
+      { facts: { addressComplete: false }, blockers: ["address_incomplete"], target: "NEW" },
+    ] as const;
+    let checked = 0;
+    for (const { command, status, kind } of cells) {
+      if (kind !== "legal") continue;
+      checked++;
+      for (const world of worlds) {
+        const state = order({ status, blockers: ["sku_unmapped"] }, world.facts);
+        const result = transition(state, send(command));
+        const label = `${command} ${status} ${world.blockers.join()}`;
+        if (command === "hold" || command === "cancel") {
+          // No gate decision: the stored reasons and the stock answer stay.
+          expect(result, label).toEqual({
+            changed: true,
+            status: command === "hold" ? "ON_HOLD" : "CANCELLED",
+            holdReason: command === "hold" ? "customer_request" : null,
+            stockState: "reserved",
+            blockers: ["sku_unmapped"],
+          });
+          continue;
+        }
+        const short = command === "stock_short";
+        const shippingOnly = "shippingOnly" in world.facts;
+        const blockers =
+          short && !shippingOnly ? [...world.blockers, "stock_short"] : world.blockers;
+        const target = blockers.join() === "stock_short" ? "AWAITING_STOCK" : world.target;
+        const stays = status === "ON_HOLD" && command !== "release";
+        expect(result, label).toEqual({
+          changed: true,
+          status: stays ? "ON_HOLD" : target,
+          holdReason: stays ? "other" : null,
+          stockState: short ? "short" : "reserved",
+          blockers,
+        });
+      }
+    }
+    expect(checked).toBe(20);
+  });
+
+  it("is this table, and a change to it is reviewed", () => {
+    const table = COMMANDS.map(
+      (command) =>
+        `${command}: ${ORDER_STATUSES.map(
+          (status) => `${status} -> ${outcome(order({ status }), send(command))}`,
+        )
+          .filter((cell) => !cell.endsWith("ILLEGAL_TRANSITION"))
+          .join(", ")}`,
+    );
+    expect(table).toMatchInlineSnapshot(`
+      [
+        "recheck: NEW -> READY_TO_SHIP, READY_TO_SHIP -> READY_TO_SHIP, ON_HOLD -> ON_HOLD, AWAITING_STOCK -> READY_TO_SHIP",
+        "stock_reserved: NEW -> READY_TO_SHIP, READY_TO_SHIP -> READY_TO_SHIP, ON_HOLD -> ON_HOLD, AWAITING_STOCK -> READY_TO_SHIP",
+        "stock_short: NEW -> AWAITING_STOCK, READY_TO_SHIP -> AWAITING_STOCK, ON_HOLD -> ON_HOLD, AWAITING_STOCK -> AWAITING_STOCK",
+        "hold: NEW -> ON_HOLD, READY_TO_SHIP -> ON_HOLD, AWAITING_STOCK -> ON_HOLD",
+        "release: ON_HOLD -> READY_TO_SHIP",
+        "cancel: NEW -> CANCELLED, READY_TO_SHIP -> CANCELLED, ON_HOLD -> CANCELLED, AWAITING_STOCK -> CANCELLED",
+        "claim: READY_TO_SHIP -> TRANSITION_NOT_WIRED",
+        "label_purchased: PROCESSING -> TRANSITION_NOT_WIRED, PARTIALLY_SHIPPED -> TRANSITION_NOT_WIRED",
+        "label_voided: SHIPPED -> TRANSITION_NOT_WIRED",
+        "delivered: SHIPPED -> TRANSITION_NOT_WIRED",
+        "rma_created: SHIPPED -> TRANSITION_NOT_WIRED",
+      ]
+    `);
+  });
+});
+
+describe("transition: hold, release, cancel and the stock answers", () => {
+  it("AC-6: over a hold only a cancellation request, once, and nothing over a request", () => {
+    for (const current of HOLD_REASONS) {
+      for (const reason of HOLD_REASONS) {
+        const legal = reason === "cancellation_requested" && current !== "cancellation_requested";
+        for (const actor of [user, system]) {
+          const state = order({ status: "ON_HOLD", holdReason: current, blockers: ["unpaid"] });
+          const run = () => transition(state, { type: "hold", reason, ...actor });
+          if (legal) {
+            expect(run(), `${reason} over ${current}`).toEqual({
+              changed: true,
+              status: "ON_HOLD",
+              holdReason: reason,
+              stockState: "reserved",
+              blockers: ["unpaid"],
+            });
+          } else {
+            expect(run, `${reason} over ${current}`).toThrow(
+              expect.objectContaining({ code: "ILLEGAL_TRANSITION" }),
+            );
+          }
+        }
+      }
+    }
+  });
+
+  it("AC-6: a release goes where the gates say now, never back to a remembered status", () => {
+    const release = { type: "release", ...user } as const;
+    const from = (stockState: StockState, facts: Partial<OrderFacts> = {}) =>
+      transition(order({ status: "ON_HOLD", stockState }, facts), release);
+    expect(from("reserved")).toMatchObject({ status: "READY_TO_SHIP", holdReason: null });
+    expect(from("short")).toMatchObject({ status: "AWAITING_STOCK", blockers: ["stock_short"] });
+    expect(from("reserved", { clientActive: false })).toMatchObject({
+      status: "NEW",
+      blockers: ["client_inactive"],
+    });
+  });
+
+  it("AC-7: the system may hold, never release or cancel", () => {
+    const hold = { type: "hold", reason: "payment_or_fraud_check", ...system } as const;
+    expect(outcome(order(), hold)).toBe("ON_HOLD");
+    for (const type of ["release", "cancel"] as const) {
+      expect(outcome(order({ status: "ON_HOLD" }), { type, ...system })).toBe("ACTOR_NOT_ALLOWED");
+      // The table wins when both refuse.
+      expect(outcome(order({ status: "SHIPPED" }), { type, ...system })).toBe("ILLEGAL_TRANSITION");
+    }
+    expect(outcome(order(), { type: "release", ...system })).toBe("ILLEGAL_TRANSITION");
+  });
+
+  it("a stock answer equal to the stored one changes nothing", () => {
+    const short = order({
+      status: "AWAITING_STOCK",
+      stockState: "short",
+      blockers: ["stock_short"],
+    });
+    expect(transition(short, { type: "stock_short", ...system }).changed).toBe(false);
+    expect(transition(short, { type: "stock_reserved", ...system })).toMatchObject({
+      changed: true,
+      status: "READY_TO_SHIP",
+    });
   });
 });

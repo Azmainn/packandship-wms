@@ -4,7 +4,7 @@ import { and, eq } from "drizzle-orm";
 import { Client } from "pg";
 import { APP_ROLE, AUTH_ROLE, RELAY_ROLE, type Tx } from "./database";
 import { runMigrations } from "./migrate";
-import { importOrder, manualSourceId, type OrderRow } from "./orders/index";
+import { applyOrderCommand, importOrder, manualSourceId, type OrderRow } from "./orders/index";
 import type { DataProtection } from "./protection";
 import { setupRoles, urlForRole, type RolePasswords } from "./roles";
 import { skus, stores } from "./schema";
@@ -122,14 +122,15 @@ const TEST_SHIP_TO = {
  * guard as `pns_app` (spec 0013 AC-23). Tests never insert an order row themselves.
  * `NEW` (the default) has one line no product matches. `READY_TO_SHIP` needs a client that
  * is active, shipping only and has an active SKU. `order` overrides any input field.
- * Slices 2 and 3 of spec 0013 add On hold, Cancelled and Awaiting stock.
+ * `ON_HOLD` and `CANCELLED` go through the real commands after the import, and a cancel needs
+ * a scope with a user. Slice 3 of spec 0013 adds Awaiting stock.
  */
 export async function createTestOrder(
   tx: Tx,
   dp: DataProtection,
   options: {
     storeId: string;
-    status?: "NEW" | "READY_TO_SHIP";
+    status?: "NEW" | "READY_TO_SHIP" | "ON_HOLD" | "CANCELLED";
     order?: Partial<ImportOrderInput>;
   },
 ): Promise<OrderRow> {
@@ -144,7 +145,7 @@ export async function createTestOrder(
       .limit(1);
     skuId = sku?.id;
   }
-  const { order } = await importOrder(tx, dp, {
+  let { order } = await importOrder(tx, dp, {
     storeId,
     source: "manual",
     sourceId: manualSourceId(randomUUID()),
@@ -153,6 +154,12 @@ export async function createTestOrder(
     lines: [{ title: "Tee", quantity: 1, skuId }],
     ...options.order,
   });
+  if (status === "ON_HOLD" || status === "CANCELLED") {
+    ({ order } = await applyOrderCommand(tx, {
+      orderId: order.id,
+      command: status === "ON_HOLD" ? { type: "hold", reason: "other" } : { type: "cancel" },
+    }));
+  }
   if (order.status !== status) {
     throw new Error(
       `createTestOrder: wanted ${status}, got ${order.status} (${order.readinessBlockers.join(", ")})`,

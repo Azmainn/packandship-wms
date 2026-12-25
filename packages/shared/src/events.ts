@@ -40,6 +40,11 @@ export const events = {
     }),
     routes: [],
   },
+  /** Once per cancel (spec 0013 AC-18). Feature 18 will give its stock back. */
+  "order.cancelled": {
+    payload: z.strictObject({ orderId: z.uuid() }),
+    routes: [],
+  },
 } as const satisfies Record<string, { payload: z.ZodObject; routes: readonly string[] }>;
 
 export type EventType = keyof typeof events;

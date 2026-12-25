@@ -20,7 +20,7 @@ import {
 import { createOrderOnce } from "./create";
 import { createTestDatabase, createTestOrder, testBaseUrl, testKey } from "../testing";
 
-// Integration (spec 0013, slice 1): imports, the writer, the history and its guard, all as
+// Integration (spec 0013): imports, the writer, the history and its guard, all as
 // `pns_app` under real scopes. Skipped locally without a database URL, never in CI.
 const baseUrl = testBaseUrl();
 const dp = createDataProtection({ encryptionKeys: `k1:${testKey()}`, indexKey: testKey() });
@@ -45,7 +45,7 @@ async function pgFailure(p: Promise<unknown>): Promise<{ code?: string; message:
   throw new Error("expected a failure");
 }
 
-describe.skipIf(!baseUrl && !process.env.CI)("order lifecycle, slice 1", () => {
+describe.skipIf(!baseUrl && !process.env.CI)("order lifecycle", () => {
   let tdb: Awaited<ReturnType<typeof createTestDatabase>>;
   let owner: MigratorDatabase;
   let app: Database;
@@ -844,6 +844,311 @@ describe.skipIf(!baseUrl && !process.env.CI)("order lifecycle, slice 1", () => {
         status: "NEW",
         readinessBlockers: ["client_inactive", "stock_pending"],
       });
+    });
+  });
+
+  // Slice 2: hold, release, cancel, versions and request keys.
+  describe("hold, release and cancel", () => {
+    type Input = Parameters<typeof applyOrderCommand>[1];
+    type Command = Input["command"];
+    const hold = (reason: Extract<Command, { type: "hold" }>["reason"]) =>
+      ({ type: "hold", reason }) as const;
+    const release = { type: "release" } as const;
+    const cancel = { type: "cancel" } as const;
+
+    const apply = (
+      t: Tenant,
+      orderId: string,
+      command: Command,
+      rest: Partial<Input> = {},
+      scope = t.scope,
+    ) => app.withScope(scope, (tx) => applyOrderCommand(tx, { orderId, command, ...rest }));
+    const make = (
+      t: Tenant,
+      status: NonNullable<Parameters<typeof createTestOrder>[2]["status"]>,
+    ) => app.withScope(t.scope, (tx) => createTestOrder(tx, dp, { storeId: t.storeId, status }));
+    /** What a tenant with one order holds after its import row and its import event. */
+    const later = async (t: Tenant) => {
+      const w = await written(t);
+      return {
+        order: w.orders[0]!,
+        versions: w.events.map((e) => e.orderVersion),
+        events: w.events,
+        audit: w.audit.filter((row) => row.action !== "order.imported"),
+        outbox: w.outbox.filter((row) => row.type !== "order.imported"),
+      };
+    };
+
+    it("AC-6, AC-20: a hold, a release and a cancel each write one event and one audit row", async () => {
+      const t = await makeTenant();
+      const { id } = await make(t, "READY_TO_SHIP");
+      const held = await apply(t, id, hold("customer_request"));
+      expect(held).toMatchObject({
+        repeated: false,
+        order: {
+          status: "ON_HOLD",
+          holdReason: "customer_request",
+          heldBy: t.userId,
+          stockState: "pending",
+          orderVersion: 3,
+        },
+        event: {
+          command: "hold",
+          reasonCode: "customer_request",
+          cause: null,
+          fromStatus: "READY_TO_SHIP",
+          toStatus: "ON_HOLD",
+          actorKind: "user",
+          actorUserId: t.userId,
+        },
+      });
+      expect(Math.abs(Date.now() - held.order.heldAt!.getTime())).toBeLessThan(60_000);
+      const noHold = { holdReason: null, heldAt: null, heldBy: null };
+      expect((await apply(t, id, release)).order).toMatchObject({
+        status: "READY_TO_SHIP",
+        ...noHold,
+      });
+      await apply(t, id, hold("other"));
+      expect((await apply(t, id, cancel)).order).toMatchObject({ status: "CANCELLED", ...noHold });
+
+      const after = await later(t);
+      expect(after.versions).toEqual([1, 2, 3, 4, 5, 6]);
+      const by = { targetId: id, clientId: t.clientId, actorUserId: t.userId };
+      expect(after.audit).toHaveLength(4);
+      for (const row of [
+        { action: "order.held", details: { reason: "customer_request" } },
+        { action: "order.released", details: { toStatus: "READY_TO_SHIP" } },
+        { action: "order.held", details: { reason: "other" } },
+        { action: "order.cancelled", details: { fromStatus: "ON_HOLD" } },
+      ]) {
+        expect(after.audit).toContainEqual(expect.objectContaining({ ...by, ...row }));
+      }
+      // A hold and a release tell no other module; a cancel does, once.
+      expect(after.outbox).toHaveLength(1);
+      expect(after.outbox[0]).toMatchObject({
+        type: "order.cancelled",
+        clientId: t.clientId,
+        payload: { orderId: id },
+      });
+    });
+
+    it("AC-6: a cancelled order takes no command", async () => {
+      const t = await makeTenant();
+      const { id } = await make(t, "CANCELLED");
+      for (const command of [hold("cancellation_requested"), release, cancel, recheck]) {
+        await expect(apply(t, id, command)).rejects.toMatchObject({ code: "ILLEGAL_TRANSITION" });
+      }
+      expect((await later(t)).versions).toEqual([1, 2]);
+    });
+
+    it("AC-6, AC-20, AC-21: a cancellation request takes the place of another reason, and nothing takes its", async () => {
+      const t = await makeTenant();
+      const { id } = await make(t, "NEW");
+      const first = await apply(t, id, hold("address_problem"));
+      // From the system (feature 24), so the person of the first hold is replaced by none.
+      const system: TenantScope = { ...t.scope, userId: null };
+      const second = await apply(t, id, hold("cancellation_requested"), {}, system);
+      expect(second.order).toMatchObject({
+        status: "ON_HOLD",
+        holdReason: "cancellation_requested",
+        heldBy: null,
+        orderVersion: 3,
+      });
+      expect(second.order.heldAt!.getTime()).toBeGreaterThan(first.order.heldAt!.getTime());
+      for (const reason of ["cancellation_requested", "address_problem", "other"] as const) {
+        await expect(apply(t, id, hold(reason))).rejects.toMatchObject({
+          code: "ILLEGAL_TRANSITION",
+        });
+      }
+      const after = await later(t);
+      expect(after.events.map((e) => [e.command, e.reasonCode, e.toStatus])).toEqual([
+        ["import", null, "NEW"],
+        ["hold", "address_problem", "ON_HOLD"],
+        ["hold", "cancellation_requested", "ON_HOLD"],
+      ]);
+      expect(after.audit.map((row) => (row.details as { reason: string }).reason).sort()).toEqual([
+        "address_problem",
+        "cancellation_requested",
+      ]);
+      expect(after.order.holdReason).toBe("cancellation_requested");
+    });
+
+    it("AC-6: a recheck of a held order keeps the hold; a release asks the gates of today", async () => {
+      const t = await makeTenant();
+      const { id } = await make(t, "READY_TO_SHIP");
+      const held = await apply(t, id, hold("stock_problem"));
+      await setClient(t, { status: "paused" });
+      const checked = await apply(t, id, recheck);
+      expect(checked.order).toMatchObject({
+        status: "ON_HOLD",
+        holdReason: "stock_problem",
+        heldAt: held.order.heldAt,
+        heldBy: t.userId,
+        readinessBlockers: ["client_inactive"],
+      });
+      expect((await apply(t, id, release)).order).toMatchObject({
+        status: "NEW",
+        readinessBlockers: ["client_inactive"],
+      });
+      expect((await later(t)).audit).toContainEqual(
+        expect.objectContaining({ action: "order.released", details: { toStatus: "NEW" } }),
+      );
+    });
+
+    it("AC-7: the system may hold, but a release or a cancel needs a user and writes nothing", async () => {
+      const t = await makeTenant();
+      const system: TenantScope = { ...t.scope, userId: null };
+      const { id } = await make(t, "NEW");
+      await expect(apply(t, id, cancel, {}, system)).rejects.toMatchObject({
+        code: "ACTOR_NOT_ALLOWED",
+      });
+      await expect(apply(t, id, release, {}, system)).rejects.toMatchObject({
+        code: "ILLEGAL_TRANSITION", // the table comes first
+      });
+      const held = await apply(t, id, hold("payment_or_fraud_check"), {}, system);
+      expect(held).toMatchObject({
+        order: { heldBy: null },
+        event: { actorKind: "system", actorUserId: null },
+      });
+      for (const command of [release, cancel]) {
+        await expect(apply(t, id, command, {}, system)).rejects.toMatchObject({
+          code: "ACTOR_NOT_ALLOWED",
+        });
+      }
+      const after = await later(t);
+      expect(after.versions).toEqual([1, 2]);
+      expect(after.audit).toHaveLength(1);
+      expect(after.outbox).toEqual([]);
+    });
+
+    it("AC-11: another version is a conflict that names the current one", async () => {
+      const t = await makeTenant();
+      const { id } = await make(t, "NEW");
+      for (const expectedVersion of [2, 99]) {
+        await expect(apply(t, id, cancel, { expectedVersion })).rejects.toMatchObject({
+          name: "OrderVersionConflictError",
+          code: "ORDER_VERSION_CONFLICT",
+          currentVersion: 1,
+        });
+      }
+      expect((await later(t)).versions).toEqual([1]);
+      expect((await apply(t, id, cancel, { expectedVersion: 1 })).order.orderVersion).toBe(2);
+    });
+
+    it.each(["in a row", "at once"])(
+      "AC-11: the same cancel 5 times %s with one key",
+      async (how) => {
+        const t = await makeTenant();
+        const { id } = await make(t, "NEW");
+        const send = () => apply(t, id, cancel, { requestKey: "k-1", expectedVersion: 1 });
+        const results = [];
+        if (how === "at once") results.push(...(await Promise.all([1, 2, 3, 4, 5].map(send))));
+        else for (let i = 0; i < 5; i++) results.push(await send());
+        expect(results.filter((r) => !r.repeated)).toHaveLength(1);
+        expect(new Set(results.map((r) => r.event?.id)).size).toBe(1);
+        const after = await later(t);
+        expect(after.versions).toEqual([1, 2]);
+        expect(after.audit).toHaveLength(1);
+        expect(after.outbox).toHaveLength(1);
+      },
+    );
+
+    it("AC-11: a key answers with its own event later on, and is refused for anything else", async () => {
+      const t = await makeTenant();
+      const { id } = await make(t, "NEW");
+      const first = await apply(t, id, hold("other"), { requestKey: "k-1" });
+      await apply(t, id, release, { requestKey: "k-2" });
+      const again = await apply(t, id, hold("other"), { requestKey: "k-1", expectedVersion: 1 });
+      expect(again).toMatchObject({
+        repeated: true,
+        event: { id: first.event!.id, orderVersion: 2 },
+        order: { status: "NEW", orderVersion: 3 },
+      });
+      for (const command of [hold("address_problem"), release, cancel, recheck]) {
+        await expect(apply(t, id, command, { requestKey: "k-1" })).rejects.toMatchObject({
+          name: "OrderRequestKeyConflictError",
+          code: "ORDER_REQUEST_KEY_CONFLICT",
+        });
+      }
+      expect((await later(t)).versions).toEqual([1, 2, 3]);
+      // A key belongs to one order.
+      const other = await make(t, "NEW");
+      expect((await apply(t, other.id, cancel, { requestKey: "k-1" })).repeated).toBe(false);
+    });
+
+    it("bad input names its fields and reaches no order", async () => {
+      const t = await makeTenant();
+      const { id } = await make(t, "NEW");
+      const cases: [unknown, string[]][] = [
+        [{ command: cancel, requestKey: "" }, ["requestKey"]],
+        [{ command: cancel, requestKey: "k".repeat(201) }, ["requestKey"]],
+        [{ command: cancel, requestKey: "a\u0000" }, ["requestKey"]],
+        [{ command: cancel, expectedVersion: 0 }, ["expectedVersion"]],
+        [{ command: { type: "hold", reason: "because" } }, ["command.reason"]],
+        [{ command: { type: "hold" } }, ["command.reason"]],
+        // Listed in the table, but no code may issue them yet.
+        [{ command: { type: "claim" } }, ["command.type"]],
+        [{ command: { type: "stock_reserved" } }, ["command.type"]],
+        [{ command: { type: "recheck", cause: "sku_mapping" } }, ["command.cause"]],
+      ];
+      for (const [input, fields] of cases) {
+        await expect(
+          app.withScope(t.scope, (tx) =>
+            applyOrderCommand(tx, { orderId: id, ...(input as Omit<Input, "orderId">) }),
+          ),
+        ).rejects.toMatchObject({
+          name: "OrderCommandInputError",
+          code: "ORDER_INPUT_INVALID",
+          fields,
+        });
+      }
+      const longest = await apply(t, id, cancel, { requestKey: "k".repeat(200) });
+      expect(longest.event?.requestKey).toHaveLength(200);
+    });
+
+    it("AC-22: a hold of another client's or org's order is not found", async () => {
+      const t = await makeTenant();
+      const other = await makeTenant();
+      const { id } = await make(other, "NEW");
+      for (const command of [hold("other"), release, cancel]) {
+        await expect(apply(t, id, command)).rejects.toMatchObject({ code: "ORDER_NOT_FOUND" });
+        // The same org, but none of its clients.
+        await expect(
+          apply(other, id, command, {}, { ...other.scope, clientIds: [] }),
+        ).rejects.toMatchObject({ code: "ORDER_NOT_FOUND" });
+      }
+      expect((await later(other)).versions).toEqual([1]);
+    });
+
+    it("AC-21: 20 holds at once give one event and 19 refusals", async () => {
+      const t = await makeTenant();
+      const { id } = await make(t, "READY_TO_SHIP");
+      const results = await Promise.allSettled(
+        Array.from({ length: 20 }, () => apply(t, id, hold("customer_request"))),
+      );
+      const refused = results.flatMap((r) =>
+        r.status === "rejected" ? [(r.reason as { code?: string }).code] : [],
+      );
+      expect(refused).toEqual(Array(19).fill("ILLEGAL_TRANSITION"));
+      expect((await later(t)).versions).toEqual([1, 2, 3]);
+    });
+
+    it("AC-21: a hold and a cancel at once end Cancelled with a history without gaps", async () => {
+      for (let round = 0; round < 10; round++) {
+        const t = await makeTenant();
+        const { id } = await make(t, "NEW");
+        const [held, cancelled] = await Promise.allSettled([
+          apply(t, id, hold("other")),
+          apply(t, id, cancel),
+        ]);
+        expect(cancelled.status).toBe("fulfilled");
+        if (held.status === "rejected") {
+          expect(held.reason).toMatchObject({ code: "ILLEGAL_TRANSITION" });
+        }
+        const after = await later(t);
+        expect(after.versions).toEqual(held.status === "fulfilled" ? [1, 2, 3] : [1, 2]);
+        expect(after.order).toMatchObject({ status: "CANCELLED", holdReason: null });
+      }
     });
   });
 
