@@ -2,7 +2,7 @@
 
 **Date**: 25 Dec 2026 · **Branch**: `phase-1/0014-sku-catalog` · **By**: builder agent (Opus 5.6)
 **Contract**: [spec 0014](../specs/0014-product-catalog-skus/index.md), AC-1 to AC-19.
-**Verdict**: PASS. Every criterion has evidence below. The migration is provisional (number 0009): its number, journal entry and snapshot are made again after slice 1 of spec 0013 merges, unless the swap rule gives this PR slot 1.
+**Verdict**: PASS. Every criterion has evidence below. The branch sits on slice 1 of spec 0013 (PR 115, `0181758`), and the migration is `0010_sku_catalog`, with its number, journal entry and snapshot made on top of that slice's 0009.
 
 "API test" is `apps/api/src/skus/skus.e2e.test.ts` (32 tests, the real API on PostgreSQL 16 as `pns_app`). "Browser test" is `apps/web/e2e/product-catalog.spec.ts` (17 tests). "Live script" is a Playwright and SQL script run by hand against the kept stack (`E2E_KEEP=1`, offset 20). "Stubbed" marks an answer the browser was given in place of the API's.
 
@@ -42,12 +42,13 @@ The browser console showed only the failed requests these checks caused on purpo
 
 ## AC-10 check
 
-Run on 25 Dec 2026 against `origin/main` at `d17b045`, over `apps/` and `packages/` outside tests:
+Run on 25 Dec 2026 over `apps/` and `packages/`, outside tests, against `0181758` (slice 1 of spec 0013), and before that against `origin/main` at `d17b045`:
 
 - `barcode`: only `skus.barcode`'s own definition in `packages/db/src/schema/catalog.ts`, and the scan field's icon and showcase label in the web, which are not the column.
-- `skus`: only its definition and the foreign key of `order_lines` in `packages/db/src/schema/`. No `select()`, `returning()` or relational query on it.
+- `skus`: slice 1 of spec 0013 reads it in two places, and each names its columns: `readOrderFacts` (`packages/db/src/orders/command.ts`, `id` and `status`) and the line check in `packages/db/src/orders/import.ts` (`id`). The test helper `createTestOrder` reads `id`. The rest is the table's definition and the foreign key of `order_lines`.
+- No `select()`, `returning()` or relational query names every column of `skus`.
 
-So the drop stays in this migration. Run the search again after the rebase on slice 1 of spec 0013, whose read of `skus.status` must name its columns.
+So the drop stays in this migration. If `main` holds anything beyond `0181758` when the PR opens, search again.
 
 ## Found during verify
 
@@ -63,8 +64,10 @@ In the review round, imports and the renamed call only, no change for clients: `
 
 ## Checks run
 
-After the review round:
+On `0181758`, with migration 0010:
 
-- `pnpm run ci`: green on the second run (web 489, api 313 with 2 skipped, db 98, domain 104, worker 27, shared 15, email 5). The 2 skipped are `launch.test.ts`, which runs on Linux only; every database test ran. The first run failed one test this branch does not touch: `backup.test.ts`, "a dump that hangs…", compares every `pns-backup-*` folder in the shared temporary folder, and `backup-cli.test.ts` made one there at that moment.
+- `pnpm run ci`: green (web 489, api 313 with 2 skipped, db 137, domain 154, worker 27, shared 15, email 5). The 2 skipped are `launch.test.ts`, which runs on Linux only; every database test ran, the journal's "is in time order" among them.
 - `pnpm e2e`: 124 of 124.
-- `pnpm --filter @pns/db run db:check`: no schema changes; `check-migrations`: ok.
+- `pnpm --filter @pns/db run db:check`: no schema changes; `check-migrations` against `0181758`: ok.
+
+One test can still fail now and then for a reason outside this branch: `backup.test.ts`, "a dump that hangs…", also sees the temporary folders of `backup-cli.test.ts`. The fix is on `fix/backup-test-collision`.

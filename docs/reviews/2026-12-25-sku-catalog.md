@@ -62,5 +62,5 @@ By the builder (Opus 5.6), 25 Dec 2026. All findings are fixed.
 - **"Edit" and `archived_at`**: fixed. The answer's `status` is `archived` when either mark is set, the same rule that refuses the edit.
 - **Client list down**: fixed. The page says the list is not narrowed to the picked client, with Retry.
 - **`clientIdParam` and `drawerStateOf`**: fixed. Both, with `isNotFound`, are in `lib/drawer-param.ts`; the first is now `recordIdParam`.
-- **`stoppedAt(8, ...)`**: fixed. The test finds the migration by its name, so a new number needs no edit there. The AC-10 search is still repeated after the rebase.
+- **`stoppedAt(8, ...)`**: fixed. The test finds the migration by its name, so a new number needs no edit there. The migration is now 0010, on slice 1 of spec 0013, and the AC-10 search was repeated there (verify file).
 - **Moderator, states resting on a hand run script**: fixed. Browser tests cover the error state with Retry, the empty state and the failed photo.
