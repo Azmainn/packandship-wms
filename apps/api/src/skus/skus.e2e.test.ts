@@ -728,6 +728,88 @@ describe.skipIf(!baseUrl && !process.env.CI)("products API and isolation (spec 0
       expect(await auditOf(p.id, "sku.updated")).toHaveLength(2);
     });
 
+    /**
+     * Makes two requests deadlock, every time: `first` is held just before it adds `held`;
+     * `second` then runs until it waits for `first`; let go, `first` waits for `second`.
+     * Fails unless Postgres counted a deadlock.
+     */
+    async function crossing(held: string, first: () => Promise<Res>, second: () => Promise<Res>) {
+      const deadlocks = async () =>
+        Number(
+          (
+            await sql1<{ n: string }>(
+              "select deadlocks as n from pg_stat_database where datname = current_database()",
+            )
+          )[0]!.n,
+        );
+      const waiting = (locktype: string) =>
+        expect
+          .poll(() =>
+            count(
+              `pg_locks where locktype = $1 and not granted and pid in
+                 (select pid from pg_stat_activity where datname = current_database())`,
+              [locktype],
+            ),
+          )
+          .toBe(1);
+      const before = await deadlocks();
+      await sql1(`
+        create function test_hold_barcode() returns trigger language plpgsql as $f$
+        begin perform pg_advisory_xact_lock_shared(4014); return new; end $f$;
+        create trigger test_hold_barcode before insert on sku_barcodes
+          for each row when (new.barcode = '${held}') execute function test_hold_barcode();`);
+      try {
+        await sql1("select pg_advisory_lock(4014)");
+        const one = first().then((r) => r); // a supertest request starts at its `then`
+        await waiting("advisory");
+        const two = second().then((r) => r);
+        await waiting("transactionid");
+        await sql1("select pg_advisory_unlock(4014)");
+        const answers = await Promise.all([one, two]);
+        await expect.poll(deadlocks, { timeout: 10_000 }).toBeGreaterThan(before);
+        return answers;
+      } finally {
+        await sql1("select pg_advisory_unlock_all()");
+        await sql1(`drop trigger test_hold_barcode on sku_barcodes;
+                    drop function test_hold_barcode();`);
+      }
+    }
+
+    it("two edits that trade barcodes at once are refused as taken, never a 500", async () => {
+      const p1 = await make({ barcodes: ["trade-x"] });
+      const p2 = await make({ barcodes: ["trade-y"] });
+      const both = await crossing(
+        "trade-y",
+        () => edit(cookies.admin, p1.id, { barcodes: ["trade-y"] }),
+        () => edit(cookies.supervisor, p2.id, { barcodes: ["trade-x"] }),
+      );
+      // As one after the other: each finds its barcode still on the other product.
+      expect(both.map((r) => [r.status, r.body.code])).toEqual([
+        [409, "BARCODE_TAKEN"],
+        [409, "BARCODE_TAKEN"],
+      ]);
+      expect((await getOne(cookies.admin, p1.id)).body).toEqual(p1);
+      expect((await getOne(cookies.admin, p2.id)).body).toEqual(p2);
+    }, 30_000);
+
+    it("a create and an edit that cross: the edit is saved once, the create is refused", async () => {
+      const p = await make({ barcodes: ["cross-x"] });
+      const both = await crossing(
+        "cross-x",
+        () =>
+          create(cookies.supervisor, {
+            clientId: a.c1.id,
+            sku: code(),
+            name: "x",
+            barcodes: ["cross-w", "cross-x"],
+          }),
+        () => edit(cookies.admin, p.id, { barcodes: ["cross-w"] }),
+      );
+      expect(both.map((r) => r.status)).toEqual([409, 200]);
+      expect(await auditOf(p.id, "sku.updated")).toHaveLength(1);
+      expect(await eventsOf(p.id, "sku.updated")).toHaveLength(1);
+    }, 30_000);
+
     it("refuses an archived product and a product of an archived client", async () => {
       const p = await make();
       await sql1("update skus set status = 'archived', archived_at = now() where id = $1", [p.id]);
@@ -739,6 +821,10 @@ describe.skipIf(!baseUrl && !process.env.CI)("products API and isolation (spec 0
       const before = await written();
       const first = await edit(cookies.admin, p.id, { name: "x" });
       expect([first.status, first.body.code]).toEqual([409, "SKU_ARCHIVED"]);
+      // Either mark counts, and the answer says so too, so no Edit shows on it.
+      await sql1("update skus set status = 'active' where id = $1", [p.id]);
+      expect((await edit(cookies.admin, p.id, { name: "x" })).body.code).toBe("SKU_ARCHIVED");
+      expect((await getOne(cookies.admin, p.id)).body.status).toBe("archived");
       const second = await edit(cookies.admin, orphan.id, { name: "x" });
       expect([second.status, second.body.code]).toEqual([409, "CLIENT_ARCHIVED"]);
       expect(await written()).toEqual(before);

@@ -87,6 +87,12 @@ export const skus = pgTable(
     }).onDelete("restrict"),
     unique("skus_client_id_sku_key").on(t.clientId, t.sku),
     unique("skus_id_client_id_org_id_key").on(t.id, t.clientId, t.orgId),
+    // One client's products, newest first: the list, and the picker of a new order.
+    index("skus_client_id_created_at_id_idx").on(
+      t.clientId,
+      t.createdAt.desc().nullsFirst(),
+      t.id.desc().nullsFirst(),
+    ),
     check("skus_status_check", inList("status", SKU_STATUSES)),
     check(
       "skus_measures_non_negative",

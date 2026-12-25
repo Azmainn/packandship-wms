@@ -15,6 +15,15 @@ const baseUrl = testBaseUrl();
 
 type Journal = { entries: { idx: number; tag: string }[] };
 
+/** The position of the migration whose file name ends in `name`; its number may still change. */
+function indexOf(name: string): number {
+  const file = path.join(MIGRATIONS_FOLDER, "meta", "_journal.json");
+  const { entries } = JSON.parse(readFileSync(file, "utf8")) as Journal;
+  const entry = entries.find((e) => e.tag.endsWith(name));
+  if (!entry) throw new Error(`no migration named ${name}`);
+  return entry.idx;
+}
+
 /** The migrations folder cut off after `lastIdx`, so a database can stop there. */
 function foldersUpTo(lastIdx: number): string {
   const dir = mkdtempSync(path.join(tmpdir(), "pns-migrations-"));
@@ -117,7 +126,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("migrations on a database that hold
 
   /** One product per barcode (null for none) on the first client, before the catalog migration. */
   async function withProducts(barcodes: (string | null)[]) {
-    const db = await stoppedAt(8, ["ACME"]);
+    const db = await stoppedAt(indexOf("_sku_catalog") - 1, ["ACME"]);
     for (const [i, barcode] of barcodes.entries()) {
       await db.pg.query(
         `insert into skus (org_id, client_id, sku, name, barcode)

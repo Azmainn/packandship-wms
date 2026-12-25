@@ -8,7 +8,22 @@ import { afterCursor, exactTime, toPage } from "../common/cursor";
 import { ApiError } from "../common/errors";
 import { DATABASE } from "../infra.module";
 
-type SkuRow = typeof s.skus.$inferSelect;
+/** What an edit compares with. Named one by one, so a later column can come and go. */
+const storedColumns = {
+  clientId: s.skus.clientId,
+  sku: s.skus.sku,
+  name: s.skus.name,
+  weightOz: s.skus.weightOz,
+  lengthIn: s.skus.lengthIn,
+  widthIn: s.skus.widthIn,
+  heightIn: s.skus.heightIn,
+  handlingFlags: s.skus.handlingFlags,
+  reorderLevel: s.skus.reorderLevel,
+  safetyStock: s.skus.safetyStock,
+  status: s.skus.status,
+  archivedAt: s.skus.archivedAt,
+};
+type StoredSku = Pick<typeof s.skus.$inferSelect, keyof typeof storedColumns>;
 
 const notFound = () => new ApiError(404, "NOT_FOUND", "Product not found");
 const clientArchived = () => new ApiError(409, "CLIENT_ARCHIVED", "This client is archived");
@@ -43,6 +58,7 @@ const answerColumns = {
   reorderLevel: s.skus.reorderLevel,
   safetyStock: s.skus.safetyStock,
   status: s.skus.status,
+  archivedAt: s.skus.archivedAt,
   createdAt: s.skus.createdAt,
   updatedAt: s.skus.updatedAt,
 };
@@ -64,6 +80,8 @@ const toAnswer = (r: Awaited<ReturnType<typeof answers>>[number]) => ({
   lengthIn: toNumber(r.lengthIn),
   widthIn: toNumber(r.widthIn),
   heightIn: toNumber(r.heightIn),
+  // The same rule as an edit's refusal, so the screen never offers one that is refused.
+  status: isArchived(r) ? ("archived" as const) : r.status,
   createdAt: r.createdAt.toISOString(),
   updatedAt: r.updatedAt.toISOString(),
 });
@@ -86,16 +104,24 @@ function matches(q: string): SQL {
   )`;
 }
 
+/** Postgres' own error behind a failed query. */
+const pgErrorOf = (error: unknown) =>
+  (error as { cause?: { code?: string; constraint?: string } } | null)?.cause;
+
 /** True for Postgres' "unique violation" on `(client_id, sku)`. */
 function isCodeTaken(error: unknown): boolean {
-  const pg = (error as { cause?: { code?: string; constraint?: string } } | null)?.cause;
+  const pg = pgErrorOf(error);
   return pg?.code === "23505" && pg.constraint === "skus_client_id_sku_key";
 }
+
+/** True when Postgres ended this transaction because two waited for each other. */
+const isDeadlock = (error: unknown): boolean => pgErrorOf(error)?.code === "40P01";
 
 /**
  * Adds `added` to the product. `sent` is the list from the request: a barcode that is live
  * on another product of the client is refused with its position there. In text order, so two
- * requests that add the same barcodes wait for each other and never deadlock.
+ * requests that only add the same barcodes wait for each other and do not deadlock. An edit
+ * that also takes barcodes off still can: see `#write`.
  */
 async function addBarcodes(
   tx: Tx,
@@ -132,7 +158,7 @@ async function addBarcodes(
 }
 
 /** The columns that differ from the stored row, and their names for the audit and the event. */
-function diffOf(row: SkuRow, input: SkuEditInput) {
+function diffOf(row: StoredSku, input: SkuEditInput) {
   const set: Partial<typeof s.skus.$inferInsert> = {};
   const changed: SkuChangedField[] = [];
   if (input.sku !== undefined && input.sku !== row.sku) {
@@ -187,11 +213,27 @@ export class SkusService {
 
   constructor(@Inject(DATABASE) private readonly db: Database) {}
 
+  /**
+   * One transaction, run once more when Postgres ended it to break a deadlock: two edits
+   * that trade a barcode or a code each wait for what the other gives up. Nothing of the
+   * first run was kept, and the second reads everything again, so it gets the plain answer
+   * (saved, or taken).
+   */
+  async #write<T>(actor: RequestAuth, fn: (tx: Tx) => Promise<T>): Promise<T> {
+    try {
+      return await this.db.withScope(actor.scope, fn);
+    } catch (error) {
+      if (!isDeadlock(error)) throw error;
+      this.#log.warn({ event: "sku.write_retried", orgId: actor.scope.orgId });
+      return this.db.withScope(actor.scope, fn);
+    }
+  }
+
   /** `POST /skus` (AC-1 to AC-5): the product, its barcodes, the audit row and the event. */
   async create(actor: RequestAuth, input: SkuCreateInput): Promise<Sku> {
     const orgId = actor.scope.orgId;
     const { clientId, barcodes } = input;
-    const product = await this.db.withScope(actor.scope, async (tx) => {
+    const product = await this.#write(actor, async (tx) => {
       // A plain read: from a scope that lists clients, a locking one returns no row.
       const [client] = await tx
         .select({ status: s.clients.status, archivedAt: s.clients.archivedAt })
@@ -279,8 +321,12 @@ export class SkusService {
    */
   async edit(actor: RequestAuth, id: string, input: SkuEditInput): Promise<Sku> {
     const orgId = actor.scope.orgId;
-    const { product, changed } = await this.db.withScope(actor.scope, async (tx) => {
-      const [row] = await tx.select().from(s.skus).where(eq(s.skus.id, id)).for("update");
+    const { product, changed } = await this.#write(actor, async (tx) => {
+      const [row] = await tx
+        .select(storedColumns)
+        .from(s.skus)
+        .where(eq(s.skus.id, id))
+        .for("update");
       if (!row) throw notFound();
       if (isArchived(row)) {
         throw new ApiError(409, "SKU_ARCHIVED", "This product is archived");
