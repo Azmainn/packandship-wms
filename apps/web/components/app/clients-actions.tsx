@@ -92,7 +92,7 @@ export function ClientActions({ client, canInvite }: { client: ClientDetail; can
               </DropdownMenuItem>
             ))}
             {canInvite ? (
-              <DropdownMenuItem asChild>
+              <DropdownMenuItem asChild className="no-underline">
                 <Link href={inviteLink(client.id)}>Invite user</Link>
               </DropdownMenuItem>
             ) : null}

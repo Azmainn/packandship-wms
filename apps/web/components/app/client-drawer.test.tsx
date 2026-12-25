@@ -124,9 +124,10 @@ describe("ClientsTable (spec 0009 AC-8, AC-10)", () => {
     const headers = [...html.matchAll(/<th[^>]*>(.*?)<\/th>/g)].map((m) => text(m[1]!).trim());
     expect(headers).toEqual(["Name", "Code", "Warehouse", "Status"]);
     expect(html.match(/data-row-id=/g)).toHaveLength(2);
-    // The code twice: under the name for a phone, hidden from 768 px up, and in its column.
+    // The code twice: under the name on a phone, and in its column from 768 px up.
     expect(text(html)).toContain("Bolt Goods BOLT BOLT Main warehouse Active");
     expect(html.match(/md:hidden/g)).toHaveLength(2);
+    expect(html.match(/hidden [a-z- ]*md:inline/g)).toHaveLength(3);
   });
 
   it("opens a client by a link in the first cell, which a screen reader announces", () => {

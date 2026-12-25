@@ -35,11 +35,11 @@ async function ready(page: Page) {
 
 const yourClients = (page: Page) => page.getByTestId("your-clients");
 
-/** The client rows of the "Your clients" table, by name. */
+/** The client rows of the "Your clients" table, by name (what shows: the code is hidden here). */
 async function listedClients(page: Page) {
   const table = yourClients(page).getByRole("table", { name: "Clients" });
   await expect(table.locator("[data-row-id]").first()).toBeVisible();
-  return (await table.locator("[data-row-id] td:first-child").allTextContents()).sort();
+  return (await table.locator("[data-row-id] td:first-child").allInnerTexts()).sort();
 }
 
 /** The three refusals for a client outside the caller's scope (AC-10, AC-6). */
@@ -98,7 +98,7 @@ test("the admin creates two clients on Store management (AC-8)", async () => {
   await expect(admin.getByText("Client created")).toBeVisible();
   await expect(dialog).toHaveCount(0);
 
-  // The new client's drawer opens: read only, with its "Manual and CSV" store.
+  // The new client's drawer opens with its "Manual and CSV" store.
   const drawer = admin.getByRole("dialog", { name: A.name });
   await expect(drawer).toBeVisible();
   ids.a = new URL(admin.url()).searchParams.get("client") ?? "";
@@ -110,7 +110,8 @@ test("the admin creates two clients on Store management (AC-8)", async () => {
   await expect(stores).toContainText("Manual and CSV");
   await expect(stores).toContainText("Active");
   await expect(drawer.getByRole("textbox")).toHaveCount(0);
-  await expect(drawer.getByRole("button")).toHaveText(["Close"]);
+  // Its actions are client-management.spec.ts's subject (spec 0015).
+  await expect(drawer.getByRole("button")).toHaveText(["Close", "", "Activate"]);
   await expect(drawer.getByRole("link", { name: "Invite user" })).toBeVisible();
   await admin.keyboard.press("Escape");
   await expect(drawer).toHaveCount(0);
