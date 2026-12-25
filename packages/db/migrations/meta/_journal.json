@@ -71,6 +71,13 @@
       "when": 1798223669764,
       "tag": "0009_order_lifecycle",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1798229053312,
+      "tag": "0010_sku_catalog",
+      "breakpoints": true
     }
   ]
 }
