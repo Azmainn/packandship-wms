@@ -1,5 +1,12 @@
 import { randomUUID } from "node:crypto";
-import { HOLD_REASONS, NOTE_BODY_MAX, type Role, roleKind, ROLES } from "@pns/domain";
+import {
+  HOLD_REASONS,
+  NOTE_BODY_MAX,
+  type OrderNoteType,
+  type Role,
+  roleKind,
+  ROLES,
+} from "@pns/domain";
 import { asc, eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
@@ -335,8 +342,39 @@ describe.skipIf(!baseUrl && !process.env.CI)("order notes (spec 0018)", () => {
         expect(await isClient(await scopeOf(role)), role).toBe(roleKind(role) === "client");
       }
       expect(await isClient(t.system)).toBe(false);
-      // Another org's client user is nobody here.
-      expect(await isClient({ ...t.all, userId: other.users.client_admin })).toBe(false);
+    });
+
+    it("AC-3: a user it cannot find counts as a client, and reads and writes nothing hidden", async () => {
+      const order = await newOrder();
+      await add(t.all, order.id, { body: "hidden" });
+      const { note: shown } = await add(t.all, order.id, { visibleToClient: true });
+      for (const userId of [randomUUID(), other.users.admin, other.users.client_admin]) {
+        const scope = { ...t.all, userId };
+        const { rows } = await app.withScope(scope, (tx) =>
+          tx.execute(sql`select app.viewer_is_client() as is`),
+        );
+        expect(rows).toEqual([{ is: true }]);
+        expect((await read(scope, order.id)).map((n) => n.id)).toEqual([shown.id]);
+        // Nor can they write: the author must be a user of this org.
+        expect((await pgFailure(add(scope, order.id))).code).toBe("23503");
+      }
+    });
+
+    it("AC-3: the function answers the same from a parallel worker", async () => {
+      await newOrder();
+      const query = sql`select bool_or(app.viewer_is_client()) as is from orders`;
+      for (const [scope, is] of [
+        [t.all, false],
+        [await scopeOf("client_viewer"), true],
+        [t.system, false],
+      ] as const) {
+        await app.withScope(scope, async (tx) => {
+          await tx.execute(sql`set local debug_parallel_query = on`);
+          const plan = await tx.execute(sql`explain ${query}`);
+          expect(JSON.stringify(plan.rows)).toContain("Gather");
+          expect((await tx.execute(query)).rows).toEqual([{ is }]);
+        });
+      }
     });
 
     it("AC-3: a plain select shows a client visible notes of its own clients only", async () => {
@@ -449,6 +487,34 @@ describe.skipIf(!baseUrl && !process.env.CI)("order notes (spec 0018)", () => {
       expect((await stored(order.id)).order.status).toBe("ON_HOLD");
     });
 
+    it.each([
+      ["hold", "ok_to_dispatch"],
+      ["hold", "cancellation"],
+      ["hold", "cancellation_request"], // the reason was another one
+      ["cancel", "ok_to_dispatch"],
+      ["cancel", "hold_reason"],
+    ] as const)("a %s event with a note of type %s fails at commit", async (command, type) => {
+      const order = await newOrder();
+      const commit = (as: OrderNoteType) =>
+        app.withScope(t.all, async (tx) => {
+          const event = await forgetful(order, command)(tx);
+          await tx.insert(s.orderNotes).values({
+            id: randomUUID(),
+            orgId: t.orgId,
+            clientId: t.c1.clientId,
+            orderId: order.id,
+            type: as,
+            bodyEnc: as === "ok_to_dispatch" ? null : "x",
+            visibleToClient: as === "cancellation_request",
+            authorKind: "staff",
+            orderEventId: event.id,
+          });
+        });
+      expect((await pgFailure(commit(type))).code).toBe("PO002");
+      expect((await stored(order.id)).order.status).toBe("NEW");
+      await commit(command === "hold" ? "hold_reason" : "cancellation");
+    });
+
     it("the migrator is exempt, as it is from the status guard", async () => {
       const order = await newOrder();
       await owner.transaction(forgetful(order, "cancel"));
@@ -476,7 +542,16 @@ describe.skipIf(!baseUrl && !process.env.CI)("order notes (spec 0018)", () => {
       expect(after.notes).toMatchObject([
         { id: note.id, orgId: t.orgId, clientId: t.c1.clientId, authorUserId: t.users.admin },
       ]);
-      expect({ ...after, notes: [] }).toEqual({ ...before, notes: [] });
+      expect({ ...after, notes: [], audit: [] }).toEqual({ ...before, notes: [], audit: [] });
+      // Its own audit row, whoever calls: type and visibility, never the text.
+      expect(after.audit.filter((row) => row.action === "order.note_added")).toMatchObject([
+        {
+          clientId: t.c1.clientId,
+          actorUserId: t.users.admin,
+          details: { type: "customer_issue", visibleToClient: false },
+        },
+      ]);
+      expect(after.audit).toHaveLength(before.audit.length + 1);
     });
 
     it("AC-7: the visibility each author ends up with, and what is refused", async () => {
@@ -507,6 +582,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("order notes (spec 0018)", () => {
       const order = await newOrder();
       const cases: [Partial<NoteInput>, string[]][] = [
         [{ body: " \n " }, ["body"]],
+        [{ body: "\u200b\u2800" }, ["body"]],
         [{ body: "SECRET".repeat(400) }, ["body"]],
         [{ body: "SECRET\u0000" }, ["body"]],
         [{ type: "SECRET" as "internal" }, ["type"]],
@@ -560,7 +636,9 @@ describe.skipIf(!baseUrl && !process.env.CI)("order notes (spec 0018)", () => {
       else for (let i = 0; i < 5; i++) results.push(await send());
       expect(results.filter((r) => r.created)).toHaveLength(1);
       for (const { note } of results) expect(note).toEqual(results[0]!.note);
-      expect((await stored(order.id)).notes).toHaveLength(1);
+      const { notes, audit } = await stored(order.id);
+      expect(notes).toHaveLength(1);
+      expect(audit.filter((row) => row.action === "order.note_added")).toHaveLength(1);
     });
 
     it("AC-8: a key used for any other note is a conflict", async () => {
@@ -751,6 +829,12 @@ describe.skipIf(!baseUrl && !process.env.CI)("order notes (spec 0018)", () => {
       expect((await app.withScope(t.all, (tx) => latestNotesFor(tx, dp, [], "staff"))).size).toBe(
         0,
       );
+
+      const many = Array.from({ length: 101 }, () => randomUUID());
+      const ask = (some: string[]) =>
+        app.withScope(t.all, (tx) => latestNotesFor(tx, dp, some, "staff"));
+      expect((await ask(many.slice(1))).size).toBe(0);
+      await expect(ask(many)).rejects.toThrow("at most 100 orders");
 
       const { notes } = await stored(a.id);
       await damage(notes.at(-1)!.id, "nonsense");
@@ -961,6 +1045,8 @@ describe.skipIf(!baseUrl && !process.env.CI)("order notes (spec 0018)", () => {
         [{ command: hold("other"), note: { body: " \n" } }, ["note.body"]],
         [{ command: cancel }, ["note.body"]],
         [{ command: cancel, note: { visibleToClient: true } }, ["note.body"]],
+        [{ command: cancel, note: { body: "\u200b" } }, ["note.body"]],
+        [{ command: hold("other"), note: { body: "\u3164 \u200d" } }, ["note.body"]],
         [{ command: release, ...version, note: {} }, ["note.body"]],
         [{ command: release, ...version, note: { body: "" } }, ["note.body"]],
         [

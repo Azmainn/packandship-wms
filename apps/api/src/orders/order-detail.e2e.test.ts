@@ -584,8 +584,13 @@ describe.skipIf(!baseUrl && !process.env.CI)("order notes API and isolation (spe
         expect(report.mock.calls).toEqual([
           ["order note unreadable", { noteId: id, orderId: order.id }],
         ]);
-        // On the page where it is not shown yet, it is not reported either.
+        // Read again it is logged again, and not reported again.
         report.mockClear();
+        expect(await logged(async () => void (await get(cookies.finance, order.id)))).toEqual(
+          lines,
+        );
+        expect(report).not.toHaveBeenCalled();
+        // On the page where it is not shown yet, it is not logged either.
         expect(
           await logged(async () => void (await get(cookies.operator, order.id, "?limit=1"))),
         ).toEqual([]);

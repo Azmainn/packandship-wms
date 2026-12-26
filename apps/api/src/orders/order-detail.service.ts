@@ -9,7 +9,6 @@ import {
   type OrderNote,
   OrderNotFoundError,
   readOrderNotes,
-  recordAudit,
   schema as s,
   type Tx,
 } from "@pns/db";
@@ -82,6 +81,8 @@ async function actorsFor(tx: Tx, reader: RequestAuth) {
 @Injectable()
 export class OrderDetailService {
   readonly #log = new Logger("OrderDetail");
+  /** Notes already sent to Sentry by this process. */
+  readonly #reported = new Set<string>();
 
   constructor(
     @Inject(DATABASE) private readonly db: Database,
@@ -140,16 +141,6 @@ export class OrderDetailService {
           ...input,
           requestKey: key,
         });
-        const { type, visibleToClient } = note;
-        if (created) {
-          await recordAudit(tx, {
-            action: "order.note_added",
-            orgId,
-            clientId,
-            targetId: orderId,
-            details: { type, visibleToClient },
-          });
-        }
         const schema =
           audienceOf(actor.role) === "client" ? orderNoteClientSchema : orderNoteSchema;
         const view = schema.parse(toView(note, await actorsFor(tx, actor)));
@@ -165,10 +156,16 @@ export class OrderDetailService {
     return { note, created };
   }
 
-  /** One line and one report for each note that did not decrypt (AC-10), with ids only. */
+  /**
+   * One log line for each note that did not decrypt (AC-10), with ids only. Sentry hears of a
+   * note once per process: after a lost key every open drawer would send it again.
+   */
   #reportUnreadable(orderId: string, notes: readonly OrderNote[]) {
     for (const { id: noteId } of notes.filter((note) => note.unreadable)) {
       this.#log.error({ event: "order.note_unreadable", noteId, orderId });
+      if (this.#reported.has(noteId)) continue;
+      if (this.#reported.size >= 10_000) this.#reported.clear();
+      this.#reported.add(noteId);
       reportToSentry("order note unreadable", { noteId, orderId });
     }
   }

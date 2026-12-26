@@ -9,6 +9,7 @@ import {
 } from "@pns/domain";
 import { and, desc, eq, inArray, type SQL, sql } from "drizzle-orm";
 import { z } from "zod";
+import { recordAudit } from "../audit";
 import type { Tx } from "../database";
 import { type DataProtection, DataProtectionError } from "../protection";
 import { orderEvents, orderNotes, orders, users } from "../schema";
@@ -23,6 +24,7 @@ import {
 const bodyContext = (orgId: string, noteId: string) => `${orgId}:order_notes:${noteId}:body`;
 
 const LATEST_TEXT_MAX = 140;
+const LATEST_ORDERS_MAX = 100;
 
 interface StoredText {
   id: string;
@@ -113,10 +115,10 @@ const addInputSchema = z.object({
  * Writes one note on an order (spec 0018 AC-5 to AC-8), in the caller's transaction and scope.
  * Notes can never be changed, so a `requestKey` makes a repeat safe: the same note comes back
  * with `created` false, and a different one throws. The types a hold, a cancel or a
- * cancellation request writes are refused: those come from `applyOrderCommand`.
+ * cancellation request writes are refused: those come from `applyOrderCommand`. A new note
+ * also writes its `order.note_added` audit row, a repeat none.
  *
- * The caller checks the permission and which types the person may pick (`noteTypesFor`), and
- * writes the `order.note_added` audit row, for `clientId`, when `created` is true.
+ * The caller checks the permission and which types the person may pick (`noteTypesFor`).
  */
 export async function addOrderNote(
   tx: Tx,
@@ -178,6 +180,13 @@ export async function addOrderNote(
   const note = row && toNote(dp, row);
   if (created) {
     if (!note) throw new Error("the new note is not readable by its author");
+    await recordAudit(tx, {
+      action: "order.note_added",
+      orgId: order.orgId,
+      clientId,
+      targetId: order.id,
+      details: { type, visibleToClient },
+    });
     return { note, clientId, created };
   }
   // No row: the key belongs to someone else's note, which this caller may not even see.
@@ -310,8 +319,8 @@ const toOneLine = (text: string) =>
     .replace(/\p{Surrogate}$/u, "");
 
 /**
- * The newest note the reader may see of each order of a page (AC-22), in one query. An order
- * without one is not in the map.
+ * The newest note the reader may see of each order of a page (AC-22), for at most 100 orders,
+ * in one query that reads one note per order. An order without one is not in the map.
  *
  * @public Slice 2 of spec 0018 shows it on the Orders list.
  */
@@ -321,18 +330,38 @@ export async function latestNotesFor(
   orderIds: readonly string[],
   audience: NoteAudience,
 ) {
-  const rows = await tx
-    .selectDistinctOn([orderNotes.orderId], { ...noteColumns, orderId: orderNotes.orderId })
+  if (orderIds.length > LATEST_ORDERS_MAX) {
+    throw new Error(`latestNotesFor takes at most ${LATEST_ORDERS_MAX} orders`);
+  }
+  const latest = tx
+    .select({ ...noteColumns, holdReason: noteColumns.holdReason.as("note_hold_reason") })
     .from(orderNotes)
     .leftJoin(orderEvents, eq(orderEvents.id, orderNotes.orderEventId))
-    .where(and(inArray(orderNotes.orderId, [...orderIds]), readableBy(audience)))
-    .orderBy(orderNotes.orderId, desc(orderNotes.createdAt), desc(orderNotes.id));
+    .where(and(eq(orderNotes.orderId, orders.id), readableBy(audience)))
+    .orderBy(desc(orderNotes.createdAt), desc(orderNotes.id))
+    .limit(1)
+    .as("latest");
+  const rows = await tx
+    .select({
+      orderId: orders.id,
+      note: {
+        id: latest.id,
+        orgId: latest.orgId,
+        type: latest.type,
+        bodyEnc: latest.bodyEnc,
+        holdReason: latest.holdReason,
+        createdAt: latest.createdAt,
+      },
+    })
+    .from(orders)
+    .crossJoinLateral(latest)
+    .where(inArray(orders.id, [...orderIds]));
   return new Map(
-    rows.map((row) => {
-      const { text, unreadable } = readText(dp, row);
-      const { id, type, holdReason, createdAt } = row;
+    rows.map(({ orderId, note }) => {
+      const { text, unreadable } = readText(dp, note);
+      const { id, type, holdReason, createdAt } = note;
       const line = text === null ? null : toOneLine(text);
-      return [row.orderId, { id, type, holdReason, text: line, unreadable, createdAt }];
+      return [orderId, { id, type, holdReason, text: line, unreadable, createdAt }];
     }),
   );
 }
