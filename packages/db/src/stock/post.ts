@@ -261,7 +261,7 @@ export async function postStock(
     // The insert's foreign key waited for any command that held the client row FOR UPDATE, so
     // against those this read is final: a client archived or switched meanwhile refuses the
     // post after all (AC-18). It does not wait for a plain UPDATE of the client, so every
-    // change of a client's status or mode must take that lock first.
+    // change of a client's status or mode must take that lock first (`lockClient` in the API).
     await checkClient(sp, clientId, lines);
 
     for (const skuId of products.keys()) {

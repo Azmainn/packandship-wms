@@ -451,6 +451,10 @@ describe("the edit form (spec 0015 AC-15)", () => {
   it("puts a refusal under the field it names", () => {
     const open = new ApiFailure(409, "CLIENT_HAS_OPEN_ORDERS", "This client has 2 open orders.");
     expect(clientEditErrors(open)).toEqual({ shippingOnly: "This client has 2 open orders." });
+    const stock = new ApiFailure(409, "CLIENT_HAS_STOCK", "This client still has stock.", {
+      count: 2,
+    });
+    expect(clientEditErrors(stock)).toEqual({ shippingOnly: "This client still has stock." });
     const invalid = (path: string) =>
       new ApiFailure(422, "VALIDATION_FAILED", "Bad", { issues: [{ path, code: "x" }] });
     expect(clientEditErrors(invalid("returnAddress.city"))).toEqual({

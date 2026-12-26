@@ -1,5 +1,12 @@
 import { Inject, Injectable, Logger } from "@nestjs/common";
-import { emitEvent, recordAudit, schema as s, type Database, type Tx } from "@pns/db";
+import {
+  countClientStockOnHand,
+  type Database,
+  emitEvent,
+  recordAudit,
+  schema as s,
+  type Tx,
+} from "@pns/db";
 import {
   type ClientCommand,
   type ClientCreateInput,
@@ -37,6 +44,18 @@ const hasOpenOrders = (count: number, then: string) =>
     { count },
   );
 
+/** Refused while the client has stock on hand (spec 0017 AC-19). Counts products, not units. */
+async function refuseStockOnHand(tx: Tx, clientId: string): Promise<void> {
+  const count = await countClientStockOnHand(tx, clientId);
+  if (count === 0) return;
+  throw new ApiError(
+    409,
+    "CLIENT_HAS_STOCK",
+    "This client still has stock on hand. Send it back and remove it first.",
+    { count },
+  );
+}
+
 /** The columns of a `ClientSummary`, joined to the client's warehouse. */
 const summaryColumns = {
   id: s.clients.id,
@@ -69,6 +88,10 @@ const toSummary = (r: SummaryRow) => ({
  * The client row under `FOR UPDATE`, which every client edit and command takes (spec 0015,
  * Locks). An order insert holds `FOR KEY SHARE` on its client, and only this lock excludes
  * it: so an import in flight is counted, and a later one reads what we commit.
+ *
+ * Stock posts rely on this lock too (spec 0017 AC-18 and AC-19): a movement holds the same
+ * `FOR KEY SHARE`. A plain update of the status or of `shippingOnly` would not wait for a
+ * post in flight, so every change of either takes this lock first.
  */
 async function lockClient(tx: Tx, id: string) {
   const [row] = await tx
@@ -333,6 +356,8 @@ export class ClientsService {
         if (open > 0) {
           throw hasOpenOrders(open, "Shipping only can change once none is open.");
         }
+        // Only on the way to shipping only: nothing would track that stock any more.
+        if (input.shippingOnly) await refuseStockOnHand(tx, id);
         set.shippingOnly = input.shippingOnly;
         changed.push("shipping_only");
       }
@@ -375,6 +400,7 @@ export class ClientsService {
       if (to === "archived") {
         const open = await countOpenOrders(tx, id);
         if (open > 0) throw hasOpenOrders(open, "Finish or cancel every open order first.");
+        await refuseStockOnHand(tx, id);
       }
       await tx
         .update(s.clients)

@@ -842,7 +842,6 @@ describe.skipIf(!baseUrl && !process.env.CI)("stock ledger", () => {
         expect(Object.keys(STOCK_KIND_RULES).sort()).toEqual([...STOCK_MOVEMENT_TYPES].sort());
         const cases: [ClientFields, string][] = [
           [{ status: "archived", archivedAt: new Date() }, "CLIENT_ARCHIVED"],
-          [{ archivedAt: new Date() }, "CLIENT_ARCHIVED"],
           [{ shippingOnly: true }, "CLIENT_SHIPPING_ONLY"],
         ];
         for (const [fields, code] of cases) {

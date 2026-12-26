@@ -99,8 +99,8 @@ export async function readSellableOnHand(
 }
 
 /**
- * How many of the client's products have stock on hand, in any location.
- * @public Task 7 of spec 0017: a client with stock can't be archived or go shipping only.
+ * How many of the client's products have stock on hand, in any location. A client with any
+ * can't be archived or go shipping only: the caller holds its row FOR UPDATE (spec 0017 AC-19).
  */
 export async function countClientStockOnHand(tx: Tx, clientId: string): Promise<number> {
   const [row] = await tx

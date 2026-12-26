@@ -376,6 +376,36 @@ test("more than 200 products can't be posted at once", async ({ page }) => {
   expect(await totals(page).evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
 });
 
+test("the admin can neither archive A nor make it shipping only while it has stock", async ({
+  page,
+}) => {
+  await signInAs(page, ADMIN);
+  await go(page, `/stores?client=${ids[A]}`);
+  const drawer = page.getByRole("dialog", { name: A, exact: true });
+  await drawer.getByRole("button", { name: "More actions" }).click();
+  await page.getByRole("menuitem", { name: "Archive" }).click();
+  const ask = page.getByRole("alertdialog", { name: "Archive this client?" });
+  await ask.getByRole("button", { name: "Archive client" }).click();
+  const message = "This client still has stock on hand. Send it back and remove it first.";
+  await expect(ask.getByRole("alert")).toHaveText(message);
+  await ask.getByRole("button", { name: "Cancel" }).click();
+
+  // Edit is the main button for some statuses and in the menu for others.
+  const main = drawer.getByRole("button", { name: "Edit", exact: true });
+  if (await main.isVisible()) {
+    await main.click();
+  } else {
+    await drawer.getByRole("button", { name: "More actions" }).click();
+    await page.getByRole("menuitem", { name: "Edit" }).click();
+  }
+  const form = page.getByRole("dialog", { name: "Edit client" });
+  const shippingOnly = form.getByRole("switch", { name: "Shipping only" });
+  await shippingOnly.click();
+  await form.getByRole("button", { name: "Save client" }).click();
+  await expect(form.getByText(message)).toBeVisible();
+  await expect(shippingOnly).toBeFocused();
+});
+
 test("the client admin of A sees A's numbers and can't count", async ({ page }) => {
   await signInAs(page, CLIENT_ADMIN);
   await go(page, `/inventory/stock?q=${PREFIX}`);
