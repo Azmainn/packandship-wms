@@ -4,7 +4,7 @@ import { CLIENT_ROLES, type Role, roleKind, ROLES } from "@pns/domain/browser";
 import { inviteOptionsSchema } from "@pns/shared/users";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSearchParams } from "next/navigation";
-import { useId, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 import { z } from "zod";
 import { Button } from "@/components/ui/button";
@@ -45,10 +45,20 @@ export function InviteForm({ canInviteStaff }: { canInviteStaff: boolean }) {
   const [pickedChoice, setPicked] = useState<ReadonlySet<string> | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  // The form is part of its page, so it only counts as open while it holds typed text: with
-  // none there is nothing to lose, and an ended session goes to sign in like anywhere else.
+  // The form is part of its page, so it only counts as open while there is something to lose:
+  // typed text, or a role or ticks the person chose, until the invite is sent. With nothing
+  // filled in an ended session goes to sign in like anywhere else.
   const [typed, setTyped] = useState(false);
-  useOpenForm(typed);
+  const [chosen, setChosen] = useState(false);
+  useOpenForm(typed || chosen);
+  // What was typed before the page was ready, or put back by the browser, sent no event here.
+  const form = useRef<HTMLFormElement>(null);
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => {
+      if (form.current) setTyped(hasTypedText(form.current));
+    });
+    return () => cancelAnimationFrame(frame);
+  }, []);
   const hydrated = useHydrated();
   const roleId = useId();
   const params = useSearchParams();
@@ -86,15 +96,15 @@ export function InviteForm({ canInviteStaff }: { canInviteStaff: boolean }) {
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const formEl = e.currentTarget;
-    const form = new FormData(formEl);
+    const data = new FormData(formEl);
     const ids = [...picked].filter((id) => choices.some((c) => c.id === id));
     setBusy(true);
     setError("");
     try {
       await api("/api/v1/invites", {
         body: {
-          email: form.get("email"),
-          name: form.get("name"),
+          email: data.get("email"),
+          name: data.get("name"),
           role,
           ...(needsClients ? { clientIds: ids } : {}),
           ...(needsWarehouses ? { warehouseIds: ids } : {}),
@@ -103,6 +113,7 @@ export function InviteForm({ canInviteStaff }: { canInviteStaff: boolean }) {
       });
       formEl.reset();
       setTyped(false);
+      setChosen(false);
       setPicked(new Set());
       toast.success("Invite sent");
       await queryClient.invalidateQueries({ queryKey: invitesKey });
@@ -115,6 +126,7 @@ export function InviteForm({ canInviteStaff }: { canInviteStaff: boolean }) {
 
   return (
     <form
+      ref={form}
       method="post"
       onSubmit={(e) => void onSubmit(e)}
       onInput={(e) => setTyped(hasTypedText(e.currentTarget))}
@@ -136,6 +148,7 @@ export function InviteForm({ canInviteStaff }: { canInviteStaff: boolean }) {
             const r = roles.find((x) => x === value);
             if (!r) return;
             setRole(r);
+            setChosen(true);
             setPicked(picksAfterRole(role, r, picked));
           }}
         >
@@ -181,6 +194,7 @@ export function InviteForm({ canInviteStaff }: { canInviteStaff: boolean }) {
                   if (on === true) next.add(c.id);
                   else next.delete(c.id);
                   setPicked(next);
+                  setChosen(true);
                 }}
               />
               {c.code} · {c.name}

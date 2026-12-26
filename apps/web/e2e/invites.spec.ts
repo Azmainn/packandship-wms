@@ -67,6 +67,39 @@ test.describe("a session that ends while someone fills in the invite form", () =
     await expect(page).toHaveURL(/\/sign-in$/);
   });
 
+  test("a role alone counts too, and clearing the email does not lose it", async ({ page }) => {
+    await openForm(page);
+    await email(page).fill("someone.new@example.com");
+    await page.getByRole("combobox", { name: "Role" }).click();
+    await page.getByRole("option", { name: "Operator" }).click();
+    await email(page).fill("");
+    await page.context().clearCookies();
+    await reconnectRefused(page, reads);
+    await page.waitForTimeout(1_000);
+    await expect(page).toHaveURL(/\/users\/invites$/);
+    await expect(page.getByRole("combobox", { name: "Role" })).toContainText("Operator");
+  });
+
+  test("what was typed before the page was ready counts", async ({ page }) => {
+    await signInAs(page, ADMIN);
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    await page.route("**/_next/static/**/*.js", async (route) => {
+      await held;
+      await route.continue();
+    });
+    await page.goto("/users/invites", { waitUntil: "commit" });
+    await email(page).fill("early.bird@example.com");
+    release();
+    await expect(page.locator("[data-shell-ready]")).toHaveCount(1);
+    await expect(page.getByRole("button", { name: "Send invite" })).toBeEnabled();
+    await expect(email(page)).toHaveValue("early.bird@example.com");
+    await page.context().clearCookies();
+    await reconnectRefused(page, reads);
+    await page.waitForTimeout(1_000);
+    await expect(page).toHaveURL(/\/users\/invites$/);
+  });
+
   test("once the invite is sent, the page goes to sign in like any other", async ({ page }) => {
     await openForm(page);
     // Answered here, so no invite of this test stays behind for the specs after it.
