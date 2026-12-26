@@ -362,12 +362,12 @@ Slice 3, the proofs:
 
 Slice 1 (26 Dec 2026). Where this differs from the text above, this wins:
 - `addOrderNote` writes the `order.note_added` audit row itself, in the same transaction and never on a repeat, so no later caller can forget it.
-- The commit guard (`PO002`) also checks that the note's type fits the hold or the cancel, and that a cancellation request is stored as one.
+- The commit guard (`PO002`) also checks that the note's type fits the hold or the cancel, that a cancellation request is stored as one, and that a hold with reason `other` has words.
 - A note's text needs one visible character. Blank words count as no words.
 - A client user who repeats a command whose stored note is hidden from them gets the key conflict, as for notes by hand.
-- `app.viewer_is_client()` fails closed: an unknown user, or a role it does not list, counts as a client. A new staff or warehouse role is added to it in that role's own migration.
-- Migration 0013 first locks `orders` in `EXCLUSIVE` mode, so an order write in flight can't deadlock with it.
-- `latestNotesFor` takes at most 100 ids and reads one note per order.
+- `app.author_side()` holds the one list of roles in the database: `staff`, `client`, `system` for a job, and nothing for an unknown user or a role it does not list. Nobody writes a note while their side is unknown. `app.viewer_is_client()` reads it and fails closed: an unknown side counts as a client. A new role is added to `app.author_side()` in that role's own migration.
+- Migration 0013 first locks `orders` in `EXCLUSIVE` mode, so an order write in flight can't deadlock with it, and gives up after 10 seconds (`docs/runbooks/deploy.md`).
+- `latestNotesFor` takes at most 100 ids and returns one note per order.
 
 ## Follow-up
 
