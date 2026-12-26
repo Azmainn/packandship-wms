@@ -3,6 +3,7 @@
 import { SHIP_TO_REGIONS } from "@pns/domain/browser";
 import { PlusIcon, XIcon } from "@phosphor-icons/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useRouter } from "next/navigation";
 import { type FormEvent, type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { toast } from "sonner";
@@ -29,30 +30,37 @@ import { Field, FormError } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Tag } from "@/components/ui/tag";
 import { api, messageOf } from "@/lib/api";
 import { ME_CONTEXT_KEY, meContextSchema } from "@/lib/context";
 import { useHydrated } from "@/lib/hydrated";
 import { useOpenForm } from "@/lib/use-open-form";
 import {
   clientOf,
+  describedLine,
+  DESCRIPTION_MAX,
   EMPTY_ORDER_DRAFT,
+  inactiveProducts,
+  INCOMPLETE_WARNING,
   MAY_EXIST,
+  NOT_IN_CATALOG,
   orderCreateResultSchema,
   type OrderDraft,
   type OrderErrors,
   orderErrors,
   orderKeys,
-  type OrderProduct,
+  type OrderLine,
   pickerNote,
+  productLine,
   readOrder,
-  savedText,
+  savedToast,
   saveUnclear,
   SHIP_TO_MAX,
   type ShipToField,
   unclearText,
   withoutErrors,
 } from "@/lib/orders";
-import { SEARCH_MAX, searchText, skuKeys, skuListSchema, skusUrl } from "@/lib/skus";
+import { searchText, skuKeys, skuListSchema, skusUrl } from "@/lib/skus";
 import { cn } from "@/lib/utils";
 import { Combobox } from "./combobox";
 import { ProductPhoto } from "./product-photo";
@@ -77,7 +85,10 @@ function Group({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-/** The search and its results. Mounted per opening, so each one starts empty. */
+/**
+ * The search and its results, and last the typed text itself, for something the catalog does
+ * not hold. Mounted per opening, so each one starts empty.
+ */
 function ProductSearch({
   clientId,
   taken,
@@ -85,11 +96,12 @@ function ProductSearch({
 }: {
   clientId: string;
   taken: ReadonlySet<string>;
-  onPick: (product: OrderProduct) => void;
+  onPick: (line: OrderLine) => void;
 }) {
   const [text, setText] = useState("");
   const [q, setQ] = useState("");
   const typed = searchText(text);
+  const description = text.trim();
   useEffect(() => {
     const timer = setTimeout(() => setQ(typed), SEARCH_DELAY_MS);
     return () => clearTimeout(timer);
@@ -114,14 +126,15 @@ function ProductSearch({
       <CommandInput
         aria-label="Search products"
         placeholder="SKU, name or barcode…"
-        maxLength={SEARCH_MAX}
+        // A description may be longer than a search, which reads the first part.
+        maxLength={DESCRIPTION_MAX}
         value={text}
         onValueChange={setText}
       />
       <CommandList aria-busy={!ready}>
         <CommandGroup>
           {products.map((p) => (
-            <CommandItem key={p.id} value={p.id} onSelect={() => onPick(p)}>
+            <CommandItem key={p.id} value={p.id} onSelect={() => onPick(productLine(p))}>
               <ProductPhoto src={p.imageUrl} alt="" />
               <span className="min-w-0 flex-1">
                 <span className="block truncate">{p.name}</span>
@@ -129,6 +142,26 @@ function ProductSearch({
               </span>
             </CommandItem>
           ))}
+          {/* Only once the search has answered: Enter right after typing, or a scan, must not
+              describe a product that is in the catalog after all. */}
+          {ready && description !== "" ? (
+            <CommandItem
+              // A new item for each text, so one from before never stays the chosen one.
+              key={`text:${description}`}
+              value={`text:${description}`}
+              onSelect={() => onPick(describedLine(crypto.randomUUID(), description))}
+            >
+              <PlusIcon aria-hidden />
+              <span className="min-w-0 flex-1">
+                <span className="line-clamp-2 wrap-anywhere">
+                  Use “{description}” as a description
+                </span>
+                <span className="block text-xs text-muted-foreground">
+                  Describe the product. No customer details.
+                </span>
+              </span>
+            </CommandItem>
+          ) : null}
         </CommandGroup>
       </CommandList>
       {note ? (
@@ -156,39 +189,44 @@ function Lines({
   const id = useId();
   const [open, setOpen] = useState(false);
   const add = useRef<HTMLButtonElement>(null);
-  const taken = useMemo(() => new Set(lines.map((l) => l.product.id)), [lines]);
+  const taken = useMemo(() => new Set(lines.flatMap((l) => l.product?.id ?? [])), [lines]);
   const note = clientId === null ? "Choose a client first." : errors.lines;
   return (
     <div className="grid gap-3">
       {lines.length > 0 ? (
         <ul aria-label="Products on this order" className="grid gap-3">
-          {lines.map(({ product, quantity }, i) => {
-            const error = errors[`lines.${i}.skuId`] ?? errors[`lines.${i}.quantity`];
-            const field = `${id}-${product.id}`;
+          {lines.map(({ id: lineId, product, title, quantity }, i) => {
+            const wrongQuantity = errors[`lines.${i}.quantity`];
+            const wrongLine = errors[`lines.${i}.skuId`] ?? errors[`lines.${i}.description`];
+            const error = [wrongQuantity, wrongLine].filter(Boolean).join(" ");
+            const field = `${id}-${lineId}`;
             return (
-              <li key={product.id} className="grid gap-1">
+              <li key={lineId} className="grid gap-1">
                 <div className="flex items-end gap-3">
-                  <ProductPhoto src={product.imageUrl} alt="" />
+                  <ProductPhoto src={product?.imageUrl ?? null} alt="" />
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate font-medium" title={product.name}>
-                      {product.name}
+                    <span className="block truncate font-medium" title={title}>
+                      {title}
                     </span>
-                    <span className="block truncate text-xs text-muted-foreground">
-                      {product.sku}
-                    </span>
+                    {product ? (
+                      <span className="block truncate text-xs text-muted-foreground">
+                        {product.sku}
+                      </span>
+                    ) : (
+                      <Tag>{NOT_IN_CATALOG}</Tag>
+                    )}
                   </span>
                   <span className="grid w-20 shrink-0 gap-1">
                     <Label htmlFor={field}>Quantity</Label>
                     <Input
                       id={field}
-                      aria-label={`Quantity of ${product.name}`}
+                      aria-label={`Quantity of ${title}`}
                       inputMode="numeric"
                       autoComplete="off"
                       maxLength={7}
                       value={quantity}
-                      {...(error
-                        ? { "aria-invalid": true, "aria-describedby": `${field}-error` }
-                        : {})}
+                      {...(wrongQuantity ? { "aria-invalid": true } : {})}
+                      {...(error ? { "aria-describedby": `${field}-error` } : {})}
                       onChange={(e) =>
                         onChange(
                           lines.map((l, j) => (j === i ? { ...l, quantity: e.target.value } : l)),
@@ -200,7 +238,7 @@ function Lines({
                   <Button
                     variant="ghost"
                     size="icon"
-                    aria-label={`Remove ${product.name}`}
+                    aria-label={`Remove ${title}`}
                     onClick={() => {
                       onChange(
                         lines.filter((_, j) => j !== i),
@@ -241,8 +279,8 @@ function Lines({
             <ProductSearch
               clientId={clientId}
               taken={taken}
-              onPick={(product) => {
-                onChange([...lines, { product, quantity: "1" }], "lines");
+              onPick={(line) => {
+                onChange([...lines, line], "lines");
                 setOpen(false);
               }}
             />
@@ -271,8 +309,10 @@ function Lines({
 type Phase = "editing" | "saving" | "unclear";
 
 /**
- * The New order form (spec 0016 AC-15 to AC-20, slice 1): a complete order with products of
- * the client's catalog. It checks the API's own rules before it sends.
+ * The New order form (spec 0016 AC-15 to AC-20): products of the client's catalog, or
+ * described ones, and where they go. It checks the API's own rules before it sends. "Create
+ * order" never saves an order that cannot ship; the form then says why, and "Save anyway"
+ * does.
  */
 function OrderForm({
   phase,
@@ -286,14 +326,22 @@ function OrderForm({
 }) {
   const [draft, setDraft] = useState(EMPTY_ORDER_DRAFT);
   const [errors, setErrors] = useState<OrderErrors>({});
+  /** The person was told that the order can't ship yet, until it can. */
+  const [warned, setWarned] = useState(false);
+  /** Products that the server said are no longer active. */
+  const [inactive, setInactive] = useState<ReadonlySet<string>>(new Set());
   // One key per opening: every save of this form is the same order (AC-19).
   const [key] = useState(() => crypto.randomUUID());
   /** The body of the save whose outcome is not known; only this one is sent again. */
   const unsure = useRef<object>(undefined);
   const form = useRef<HTMLFormElement>(null);
   const submit = useRef<HTMLButtonElement>(null);
+  const saveAnyway = useRef<HTMLButtonElement>(null);
+  /** Which of the two buttons the running save came from. */
+  const [savingAnyway, setSavingAnyway] = useState(false);
   const hydrated = useHydrated();
   const queryClient = useQueryClient();
+  const router = useRouter();
   /** True from the start of a save until a clear answer. */
   const unsettled = useRef(false);
   // An order that may exist leaves a warning as its form closes, which must stay on screen.
@@ -308,6 +356,9 @@ function OrderForm({
   const [stored] = useState(picked);
   const clients = context.data?.clients ?? [];
   const { clientId, fixed } = clientOf(draft, context.data?.clients, stored);
+  const reading = warned ? readOrder({ ...draft, clientId }, inactive) : null;
+  /** Why the order can't ship yet; null as soon as it can, or can't be saved at all. */
+  const reasons = reading?.kind === "incomplete" ? reading.reasons : null;
 
   // A save can outlive its form: Back leaves the page.
   const mounted = useRef(false);
@@ -322,6 +373,10 @@ function OrderForm({
   function change(next: Partial<OrderDraft>, path: string) {
     setDraft((before) => ({ ...before, ...next }));
     setErrors((before) => withoutErrors(before, path));
+    // Complete now: a later gap is a new one, and gets its own warning on Create order.
+    if (warned && readOrder({ ...draft, clientId, ...next }, inactive).kind === "complete") {
+      setWarned(false);
+    }
   }
 
   function text(field: ShipToField) {
@@ -343,6 +398,8 @@ function OrderForm({
       setPhase(nextPhase);
       setErrors(next);
     });
+    // "Save anyway" is gone now, and the one thing left to do is here.
+    if (nextPhase === "unclear") submit.current?.focus();
     if (nextPhase === "editing") {
       const wrong = "[aria-invalid=true], [data-invalid=true]"; // token-exempt: selector, not a class
       const field = form.current?.querySelector<HTMLElement>(wrong);
@@ -353,21 +410,22 @@ function OrderForm({
     }
   }
 
-  async function onSubmit(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
+  async function save(anyway: boolean) {
     if (phase === "saving") return;
     const again = phase === "unclear";
     let body = unsure.current;
     if (!again || !body) {
-      const read = readOrder({ ...draft, clientId });
-      if (!read.ok) {
+      const read = readOrder({ ...draft, clientId }, inactive);
+      if (read.kind === "refused" || (read.kind === "incomplete" && !anyway)) {
+        setWarned(read.kind === "incomplete");
         show(read.errors, "editing");
         return;
       }
-      body = read.body;
+      body = { ...read.body, allowIncomplete: read.kind === "incomplete" };
     }
     // The fields go inert while the save runs, so focus waits on the button.
-    submit.current?.focus();
+    (anyway ? saveAnyway : submit).current?.focus();
+    setSavingAnyway(anyway);
     setPhase("saving");
     unsettled.current = true;
     setErrors({});
@@ -391,7 +449,12 @@ function OrderForm({
       } else if (unclear) {
         show({ form: unclearText(error) }, "unclear");
       } else {
-        show(orderErrors(error), "editing");
+        const gone = inactiveProducts(error, draft.lines);
+        if (gone.length > 0) {
+          setInactive((before) => new Set([...before, ...gone]));
+          setWarned(true);
+        }
+        show(orderErrors(error, draft.lines), "editing");
       }
       return;
     }
@@ -399,7 +462,11 @@ function OrderForm({
     // A list still on its way may be from before this save: its answer is dropped.
     await queryClient.cancelQueries({ queryKey: orderKeys.lists });
     void refreshLists();
-    toast.success(savedText(result));
+    const { text: saved, view } = savedToast(result);
+    toast.success(
+      saved,
+      view ? { action: { label: "View", onClick: () => router.push(view) } } : {},
+    );
     if (!mounted.current) return;
     setPhase("editing");
     onSaved();
@@ -411,7 +478,10 @@ function OrderForm({
       ref={form}
       method="post"
       noValidate
-      onSubmit={(e) => void onSubmit(e)}
+      onSubmit={(e: FormEvent) => {
+        e.preventDefault();
+        void save(false);
+      }}
       className="flex min-h-0 flex-1 flex-col"
     >
       {/* Inert while a save runs or its outcome is not known: a change would not be part of it. */}
@@ -433,8 +503,8 @@ function OrderForm({
           <Field
             label="Client"
             hint={
-              draft.lines.length > 0
-                ? "To change the client, remove the products from this order first."
+              draft.linesClientId !== null
+                ? "To change the client, remove its products from this order first."
                 : undefined
             }
             error={
@@ -453,7 +523,7 @@ function OrderForm({
                 onChange={(id) => change({ clientId: id ?? clientId }, "clientId")}
                 placeholder={context.isPending ? "Loading…" : "Choose a client"}
                 searchLabel="Search clients"
-                disabled={clients.length === 0 || draft.lines.length > 0}
+                disabled={clients.length === 0 || draft.linesClientId !== null}
               />
             )}
           </Field>
@@ -464,10 +534,12 @@ function OrderForm({
             clientId={clientId}
             lines={draft.lines}
             errors={errors}
-            // The products are this client's, so the client is fixed until the last one is gone.
-            onChange={(lines, path) =>
-              change({ lines, linesClientId: lines.length > 0 ? clientId : null }, path)
-            }
+            // A product is this client's, so the client is fixed until the last one is gone. A
+            // described line belongs to no catalog, and moves along to another client.
+            onChange={(lines, path) => {
+              const holdsProduct = lines.some((line) => line.product);
+              change({ lines, linesClientId: holdsProduct ? clientId : null }, path);
+            }}
           />
         </Group>
 
@@ -520,18 +592,34 @@ function OrderForm({
       </div>
       <div className="grid gap-3 border-t border-border px-6 py-4">
         <FormError>{errors.form}</FormError>
+        {reasons !== null && phase !== "unclear" ? (
+          <div role="alert" className="grid gap-1 text-sm">
+            <p className="font-medium">This order can&apos;t ship yet: {reasons}</p>
+            <p className="text-muted-foreground">{INCOMPLETE_WARNING}</p>
+          </div>
+        ) : null}
         <DialogFooter>
           {phase === "unclear" ? null : (
             <DialogClose asChild>
               <Button disabled={saving}>Cancel</Button>
             </DialogClose>
           )}
+          {reasons !== null && phase !== "unclear" ? (
+            <Button
+              ref={saveAnyway}
+              loading={saving && savingAnyway}
+              disabled={saving && !savingAnyway}
+              onClick={() => void save(true)}
+            >
+              Save anyway
+            </Button>
+          ) : null}
           <Button
             ref={submit}
             variant="primary"
             type="submit"
-            loading={saving}
-            disabled={!hydrated}
+            loading={saving && !savingAnyway}
+            disabled={!hydrated || (saving && savingAnyway)}
           >
             {phase === "unclear" ? "Check again" : "Create order"}
           </Button>

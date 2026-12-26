@@ -1,11 +1,22 @@
 "use client";
 
 import { type ComponentProps, type ReactNode, useMemo } from "react";
-import { ageText, type OrderListItem, placeText, plural } from "@/lib/orders";
+import {
+  ageText,
+  NO_ADDRESS,
+  NOT_IN_CATALOG,
+  type OrderListItem,
+  type OrderTab,
+  placeText,
+  plural,
+  reasonsOf,
+} from "@/lib/orders";
+import { Tag } from "@/components/ui/tag";
 import { cn } from "@/lib/utils";
 import { DataTable, type DataTableColumn } from "./data-table";
 import { Weight } from "./money";
 import { ProductPhoto } from "./product-photo";
+import { OrderStatusPill } from "./status-pill";
 
 /**
  * On a phone a long text goes on to a second line, so the table fits the screen and little is
@@ -40,6 +51,7 @@ const ITEM: DataTableColumn<OrderListItem> = {
   header: "Item",
   cell: ({ firstLine, lineCount, weightOz }) => {
     const more = lineCount > 1 ? `+${lineCount - 1} more` : null;
+    const described = lineCount > 0 && firstLine.sku === null;
     return (
       <span className="inline-flex items-center gap-3">
         {/* Left out on a phone, so the order, the item and the address fit side by side. */}
@@ -55,9 +67,10 @@ const ITEM: DataTableColumn<OrderListItem> = {
               <span className="shrink-0 tabular-nums">× {firstLine.quantity}</span>
             ) : null}
           </span>
-          {more || weightOz !== null ? (
+          {described || more || weightOz !== null ? (
             // The weight comes last: it is the whole order's, not the first product's.
-            <span className="flex gap-2 text-xs text-muted-foreground">
+            <span className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
+              {described ? <Tag>{NOT_IN_CATALOG}</Tag> : null}
               {more ? <span>{more}</span> : null}
               {weightOz !== null ? <Weight ounces={weightOz} /> : null}
             </span>
@@ -73,7 +86,32 @@ const SHIP_TO: DataTableColumn<OrderListItem> = {
   header: "Ship to",
   cell: ({ shipTo }) => {
     const place = placeText(shipTo);
+    if (!shipTo.name && !place) {
+      return <span className="text-muted-foreground">{NO_ADDRESS}</span>;
+    }
     return shipTo.name ? <Parts first={shipTo.name} second={place} /> : <Parts first={place} />;
+  },
+};
+
+/** The status, and under it why the order waits. Always two lines, so the row stays narrow. */
+const STATUS: DataTableColumn<OrderListItem> = {
+  id: "status",
+  header: "Status",
+  cell: ({ status, blockers }) => {
+    const reasons = reasonsOf(blockers);
+    return (
+      <span className="grid justify-items-start">
+        <OrderStatusPill status={status} />
+        {reasons ? (
+          <span
+            className="line-clamp-2 max-w-36 text-xs whitespace-normal text-muted-foreground md:block md:max-w-60 md:truncate"
+            title={reasons.all}
+          >
+            {reasons.short}
+          </span>
+        ) : null}
+      </span>
+    );
   },
 };
 
@@ -99,21 +137,27 @@ const storeColumn = (oneClient: boolean): DataTableColumn<OrderListItem> => ({
 });
 
 /**
- * The orders table (spec 0016 AC-13), newest first, paged by the server. For a caller with
- * one client the client's name would say the same on every row, so it is left out.
+ * The orders table (spec 0016 AC-13, AC-14), newest first, paged by the server. For a caller
+ * with one client the client's name would say the same on every row, so it is left out. All
+ * orders adds the status; on a phone it takes the place of the address, which would be cut off.
  */
 export function OrdersTable({
+  tab,
   oneClient,
   now,
   ...props
 }: {
+  tab: OrderTab;
   oneClient: boolean;
   /** The browser's clock, for the ages. */
   now: number;
 } & Omit<ComponentProps<typeof DataTable<OrderListItem>>, "label" | "columns" | "rowId">) {
   const columns = useMemo(
-    () => [orderColumn(now), ITEM, SHIP_TO, storeColumn(oneClient)],
-    [now, oneClient],
+    () =>
+      tab === "all"
+        ? [orderColumn(now), STATUS, ITEM, { ...SHIP_TO, wideOnly: true }, storeColumn(oneClient)]
+        : [orderColumn(now), ITEM, SHIP_TO, storeColumn(oneClient)],
+    [tab, now, oneClient],
   );
   return <DataTable label="Orders" columns={columns} rowId={(o) => o.id} {...props} />;
 }
