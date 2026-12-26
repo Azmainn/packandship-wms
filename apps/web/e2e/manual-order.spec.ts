@@ -37,6 +37,8 @@ interface OrderJson {
 }
 const table = (page: Page) => page.getByRole("table", { name: "Orders" });
 const rows = (page: Page) => table(page).locator("[data-row-id]");
+/** On All orders a warehouse role also sees the orders of other specs' clients. */
+const ourRows = (page: Page) => rows(page).filter({ hasText: new RegExp(`${A.name}|${B.name}`) });
 const form = (page: Page) => page.getByRole("dialog", { name: "New order" });
 const createButton = (page: Page) => form(page).getByRole("button", { name: "Create order" });
 /** The toast that names an order, as text. */
@@ -334,7 +336,7 @@ test("an order with gaps is saved after a warning, and waits under All orders", 
     "Ship to",
     "Store",
   ]);
-  await expect(rows(page)).toHaveCount(3);
+  await expect(ourRows(page)).toHaveCount(3);
   await expect(rows(page).nth(0).getByRole("cell")).toHaveText([
     /^PS-\d{6}.* · 2 units$/,
     /^NewAddress incomplete \+1$/,
@@ -408,15 +410,15 @@ test("the operator sees the order and no New order; finance sees a masked name",
   await expect(rows(page).first()).toContainText("Jane Quillfeather");
   await expect(page.getByRole("button", { name: "New order" })).toHaveCount(0);
   await page.goto("/orders?tab=all");
-  await expect(rows(page)).toHaveCount(4);
+  await expect(ourRows(page)).toHaveCount(4);
   await expect(page.getByRole("button", { name: "New order" })).toHaveCount(0);
   const context = await browser.newContext();
   const finance = await context.newPage();
   await openOrders(finance, FINANCE);
   await expect(rows(finance).first()).toContainText("J. Q***");
   await finance.getByRole("link", { name: "All orders" }).click();
-  await expect(rows(finance)).toHaveCount(4);
-  await expect(rows(finance).filter({ hasText: "J. Q***" })).toHaveCount(3);
+  await expect(ourRows(finance)).toHaveCount(4);
+  await expect(ourRows(finance).filter({ hasText: "J. Q***" })).toHaveCount(3);
   await expect(finance.getByText("Quillfeather")).toHaveCount(0);
   await expect(finance.getByRole("button", { name: "New order" })).toHaveCount(0);
   await context.close();
