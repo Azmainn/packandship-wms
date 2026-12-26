@@ -1,6 +1,12 @@
 "use client";
 
-import type { ClientCommand, ClientEditInput } from "@pns/domain";
+import type {
+  ClientCommand,
+  ClientEditInput,
+  StoreCommand,
+  StoreCreateInput,
+  StoreRenameInput,
+} from "@pns/domain";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, ApiFailure } from "./api";
 import { clientDetailSchema, type ClientEditKey, clientKeys, isUnsure } from "./clients";
@@ -98,5 +104,10 @@ export function useClientWrites(id: string) {
         });
       }),
     command: (command: ClientCommand) => send(`/${command}`, "POST", {}),
+    addStore: (body: StoreCreateInput) => send("/stores", "POST", body),
+    renameStore: (storeId: string, body: StoreRenameInput) =>
+      send(`/stores/${storeId}`, "PATCH", body),
+    storeCommand: (storeId: string, command: StoreCommand) =>
+      send(`/stores/${storeId}/${command}`, "POST", {}),
   };
 }

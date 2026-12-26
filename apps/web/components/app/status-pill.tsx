@@ -4,8 +4,8 @@ import {
   type ClientStatus,
   ORDER_STATUS_DISPLAY,
   type OrderStatus,
-  STORE_STATUS_DISPLAY,
   type StoreStatus,
+  storeStatusDisplay,
   type Tone,
 } from "@/lib/status";
 import { cn } from "@/lib/utils";
@@ -40,9 +40,13 @@ function ClientStatusPill({ status }: { status: ClientStatus }) {
   return <StatusPill label={label} tone={tone} />;
 }
 
-/** A store's status (spec 0009), label and tone from `lib/status.ts`. */
-function StoreStatusPill({ status }: { status: StoreStatus }) {
-  const { label, tone } = STORE_STATUS_DISPLAY[status];
+/** A store's status (specs 0009 and 0015), label and tone from `lib/status.ts`. */
+function StoreStatusPill({
+  store,
+}: {
+  store: { status: StoreStatus; lastSyncedAt: string | null };
+}) {
+  const { label, tone } = storeStatusDisplay(store);
   return <StatusPill label={label} tone={tone} />;
 }
 

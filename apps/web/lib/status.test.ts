@@ -6,6 +6,7 @@ import {
   ORDER_STATUS_DISPLAY,
   STORE_CHANNEL_LABELS,
   STORE_STATUS_DISPLAY,
+  storeStatusDisplay,
   TONES,
 } from "./status";
 
@@ -47,6 +48,19 @@ describe("client and store status tables (spec 0009, Screens)", () => {
     expect(Object.keys(STORE_CHANNEL_LABELS).sort()).toEqual([...STORE_CHANNELS].sort());
     expect(STORE_CHANNEL_LABELS.manual).toBe("Manual and CSV");
     expect(STORE_CHANNEL_LABELS.shopify).toBe("Shopify");
+  });
+
+  it("a store that never synced is not connected yet; only a lost connection is red", () => {
+    const at = "2026-12-26T10:00:00.000Z";
+    const of = (status: (typeof STORE_STATUSES)[number], lastSyncedAt: string | null) =>
+      storeStatusDisplay({ status, lastSyncedAt });
+    expect(of("disconnected", null)).toEqual({ label: "Not connected", tone: "grey" });
+    expect(of("disconnected", at)).toEqual({ label: "Disconnected", tone: "red" });
+    for (const status of ["active", "paused", "archived"] as const) {
+      for (const synced of [null, at]) {
+        expect(of(status, synced)).toEqual(STORE_STATUS_DISPLAY[status]);
+      }
+    }
   });
 
   it("matches the spec's tones", () => {
