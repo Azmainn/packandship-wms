@@ -1,3 +1,3 @@
 before upgrade: [ { applied: 13, notes: null } ]
 after upgrade:  [ { applied: 14, notes: 'order_notes' } ]
-same schema: true 112690 characters
+same schema: true 113330 characters

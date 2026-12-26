@@ -84,7 +84,7 @@ Not covered: the definer properties of `app.viewer_is_client()` (minor 1); a hol
 | Nit, the redaction list | Fixed: `body`, `body_enc` and `text` are censored at any depth. No log line of ours uses those names. `note` is not on the list, because the `noop` job logs one; an object under it is still searched. |
 | Nit, an unreadable note reported on every read | Fixed: Sentry hears of a note once per process; the log line stays on every read (API test `AC-10`). |
 | Nit, `PARALLEL SAFE` | Added, and run in a parallel worker by a test. It speeds up nothing by itself today: PostgreSQL 16 does not run a query whose policy holds a sub select in parallel at the top. |
-| Nit, `latestNotesFor` | Fixed: more than 100 ids is an error, and a lateral read with `LIMIT 1` takes one note per order. |
+| Nit, `latestNotesFor` | Fixed: more than 100 ids is an error, and a lateral read with `LIMIT 1` returns one note per order. |
 | Nit, no limit on notes per user | Open, as a follow-up. It must land before client admins get the form outside staging; the main session records that in the spec. |
 | Nit, evidence not saved | The output of the second round is saved, see the verify file. The first round's was not. |
 
@@ -97,3 +97,14 @@ Verdict: sound to merge, one minor and two nits. Its report is not in the reposi
 | Minor, migration 0013 locks `order_events` before `orders`, and a write in flight can deadlock with it (`40P01`) | Fixed: the first statement locks `orders`. The lock is `EXCLUSIVE`, one step stronger than the `SHARE ROW EXCLUSIVE` the review asked for. With that one the migration no longer deadlocks with a writer that changed its order, but does with one that locked its order (`FOR UPDATE`) and read its history, as a repeated request key does. Both cases are in `migrations.test.ts`; the first failed with `40P01` before the lock and the second with the weaker lock. Reads of orders go on meanwhile. |
 | Nit, a text of invisible characters only | Fixed for notes by hand and with a command: one visible character is needed, else the text counts as empty. The list of `address.ts` was not reused, because it names single marks; this rule uses the Unicode classes. Real text is never changed: Persian, Hindi, joined emoji and marks beside text have tests. |
 | Nit, the guard does not look at the type | Fixed, minor 2 above. |
+
+## Check of the fix round, 2026-12-26
+
+**Verdict**: approve with nits, one minor and three nits. The full text of this check is not in a file; its findings are repeated here.
+
+| Finding | Outcome |
+| --- | --- |
+| Minor, `app.viewer_is_client()` fails closed for reads, but the author's side came from the same function, so there it failed open. With a function that finds nobody, an operator's note was stored as the client's and visible to the client, for good | Fixed. The new `app.author_side()` answers `staff`, `client`, `system` for a job, or nothing when it does not know. The insert policy compares with it, so an unknown side is refused (`42501`), and the app refuses before its first write. `viewer_is_client()` reads the same function, so there is one list of roles; reads still fail closed. Both are pinned in `auth-schema.test.ts`. Notes test `an author whose side is unknown writes no note`: a user it cannot find, one of another org, a role that is not listed, and a function that finds nobody, each by hand, with a hold and by raw insert, with nothing stored. |
+| Nit, a stuck session would stall every order write behind the migration | Fixed: `lock_timeout` of 10 seconds for this migration, back to the default at its end. An order write takes well under a second, and the browser waits 30 before it calls a save unanswered. Tests in `migrations.test.ts`: it gives up with `55P03`, applies nothing and goes through the next time; a later migration of the same batch sees no limit. The message is in `docs/runbooks/deploy.md`. |
+| Nit, "orders first" holds only for a batch without earlier order locks | Fixed in the comment. |
+| Nit, a hold with reason `other` and no words passed the guard | Fixed: `PO002`, with a test in the AC-13 block. |
