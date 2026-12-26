@@ -1,3 +1,4 @@
+import { Logger } from "@nestjs/common";
 import {
   createDataProtection,
   Database,
@@ -626,7 +627,8 @@ describe.skipIf(!baseUrl && !process.env.CI)("store management API (spec 0015)",
     });
   });
 
-  it("AC-18: the rows of a whole thread hold no name or shop domain", async () => {
+  it("AC-18: the rows and log lines of a whole thread hold no name or shop domain", async () => {
+    const lines = vi.spyOn(Logger.prototype, "log");
     const client = await makeClient("Secretive Brand");
     const shopDomain = "secretive-shop.myshopify.com";
     const added = ok(await add(cookies.admin, client.id, { name: "Hidden Shop", shopDomain }), 201);
@@ -634,6 +636,17 @@ describe.skipIf(!baseUrl && !process.env.CI)("store management API (spec 0015)",
     ok(await rename(cookies.admin, client.id, id, { name: "Hidden Renamed" }));
     ok(await command(cookies.admin, client.id, id, "archive"));
     ok(await command(cookies.admin, client.id, id, "restore"));
+    const logged = lines.mock.calls.map(([line]) => line as unknown);
+    lines.mockRestore();
+    const ofStore = { orgId: a.org.id, clientId: client.id, storeId: id };
+    // Whole lines, so nothing more can slip into one.
+    expect(logged.filter((l) => (l as { storeId?: string } | null)?.storeId === id)).toEqual([
+      { event: "store.created", ...ofStore },
+      { event: "store.updated", ...ofStore },
+      { event: "store.status_changed", ...ofStore, from: "disconnected", to: "archived" },
+      { event: "store.status_changed", ...ofStore, from: "archived", to: "disconnected" },
+    ]);
+    expect(JSON.stringify(logged)).not.toMatch(/secretive|hidden|myshopify/i);
     const left = JSON.stringify([
       await rows("select * from audit_log where client_id = $1", [client.id]),
       await rows("select * from outbox where client_id = $1", [client.id]),

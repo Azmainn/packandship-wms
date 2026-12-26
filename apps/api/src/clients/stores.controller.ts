@@ -12,7 +12,7 @@ import { type StoreCommand, storeCreateInputSchema, storeRenameInputSchema } fro
 import { Can } from "../auth/decorators";
 import { CurrentAuth, type RequestAuth } from "../auth/request-auth";
 import { parseInput } from "../common/errors";
-import { noBodySchema } from "./clients.controller";
+import { parseNoBody } from "../common/no-body";
 import { StoresService } from "./stores.service";
 
 /** A client's stores (spec 0015): admins add, rename, pause, archive and restore them. */
@@ -91,8 +91,7 @@ export class StoresController {
   }
 
   #command(auth: RequestAuth, id: string, storeId: string, command: StoreCommand, body: unknown) {
-    // A request with no body at all is as empty as `{}`.
-    parseInput(noBodySchema, body ?? {});
+    parseNoBody(body);
     return this.stores.command(auth, id, storeId, command);
   }
 }
