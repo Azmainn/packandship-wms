@@ -158,3 +158,17 @@ What I ran: `apps/api` `orders/orders.e2e.test.ts` on its own throwaway database
 - **The picker**: no description for an exact code, name or barcode on the order, none after a failed search, none before the search answers. Two narrow ways remain, both nits.
 - **Invite form, and "Check again" after "Save anyway"**: both hold. The stored body with its flag is what is sent again, and nothing of the first try shows while it asks.
 - **Focus on a wrong line**: goes to that line's quantity, first in document order, with the whole line brought into view; the quantity is not marked invalid.
+
+### Outcome of the check (builder, Opus 5.6, 26 Dec 2026)
+
+| Finding | Outcome |
+| --- | --- |
+| Minor: a key problem looks like damaged rows, and nobody is told | **Fixed**, at `1ac58b6`. When no address of a page with two or more can be read, the list answers `500` again and the error reaches Sentry like every 500. Otherwise the rows are marked, with one report to Sentry (the count and the cause) and one log line per request (order ids, each with its cause: `DECRYPTION_FAILED`, `UNKNOWN_KEY_ID` or `NOT_ENCRYPTED`). No address, key or key id. API tests: one damaged among good rows, an unknown key id on one row, a wrong key and a missing key for all, a page of one. An order that has no address needs no key, so it does not count |
+| Minor: the spec does not hold this round's decisions | **Main session**: recorded in the spec at `c6e97da` |
+| Nit: "View" reads the sidebar's pick too early | **Fixed.** Read when it is pressed. Browser test, both ways |
+| Nit: a part of a name on the order still offers a description | **Left**: another product may well be called something shorter, the note says "Already on this order.", and whole codes, names and barcodes are caught |
+| Nit: a description on an old answer that is asked again | **Fixed.** None is offered until the new answer is there. Browser test |
+| Nit: a repeat for an order with an unreadable address answers `500` | **Left**: the create answer fails loudly on purpose (main session). It needs a damaged row and a lost answer to the same order; decide with the feature that completes an order |
+| Nit: an unreadable order stays under Ready to ship | **Left**: reading a list changes no status. Batches and labels must stop at such an order; for feature 17 or the label saga |
+| Nit: `chosen` in the invite form is not taken back when all is unticked | **Left**: it counts until the invite is sent, as asked, and loses nothing |
+| Nit: `unreadable` is required | **Fixed.** False when an older API does not send it. Unit test |

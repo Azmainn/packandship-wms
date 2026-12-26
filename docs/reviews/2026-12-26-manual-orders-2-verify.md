@@ -4,7 +4,7 @@
 **Contract**: [spec 0016](../specs/0016-manual-order-ready-to-ship/index.md), build plan tasks 6 to 12. Slice 1: [its verify file](2026-12-26-manual-orders-1-verify.md).
 **Verdict**: PASS. Every criterion of the spec now has evidence, here or in slice 1's file.
 
-"API test" is `apps/api/src/orders/orders.e2e.test.ts` (66 tests, the real API on PostgreSQL 16 as `pns_app`). "Unit test" is `apps/web/lib/orders.test.ts`. "Browser test" is `apps/web/e2e/manual-order.spec.ts` against the built apps. Pictures are in `evidence/2026-12-26-manual-orders-2/`, each at 1280 and 390 px, light and dark.
+"API test" is `apps/api/src/orders/orders.e2e.test.ts` (70 tests, the real API on PostgreSQL 16 as `pns_app`). "Unit test" is `apps/web/lib/orders.test.ts`. "Browser test" is `apps/web/e2e/manual-order.spec.ts` against the built apps. Pictures are in `evidence/2026-12-26-manual-orders-2/`, each at 1280 and 390 px, light and dark.
 
 ## Evidence ledger
 
@@ -23,7 +23,7 @@
 | 17 | The warning and "Save anyway" | unit test; browser test ([1280](evidence/2026-12-26-manual-orders-2/warning-1280-light.webp), [390](evidence/2026-12-26-manual-orders-2/warning-390-light.webp)) | only for gaps, never for a broken rule; the reasons follow what is typed; it goes once the order can ship and a new gap warns again; "Create order" sends nothing incomplete; a product only the server knows is inactive leads to the same place; the first wrong field takes focus, a line too, with its message in view; read out once, not for every key |
 | 18 | The toasts | unit test; browser test ([toast](evidence/2026-12-26-manual-orders-2/toast-1280-light.webp)) | ready with no "View"; saved as incomplete, waits in New and already saved with "View", which opens All orders; the page does not change by itself; with another client picked in the sidebar "View" switches to the order's client, and then a Ready order has it too |
 | 19, 20 | Form rules | browser test | as in slice 1, now for "Save anyway" too: focus moves to "Check again" when it is gone |
-| 11, 12 | An address that can't be read (Ayaz, 26 Dec 2026) | API test; browser test ([1280](evidence/2026-12-26-manual-orders-2/unreadable-all-1280-light.webp), [390](evidence/2026-12-26-manual-orders-2/unreadable-all-390-light.webp), [Ready](evidence/2026-12-26-manual-orders-2/unreadable-ready-390-light.webp)) | one damaged row among good ones, three kinds of damage: `shipTo.unreadable` is true and the three details null, for admin, finance and client admin, on both tabs; the other rows stay whole and finance's masked; the log holds the order's id and `DECRYPTION_FAILED` only; a create answer about that order still answers `500`. The page says "Address can't be read", on a phone under the status |
+| 11, 12 | An address that can't be read (Ayaz, 26 Dec 2026) | API test; browser test ([1280](evidence/2026-12-26-manual-orders-2/unreadable-all-1280-light.webp), [390](evidence/2026-12-26-manual-orders-2/unreadable-all-390-light.webp), [Ready](evidence/2026-12-26-manual-orders-2/unreadable-ready-390-light.webp)) | one damaged row among good ones, three kinds of damage: `shipTo.unreadable` is true and the three details null, for admin, finance and client admin, on both tabs; the other rows stay whole and finance's masked; one log line and one report to Sentry per request, with the order ids (log only), the count and the cause, no address, key or key id; when no address of a page of two or more can be read the keys are wrong, and the list answers `500` as in slice 1; a page of one is marked; a create answer about that order still answers `500`. The page says "Address can't be read", on a phone under the status |
 | 22 | The walk and axe | browser test | the whole story of the criterion; no serious or critical issue on the list, the picker, the warning, the toast and both empty lists, in both themes at both widths |
 | 23 | Nothing else changed | knip, `git diff` | clean; no migration, audit action, event, queue or permission change; no two key path touched; `lib/orders.ts` exports for spec 0018 the query keys, "Not in catalog", "No address" and the "View" target |
 
@@ -49,6 +49,6 @@
 
 | Where | `pnpm run ci` | `pnpm e2e` (`E2E_PORT_OFFSET=10`) |
 | --- | --- | --- |
-| This branch, on `c0ac43d`, at `fa5f476` (only docs came after) | green: web 604, api 493, db 230, domain 207, worker 39, shared 17, email 5; script tests, knip, lint and format clean | 232 of 232 |
+| This branch, on `c0ac43d`, at `1ac58b6` (only docs came after) | green: web 605, api 497, db 230, domain 207, worker 39, shared 17, email 5; script tests, knip, lint and format clean | 234 of 234 |
 
 The 2 skipped API tests are `launch.test.ts`, which runs on Linux only. Every database test ran. gitleaks finds nothing over every ref.
