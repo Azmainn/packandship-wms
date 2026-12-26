@@ -37,7 +37,7 @@ const differencesSchema = z.object({
  * ends normally: trying again would find the same. What to do then:
  * docs/runbooks/stock-ledger-check.md.
  */
-export async function checkStockLedger(
+async function checkStockLedger(
   db: SqlRunner,
   logger: WorkerLogger,
   reporter: ErrorReporter,
