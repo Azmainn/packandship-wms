@@ -49,6 +49,16 @@ select id, channel, shop_domain from stores
    -- any row here must be fixed by hand before the deploy
 ```
 
+A client or a store with only one of its two archive marks becomes archived by both, with no audit row. No screen can make such a row, so none is expected; to see them first:
+
+```sql
+select 'client' as kind, id, status, archived_at from clients
+ where (status = 'archived') <> (archived_at is not null)
+union all
+select 'store', id, status, archived_at from stores
+ where (status = 'archived') <> (archived_at is not null);
+```
+
 After the deploy this returns 0:
 
 ```sql

@@ -148,6 +148,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("clients API and isolation (spec 00
         shippingOnly: false,
         returnAddress: null,
         userCount: null,
+        invitedCount: null,
         stores: [],
         storesTruncated: false,
       });

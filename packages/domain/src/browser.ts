@@ -16,6 +16,7 @@ export {
   type ClientCommand,
   clientCommandsFrom,
   type ClientStatus,
+  nextClientStatus,
 } from "./clients/status";
 export {
   HANDLING_FLAG_LABELS,

@@ -37,6 +37,7 @@ it("lets exactly these reach the browser", () => {
     "clientCreateInputSchema",
     "clientEditInputSchema",
     "isDirectOrderSource",
+    "nextClientStatus",
     "roleKind",
     "skuCreateInputSchema",
     "skuEditInputSchema",

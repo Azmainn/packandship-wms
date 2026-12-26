@@ -9,19 +9,29 @@ const ADDRESS = {
   region: "TX",
   postalCode: "78701",
 };
-const parse = (returnAddress: unknown) => clientEditInputSchema.safeParse({ returnAddress });
+/** An address always travels with the one it replaces. */
+const parse = (returnAddress: unknown) =>
+  clientEditInputSchema.safeParse({ returnAddress, previousReturnAddress: null });
 /** The field paths a body is refused for. */
 const refused = (body: unknown) => {
   const r = clientEditInputSchema.safeParse(body);
   return r.success ? [] : r.error.issues.map((i) => i.path.join("."));
 };
-const refusedAddress = (change: object) => refused({ returnAddress: { ...ADDRESS, ...change } });
+const refusedAddress = (change: object) =>
+  refused({ returnAddress: { ...ADDRESS, ...change }, previousReturnAddress: null });
 
 describe("client edit (spec 0015 AC-1)", () => {
   it("takes any one field, and trims the name", () => {
     expect(clientEditInputSchema.parse({ name: "  Acme " })).toEqual({ name: "Acme" });
     expect(clientEditInputSchema.parse({ shippingOnly: true })).toEqual({ shippingOnly: true });
-    expect(clientEditInputSchema.parse({ returnAddress: null })).toEqual({ returnAddress: null });
+    const cleared = { returnAddress: null, previousReturnAddress: null };
+    expect(clientEditInputSchema.parse(cleared)).toEqual(cleared);
+  });
+
+  it("takes a new address only with the one it replaces, and neither alone", () => {
+    for (const body of [{ returnAddress: null }, { previousReturnAddress: null }]) {
+      expect(refused(body), JSON.stringify(body)).toEqual(["previousReturnAddress"]);
+    }
   });
 
   it("refuses an empty body and any other key", () => {
@@ -54,6 +64,7 @@ describe("return address (spec 0015 AC-2)", () => {
     });
     expect(parsed.data).toStrictEqual({
       returnAddress: { ...ADDRESS, postalCode: "78701-1234", country: "US" },
+      previousReturnAddress: null,
     });
   });
 
@@ -61,6 +72,7 @@ describe("return address (spec 0015 AC-2)", () => {
     const extra = { company: "Acme Inc", address2: "Dock 4", phone: "+1 (512) 555-0100" };
     expect(parse({ ...ADDRESS, ...extra, country: "US" }).data).toStrictEqual({
       returnAddress: { ...ADDRESS, ...extra, country: "US" },
+      previousReturnAddress: null,
     });
   });
 
@@ -84,7 +96,9 @@ describe("return address (spec 0015 AC-2)", () => {
       }
     }
     expect(refusedAddress({ email: "a@b.test" })).toEqual(["returnAddress"]);
-    expect(refused({ returnAddress: "1 Main St" })).toEqual(["returnAddress"]);
+    expect(refused({ returnAddress: "1 Main St", previousReturnAddress: null })).toEqual([
+      "returnAddress",
+    ]);
   });
 
   it("uses the same region codes as the ship to check", () => {

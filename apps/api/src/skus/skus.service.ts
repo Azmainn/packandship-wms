@@ -235,12 +235,15 @@ export class SkusService {
     const { clientId, barcodes } = input;
     const product = await this.#write(actor, async (tx) => {
       // A plain read: from a scope that lists clients, a locking one returns no row.
-      const [client] = await tx
-        .select({ status: s.clients.status, archivedAt: s.clients.archivedAt })
-        .from(s.clients)
-        .where(eq(s.clients.id, clientId));
-      if (!client) throw new ApiError(404, "NOT_FOUND", "Client not found");
-      if (isArchived(client)) throw clientArchived();
+      const assertClientOpen = async () => {
+        const [client] = await tx
+          .select({ status: s.clients.status, archivedAt: s.clients.archivedAt })
+          .from(s.clients)
+          .where(eq(s.clients.id, clientId));
+        if (!client) throw new ApiError(404, "NOT_FOUND", "Client not found");
+        if (isArchived(client)) throw clientArchived();
+      };
+      await assertClientOpen();
       // A second create of the code waits here until the first commits: no row means taken.
       const [row] = await tx
         .insert(s.skus)
@@ -260,6 +263,9 @@ export class SkusService {
         .onConflictDoNothing({ target: [s.skus.clientId, s.skus.sku] })
         .returning({ id: s.skus.id });
       if (!row) throw codeTaken();
+      // The insert's foreign key waited for an archive in flight, and holds off a later one,
+      // so this second read is final (as `importOrder` does, spec 0013 AC-14).
+      await assertClientOpen();
       const skuId = row.id;
       await addBarcodes(tx, { orgId, clientId, skuId }, barcodes, barcodes);
       await recordAudit(tx, {

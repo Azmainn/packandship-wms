@@ -54,9 +54,16 @@ export const clientDetailSchema = clientSummarySchema.extend({
   updatedAt: z.iso.datetime({ offset: true }),
   /** Invited and active users of this client; null when the caller does not see all clients. */
   userCount: z.number().int().min(0).nullable(),
+  /** People with an open invite that names this client; null as `userCount` is. */
+  invitedCount: z.number().int().min(0).nullable(),
   stores: z.array(clientStoreSchema).max(CLIENT_STORES_MAX),
   /** True when the client has more stores than `stores` holds. */
   storesTruncated: z.boolean(),
+});
+
+/** The `details` of `409 CLIENT_ADDRESS_CHANGED`: the address as it is now. */
+export const clientAddressChangedSchema = z.object({
+  returnAddress: returnAddressSchema.nullable(),
 });
 
 export const clientListSchema = z.object({

@@ -17,7 +17,7 @@ import {
   type ClientList,
   type ClientSummary,
 } from "@pns/shared";
-import { and, asc, desc, eq, inArray, isNull, ne, or, type SQL, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNull, ne, or, type SQL, sql } from "drizzle-orm";
 import type { RequestAuth } from "../auth/request-auth";
 import { afterCursor, exactTime, toPage } from "../common/cursor";
 import { ApiError } from "../common/errors";
@@ -104,6 +104,22 @@ async function countUsers(tx: Tx, clientId: string): Promise<number> {
   return row!.n;
 }
 
+/** People whose invite names this client and can still be accepted. */
+async function countInvited(tx: Tx, clientId: string): Promise<number> {
+  const [row] = await tx
+    .select({ n: sql<number>`count(distinct ${s.invites.userId})::int` })
+    .from(s.invites)
+    .where(
+      and(
+        sql`${clientId}::uuid = any(${s.invites.clientIds})`,
+        isNull(s.invites.acceptedAt),
+        isNull(s.invites.revokedAt),
+        gt(s.invites.expiresAt, sql`now()`),
+      ),
+    );
+  return row!.n;
+}
+
 /** One client in the caller's scope, or the same 404 for hidden and missing. */
 async function readDetail(tx: Tx, actor: RequestAuth, id: string): Promise<ClientDetail> {
   const [client] = await tx
@@ -135,8 +151,9 @@ async function readDetail(tx: Tx, actor: RequestAuth, id: string): Promise<Clien
     shippingOnly: client.shippingOnly,
     returnAddress: client.returnAddress,
     updatedAt: client.updatedAt.toISOString(),
-    // Under a narrower scope the count would differ by who asks, so it is not given.
+    // Under a narrower scope the counts would differ by who asks, so they are not given.
     userCount: actor.scope.clientIds === "all" ? await countUsers(tx, id) : null,
+    invitedCount: actor.scope.clientIds === "all" ? await countInvited(tx, id) : null,
     stores: stores.slice(0, CLIENT_STORES_MAX).map((store) => ({
       ...store,
       lastSyncedAt: store.lastSyncedAt?.toISOString() ?? null,
@@ -279,7 +296,8 @@ export class ClientsService {
 
   /**
    * `PATCH /clients/:id` (spec 0015 AC-1 to AC-3): saves only what differs from the stored
-   * row. An edit that changes nothing writes nothing.
+   * row. An edit that changes nothing writes nothing. A new address is refused when the
+   * stored one is no longer the one the person started from.
    */
   async edit(actor: RequestAuth, id: string, input: ClientEditInput): Promise<ClientDetail> {
     const orgId = actor.scope.orgId;
@@ -298,6 +316,14 @@ export class ClientsService {
         input.returnAddress !== undefined &&
         !sameReturnAddress(input.returnAddress, row.returnAddress)
       ) {
+        if (!sameReturnAddress(input.previousReturnAddress ?? null, row.returnAddress)) {
+          throw new ApiError(
+            409,
+            "CLIENT_ADDRESS_CHANGED",
+            "The return address was changed after you opened it",
+            { returnAddress: row.returnAddress },
+          );
+        }
         set.returnAddress = input.returnAddress;
         changed.push("return_address");
       }

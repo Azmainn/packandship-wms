@@ -94,14 +94,21 @@ export function sameReturnAddress(a: ReturnAddress | null, b: ReturnAddress | nu
 
 /**
  * `PATCH /api/v1/clients/:id` body (spec 0015 AC-1): only the fields to change, at least
- * one. Strict: a code, a status, a warehouse or an org is refused.
+ * one. Strict: a code, a status, a warehouse or an org is refused. A new address comes with
+ * `previousReturnAddress`, the one the person started from, so that it never silently
+ * replaces an address someone else saved in the meantime.
  */
 export const clientEditInputSchema = z
   .strictObject({
     name: line(CLIENT_NAME_MAX),
     returnAddress: returnAddressSchema.nullable(),
+    previousReturnAddress: returnAddressSchema.nullable(),
     shippingOnly: z.boolean(),
   })
   .partial()
-  .refine((body) => Object.keys(body).length > 0, "Send at least one field");
+  .refine((body) => Object.keys(body).length > 0, "Send at least one field")
+  .refine(
+    (body) => (body.returnAddress === undefined) === (body.previousReturnAddress === undefined),
+    { message: "Send both addresses or neither", path: ["previousReturnAddress"] },
+  );
 export type ClientEditInput = z.output<typeof clientEditInputSchema>;

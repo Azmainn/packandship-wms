@@ -651,6 +651,71 @@ describe.skipIf(!baseUrl && !process.env.CI)("tenancy and row level security", (
     }
   });
 
+  it("spec 0015: an invite that also names an archived client stays readable and revocable", async () => {
+    const [a1, a2] = [f.a1.client.id, f.a2.client.id];
+    const caller = f.users.clientViewer.id; // holds A1 and A2
+    const insert = (tx: Tx, userId: string, clientIds: string[]) =>
+      tx
+        .insert(s.invites)
+        .values({
+          orgId: f.orgA.id,
+          userId,
+          clientIds,
+          tokenHash: randomUUID(),
+          expiresAt: new Date(Date.now() + 60_000),
+        })
+        .returning({ id: s.invites.id });
+    const made = await owner.transaction(async (tx) => {
+      const ids: string[] = [];
+      for (const clientIds of [[a1, a2], [a1], [a2], []]) {
+        const [u] = await tx
+          .insert(s.users)
+          .values({
+            orgId: f.orgA.id,
+            email: `${randomUUID()}@example.com`,
+            name: "i",
+            role: "client_viewer",
+            status: "invited",
+          })
+          .returning();
+        ids.push((await insert(tx, u!.id, clientIds))[0]!.id);
+      }
+      return ids;
+    });
+    const [both, one, archivedOnly] = made as [string, string, string, string];
+    // The scope once A2 is archived: A1 only.
+    const scope = (userId: string | null): TenantScope => ({
+      orgId: f.orgA.id,
+      clientIds: [a1],
+      userId,
+    });
+    const seen = async (sc: TenantScope) =>
+      (await app.withScope(sc, (tx) => tx.select({ id: s.invites.id }).from(s.invites)))
+        .map((r) => r.id)
+        .sort();
+    try {
+      expect(await seen(scope(caller))).toEqual([both, one].sort());
+      // Someone who never held A2, and a job with no user, see what they saw before.
+      expect(await seen(scope(f.users.clientAdmin.id))).toEqual([one]);
+      expect(await seen(scope(null))).toEqual([one]);
+      expect(await seen({ ...scope(caller), clientIds: [] })).toEqual([]);
+      const revoke = (sc: TenantScope, id: string) =>
+        app.withScope(sc, (tx) =>
+          tx.update(s.invites).set({ revokedAt: new Date() }).where(eq(s.invites.id, id)),
+        );
+      expect((await revoke(scope(caller), archivedOnly)).rowCount).toBe(0);
+      expect((await revoke(scope(f.users.clientAdmin.id), both)).rowCount).toBe(0);
+      expect((await revoke(scope(caller), both)).rowCount).toBe(1);
+      // A new invite needs every client in the scope.
+      const err = await failure(app.withScope(scope(caller), (tx) => insert(tx, caller, [a1, a2])));
+      expect(err.message).toMatch(RLS_VIOLATION);
+    } finally {
+      await owner.transaction(async (tx) => {
+        for (const id of made) await tx.delete(s.invites).where(eq(s.invites.id, id));
+      });
+    }
+  });
+
   it("spec 0015 AC-12: a store keeps its client, channel and domain in every scope", async () => {
     const all: TenantScope = { orgId: f.orgA.id, clientIds: "all", userId: null };
     for (const scope of [all, scopeA1()]) {

@@ -9,13 +9,19 @@ import { DATABASE } from "../infra.module";
 /**
  * For a caller limited to some clients: users with at least one client scope, all of
  * them inside the caller's clients, and no warehouse scope (spec 0005 AC-7). Applied
- * in SQL before paging, so pages are never short.
+ * in SQL before paging, so pages are never short. An archived client is no longer in the
+ * caller's scope but still in their own scope rows: a person who holds it next to a client
+ * in scope stays listed (spec 0015). The same rule as `app.invite_clients_visible`.
  */
-function withinClients(clientIds: readonly string[]): SQL {
-  const mine = sql`${`{${clientIds.join(",")}}`}::uuid[]`;
-  return sql`exists (select 1 from ${s.userScopes} us where us.user_id = ${s.users.id} and us.client_id is not null)
+function withinClients(callerId: string, clientIds: readonly string[]): SQL {
+  const inScope = sql`us.client_id = any(${`{${clientIds.join(",")}}`}::uuid[])`;
+  return sql`exists (select 1 from ${s.userScopes} us where us.user_id = ${s.users.id} and ${inScope})
     and not exists (select 1 from ${s.userScopes} us where us.user_id = ${s.users.id}
-                    and (us.client_id is null or not (us.client_id = any(${mine}))))`;
+                    and (us.client_id is null
+                         or not (${inScope}
+                                 or us.client_id in (select own.client_id from ${s.userScopes} own
+                                                      where own.user_id = ${callerId}
+                                                        and own.client_id is not null))))`;
 }
 
 /** Users of the org (spec 0005): admins see all, client admins their clients' users. */
@@ -38,7 +44,9 @@ export class UsersService {
         .where(
           and(
             afterCursor(s.users.createdAt, s.users.id, cursor),
-            auth.scope.clientIds === "all" ? undefined : withinClients(auth.scope.clientIds),
+            auth.scope.clientIds === "all"
+              ? undefined
+              : withinClients(auth.userId, auth.scope.clientIds),
           ),
         )
         .orderBy(desc(s.users.createdAt), desc(s.users.id))

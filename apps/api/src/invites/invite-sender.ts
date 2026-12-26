@@ -439,7 +439,7 @@ export class InviteSender {
       .for("update");
     if (u?.status !== "invited") return false;
     const open = await tx.execute<{ visible: boolean }>(sql`
-      select app.clients_visible(client_ids) as visible from invites
+      select app.invite_clients_visible(client_ids) as visible from invites
        where user_id = ${userId} and accepted_at is null and revoked_at is null`);
     return open.rows.every((r) => r.visible);
   }

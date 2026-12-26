@@ -25,9 +25,12 @@ import { Client } from "pg";
 import request from "supertest";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
+  acceptLink,
   api,
+  enrollTwoFactor,
   type Harness,
   invitePerson,
+  lastLink,
   makeAdmin,
   makeOrg,
   makeRoles,
@@ -291,6 +294,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("client management API (spec 0015)"
       const body = {
         name: "  New name ",
         returnAddress: { ...ADDRESS, company: " ", phone: " 512 555 0100 ", country: "US" },
+        previousReturnAddress: null,
       };
       const saved = ok(await edit(cookies.admin, client.id, body));
       const stored = { ...ADDRESS, country: "US", phone: "512 555 0100" };
@@ -319,9 +323,8 @@ describe.skipIf(!baseUrl && !process.env.CI)("client management API (spec 0015)"
       // No event is emitted for an edit: only the create's.
       expect(before.events).toBe(1);
 
-      expect(
-        ok(await edit(cookies.admin, client.id, { returnAddress: null })).returnAddress,
-      ).toBeNull();
+      const cleared = { returnAddress: null, previousReturnAddress: stored };
+      expect(ok(await edit(cookies.admin, client.id, cleared)).returnAddress).toBeNull();
       expect(await auditOf(client.id, "client.updated")).toHaveLength(2);
       expect(await count("clients where id = $1 and return_address is null", [client.id])).toBe(1);
     });
@@ -329,7 +332,10 @@ describe.skipIf(!baseUrl && !process.env.CI)("client management API (spec 0015)"
     it("a bad value is 422 naming the field, never the value, and nothing is saved", async () => {
       const client = await make();
       const before = await written(client.id);
-      const address = (change: object) => ({ returnAddress: { ...ADDRESS, ...change } });
+      const address = (change: object) => ({
+        returnAddress: { ...ADDRESS, ...change },
+        previousReturnAddress: null,
+      });
       const cases: [object, string][] = [
         [{}, ""],
         [{ name: "" }, "name"],
@@ -340,7 +346,8 @@ describe.skipIf(!baseUrl && !process.env.CI)("client management API (spec 0015)"
         [address({ country: "CA" }), "returnAddress.country"],
         [address({ city: "Aus\u0000tin" }), "returnAddress.city"],
         [address({ email: "secret@value.test" }), "returnAddress"],
-        [{ returnAddress: [] }, "returnAddress"],
+        [{ returnAddress: [], previousReturnAddress: null }, "returnAddress"],
+        [{ returnAddress: ADDRESS }, "previousReturnAddress"],
         [{ shippingOnly: "yes" }, "shippingOnly"],
       ];
       for (const [body, field] of cases) {
@@ -396,6 +403,50 @@ describe.skipIf(!baseUrl && !process.env.CI)("client management API (spec 0015)"
       expect(await count("outbox where client_id = $1 and type like 'client.%'", [client.id])).toBe(
         1,
       );
+    });
+
+    it("an address changed since the form opened is 409 with the one stored now, and saves nothing", async () => {
+      const client = await make();
+      const mine = { ...ADDRESS, city: "Dallas" };
+      const theirs = { ...ADDRESS, city: "Houston", country: "US" };
+      ok(
+        await edit(cookies.admin, client.id, {
+          returnAddress: theirs,
+          previousReturnAddress: null,
+        }),
+      );
+      const before = await written(client.id);
+      const stale = { name: "Not kept", returnAddress: mine, previousReturnAddress: null };
+      expect(await edit(cookies.admin, client.id, stale)).toMatchObject({
+        status: 409,
+        body: { code: "CLIENT_ADDRESS_CHANGED", details: { returnAddress: theirs } },
+      });
+      // Clearing it is a change too.
+      const clear = { returnAddress: null, previousReturnAddress: { ...ADDRESS } };
+      expect((await edit(cookies.admin, client.id, clear)).body.code).toBe(
+        "CLIENT_ADDRESS_CHANGED",
+      );
+      expect(await written(client.id)).toEqual(before);
+
+      // The same address twice is no change, also from a stale form (a save sent again).
+      const again = { returnAddress: theirs, previousReturnAddress: null };
+      ok(await edit(cookies.admin, client.id, again));
+      expect(await written(client.id)).toEqual(before);
+      // Name and shipping only have no such check; and with the address as it is now, it saves.
+      ok(await edit(cookies.admin, client.id, { name: "Kept" }));
+      const known = { returnAddress: mine, previousReturnAddress: theirs };
+      expect(ok(await edit(cookies.admin, client.id, known)).returnAddress?.city).toBe("Dallas");
+    });
+
+    it("two addresses at once: one is saved, the other hears about it", async () => {
+      const client = await make();
+      const save = (city: string) =>
+        edit(cookies.admin, client.id, {
+          returnAddress: { ...ADDRESS, city },
+          previousReturnAddress: null,
+        });
+      const both = await Promise.all([save("Dallas"), save("Houston")]);
+      expect(both.map((r) => r.status).sort()).toEqual([200, 409]);
     });
 
     it("two edits at once: each compares with what is really stored", async () => {
@@ -601,22 +652,49 @@ describe.skipIf(!baseUrl && !process.env.CI)("client management API (spec 0015)"
       }
       const client = await make();
       expect(client.userCount).toBe(0);
-      // An invite holds its clients itself: the scope row, and so the count, comes on accept.
+      // An invite holds its clients itself: the scope row comes on accept, so until then the
+      // person is invited, not a user.
       const invite = { name: "P", role: "client_viewer", clientIds: [client.id] };
-      await api(h, cookies.admin)
-        .post("/api/v1/invites", { ...invite, email: "waiting@mng-a.test" })
-        .expect(201);
-      const userCount = async () => ok(await getOne(cookies.admin, client.id)).userCount;
-      expect(await userCount()).toBe(0);
+      const counts = async (role: Role = "admin") => {
+        const { userCount, invitedCount } = ok(await getOne(cookies[role], client.id));
+        return [userCount, invitedCount];
+      };
+      const send = async (email: string) => {
+        await api(h, cookies.admin)
+          .post("/api/v1/invites", { ...invite, email })
+          .expect(201);
+        const [row] = await rows<{ id: string }>(
+          `select i.id from invites i join users u on u.id = i.user_id
+            where u.email = $1 and i.revoked_at is null`,
+          [email],
+        );
+        return row!.id;
+      };
+      await send("waiting@mng-a.test");
+      expect(await counts()).toEqual([0, 1]);
+      expect(await counts("finance")).toEqual([0, 1]);
+      expect(await counts("supervisor")).toEqual([null, null]);
+      // Accepted: a user now, also when the invite names another client too.
       await invitePerson(h, cookies.admin, { ...invite, clientIds: [client.id, a.c2.id] });
+      expect(await counts()).toEqual([1, 1]);
+      // Expired, and revoked: neither can still be accepted.
+      const expired = await send("expired@mng-a.test");
+      const revoked = await send("revoked@mng-a.test");
+      expect(await counts()).toEqual([1, 3]);
+      await rows("update invites set expires_at = now() - interval '1 minute' where id = $1", [
+        expired,
+      ]);
+      await api(h, cookies.admin).post(`/api/v1/invites/${revoked}/revoke`).expect(200);
+      expect(await counts()).toEqual([1, 1]);
+
       const second = await invitePerson(h, cookies.admin, invite);
-      expect(await userCount()).toBe(2);
+      expect(await counts()).toEqual([2, 1]);
       for (const [status, expected] of [
         ["invited", 2],
         ["disabled", 1],
       ] as const) {
         await rows("update users set status = $2 where id = $1", [second.body.userId, status]);
-        expect(await userCount(), status).toBe(expected);
+        expect((await counts())[0], status).toBe(expected);
       }
     });
 
@@ -687,12 +765,142 @@ describe.skipIf(!baseUrl && !process.env.CI)("client management API (spec 0015)"
     });
   });
 
+  // Independent review, 26 Dec 2026: a person who holds a live client and an archived one.
+  describe("a client admin with two clients, one of them archived", () => {
+    type Person = Awaited<ReturnType<typeof invitePerson>>;
+    let live: ClientDetail;
+    let gone: ClientDetail;
+    let foreign: ClientDetail;
+    let boss: { cookie: string; id: string };
+    const people: Record<string, Person> = {};
+    const invites: Record<string, { id: string; email: string; link: string }> = {};
+
+    const usersSeen = async () => {
+      const res = await api(h, boss.cookie).get("/api/v1/users?limit=100").expect(200);
+      return (res.body as { items: { id: string }[] }).items.map((u) => u.id).sort();
+    };
+    const invitesSeen = async () => {
+      const res = await api(h, boss.cookie).get("/api/v1/invites?limit=100").expect(200);
+      return (res.body as { items: { id: string; status: string }[] }).items
+        .filter((i) => i.status === "sent")
+        .map((i) => i.id)
+        .sort();
+    };
+    const invite = async (key: string, clientIds: string[]) => {
+      const email = `${key}@two.test`;
+      await api(h, cookies.admin)
+        .post("/api/v1/invites", { name: "P", email, role: "client_viewer", clientIds })
+        .expect(201);
+      const [row] = await rows<{ id: string }>(
+        "select i.id from invites i join users u on u.id = i.user_id where u.email = $1",
+        [email],
+      );
+      invites[key] = { id: row!.id, email, link: lastLink(h, email) };
+    };
+    const idsOf = (list: Record<string, { id: string }>, ...keys: string[]) =>
+      keys.map((k) => list[k]!.id).sort();
+    const userIds = (...keys: string[]) =>
+      [boss.id, ...keys.map((k) => people[k]!.body.userId)].sort();
+
+    beforeAll(async () => {
+      [live, gone, foreign] = [await make(), await make(), await make()];
+      const both = [live.id, gone.id];
+      const admin = await invitePerson(h, cookies.admin, { role: "client_admin", clientIds: both });
+      boss = {
+        id: admin.body.userId,
+        cookie: (await enrollTwoFactor(h, admin.cookie)).cookie,
+      };
+      for (const [key, clientIds] of [
+        ["both", both],
+        ["live", [live.id]],
+        ["gone", [gone.id]],
+        ["foreign", [live.id, gone.id, foreign.id]],
+      ] as const) {
+        people[key] = await invitePerson(h, cookies.admin, {
+          role: "client_viewer",
+          clientIds: [...clientIds],
+        });
+        await invite(key, [...clientIds]);
+      }
+      expect(await usersSeen()).toEqual(userIds("both", "live", "gone"));
+      expect(await invitesSeen()).toEqual(idsOf(invites, "both", "live", "gone"));
+      ok(await command(cookies.admin, gone.id, "archive"));
+    }, 60_000);
+
+    it("still sees the people and invites of the live client, and nothing it did not see before", async () => {
+      expect(await usersSeen()).toEqual(userIds("both", "live"));
+      expect(await invitesSeen()).toEqual(idsOf(invites, "both", "live"));
+      expect((await getOne(boss.cookie, gone.id)).status).toBe(404);
+    });
+
+    it("may revoke such an invite, not resend it; the archived client's own stay 404", async () => {
+      const act = (key: string, what: string) =>
+        api(h, boss.cookie).post(
+          `/api/v1/invites/${invites[key]!.id}/${what}`,
+        ) as unknown as Promise<Res>;
+      for (const key of ["gone", "foreign"]) {
+        for (const what of ["revoke", "resend"]) {
+          expect((await act(key, what)).status, `${what} ${key}`).toBe(404);
+        }
+      }
+      expect(await act("both", "resend")).toMatchObject({
+        status: 409,
+        body: { code: "CLIENT_ARCHIVED" },
+      });
+      await invite("spare", [live.id, gone.id]);
+      expect((await act("spare", "revoke")).status).toBe(200);
+      expect(
+        await count("invites where id = $1 and revoked_at is not null", [invites.spare!.id]),
+      ).toBe(1);
+      // Nor may it name the archived client on a new invite.
+      const sent = (await api(h, boss.cookie).post("/api/v1/invites", {
+        name: "P",
+        email: "new@two.test",
+        role: "client_viewer",
+        clientIds: [live.id, gone.id],
+      })) as unknown as Res;
+      expect(sent.status).toBe(403);
+    });
+
+    it("may invite the person again for the live client: the old link stops working", async () => {
+      await invite("again", [live.id, gone.id]);
+      const old = invites.again!;
+      await api(h, boss.cookie)
+        .post("/api/v1/invites", {
+          name: "P",
+          email: old.email,
+          role: "client_viewer",
+          clientIds: [live.id],
+        })
+        .expect(201);
+      const open = await rows(
+        `select i.client_ids, i.revoked_at is null as open from invites i
+          join users u on u.id = i.user_id where u.email = $1 order by i.created_at`,
+        [old.email],
+      );
+      expect(open).toEqual([
+        { client_ids: [live.id, gone.id], open: false },
+        { client_ids: [live.id], open: true },
+      ]);
+    });
+
+    it("an accepted invite that names the archived client opens only the live one, until a restore", async () => {
+      const { cookie } = await acceptLink(h, invites.both!.link);
+      expect(await listed(cookie)).toEqual([live.id]);
+      expect((await getOne(cookie, gone.id)).status).toBe(404);
+      ok(await command(cookies.admin, gone.id, "restore"));
+      expect((await listed(cookie)).sort()).toEqual([live.id, gone.id].sort());
+      expect(await usersSeen()).toContain(people.gone!.body.userId);
+    });
+  });
+
   it("AC-18: the rows of a whole thread hold no name, code or address", async () => {
     const client = await make("onboarding", "Secretive Brand");
     const steps = [
       edit(cookies.admin, client.id, {
         name: "Secretive Renamed",
         returnAddress: { ...ADDRESS, name: "Hidden Person", phone: "512-555-0199" },
+        previousReturnAddress: null,
       }),
     ];
     ok(await steps[0]!);

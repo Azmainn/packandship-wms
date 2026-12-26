@@ -521,6 +521,39 @@ describe.skipIf(!baseUrl && !process.env.CI)("products API and isolation (spec 0
     expect(await written()).toEqual(before);
   });
 
+  it("a create that crosses an archive is refused and leaves nothing (spec 0015 review)", async () => {
+    const clientId = await newClient("active");
+    const before = await written();
+    const archive = new Client({ connectionString: h.tdb.url });
+    await archive.connect();
+    try {
+      // The archive holds the client row as the real command does, not committed yet.
+      await archive.query("begin");
+      await archive.query("select id from clients where id = $1 for update", [clientId]);
+      await archive.query(
+        "update clients set status = 'archived', archived_at = now() where id = $1",
+        [clientId],
+      );
+      const sent = Promise.resolve(
+        create(cookies.admin, { clientId, sku: "LATE", name: "Late", barcodes: ["late-1"] }),
+      );
+      // Past its first read, the create waits for the archive on the foreign key.
+      await expect
+        .poll(() =>
+          count(
+            "pg_stat_activity where datname = current_database() and cardinality(pg_blocking_pids(pid)) > 0",
+          ),
+        )
+        .toBe(1);
+      await archive.query("commit");
+      const res = await sent;
+      expect([res.status, res.body.code]).toEqual([409, "CLIENT_ARCHIVED"]);
+    } finally {
+      await archive.end();
+    }
+    expect(await written()).toEqual(before);
+  });
+
   describe("AC-6: list and search", () => {
     let clientId: string;
     const search = (q: string) =>

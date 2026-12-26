@@ -210,6 +210,15 @@ export class InviteService {
     if (row.kind === "recovery") {
       await this.sender.sendRecovery({ userId: actor.userId, scope: actor.scope }, row.userId, id);
     } else {
+      const { clientIds } = actor.scope;
+      // Visible because its other client is theirs; a new link may not name an archived one.
+      if (clientIds !== "all" && !row.clientIds.every((c) => clientIds.includes(c))) {
+        throw new ApiError(
+          409,
+          "CLIENT_ARCHIVED",
+          "This invite names an archived client. Revoke it and invite the person again",
+        );
+      }
       await this.sender.takeMail(actor, row.email, row.clientIds);
       assertScopesFit(row.role, { clientIds: row.clientIds, warehouseIds: row.warehouseIds });
       await this.sender.send(
