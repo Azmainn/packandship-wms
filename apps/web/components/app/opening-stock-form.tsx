@@ -14,6 +14,7 @@ import { ME_CONTEXT_KEY, meContextSchema, selectedClientId } from "@/lib/context
 import { listState } from "@/lib/paged-list";
 import { outcomeUnknown } from "@/lib/skus";
 import {
+  countedNow,
   countOf,
   EMPTY_DRAFT,
   openingBody,
@@ -27,7 +28,7 @@ import {
   stockKeys,
   stockListSchema,
   stockUrl,
-  withoutCount,
+  withoutCounts,
 } from "@/lib/stock";
 import { AppPage } from "./app-page";
 import { Combobox } from "./combobox";
@@ -39,8 +40,26 @@ import { EmptyState } from "./states";
 
 const STOCK_TAB = "/inventory/stock";
 const HERE = `${STOCK_TAB}/opening`;
+const ALREADY_COUNTED = "OPENING_ALREADY_POSTED";
 
-/** One product's quantity, with its error under it. */
+function LeaveOut({
+  skuIds,
+  onClick,
+}: {
+  skuIds: readonly string[];
+  onClick: (skuIds: readonly string[]) => void;
+}) {
+  return (
+    <Button size="sm" onClick={() => onClick(skuIds)}>
+      {skuIds.length === 1 ? "Leave it out" : "Leave them out"}
+    </Button>
+  );
+}
+
+/**
+ * One product's quantity, with its error under it. No `maxLength`: it would cut a pasted
+ * number into another valid one, where a text that is too long is refused.
+ */
 function QuantityField({
   sku,
   text,
@@ -49,7 +68,7 @@ function QuantityField({
 }: {
   sku: StockItem["sku"];
   text: string;
-  /** What the server said about this product in the last post. */
+  /** What the server said about this product in the last save. */
   refused: string | null;
   onChange: (sku: StockItem["sku"], text: string) => void;
 }) {
@@ -63,7 +82,6 @@ function QuantityField({
         aria-invalid={error ? true : undefined}
         inputMode="numeric"
         autoComplete="off"
-        maxLength={10}
         className="w-28 text-right tabular-nums"
         value={text}
         onChange={(e) => onChange(sku, e.target.value)}
@@ -91,26 +109,38 @@ function UncountedProducts({
   clientId: string;
   q: string;
   draft: OpeningDraft;
-  refusal: { skuId: string; message: string } | null;
+  refusal: { skuIds: readonly string[]; message: string } | null;
   onChange: (sku: StockItem["sku"], text: string) => void;
 }) {
   const query = useInfiniteQuery({
     queryKey: stockKeys.uncounted(clientId, q),
     queryFn: ({ pageParam }) =>
-      api(stockUrl(pageParam, { q, clientId, uncounted: true }), { schema: stockListSchema }),
+      api(stockUrl(pageParam, { q, clientId, uncounted: true, limit: 100 }), {
+        schema: stockListSchema,
+      }),
     initialPageParam: null as string | null,
     getNextPageParam: (last) => last.nextCursor,
     // Someone who comes back here must not see, even for a moment, what they just counted.
     gcTime: 0,
   });
-  const items = query.data?.pages.flatMap((p) => p.items);
-  const columns: DataTableColumn<StockItem>[] = [
+  const listed = query.data?.pages.flatMap((p) => p.items);
+  // A refused product is often gone from this list (that is why it was refused). It stays on
+  // top until the person decides, so what the server said shows beside it.
+  const gone = (refusal?.skuIds ?? []).filter((id) => !listed?.some((i) => i.sku.id === id));
+  const items = listed && [
+    ...gone.flatMap((id) => {
+      const count = draft.get(id);
+      return count ? [{ sku: count.sku }] : [];
+    }),
+    ...listed,
+  ];
+  const columns: DataTableColumn<Pick<StockItem, "sku">>[] = [
     {
       id: "product",
       header: "Product",
       cell: (i) => (
         <StockProduct
-          item={i}
+          sku={i.sku}
           second={<span className="block truncate text-xs text-muted-foreground">{i.sku.sku}</span>}
         />
       ),
@@ -123,7 +153,7 @@ function UncountedProducts({
         <QuantityField
           sku={i.sku}
           text={draft.get(i.sku.id)?.text ?? ""}
-          refused={refusal?.skuId === i.sku.id ? refusal.message : null}
+          refused={refusal?.skuIds.includes(i.sku.id) ? refusal.message : null}
           onChange={onChange}
         />
       ),
@@ -173,9 +203,9 @@ function UncountedProducts({
 
 /**
  * Opening stock (spec 0017 AC-22): one client, its products that are not counted yet, and a
- * quantity beside each. One post holds at most 200 products and is all or nothing. Nothing is
- * sent again by itself: an unanswered post keeps the dialog open, and trying again sends the
- * same key, so the server posts it once.
+ * quantity beside each. One save holds at most 200 products and is all or nothing. Nothing is
+ * sent again by itself. After a save with no answer the same counts keep their key, also when
+ * the dialog was closed in between, so pressing again finds the first save and never doubles it.
  */
 export function OpeningStockForm() {
   const router = useRouter();
@@ -196,17 +226,40 @@ export function OpeningStockForm() {
   const [drafts, setDrafts] = useState<ReadonlyMap<string, OpeningDraft>>(new Map());
   const draft = (client && drafts.get(client.id)) ?? EMPTY_DRAFT;
   const totals = openingTotals(draft);
-  const [refusal, setRefusal] = useState<{ skuId: string; sku: string; message: string } | null>(
-    null,
-  );
-  /** Said when the button is pressed with a count that is not right, maybe out of view. */
-  const [checked, setChecked] = useState(false);
+
+  // Each of these belongs to one client: the sidebar can change the client under the page.
+  /** What the last save was refused for: the products it can't take, in the draft until left out. */
+  const [refused, setRefused] = useState<{
+    clientId: string;
+    code: string;
+    message: string;
+    skuIds: readonly string[];
+  } | null>(null);
+  /** Whose button was pressed with a count that is not right, maybe out of view. */
+  const [checkedFor, setCheckedFor] = useState<string | null>(null);
+  const [leftOut, setLeftOut] = useState<{ clientId: string; count: number } | null>(null);
+  const here = <T extends { clientId: string }>(note: T | null) =>
+    note && note.clientId === client?.id ? note : null;
+  const stillIn = here(refused)?.skuIds.filter((id) => draft.has(id)) ?? [];
+  const refusal = refused && stillIn.length > 0 ? { ...refused, skuIds: stillIn } : null;
+
+  /** The key of each body whose save got no answer: the same body is sent with it again. */
+  const [unsure, setUnsure] = useState<ReadonlyMap<string, string>>(new Map());
+  const maybeSaved = client !== null && unsure.has(JSON.stringify(openingBody(client.id, draft)));
 
   function change(sku: StockItem["sku"], text: string) {
     if (!client) return;
     const id = client.id;
     setDrafts((all) => new Map(all).set(id, setCount(all.get(id) ?? EMPTY_DRAFT, sku, text)));
-    if (refusal?.skuId === sku.id) setRefusal(null);
+    setLeftOut(null);
+  }
+
+  /** Only when the person presses: nothing they typed goes away by itself. */
+  function leaveOut(skuIds: readonly string[]) {
+    if (!client) return;
+    const id = client.id;
+    setDrafts((all) => new Map(all).set(id, withoutCounts(all.get(id) ?? EMPTY_DRAFT, skuIds)));
+    setLeftOut({ clientId: id, count: skuIds.length });
   }
 
   /** What the dialog names and sends: fixed when it opens, so a retry sends the same. */
@@ -216,7 +269,7 @@ export function OpeningStockForm() {
   } | null>(null);
   const [reviewing, setReviewing] = useState(false);
 
-  // A post can outlive its page: Back leaves it while the request is on its way.
+  // A save can outlive its page: Back leaves it while the request is on its way.
   const mounted = useRef(false);
   useEffect(() => {
     mounted.current = true;
@@ -226,9 +279,11 @@ export function OpeningStockForm() {
   }, []);
   const stillHere = () => mounted.current && window.location.pathname === HERE;
 
-  async function post(idempotencyKey: string) {
+  async function save(newKey: string) {
     if (!review) return;
     const body = openingBody(review.client.id, review.draft);
+    const sent = JSON.stringify(body);
+    const idempotencyKey = unsure.get(sent) ?? newKey;
     const refreshLists = () =>
       queryClient.invalidateQueries({ queryKey: stockKeys.lists, refetchType: "active" });
     try {
@@ -237,26 +292,42 @@ export function OpeningStockForm() {
         schema: openingStockResultSchema,
         idempotencyKey,
         unsure:
-          "No answer came back, so this may or may not have been posted. Try again: the same stock is never posted twice.",
+          "No answer came back, so this may or may not have been saved. Try again: the same stock is never saved twice.",
       });
     } catch (error) {
       const unknown = outcomeUnknown(error);
-      if (unknown) void refreshLists();
+      if (unknown) {
+        setUnsure((all) => new Map(all).set(sent, idempotencyKey));
+        void refreshLists();
+      }
+      const line = refusedLine(error, body);
+      let skuIds = line ? [line.skuId] : [];
+      if (line?.code === ALREADY_COUNTED && stillHere()) {
+        // The answer names one product. Ask which others have a count too, so the person
+        // settles them in one go; without an answer the one it named is enough to go on.
+        const others = await countedNow(review.draft.keys(), (cursor) =>
+          api(stockUrl(cursor, { q: "", clientId: body.clientId, limit: 100 }), {
+            schema: stockListSchema,
+          }),
+        ).catch(() => []);
+        skuIds = [...new Set([line.skuId, ...others])];
+      }
+      if (line) void refreshLists();
       if (!stillHere()) {
         toast.error(
-          `${unknown ? "The opening stock may not be posted." : "Opening stock not posted."} ${messageOf(error)}`,
+          `${unknown ? "The opening stock may not be saved." : "Opening stock not saved."} ${messageOf(error)}`,
         );
         return;
       }
-      const line = refusedLine(error, body);
-      if (!line) throw error; // the dialog shows it, and keeps its key
-      setRefusal({ ...line, sku: review.draft.get(line.skuId)!.sku });
+      if (!line) throw error; // the dialog shows it
+      const { code, message } = line;
+      setRefused({ clientId: body.clientId, code, message, skuIds });
       return;
     }
-    // A list still on its way may hold the numbers from before this post: its answer is
+    // A list still on its way may hold the numbers from before this save: its answer is
     // dropped, or it would put them back on screen.
     await queryClient.cancelQueries({ queryKey: stockKeys.lists });
-    toast.success("Opening stock posted");
+    toast.success("Opening stock saved");
     if (stillHere()) {
       // Not read again on this page, which is about to close.
       void queryClient.invalidateQueries({ queryKey: stockKeys.lists, refetchType: "none" });
@@ -274,17 +345,18 @@ export function OpeningStockForm() {
       action={
         <Button
           variant="primary"
-          disabled={!client || totals.products === 0 || totals.tooMany}
+          disabled={!client || totals.products === 0 || totals.over > 0}
           onClick={() => {
             if (!client) return;
-            setChecked(true);
+            setLeftOut(null);
+            setCheckedFor(client.id);
             if (totals.wrong.length > 0) return;
-            setRefusal(null);
+            setRefused(null);
             setReview({ client: { id: client.id, name: client.name }, draft });
             setReviewing(true);
           }}
         >
-          Review and post
+          Review and save
         </Button>
       }
     >
@@ -309,11 +381,7 @@ export function OpeningStockForm() {
                 options={clients.map((c) => ({ value: c.id, label: c.name }))}
                 value={client?.id ?? null}
                 // Picking the chosen one again keeps it.
-                onChange={(id) => {
-                  setChosen(id ?? clientId);
-                  setRefusal(null);
-                  setChecked(false);
-                }}
+                onChange={(id) => setChosen(id ?? clientId)}
                 placeholder={context.isPending ? "Loading…" : "Choose a client"}
                 searchLabel="Search clients"
                 disabled={clients.length === 0}
@@ -328,29 +396,42 @@ export function OpeningStockForm() {
           {refusal ? (
             <div role="alert" className="flex flex-wrap items-center gap-3 px-4 pb-3 text-sm">
               <span className="text-destructive-text">
-                Nothing was posted. {refusal.sku}: {refusal.message}
+                Nothing was saved.{" "}
+                {refusal.skuIds.length === 1
+                  ? draft.get(refusal.skuIds[0]!)!.sku.sku
+                  : countOf(refusal.skuIds.length, "product")}{" "}
+                {refusal.code !== ALREADY_COUNTED
+                  ? "can't be counted."
+                  : refusal.skuIds.length === 1
+                    ? "already has a count."
+                    : "already have a count."}
               </span>
-              {/* Its row may be gone from the list, and then its field cannot be emptied. */}
-              <Button
-                size="sm"
-                onClick={() => {
-                  setDrafts((all) =>
-                    new Map(all).set(
-                      client.id,
-                      withoutCount(all.get(client.id) ?? EMPTY_DRAFT, refusal.skuId),
-                    ),
-                  );
-                  setRefusal(null);
-                }}
-              >
-                Leave it out
-              </Button>
+              <LeaveOut skuIds={refusal.skuIds} onClick={leaveOut} />
             </div>
           ) : null}
-          {checked && totals.wrong.length > 0 ? (
-            <p role="alert" className="px-4 pb-3 text-sm text-destructive-text">
-              Fix the quantity of {totals.wrong.slice(0, 3).join(", ")}
-              {totals.wrong.length > 3 ? ` and ${totals.wrong.length - 3} more` : ""} first.
+          {checkedFor === client.id && totals.wrong.length > 0 ? (
+            <div role="alert" className="flex flex-wrap items-center gap-3 px-4 pb-3 text-sm">
+              <span className="text-destructive-text">
+                Fix the quantity of{" "}
+                {totals.wrong
+                  .slice(0, 3)
+                  .map((sku) => sku.sku)
+                  .join(", ")}
+                {totals.wrong.length > 3 ? ` and ${totals.wrong.length - 3} more` : ""} first.
+              </span>
+              {/* A product counted or archived since is in no list, so its field is gone. */}
+              <LeaveOut skuIds={totals.wrong.map((sku) => sku.id)} onClick={leaveOut} />
+            </div>
+          ) : null}
+          {maybeSaved ? (
+            <p role="status" className="px-4 pb-3 text-sm">
+              The last save got no answer, so these counts may be saved already. Review and save
+              again to find out: nothing is saved twice.
+            </p>
+          ) : null}
+          {here(leftOut) ? (
+            <p role="status" className="px-4 pb-3 text-sm">
+              {countOf(leftOut!.count, "product")} left out.
             </p>
           ) : null}
           <UncountedProducts
@@ -370,16 +451,17 @@ export function OpeningStockForm() {
             <span className="font-medium">
               {countOf(totals.products, "product")}, {countOf(totals.units, "unit")}
             </span>
-            {totals.tooMany ? (
+            {totals.over > 0 ? (
               <span role="status">
-                At most {STOCK_LINES_MAX} products per post. Post these first.
+                At most {STOCK_LINES_MAX} products at a time. Empty {countOf(totals.over, "field")},
+                save, then count the rest.
               </span>
             ) : (
               <span className="text-muted-foreground">An empty field is skipped.</span>
             )}
           </div>
         </>
-      ) : context.isPending ? null : (
+      ) : context.isPending || (context.isError && !context.data) ? null : (
         <EmptyState
           title={clients.length === 0 ? "No clients yet" : "Choose a client"}
           description={
@@ -392,14 +474,14 @@ export function OpeningStockForm() {
       <ConfirmDialog
         open={reviewing}
         onOpenChange={setReviewing}
-        title="Post opening stock?"
+        title="Save opening stock?"
         description={
           review && reviewed
             ? `This records ${countOf(reviewed.units, "unit")} of ${countOf(reviewed.products, "product")} as the opening stock of ${review.client.name}.`
             : ""
         }
-        actionLabel="Post opening stock"
-        onConfirm={post}
+        actionLabel="Save opening stock"
+        onConfirm={save}
       />
     </AppPage>
   );

@@ -3,7 +3,12 @@ import {
   STOCK_LINES_MAX,
   STOCK_QUANTITY_MAX,
 } from "@pns/domain/browser";
-import { openingStockResultSchema, type StockItem, stockListSchema } from "@pns/shared/stock";
+import {
+  openingStockResultSchema,
+  type StockItem,
+  type StockList,
+  stockListSchema,
+} from "@pns/shared/stock";
 import { z } from "zod";
 import { ApiFailure } from "./api";
 
@@ -31,10 +36,17 @@ export const stockKeys = {
 /** The URL of one page of the stock list. A filter that is not set is left out. */
 export function stockUrl(
   cursor: string | null,
-  { q, clientId, uncounted = false }: StockFilter & { uncounted?: boolean },
+  {
+    q,
+    clientId,
+    uncounted = false,
+    limit = 50,
+  }: StockFilter & {
+    uncounted?: boolean;
+    limit?: number;
+  },
 ): string {
-  // The opening page asks for the longest page: it is filled in from top to bottom.
-  const params = new URLSearchParams({ limit: uncounted ? "100" : "50" });
+  const params = new URLSearchParams({ limit: String(limit) });
   if (cursor) params.set("cursor", cursor);
   if (q) params.set("q", q);
   if (clientId) params.set("clientId", clientId);
@@ -59,16 +71,17 @@ export function parseQuantity(text: string): number | null {
   return n >= 1 && n <= STOCK_QUANTITY_MAX ? n : NaN;
 }
 
-export const QUANTITY_ERROR = `Use a whole number from 1 to ${formatCount(STOCK_QUANTITY_MAX)}`;
+/** The limit has no thousands comma, because a typed one is refused. */
+export const QUANTITY_ERROR = `Use a whole number from 1 to ${STOCK_QUANTITY_MAX}`;
 
 /** The error under a quantity field, or null. */
 export const quantityError = (text: string): string | null =>
   Number.isNaN(parseQuantity(text)) ? QUANTITY_ERROR : null;
 
-/** A count as typed, with the product's code, so a product out of view can be named. */
+/** A count as typed, with its product, so one that left the list can still be shown. */
 interface Counted {
   text: string;
-  sku: string;
+  sku: StockItem["sku"];
 }
 
 /** What is filled in, by product id, in the order each one was first filled in. */
@@ -81,26 +94,26 @@ export function setCount(draft: OpeningDraft, sku: StockItem["sku"], text: strin
   const next = new Map(draft);
   // Setting a key that is there keeps its place.
   if (text.trim() === "") next.delete(sku.id);
-  else next.set(sku.id, { text, sku: sku.sku });
+  else next.set(sku.id, { text, sku });
   return next;
 }
 
-export function withoutCount(draft: OpeningDraft, skuId: string): OpeningDraft {
+export function withoutCounts(draft: OpeningDraft, skuIds: readonly string[]): OpeningDraft {
   const next = new Map(draft);
-  next.delete(skuId);
+  for (const id of skuIds) next.delete(id);
   return next;
 }
 
-/** The footer: how many products are filled in, their units, and the codes that need fixing. */
+/** The footer: how many are filled in, their units, which need fixing, and how many too many. */
 export function openingTotals(draft: OpeningDraft) {
   let units = 0;
-  const wrong: string[] = [];
+  const wrong: StockItem["sku"][] = [];
   for (const { text, sku } of draft.values()) {
     const n = parseQuantity(text);
     if (n === null || Number.isNaN(n)) wrong.push(sku);
     else units += n;
   }
-  return { products: draft.size, units, wrong, tooMany: draft.size > STOCK_LINES_MAX };
+  return { products: draft.size, units, wrong, over: Math.max(0, draft.size - STOCK_LINES_MAX) };
 }
 
 type OpeningBody = z.input<typeof openingStockInputSchema>;
@@ -120,9 +133,31 @@ const lineSchema = z.object({ index: z.number().int().min(0) });
 export function refusedLine(
   error: unknown,
   sent: OpeningBody,
-): { skuId: string; message: string } | null {
+): { skuId: string; code: string; message: string } | null {
   if (!(error instanceof ApiFailure) || error.status !== 409) return null;
   const details = lineSchema.safeParse(error.details);
   const line = details.success ? sent.lines[details.data.index] : undefined;
-  return line ? { skuId: line.skuId, message: error.message } : null;
+  return line ? { skuId: line.skuId, code: error.code, message: error.message } : null;
+}
+
+/**
+ * Which of these products have a count now, asked from the server: the client's whole list,
+ * page by page, until each one was seen. A product that is only missing from a list (archived,
+ * say) is not said to be counted.
+ */
+export async function countedNow(
+  skuIds: Iterable<string>,
+  load: (cursor: string | null) => Promise<StockList>,
+): Promise<string[]> {
+  const wanted = new Set(skuIds);
+  const counted: string[] = [];
+  let cursor: string | null = null;
+  do {
+    const page: StockList = await load(cursor);
+    for (const { sku, counted: has } of page.items) {
+      if (wanted.delete(sku.id) && has) counted.push(sku.id);
+    }
+    cursor = page.nextCursor;
+  } while (cursor !== null && wanted.size > 0);
+  return counted;
 }

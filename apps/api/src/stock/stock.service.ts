@@ -101,7 +101,8 @@ const REFUSED: Record<Exclude<StockRefusal, "LOCATION_NOT_FOUND">, string> = {
   CLIENT_ARCHIVED: "This client is archived",
   CLIENT_SHIPPING_ONLY: "This client is shipping only, so its stock is not tracked",
   SKU_ARCHIVED: "This product is archived",
-  OPENING_ALREADY_POSTED: "This product already has stock on record. Correct it instead.",
+  // Slice 2 brings corrections; until then there is nothing else to point to.
+  OPENING_ALREADY_POSTED: "This product already has stock on record.",
 };
 
 /** The answer for a refused post, or the error as it is: a `500`. */

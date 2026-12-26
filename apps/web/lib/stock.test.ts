@@ -2,6 +2,7 @@ import { openingStockInputSchema } from "@pns/domain/browser";
 import { describe, expect, it } from "vitest";
 import { ApiFailure, ApiTimeout } from "./api";
 import {
+  countedNow,
   countOf,
   EMPTY_DRAFT,
   formatCount,
@@ -15,7 +16,7 @@ import {
   setCount,
   stockKeys,
   stockUrl,
-  withoutCount,
+  withoutCounts,
 } from "./stock";
 
 const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -34,7 +35,7 @@ describe("stockUrl", () => {
   });
 
   it("asks for 100 uncounted products of the client", () => {
-    expect(stockUrl(null, { q: "", clientId: CLIENT, uncounted: true })).toBe(
+    expect(stockUrl(null, { q: "", clientId: CLIENT, uncounted: true, limit: 100 })).toBe(
       `/api/v1/stock?limit=100&clientId=${CLIENT}&filter=uncounted`,
     );
   });
@@ -75,7 +76,8 @@ describe("a typed quantity", () => {
       expect(quantityError(text), text).toBe(QUANTITY_ERROR);
     }
     expect([quantityError(""), quantityError("5")]).toEqual([null, null]);
-    expect(QUANTITY_ERROR).toContain("1,000,000");
+    // No comma: the page refuses a typed one.
+    expect(QUANTITY_ERROR).toBe("Use a whole number from 1 to 1000000");
   });
 });
 
@@ -94,7 +96,7 @@ describe("the counts on the page", () => {
   it("an emptied field leaves, and comes back at the end", () => {
     const draft = typed([5, "1"], [3, "2"], [5, " "], [5, "4"]);
     expect([...draft.keys()]).toEqual([uuid(3), uuid(5)]);
-    expect([...withoutCount(draft, uuid(3)).keys()]).toEqual([uuid(5)]);
+    expect([...withoutCounts(draft, [uuid(3), uuid(9)]).keys()]).toEqual([uuid(5)]);
     expect(draft.size).toBe(2);
   });
 
@@ -108,21 +110,20 @@ describe("the counts on the page", () => {
       products: 0,
       units: 0,
       wrong: [],
-      tooMany: false,
+      over: 0,
     });
     expect(openingTotals(typed([5, "1000"], [3, "0"], [4, "2"]))).toEqual({
       products: 3,
       units: 1002,
-      wrong: ["S-3"],
-      tooMany: false,
+      wrong: [product(3)],
+      over: 0,
     });
   });
 
-  it("200 products fit in a post, 201 do not", () => {
+  it("200 products fit in a post; it says how many are over", () => {
     const many = (n: number) =>
       typed(...Array.from({ length: n }, (_, i): [number, string] => [i, "1"]));
-    expect(openingTotals(many(200)).tooMany).toBe(false);
-    expect(openingTotals(many(201)).tooMany).toBe(true);
+    expect([200, 201, 207].map((n) => openingTotals(many(n)).over)).toEqual([0, 1, 7]);
   });
 });
 
@@ -134,6 +135,7 @@ describe("refusedLine (AC-22)", () => {
   it("finds the product a 409 names by its place", () => {
     expect(refusedLine(failure(409, { index: 1, skuId: "x" }), sent)).toEqual({
       skuId: uuid(3),
+      code: "OPENING_ALREADY_POSTED",
       message: "Already",
     });
   });
@@ -151,5 +153,48 @@ describe("refusedLine (AC-22)", () => {
     ]) {
       expect(refusedLine(error, sent)).toBeNull();
     }
+  });
+});
+
+describe("countedNow", () => {
+  const item = (n: number, counted: boolean) => ({
+    sku: product(n),
+    client: { id: CLIENT, code: "C", name: "C" },
+    onHand: 0,
+    counted,
+    postable: true,
+  });
+  const pages = [
+    { items: [item(1, true), item(2, false)], nextCursor: "a" },
+    { items: [item(3, true), item(4, true)], nextCursor: "b" },
+    { items: [item(5, true)], nextCursor: null },
+  ];
+  const loader = () => {
+    const asked: (string | null)[] = [];
+    const load = (cursor: string | null) => {
+      asked.push(cursor);
+      return Promise.resolve(pages[cursor === null ? 0 : cursor === "a" ? 1 : 2]!);
+    };
+    return { asked, load };
+  };
+
+  it("reads every page it needs and stops once each product was seen", async () => {
+    const { asked, load } = loader();
+    expect(await countedNow([uuid(2), uuid(3)], load)).toEqual([uuid(3)]);
+    expect(asked).toEqual([null, "a"]);
+  });
+
+  it("does not call a product that is in no page counted", async () => {
+    const { asked, load } = loader();
+    expect(await countedNow([uuid(9), uuid(5)], load)).toEqual([uuid(5)]);
+    expect(asked).toEqual([null, "a", "b"]);
+  });
+
+  it("fails when a page fails, so nothing is concluded from half a list", async () => {
+    await expect(
+      countedNow([uuid(9)], (c) =>
+        c === null ? Promise.resolve(pages[0]!) : Promise.reject(new Error("down")),
+      ),
+    ).rejects.toThrow("down");
   });
 });

@@ -560,7 +560,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("stock API and isolation (spec 0017
         409,
         {
           code: "OPENING_ALREADY_POSTED",
-          message: "This product already has stock on record. Correct it instead.",
+          message: "This product already has stock on record.",
           details: { index: 1, skuId: counted },
         },
       ]);

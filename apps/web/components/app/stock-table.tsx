@@ -6,13 +6,13 @@ import { DataTable, type DataTableColumn } from "./data-table";
 import { ProductPhoto } from "./product-photo";
 
 /** A product as a list names it: the photo, the name, and a second line under it. */
-export function StockProduct({ item, second }: { item: StockItem; second: ReactNode }) {
+export function StockProduct({ sku, second }: { sku: StockItem["sku"]; second: ReactNode }) {
   return (
     <span className="inline-flex items-center gap-3">
-      <ProductPhoto src={item.sku.imageUrl} alt="" />
+      <ProductPhoto src={sku.imageUrl} alt="" />
       {/* Blocks, not a grid: the cell must stay as wide as its text on a narrow screen. */}
       <span className="block max-w-44 md:max-w-80">
-        <span className="block truncate font-medium">{item.sku.name}</span>
+        <span className="block truncate font-medium">{sku.name}</span>
         {second}
       </span>
     </span>
@@ -24,7 +24,7 @@ const PRODUCT: DataTableColumn<StockItem> = {
   header: "Product",
   cell: (i) => (
     <StockProduct
-      item={i}
+      sku={i.sku}
       second={
         // On a phone the other columns are off to the side, so what the page is for comes
         // along here. The number never gives way to a long code.
@@ -71,11 +71,14 @@ export function StockTable({
   "label" | "columns" | "rowId"
 >) {
   return (
-    <DataTable
-      label="Stock"
-      columns={oneClient ? COLUMNS_ONE_CLIENT : COLUMNS}
-      rowId={(i) => i.sku.id}
-      {...props}
-    />
+    // On a phone the SKU sits under the name, so its own column (the second) goes away.
+    <div className="max-md:[&_:is(td,th):nth-child(2)]:hidden">
+      <DataTable
+        label="Stock"
+        columns={oneClient ? COLUMNS_ONE_CLIENT : COLUMNS}
+        rowId={(i) => i.sku.id}
+        {...props}
+      />
+    </div>
   );
 }

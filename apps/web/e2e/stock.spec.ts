@@ -14,6 +14,7 @@ const B = "Bolt Goods";
 const PREFIX = "STK";
 const ids: Record<string, string> = {};
 
+const ON_RECORD = "This product already has stock on record.";
 const POST = "**/api/v1/stock/opening";
 const UNCOUNTED = /\/api\/v1\/stock\?.*filter=uncounted/;
 
@@ -22,10 +23,10 @@ const toCount = (page: Page) => page.getByRole("table", { name: "Products to cou
 const row = (page: Page, sku: string) => page.locator(`[data-row-id="${ids[sku]}"]`);
 const quantity = (page: Page, sku: string) => row(page, sku).getByRole("textbox");
 const totals = (page: Page) => page.locator("[data-slot=opening-totals]");
-const review = (page: Page) => page.getByRole("button", { name: "Review and post" });
-const dialog = (page: Page) => page.getByRole("alertdialog", { name: "Post opening stock?" });
-const confirm = (page: Page) => dialog(page).getByRole("button", { name: "Post opening stock" });
-const posted = (page: Page) => page.getByText("Opening stock posted", { exact: true });
+const review = (page: Page) => page.getByRole("button", { name: "Review and save" });
+const dialog = (page: Page) => page.getByRole("alertdialog", { name: "Save opening stock?" });
+const confirm = (page: Page) => dialog(page).getByRole("button", { name: "Save opening stock" });
+const posted = (page: Page) => page.getByText("Opening stock saved", { exact: true });
 
 /** The toast, then the Stock tab: both pages have a search field, so the address decides. */
 async function postedAndBack(page: Page) {
@@ -148,7 +149,7 @@ test("the operator counts two products of client A and sees both numbers", async
 
   await quantity(page, `${PREFIX}-A2`).fill("1200");
   await quantity(page, `${PREFIX}-A1`).fill("0");
-  await expect(row(page, `${PREFIX}-A1`)).toContainText("Use a whole number from 1 to 1,000,000");
+  await expect(row(page, `${PREFIX}-A1`)).toContainText("Use a whole number from 1 to 1000000");
   await expect(quantity(page, `${PREFIX}-A1`)).toHaveAttribute("aria-invalid", "true");
   await expect(totals(page)).toContainText("2 products, 1,200 units");
   // A wrong count is named, and nothing is asked.
@@ -195,15 +196,17 @@ test("a product counted in the meantime is refused at its row, and can be left o
   await review(page).click();
   await confirm(page).click();
   await expect(dialog(page)).toHaveCount(0);
-  const message = "This product already has stock on record. Correct it instead.";
-  const notice = page.getByRole("alert").filter({ hasText: `${PREFIX}-A4: ${message}` });
-  await expect(notice).toBeVisible();
-  await expect(row(page, `${PREFIX}-A4`)).toContainText(message);
+  // A short line on top; the reason once, beside the product.
+  const notice = page.getByRole("alert").filter({ hasText: "Nothing was saved." });
+  await expect(notice).toContainText(`Nothing was saved. ${PREFIX}-A4 already has a count.`);
+  await expect(row(page, `${PREFIX}-A4`)).toContainText(ON_RECORD);
+  await expect(page.getByText(ON_RECORD)).toHaveCount(1);
   await expect(quantity(page, `${PREFIX}-A3`)).toHaveValue("3");
   // All or nothing: the other product was not posted either.
   await notice.getByRole("button", { name: "Leave it out" }).click();
   await expect(notice).toHaveCount(0);
-  await expect(quantity(page, `${PREFIX}-A4`)).toHaveValue("");
+  await expect(page.getByText("1 product left out.")).toBeVisible();
+  await expect(row(page, `${PREFIX}-A4`)).toHaveCount(0);
   await expect(totals(page)).toContainText("1 product, 3 units");
   await review(page).click();
   await confirm(page).click();
@@ -237,7 +240,7 @@ test("a post with no answer keeps the dialog; trying again sends the same key an
   await page.keyboard.press("Escape");
   await expect(dialog(page)).toBeVisible();
   await expect(dialog(page).getByRole("alert")).toContainText(
-    "Try again: the same stock is never posted twice.",
+    "Try again: the same stock is never saved twice.",
   );
   // Nothing is sent again by itself.
   await page.waitForTimeout(500);
@@ -360,7 +363,9 @@ test("more than 200 products can't be posted at once", async ({ page }) => {
   await expect(review(page)).toBeEnabled();
   await fields.nth(200).fill("1");
   await expect(review(page)).toBeDisabled();
-  await expect(totals(page)).toContainText("At most 200 products per post. Post these first.");
+  await expect(totals(page)).toContainText(
+    "At most 200 products at a time. Empty 1 field, save, then count the rest.",
+  );
   // The totals stay in view at the top of a long list.
   await page.evaluate(() => window.scrollTo(0, 0));
   await expect(totals(page)).toBeInViewport();
@@ -376,7 +381,7 @@ test("the client admin of A sees A's numbers and can't count", async ({ page }) 
   await expect(page.getByRole("link", { name: "Enter opening stock" })).toHaveCount(0);
   const res = await page.goto("/inventory/stock/opening");
   expect(res!.status()).toBe(404);
-  await expect(page.getByRole("button", { name: "Review and post" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Review and save" })).toHaveCount(0);
 });
 
 for (const theme of ["light", "dark"] as const) {
@@ -399,6 +404,7 @@ for (const theme of ["light", "dark"] as const) {
         const under = row(page, `${PREFIX}-A2`).getByText(/1,200 on hand/);
         await expect(under).toBeInViewport({ ratio: 1 });
         expect(await under.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+        await expect(stock(page).getByRole("columnheader", { name: "SKU" })).toBeHidden();
       }
       await openCount(page);
       await quantity(page, `${PREFIX}-A9`).fill("0");
@@ -414,3 +420,169 @@ for (const theme of ["light", "dark"] as const) {
     });
   }
 }
+
+test.describe("what the reviews of 26 Dec 2026 found", () => {
+  const F = "FIX";
+  const notice = (page: Page, text: string) => page.getByRole("alert").filter({ hasText: text });
+  const count = async (page: Page, counts: Record<string, string>) => {
+    for (const [sku, text] of Object.entries(counts))
+      await quantity(page, `${F}-${sku}`).fill(text);
+  };
+  /** Counted by a colleague while the page is open. */
+  const aside = async (page: Page, ...skus: string[]) => {
+    for (const sku of skus) expect(await postAside(page, `${F}-${sku}`, 1)).toBe(201);
+  };
+  const onHand = async (page: Page, sku: string, text: string) => {
+    await search(page, `${F}-${sku}`);
+    await expect(row(page, `${F}-${sku}`).locator("td").last()).toHaveText(text);
+  };
+
+  test("setup: products of their own", async ({ page }) => {
+    await signInAs(page, ADMIN);
+    await makeProducts(
+      page,
+      A,
+      Array.from({ length: 12 }, (_, i) => `${F}-${String(i + 1).padStart(2, "0")}`),
+    );
+  });
+
+  test("a wrong quantity whose row is gone can be left out", async ({ page }) => {
+    await signInAs(page, OPERATOR);
+    await openCount(page, `?q=${F}`);
+    await count(page, { "01": "0", "02": "2" });
+    await aside(page, "01");
+    await search(page, `${F}-0`); // a new read of the list
+    await expect(row(page, `${F}-01`)).toHaveCount(0);
+    await review(page).click();
+    const wrong = notice(page, `Fix the quantity of ${F}-01 first.`);
+    await wrong.getByRole("button", { name: "Leave it out" }).click();
+    await expect(wrong).toHaveCount(0);
+    await expect(page.getByText("1 product left out.")).toBeVisible();
+    await expect(totals(page)).toContainText("1 product, 2 units");
+    await review(page).click();
+    await expect(dialog(page)).toBeVisible();
+  });
+
+  test("a save whose answer was lost is found again after the dialog was closed", async ({
+    page,
+  }) => {
+    await page.addInitScript(() => {
+      const real = AbortSignal.timeout.bind(AbortSignal);
+      AbortSignal.timeout = (ms) => real(ms === 30_000 ? 2_000 : ms);
+    });
+    await signInAs(page, OPERATOR);
+    await openCount(page, `?q=${F}`);
+    const requests: Request[] = [];
+    await page.route(POST, async (route) => {
+      requests.push(route.request());
+      if (requests.length === 1) await route.fetch();
+      else await route.continue();
+    });
+    await count(page, { "03": "3" });
+    await review(page).click();
+    await confirm(page).click();
+    await expect(dialog(page).getByRole("alert")).toBeVisible();
+    await dialog(page).getByRole("button", { name: "Cancel" }).click();
+    // It did land, so the row is gone; what was typed is not, and the page says what to do.
+    await expect(row(page, `${F}-03`)).toHaveCount(0);
+    await expect(totals(page)).toContainText("1 product, 3 units");
+    const maybe = page.getByText(/The last save got no answer/);
+    await expect(maybe).toBeVisible();
+    await page.waitForTimeout(500);
+    expect(requests).toHaveLength(1); // nothing by itself
+    // Other counts are another save: the line goes, and comes back with the first ones.
+    await count(page, { "02": "2" });
+    await expect(maybe).toHaveCount(0);
+    await count(page, { "02": "" });
+    await expect(maybe).toBeVisible();
+    await review(page).click();
+    await confirm(page).click();
+    await postedAndBack(page);
+    const [first, second] = requests.map((r) => [
+      r.headers()["idempotency-key"],
+      r.postDataJSON() as unknown,
+    ]);
+    expect(second).toEqual(first);
+    await onHand(page, "03", "3");
+  });
+
+  test("every product counted meanwhile is left out in one press", async ({ page }) => {
+    await signInAs(page, OPERATOR);
+    // Pages of two: the server's answer must be read to its end, whatever the list shows.
+    await page.route(/\/api\/v1\/stock\?/, (route) =>
+      route.continue({ url: route.request().url().replace("limit=100", "limit=2") }),
+    );
+    await openCount(page, `?q=${F}-04`);
+    for (const sku of ["04", "05", "06", "07"]) {
+      await search(page, `${F}-${sku}`);
+      await count(page, { [sku]: "9" });
+    }
+    await aside(page, "04", "05", "06");
+    await review(page).click();
+    await confirm(page).click();
+    await expect(dialog(page)).toHaveCount(0);
+    const several = notice(page, "Nothing was saved. 3 products already have a count.");
+    await expect(several).toBeVisible();
+    // Beside each of them, though the search and the list no longer show them.
+    for (const sku of ["04", "05", "06"]) {
+      await expect(row(page, `${F}-${sku}`)).toContainText(ON_RECORD);
+      await expect(quantity(page, `${F}-${sku}`)).toHaveValue("9");
+    }
+    await expect(totals(page)).toContainText("4 products, 36 units");
+    await several.getByRole("button", { name: "Leave them out" }).click();
+    await expect(page.getByText("3 products left out.")).toBeVisible();
+    await expect(totals(page)).toContainText("1 product, 9 units");
+    await review(page).click();
+    await confirm(page).click();
+    await postedAndBack(page);
+    await onHand(page, "07", "9");
+    await onHand(page, "04", "1");
+  });
+
+  test("what one client was refused for does not show under another", async ({ page }) => {
+    await signInAs(page, OPERATOR);
+    const pick = async (name: string) => {
+      await page.locator("[data-slot=sidebar] [data-slot=client-switcher]").click();
+      await page.getByRole("menuitem", { name }).click();
+    };
+    await go(page, `/inventory/stock/opening?q=${F}`);
+    await pick(A);
+    await count(page, { "08": "0", "09": "9" });
+    await review(page).click();
+    const wrong = notice(page, `Fix the quantity of ${F}-08 first.`);
+    await expect(wrong).toBeVisible();
+    await count(page, { "08": "8" });
+    await aside(page, "08");
+    await review(page).click();
+    await confirm(page).click();
+    const refused = notice(page, `${F}-08 already has a count.`);
+    await expect(refused).toBeVisible();
+    await search(page, "");
+    await pick(B);
+    await expect(row(page, `${PREFIX}-B1`)).toBeVisible();
+    await expect(refused).toHaveCount(0);
+    // Nor is a wrong count named here before the button was pressed here.
+    await quantity(page, `${PREFIX}-B1`).fill("0");
+    await expect(notice(page, "Fix the quantity")).toHaveCount(0);
+    await pick(A);
+    await expect(refused).toBeVisible();
+  });
+
+  test("a pasted number is never cut into another one", async ({ page }) => {
+    await signInAs(page, OPERATOR);
+    await openCount(page, `?q=${F}`);
+    await quantity(page, `${F}-10`).focus();
+    await page.keyboard.insertText(`${" ".repeat(9)}400`);
+    await expect(totals(page)).toContainText("1 product, 400 units");
+  });
+
+  test("clients that could not be loaded are not said to be missing", async ({ page }) => {
+    await signInAs(page, OPERATOR);
+    await page.route("**/api/v1/me/context", (route) =>
+      route.fulfill({ status: 500, json: { code: "INTERNAL_ERROR", message: "Something broke" } }),
+    );
+    await go(page, "/inventory/stock/opening");
+    await expect(page.getByText(/Your clients could not be loaded/)).toBeVisible();
+    await expect(page.getByText("No clients yet")).toHaveCount(0);
+  });
+});
