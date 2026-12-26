@@ -80,7 +80,6 @@ describe("nav (spec 0008 AC-15 to AC-17)", () => {
   it("gives every unbuilt item a phase sentence", () => {
     const unbuilt = NAV.filter((i) => i.phase).map((i) => i.label);
     expect(unbuilt).toEqual([
-      "Orders",
       "Dispatch",
       "Warehouse",
       "Shipments",
@@ -88,8 +87,8 @@ describe("nav (spec 0008 AC-15 to AC-17)", () => {
       "Billing",
       "Reports",
     ]);
-    expect(placeholderText("Phase 1: OMS core")).toBe(
-      "This screen is not built yet. It arrives in Phase 1: OMS core.",
+    expect(placeholderText("Phase 3: Warehouse")).toBe(
+      "This screen is not built yet. It arrives in Phase 3: Warehouse.",
     );
   });
 

@@ -1,5 +1,3 @@
-import { createDataProtection, MigratorDatabase } from "@pns/db";
-import { createTestOrder, testKey } from "@pns/db/testing";
 import { expect, test, type Page } from "@playwright/test";
 import { Client } from "pg";
 import { seriousAxe } from "./axe";
@@ -20,7 +18,7 @@ const PASSWORD = "harbor viewer long passphrase 4";
 const CONTACT = "Harbor Returns Desk";
 const STREET = "12 Pier Road";
 const PHONE = "512-555-0142";
-const client = { id: "", storeId: "" };
+const client = { id: "" };
 const startedAt = new Date(Date.now() - 2_000).toISOString();
 
 const table = (page: Page) => page.getByRole("table", { name: "Clients" });
@@ -69,19 +67,22 @@ const databaseUrl = () => {
   url.pathname = `/${dbName}`;
   return url.toString();
 };
-/** No screen makes an order yet, so one comes from the real import. */
-async function addOrder() {
-  const db = new MigratorDatabase({
-    connectionString: databaseUrl(),
-    poolMax: 1,
-    applicationName: "e2e",
-  });
-  const dp = createDataProtection({ encryptionKeys: `k1:${testKey()}`, indexKey: testKey() });
-  try {
-    await db.transaction((tx) => createTestOrder(tx, dp, { storeId: client.storeId }));
-  } finally {
-    await db.close();
-  }
+/** An open order, over the API: one made here with keys of its own could not be read there. */
+async function addOrder(page: Page) {
+  const status = await page.evaluate(async (clientId) => {
+    const res = await fetch("/api/v1/orders", {
+      method: "POST",
+      headers: { "content-type": "application/json", "idempotency-key": crypto.randomUUID() },
+      body: JSON.stringify({
+        clientId,
+        shipTo: {},
+        lines: [{ description: "Tee", quantity: 1 }],
+        allowIncomplete: true,
+      }),
+    });
+    return res.status;
+  }, client.id);
+  expect(status).toBe(201);
 }
 async function cancelOrders() {
   const db = new Client({ connectionString: databaseUrl() });
@@ -98,7 +99,6 @@ test("setup: a new client, and a viewer of it who accepted", async ({ page, brow
   const made = await call(page, "/api/v1/clients", { name: FIRST_NAME, code: CODE });
   expect(made.status).toBe(201);
   client.id = String(made.body.id);
-  client.storeId = (made.body.stores as { id: string }[])[0]!.id;
 
   // Onboarding: the setup list, a main button that nothing blocks, and one way to invite.
   await openClient(page);
@@ -268,9 +268,9 @@ test("a pause asks first; the client's user sees the notice and can still open i
 test("an open order holds back an archive and the shipping switch, with the count", async ({
   page,
 }) => {
-  await addOrder();
   await signInAs(page, ADMIN);
   await openClient(page);
+  await addOrder(page);
   await menu(page, "Archive");
   const ask = page.getByRole("alertdialog", { name: "Archive this client?" });
   await expect(ask).toContainText(

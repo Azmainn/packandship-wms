@@ -12,7 +12,7 @@ export const NAV = [
     label: "Orders",
     href: "/orders",
     actions: ["orders.read"],
-    phase: "Phase 1: OMS core",
+    phase: null,
   },
   {
     key: "dispatch",

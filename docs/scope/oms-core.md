@@ -71,13 +71,13 @@ The first OMS thread: staff and client admins enter a manual order for a client 
 **Done when:** a valid manual order reaches Ready to Ship and shows in the list for its client only; an incomplete address or a line with no product keeps it out with a visible reason.
 spec [0016](../specs/0016-manual-order-ready-to-ship/index.md) (approved by Ayaz, 26 Dec 2026) · [wave 2 plan](../reviews/2026-12-25-wave-2-plan.md)
 - [x] Design it (spec): `/architect manual order to ready to ship`
-- [ ] Build it: `/develop manual order to ready to ship`
+- [x] Build it: `/develop manual order to ready to ship`
   - [x] Slice 1: the data keys, the API, the first page, and the form's rules for lost answers; [verify ledger](../reviews/2026-12-26-manual-orders-1-verify.md) PASS, [Fable review](../reviews/2026-12-26-manual-orders-1.md) approve with nits, resolved
-  - [ ] Slice 2: All orders, incomplete orders and typed lines
-  - [ ] Slice 3: what is left of the roles and browser tests (most of it came with slice 1)
-- [ ] Verify it: `/check verify manual order to ready to ship`
-- [ ] Test it: `/test manual order to ready to ship`
-- [ ] Review it (fresh model): `/check review manual order to ready to ship`
+  - [x] Slice 2: All orders, incomplete orders and typed lines; [verify ledger](../reviews/2026-12-26-manual-orders-2-verify.md) PASS, [Fable review](../reviews/2026-12-26-manual-orders-2.md) approve with nits
+  - [x] Slice 3: what is left of the roles and browser tests (most of it came with slice 1)
+- [x] Verify it: `/check verify manual order to ready to ship`
+- [x] Test it: `/test manual order to ready to ship`
+- [x] Review it (fresh model): `/check review manual order to ready to ship`
 - [ ] Document it: `/document manual order to ready to ship`
 
 ### 17. Orders queue: tabs, columns, filters, saved views · planned · needs a decision · Alif
