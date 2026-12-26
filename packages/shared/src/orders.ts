@@ -202,7 +202,8 @@ export const orderListItemSchema = z.object({
       text: z.string().nullable(),
       createdAt: z.iso.datetime(),
     })
-    .nullable(),
+    .nullable()
+    .default(null),
 });
 
 export const orderListSchema = z.object({

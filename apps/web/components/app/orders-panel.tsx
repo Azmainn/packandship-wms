@@ -1,5 +1,6 @@
 "use client";
 
+import type { Role } from "@pns/domain";
 import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { useEffect, useState } from "react";
@@ -7,7 +8,9 @@ import { useClientPick } from "@/components/shell/use-client-pick";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
 import { ME_CONTEXT_KEY, meContextSchema, selectedClientId } from "@/lib/context";
+import { useDrawerParam } from "@/lib/drawer-param";
 import {
+  ORDER_PARAM,
   type OrderFilter,
   orderKeys,
   orderListSchema,
@@ -16,6 +19,7 @@ import {
   tabHref,
 } from "@/lib/orders";
 import { usePagedList } from "@/lib/paged-list";
+import { OrderDrawer } from "./order-drawer";
 import { OrdersTable } from "./orders-table";
 
 /** The browser's clock, moved on once a minute, so an open page does not show old ages. */
@@ -59,9 +63,11 @@ function OrdersList({
   filter,
   oneClient,
   empty,
+  drawer,
 }: {
   filter: OrderFilter;
   oneClient: boolean;
+  drawer: ReturnType<typeof useDrawerParam>;
   empty: ReturnType<typeof emptyOf>;
 }) {
   const { list } = usePagedList({
@@ -69,15 +75,51 @@ function OrdersList({
     load: (cursor) => api(ordersUrl(cursor, filter), { schema: orderListSchema }),
   });
   return (
-    <OrdersTable {...list} tab={filter.tab} oneClient={oneClient} now={useNow()} empty={empty} />
+    <OrdersTable
+      {...list}
+      tab={filter.tab}
+      oneClient={oneClient}
+      now={useNow()}
+      empty={empty}
+      drawer={drawer}
+    />
+  );
+}
+
+/** One tab's list, and over it the drawer of the order the URL names (spec 0018 AC-19). */
+export function OrdersPanel({
+  tab,
+  canCreate,
+  role,
+  canNote,
+}: {
+  tab: OrderTab;
+  canCreate: boolean;
+  role: Role;
+  canNote: boolean;
+}) {
+  const drawer = useDrawerParam(ORDER_PARAM);
+  return (
+    <>
+      <PickedList tab={tab} canCreate={canCreate} drawer={drawer} />
+      <OrderDrawer drawer={drawer} role={role} canNote={canNote} />
+    </>
   );
 }
 
 /**
- * One tab's list (spec 0016 AC-13). The sidebar's client pick narrows it; it is only a filter,
- * the server decides what the caller may see.
+ * The list of a tab (spec 0016 AC-13). The sidebar's client pick narrows it; it is only a
+ * filter, the server decides what the caller may see.
  */
-export function OrdersPanel({ tab, canCreate }: { tab: OrderTab; canCreate: boolean }) {
+function PickedList({
+  tab,
+  canCreate,
+  drawer,
+}: {
+  tab: OrderTab;
+  canCreate: boolean;
+  drawer: ReturnType<typeof useDrawerParam>;
+}) {
   const context = useQuery({
     queryKey: ME_CONTEXT_KEY,
     queryFn: () => api("/api/v1/me/context", { schema: meContextSchema }),
@@ -117,6 +159,7 @@ export function OrdersPanel({ tab, canCreate }: { tab: OrderTab; canCreate: bool
         filter={{ tab, clientId }}
         oneClient={clients.length === 1}
         empty={emptyOf(tab, canCreate, narrowedTo)}
+        drawer={drawer}
       />
     </>
   );
