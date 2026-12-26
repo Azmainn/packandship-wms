@@ -1021,6 +1021,114 @@ test.describe("corrections and the history", () => {
     await expect(warning).toHaveCount(0);
   });
 
+  const WARNING =
+    "The last correction may or may not have been saved. Check the history before you correct again.";
+  /** It lands, and its answer is lost. */
+  const loseAnswer = (page: Page) =>
+    page.route(ADJUST, async (route) => {
+      await route.fetch();
+      await route.abort();
+    });
+
+  test("Back after no answer: the product still warns when it is opened again, here or later", async ({
+    page,
+  }) => {
+    await signInAs(page, SUPERVISOR);
+    await go(page, "/settings");
+    await page.locator("[data-slot=sidebar]").getByRole("link", { name: "Inventory" }).click();
+    await page.getByRole("link", { name: "Stock", exact: true }).click();
+    await expect(page).toHaveURL(/\/inventory\/stock$/);
+    await search(page, C);
+    await loseAnswer(page);
+    // Two products, each left with the browser's Back while the question is open.
+    for (const n of ["3", "5"]) {
+      await row(page, code(n)).click();
+      await fill(page, n, { reason: "Lost", quantity: "1" });
+      await reviewIt(page);
+      await save(page).click();
+      await expect(ask(page).getByRole("alert")).toContainText("may or may not have been saved");
+      await page.goBack();
+      await expect(page.getByRole("dialog")).toHaveCount(0);
+      await expect(ask(page)).toHaveCount(0);
+    }
+    for (const n of ["3", "5"]) {
+      await row(page, code(n)).click();
+      await expect(drawer(page, n).getByText(WARNING)).toBeVisible();
+      // The form did not come back by itself.
+      await expect(form(page)).toHaveCount(0);
+      await page.keyboard.press("Escape");
+      await expect(drawer(page, n)).toHaveCount(0);
+    }
+    // Another page and back: still there. A product with no such correction has none.
+    await page.locator("[data-slot=sidebar]").getByRole("link", { name: "Settings" }).click();
+    await expect(page).toHaveURL(/\/settings$/);
+    await page.goBack();
+    await row(page, code("5")).click();
+    await expect(drawer(page, "5").getByText(WARNING)).toBeVisible();
+    await page.keyboard.press("Escape");
+    await row(page, code("1")).click();
+    await expect(onHand(page, "1")).toHaveText("37");
+    await expect(page.getByText(WARNING)).toHaveCount(0);
+  });
+
+  test("a new form after an unanswered one never says that nothing was saved", async ({ page }) => {
+    await signInAs(page, SUPERVISOR);
+    await openDrawer(page, "5");
+    await loseAnswer(page);
+    await fill(page, "5", { reason: "Lost", quantity: "1" });
+    await reviewIt(page);
+    await save(page).click();
+    await expect(ask(page).getByRole("alert")).toBeVisible();
+    await ask(page).getByRole("button", { name: "Cancel" }).click();
+    await expect(drawer(page, "5").getByText(WARNING)).toBeVisible();
+    await page.unroute(ADJUST);
+    await fill(page, "5", { reason: "Lost", quantity: "2" });
+    await reviewIt(page);
+    await page.context().clearCookies();
+    await save(page).click();
+    const alert = ask(page).getByRole("alert");
+    await expect(alert).toContainText("check the history before you save again");
+    await expect(alert).not.toContainText(/nothing (was|is) saved/);
+  });
+
+  test("a refresh that finds the product archived or gone keeps the form", async ({ page }) => {
+    await signInAs(page, SUPERVISOR);
+    await openDrawer(page, "5");
+    await fill(page, "5", { reason: "Lost", quantity: "1", note: "Typed with care" });
+    const ITEM = `**/api/v1/stock/${ids[code("5")]}`;
+    const reconnect = async () => {
+      const read = page.waitForResponse(ITEM);
+      await page.evaluate(() => {
+        window.dispatchEvent(new Event("offline"));
+        window.dispatchEvent(new Event("online"));
+      });
+      await read;
+    };
+    await page.route(ITEM, async (route) => {
+      const res = await route.fetch();
+      const item = (await res.json()) as object;
+      await route.fulfill({ response: res, json: { ...item, postable: false } });
+    });
+    await reconnect();
+    await expect(form(page).getByLabel(/^Note/)).toHaveValue("Typed with care");
+    await page.unroute(ITEM);
+    await page.route(ITEM, (route) =>
+      route.fulfill({ status: 404, json: { code: "NOT_FOUND", message: "Product not found" } }),
+    );
+    await reconnect();
+    await expect(form(page).getByLabel(/^Note/)).toHaveValue("Typed with care");
+    // The server says no, in the question.
+    await page.route(ADJUST, (route) =>
+      route.fulfill({ status: 404, json: { code: "NOT_FOUND", message: "Product not found" } }),
+    );
+    await reviewIt(page);
+    await save(page).click();
+    await expect(ask(page).getByRole("alert")).toHaveText("Product not found");
+    await ask(page).getByRole("button", { name: "Cancel" }).click();
+    await form(page).getByRole("button", { name: "Cancel" }).click();
+    await expect(page.getByText("Not available")).toBeVisible();
+  });
+
   test("someone who left is told in a toast, and stays where they went", async ({ page }) => {
     await signInAs(page, SUPERVISOR);
     // Links only: a full page load would end the request with the page.

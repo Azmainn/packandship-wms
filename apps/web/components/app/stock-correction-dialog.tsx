@@ -21,7 +21,6 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-  DialogTrigger,
 } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
@@ -39,11 +38,11 @@ import {
   type CorrectionErrors,
   correctionRefusal,
   EMPTY_CORRECTION,
+  correctionAfterUnsure,
   leftToast,
   onHandLine,
   provesUnsaved,
   readCorrection,
-  retryRefusal,
   saveFailure,
   stockCorrectionResultSchema,
   type StockItem,
@@ -52,6 +51,7 @@ import {
 } from "@/lib/stock";
 import { useMounted } from "@/lib/use-mounted";
 import { useOpenForm } from "@/lib/use-open-form";
+import { useUnsureCorrections } from "@/lib/unsure-corrections";
 import { ConfirmDialog } from "./confirm-dialog";
 
 const DIRECTION_LABELS: Record<StockDirection, string> = { add: "Add", remove: "Remove" };
@@ -87,7 +87,7 @@ function CorrectionForm({
 }: {
   item: StockItem;
   onDone: () => void;
-  /** Closed after a save with no clear answer: a new form would have a new key. */
+  /** The question was closed after a save with no clear answer. */
   onUnsure: () => void;
 }) {
   const [draft, setDraft] = useState<CorrectionDraft>(EMPTY_CORRECTION);
@@ -106,6 +106,9 @@ function CorrectionForm({
   const unsettled = useRef(false);
   /** The key of a save that got no clear answer. */
   const unsureKey = useRef<string | null>(null);
+  const unsure = useUnsureCorrections();
+  /** Whether an earlier form of this product already left it open: this one can't settle that. */
+  const [wasUnsure] = useState(() => unsure.now(item.sku.id));
   // A save that may have landed leaves a warning as the form closes, which must stay on screen.
   useOpenForm(true, () => unsettled.current);
 
@@ -145,11 +148,16 @@ function CorrectionForm({
         idempotencyKey,
       });
     } catch (failure) {
-      const error = retried ? retryRefusal(failure) : failure;
+      // An ended session's own words say that nothing was saved, and an earlier try may be.
+      const error = retried || wasUnsure ? correctionAfterUnsure(failure, retried) : failure;
       // A plain no to a second try does not say what became of the first.
       const unknown = outcomeUnknown(error) || (retried && !provesUnsaved(error));
       unsureKey.current = unknown ? idempotencyKey : null;
       unsettled.current = unknown;
+      // Before anything asks whether this form is still there: Back may have taken it away,
+      // and the product must say so when it is opened again.
+      if (unknown) unsure.set(item.sku.id, true);
+      else if (retried) unsure.set(item.sku.id, wasUnsure);
       void reads.refresh();
       if (!mounted.current) {
         toast.error(
@@ -164,6 +172,7 @@ function CorrectionForm({
     }
     unsettled.current = false;
     unsureKey.current = null;
+    unsure.set(item.sku.id, false);
     await reads.saved(result.item);
     void reads.refresh();
     toast.success("Stock corrected");
@@ -293,23 +302,21 @@ function CorrectionForm({
   );
 }
 
-/** "Correct stock", the stock drawer's one action. */
-export function CorrectStockDialog({
-  item,
-  onSaved,
-  onUnsure,
-}: {
-  item: StockItem;
-  onSaved: () => void;
-  onUnsure: () => void;
-}) {
-  const [open, setOpen] = useState(false);
+/**
+ * The correction dialog, open for as long as it is on the page. It stands beside the drawer
+ * and not in its footer: a read behind it that finds the product archived or out of scope
+ * changes the drawer, and must not take the form and what is typed with it. The server
+ * refuses then.
+ */
+export function CorrectStockDialog({ item, onClose }: { item: StockItem; onClose: () => void }) {
   const reads = useStockReads(item.sku.id);
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>
-        <Button variant="primary">Correct stock</Button>
-      </DialogTrigger>
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+    >
       <DialogContent className="flex max-h-11/12 max-w-lg flex-col p-0">
         <DialogHeader className="px-6 pt-6">
           <DialogTitle>Correct stock</DialogTitle>
@@ -319,14 +326,10 @@ export function CorrectStockDialog({
         </DialogHeader>
         <CorrectionForm
           item={item}
-          onDone={() => {
-            setOpen(false);
-            onSaved();
-          }}
+          onDone={onClose}
           onUnsure={() => {
-            setOpen(false);
+            onClose();
             void reads.refresh();
-            onUnsure();
           }}
         />
       </DialogContent>

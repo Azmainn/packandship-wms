@@ -19,6 +19,7 @@ import {
   type StockMovement,
   stockMovementListSchema,
 } from "@/lib/stock";
+import { useUnsureCorrections } from "@/lib/unsure-corrections";
 import { DetailDrawer } from "./detail-drawer";
 import { LocalDate } from "./local-date";
 import { ProductPhoto } from "./product-photo";
@@ -145,46 +146,52 @@ export function StockDrawer({
   });
   const state = drawerStateOf(value, query);
   const item = state === "ready" ? (query.data ?? null) : null;
-  /** The product whose last correction got no clear answer. */
-  const [unsureOf, setUnsureOf] = useState<string | null>(null);
+  const unsure = useUnsureCorrections();
+  /** The product whose correction form is open. */
+  const [correcting, setCorrecting] = useState<StockItem | null>(null);
+  // Back, or another product: the form goes with the drawer it was opened from.
+  if (correcting && correcting.sku.id !== id) setCorrecting(null);
   return (
-    <DetailDrawer
-      open={state !== "closed"}
-      onClose={close}
-      // The one place the name shows, so a long one wraps here instead of being cut.
-      title={
-        item ? (
-          <span className="block wrap-anywhere whitespace-normal">{item.sku.name}</span>
-        ) : (
-          "Stock"
-        )
-      }
-      state={state === "closed" ? "loading" : state}
-      error={query.error}
-      onRetry={() => void query.refetch()}
-      footer={
-        canCorrect && item?.postable ? (
-          <CorrectStockDialog
-            key={item.sku.id}
-            item={item}
-            onSaved={() => setUnsureOf(null)}
-            onUnsure={() => setUnsureOf(item.sku.id)}
-          />
-        ) : null
-      }
-    >
-      {item ? (
-        <>
-          <StockSummary item={item} />
-          {unsureOf === item.sku.id ? (
-            <p role="status" className="text-sm">
-              The last correction may or may not have been saved. Check the history before you
-              correct again.
-            </p>
-          ) : null}
-          {seesHistory ? <StockHistory skuId={item.sku.id} /> : null}
-        </>
+    <>
+      <DetailDrawer
+        open={state !== "closed"}
+        onClose={close}
+        // The one place the name shows, so a long one wraps here instead of being cut.
+        title={
+          item ? (
+            <span className="block wrap-anywhere whitespace-normal">{item.sku.name}</span>
+          ) : (
+            "Stock"
+          )
+        }
+        state={state === "closed" ? "loading" : state}
+        error={query.error}
+        onRetry={() => void query.refetch()}
+        footer={
+          canCorrect && item?.postable ? (
+            <Button variant="primary" onClick={() => setCorrecting(item)}>
+              Correct stock
+            </Button>
+          ) : null
+        }
+      >
+        {item ? (
+          <>
+            <StockSummary item={item} />
+            {unsure.has(item.sku.id) ? (
+              <p role="status" className="text-sm">
+                The last correction may or may not have been saved. Check the history before you
+                correct again.
+              </p>
+            ) : null}
+            {seesHistory ? <StockHistory skuId={item.sku.id} /> : null}
+          </>
+        ) : null}
+      </DetailDrawer>
+      {correcting && correcting.sku.id === id ? (
+        // The number as last read, so the form follows a refresh.
+        <CorrectStockDialog item={query.data ?? correcting} onClose={() => setCorrecting(null)} />
       ) : null}
-    </DetailDrawer>
+    </>
   );
 }

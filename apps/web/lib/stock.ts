@@ -194,7 +194,6 @@ const AFTER_KEY = new Set([
  * try that is still on its way could land after this answer; then only the line on the page
  * was wrong, for the server posts neither the key nor an opening twice.
  */
-
 export function provesUnsaved(error: unknown): boolean {
   if (!(error instanceof ApiFailure)) return false;
   // A product that is not found carries its place; a client that is not found does not.
@@ -222,6 +221,18 @@ const ENDED_ON_RETRY =
  */
 export const retryRefusal = (error: unknown): unknown =>
   isSignedOut(error) ? new ApiFailure(401, "SESSION_EXPIRED", ENDED_ON_RETRY) : error;
+
+const ENDED_AFTER_UNSURE =
+  "Your session has ended. Sign in again in a new tab, then come back here and check the history before you save again.";
+
+/**
+ * The same for a correction. Only a retry sends the same key; a new form after an unanswered
+ * one does not, so there it may not promise that nothing is saved twice.
+ */
+export const correctionAfterUnsure = (error: unknown, retried: boolean): unknown =>
+  retried || !isSignedOut(error)
+    ? retryRefusal(error)
+    : new ApiFailure(401, "SESSION_EXPIRED", ENDED_AFTER_UNSURE);
 
 /** How many products are asked about at the same time. */
 const ASK_AT_ONCE = 6;

@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 import { ApiFailure, ApiTimeout, messageOf } from "./api";
 import {
   type CorrectionDraft,
+  correctionAfterUnsure,
   correctionRefusal,
   countedNow,
   countOf,
@@ -291,6 +292,19 @@ describe("retryRefusal", () => {
     for (const error of [new ApiFailure(429, "TOO_MANY_REQUESTS", "x"), new ApiTimeout(true)]) {
       expect(retryRefusal(error)).toBe(error);
     }
+  });
+});
+
+describe("correctionAfterUnsure", () => {
+  const ended = new ApiFailure(401, "SESSION_EXPIRED", "so nothing was saved");
+
+  it("promises no double save only when the same key is sent again", () => {
+    expect(messageOf(correctionAfterUnsure(ended, true))).toContain("nothing is saved twice");
+    const fresh = messageOf(correctionAfterUnsure(ended, false));
+    expect(fresh).toContain("check the history before you save again");
+    expect(fresh).not.toMatch(/nothing (was|is) saved/);
+    const archived = new ApiFailure(409, "SKU_ARCHIVED", "This product is archived");
+    expect(correctionAfterUnsure(archived, false)).toBe(archived);
   });
 });
 
