@@ -304,6 +304,10 @@ for (const theme of ["light", "dark"] as const) {
       await form(page).getByLabel("ZIP").fill("7870");
       await createButton(page).click();
       await expect(form(page).getByLabel("ZIP")).toBeFocused();
+      // Its message too is really on screen, not behind the buttons.
+      const message = (await form(page).getByText("ZIP code is not valid").boundingBox())!;
+      const buttons = (await createButton(page).boundingBox())!;
+      expect(message.y + message.height).toBeLessThan(buttons.y);
       expect(await seriousAxe(page)).toEqual([]);
       await expect(createButton(page)).toBeInViewport();
       await save("form-error");
@@ -316,6 +320,16 @@ for (const theme of ["light", "dark"] as const) {
     });
   }
 }
+
+test("the list of states scrolls with the mouse wheel", async ({ page }) => {
+  await openOrders(page, ADMIN);
+  await page.getByRole("button", { name: "New order" }).click();
+  await form(page).getByRole("combobox", { name: "State" }).click();
+  await expect(page.getByRole("option")).toHaveCount(62);
+  await page.getByRole("option", { name: "Alaska (AK)" }).hover();
+  await page.mouse.wheel(0, 400);
+  await expect(page.getByRole("option", { name: "Alaska (AK)" })).not.toBeInViewport();
+});
 
 test("Enter right after typing never picks a product of the search before", async ({ page }) => {
   await openOrders(page, ADMIN);

@@ -50,6 +50,7 @@ import {
   withoutErrors,
 } from "@/lib/orders";
 import { SEARCH_MAX, searchText, skuKeys, skuListSchema, skusUrl } from "@/lib/skus";
+import { cn } from "@/lib/utils";
 import { Combobox } from "./combobox";
 import { ProductPhoto } from "./product-photo";
 
@@ -158,6 +159,7 @@ function Lines({
   const [open, setOpen] = useState(false);
   const add = useRef<HTMLButtonElement>(null);
   const taken = useMemo(() => new Set(lines.map((l) => l.product.id)), [lines]);
+  const note = clientId === null ? "Choose a client first." : errors.lines;
   return (
     <div className="grid gap-3">
       {lines.length > 0 ? (
@@ -229,7 +231,7 @@ function Lines({
             ref={add}
             className="justify-self-start"
             disabled={clientId === null}
-            aria-describedby={`${id}-note`}
+            aria-describedby={note ? `${id}-note` : undefined}
             data-invalid={errors.lines ? true : undefined}
           >
             <PlusIcon aria-hidden />
@@ -249,12 +251,17 @@ function Lines({
           ) : null}
         </PopoverContent>
       </Popover>
-      <p
-        id={`${id}-note`}
-        className={errors.lines ? "text-xs text-destructive-text" : "text-xs text-muted-foreground"}
-      >
-        {clientId === null ? "Choose a client first." : errors.lines}
-      </p>
+      {note ? (
+        <p
+          id={`${id}-note`}
+          className={cn(
+            "text-xs",
+            errors.lines && clientId ? "text-destructive-text" : "text-muted-foreground",
+          )}
+        >
+          {note}
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -330,14 +337,17 @@ function OrderForm({
 
   function show(next: OrderErrors, nextPhase: Phase) {
     // Drawn at once, with the fields usable again, so the first one with an error can take
-    // focus: the form scrolls, and focus brings that field into view.
+    // focus and be brought into view.
     flushSync(() => {
       setPhase(nextPhase);
       setErrors(next);
     });
     if (nextPhase === "editing") {
       const wrong = "[aria-invalid=true], [data-invalid=true]"; // token-exempt: selector, not a class
-      form.current?.querySelector<HTMLElement>(wrong)?.focus();
+      const field = form.current?.querySelector<HTMLElement>(wrong);
+      field?.focus({ preventScroll: true });
+      // The whole field, so its message under it is in view too, not only the box.
+      (field?.closest("[data-slot=field], li") ?? field)?.scrollIntoView({ block: "center" });
     }
   }
 
