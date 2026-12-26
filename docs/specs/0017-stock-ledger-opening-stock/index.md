@@ -449,6 +449,9 @@ Slice 2 (26 Dec 2026):
 - The nightly check ends after 5 minutes, and its query is cancelled on the server when its job is over, so two scans never overlap.
 - The Products and Stock tabs share one product search.
 - The values of a failed query are taken out of the error itself before the API logs or reports it.
+- A history row shows only the reason, such as "Damaged" or "Count correction", without "Correction:" in front. "Opening stock" stays (Ayaz).
+- "Only 6 on hand" is an error of the quantity: red, directly under it, tied to it for screen readers, and the field marked wrong. The line lower down is empty then (Ayaz).
+- That line reads "On hand goes from 6 to 5", not "On hand 6 to 5" (Ayaz).
 
 ## Follow-up
 
