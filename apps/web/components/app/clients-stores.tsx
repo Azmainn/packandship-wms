@@ -111,9 +111,12 @@ export function ClientStores({
               className="flex items-center justify-between gap-3 border-b border-border py-2"
             >
               <span className="grid min-w-0">
-                <span className="truncate font-medium">{s.name}</span>
+                {/* Whole, on as many lines as it takes: it shows nowhere else. */}
+                <span className="font-medium wrap-anywhere">{s.name}</span>
                 {storeLine(s) ? (
-                  <span className="truncate text-xs text-muted-foreground">{storeLine(s)}</span>
+                  <span className="text-xs wrap-anywhere text-muted-foreground">
+                    {storeLine(s)}
+                  </span>
                 ) : null}
                 {/* The manual store has nothing to sync with. */}
                 {s.channel === "manual" ? null : (

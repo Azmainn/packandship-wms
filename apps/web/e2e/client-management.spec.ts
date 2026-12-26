@@ -1054,7 +1054,9 @@ test.describe("the stores of a client", () => {
           expect(await seriousAxe(page)).toEqual([]);
         };
         await line(page).scrollIntoViewIfNeeded();
-        // The status and the menu are whole on the screen.
+        // The shop's domain is not cut, and the status and the menu are whole on the screen.
+        const cut = (el: HTMLElement) => el.scrollWidth > el.clientWidth;
+        expect(await line(page).getByText(SHOP).evaluate(cut)).toBe(false);
         const box = (await actions(page).boundingBox())!;
         expect(box.x + box.width).toBeLessThanOrEqual(width);
         await fits();
