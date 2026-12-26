@@ -296,6 +296,40 @@ describe.skipIf(!baseUrl && !process.env.CI)("migrations on a database that hold
     }
   });
 
+  // Spec 0018 AC-2: holds and cancels from before notes existed.
+  it("the order notes migration changes no order or event, and old ones need no note", async () => {
+    const { url, pg } = await stoppedAt(indexOf("_order_notes") - 1, ["ACME"]);
+    await pg.query(
+      `insert into stores (org_id, client_id, channel, name)
+       select org_id, id, 'manual', 'Manual' from clients`,
+    );
+    await pg.query(
+      `insert into orders (org_id, client_id, store_id, warehouse_id, source, source_id, number,
+                           status, hold_reason, held_at, order_version, placed_at)
+       select c.org_id, c.id, st.id, c.warehouse_id, 'manual', x.n, x.n, x.status, x.reason,
+              case when x.reason is not null then now() end, 2, now()
+         from clients c join stores st on st.client_id = c.id,
+              (values ('HELD', 'ON_HOLD', 'other'), ('GONE', 'CANCELLED', null)) x (n, status, reason)`,
+    );
+    await pg.query(
+      `insert into order_events (org_id, client_id, order_id, order_version, command, from_status,
+                                 to_status, reason_code)
+       select org_id, client_id, id, 1, 'import', null, 'NEW', null from orders
+       union all
+       select org_id, client_id, id, 2, case status when 'ON_HOLD' then 'hold' else 'cancel' end,
+              'NEW', status, hold_reason from orders`,
+    );
+    const rows = async () => ({
+      orders: (await pg.query("select * from orders order by id")).rows as unknown[],
+      events: (await pg.query("select * from order_events order by id")).rows as unknown[],
+    });
+    const before = await rows();
+    expect([before.orders.length, before.events.length]).toEqual([2, 4]);
+    await migrateTo(url, MIGRATIONS_FOLDER);
+    expect(await rows()).toEqual(before);
+    expect((await pg.query("select 1 from order_notes")).rowCount).toBe(0);
+  });
+
   // Spec 0015 AC-12: rows made before the client and store rules.
   describe("the client and store rules", () => {
     /** Stopped just before them, with one client per code. */

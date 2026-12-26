@@ -3,6 +3,7 @@ import {
   ACTIONS,
   CLIENT_STATUSES,
   HOLD_REASONS,
+  ORDER_NOTE_TYPES,
   ORDER_SOURCES,
   ORDER_STATUSES,
   ROLES,
@@ -67,6 +68,12 @@ export const auditActions = {
   "order.cancelled": {
     targetType: "order",
     details: z.strictObject({ fromStatus: z.enum(ORDER_STATUSES) }),
+  },
+  // Spec 0018 AC-5: a note written by hand, never its text. The note of a hold, a cancel or a
+  // release has no row of its own: the command's row is the record.
+  "order.note_added": {
+    targetType: "order",
+    details: z.strictObject({ type: z.enum(ORDER_NOTE_TYPES), visibleToClient: z.boolean() }),
   },
   "sku.created": { targetType: "sku", details: z.strictObject({ barcodeCount: count }) },
   "sku.updated": {
