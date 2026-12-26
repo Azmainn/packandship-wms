@@ -7,14 +7,17 @@ import {
   clientActions,
   type ClientDetail,
   isUnsure,
+  changedAddress,
   clientEditErrors,
   clientsUrl,
+  commandLanded,
   EDIT_ERRORS,
   editDraftOf,
   EMPTY_ADDRESS,
   NO_FILTER,
   pausedNotice,
   readClientEdit,
+  saveFailure,
   searchText,
   setupList,
   statusFilter,
@@ -116,7 +119,7 @@ describe("createErrors: a refused create under the field it names (AC-8)", () =>
     });
     expect(createErrors(new ApiFailure(429, "RATE_LIMITED", "x")).form).toMatch(/Too many/);
     expect(createErrors(new TypeError("fetch failed"))).toEqual({
-      form: "Something went wrong. Try again.",
+      form: "The client may not be saved. Something went wrong. Try again.",
     });
   });
 });
@@ -175,6 +178,7 @@ describe("client queries", () => {
       shippingOnly: false,
       returnAddress: null,
       userCount: null,
+      invitedCount: null,
       stores: [],
       storesTruncated: false,
     };
@@ -202,6 +206,7 @@ const STORED: ClientDetail = {
   shippingOnly: false,
   returnAddress: ADDRESS,
   userCount: 2,
+  invitedCount: 0,
   stores: [],
   storesTruncated: false,
 };
@@ -254,18 +259,23 @@ describe("clientActions: one main button and a menu by status (spec 0015 AC-15)"
 describe("setupList (spec 0015 AC-9)", () => {
   it("says what is missing", () => {
     expect(
-      setupList({ returnAddress: null, userCount: 0, stores: [store("manual", "active")] }),
+      setupList({
+        returnAddress: null,
+        userCount: 0,
+        invitedCount: 0,
+        stores: [store("manual", "active")],
+      }),
     ).toEqual({
       returnAddress: "Not added. Returns come back to the warehouse.",
       users: "No user invited yet",
-      noUsers: true,
+      nobody: true,
       salesChannel: "None. Manual and CSV orders only.",
     });
   });
 
   it("says what is there", () => {
     const setup = (userCount: number, ...stores: ClientDetail["stores"]) =>
-      setupList({ returnAddress: ADDRESS, userCount, stores });
+      setupList({ returnAddress: ADDRESS, userCount, invitedCount: 0, stores });
     expect(setup(1).returnAddress).toBe("Added");
     expect(setup(1).users).toBe("1 user");
     expect(setup(2).users).toBe("2 users");
@@ -277,6 +287,51 @@ describe("setupList (spec 0015 AC-9)", () => {
     expect(setup(2, store("shopify", "archived")).salesChannel).toBe(
       "None. Manual and CSV orders only.",
     );
+  });
+});
+
+describe("the setup list counts people with access and people invited (owner, 26 Dec 2026)", () => {
+  it.each([
+    [1, 1, "1 user, 1 invited"],
+    [0, 2, "2 invited"],
+    [3, 0, "3 users"],
+    [0, 0, "No user invited yet"],
+  ])("%i and %i: %s", (userCount, invitedCount, users) => {
+    const setup = setupList({ returnAddress: null, userCount, invitedCount, stores: [] });
+    expect([setup.users, setup.nobody]).toEqual([users, userCount + invitedCount === 0]);
+  });
+});
+
+describe("a failed save, in words", () => {
+  it("says refused or maybe saved, then why", () => {
+    expect(saveFailure(new ApiFailure(409, "X", "It is archived"))).toBe(
+      "Client not saved. It is archived",
+    );
+    expect(saveFailure(new TypeError("fetch failed"))).toMatch(/^The client may not be saved\. /);
+  });
+
+  it("knows a command that had landed after all", () => {
+    const now = (status: string) => new ApiFailure(409, "CLIENT_STATUS_CONFLICT", "x", { status });
+    expect(commandLanded("pause", now("paused"))).toBe(true);
+    expect(commandLanded("pause", now("archived"))).toBe(false);
+    expect(commandLanded("pause", new ApiFailure(409, "OTHER", "x", { status: "paused" }))).toBe(
+      false,
+    );
+  });
+
+  it("does not blame another client for a code after an unclear first try", () => {
+    const taken = new ApiFailure(409, "CLIENT_CODE_TAKEN", "x");
+    expect(createErrors(taken)).toEqual({ code: CODE_TAKEN_ERROR });
+    expect(createErrors(taken, true).code).toContain("maybe by the client you just tried");
+  });
+
+  it("reads the address someone else saved from the refusal", () => {
+    const changed = (details: unknown) =>
+      changedAddress(new ApiFailure(409, "CLIENT_ADDRESS_CHANGED", "x", details));
+    expect(changed({ returnAddress: ADDRESS })).toEqual(ADDRESS);
+    expect(changed({ returnAddress: null })).toBeNull();
+    expect(changed("junk")).toBeUndefined();
+    expect(changedAddress(new TypeError("x"))).toBeUndefined();
   });
 });
 
@@ -327,7 +382,10 @@ describe("the edit form (spec 0015 AC-15)", () => {
     const address = { ...draft.address, phone: "512 555 0100" };
     expect(readClientEdit(STORED, { ...draft, address })).toEqual({
       ok: true,
-      body: { returnAddress: { ...ADDRESS, phone: "512 555 0100" } },
+      body: {
+        returnAddress: { ...ADDRESS, phone: "512 555 0100" },
+        previousReturnAddress: ADDRESS,
+      },
     });
   });
 
@@ -339,7 +397,7 @@ describe("the edit form (spec 0015 AC-15)", () => {
     const none = { ...STORED, returnAddress: null };
     expect(readClientEdit(none, editDraftOf(none), new Set(["returnAddress"]))).toEqual({
       ok: true,
-      body: { returnAddress: null },
+      body: { returnAddress: null, previousReturnAddress: null },
     });
   });
 
@@ -358,7 +416,10 @@ describe("the edit form (spec 0015 AC-15)", () => {
   it("clears the address when every field is empty, and only then", () => {
     const cleared = { ...draft, address: { ...EMPTY_ADDRESS, city: "  " } };
     expect(addressIsEmpty(cleared.address)).toBe(true);
-    expect(readClientEdit(STORED, cleared)).toEqual({ ok: true, body: { returnAddress: null } });
+    expect(readClientEdit(STORED, cleared)).toEqual({
+      ok: true,
+      body: { returnAddress: null, previousReturnAddress: ADDRESS },
+    });
     // Nothing to clear is no change.
     expect(readClientEdit({ ...STORED, returnAddress: null }, cleared)).toEqual({
       ok: true,

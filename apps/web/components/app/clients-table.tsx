@@ -13,17 +13,18 @@ const CLIENT_COLUMNS: DataTableColumn<ClientSummary>[] = [
       // Blocks, not a grid: the cell must stay as wide as its text on a narrow screen.
       <span className="block max-w-80">
         <span className="block truncate font-medium">{c.name}</span>
-        {/* On a phone the Code column is empty and the code sits here, so the status fits. */}
+        {/* On a phone the Code column is left out and the code sits here. */}
         <span className="block truncate text-xs text-muted-foreground md:hidden">{c.code}</span>
       </span>
     ),
   },
   {
     id: "code",
-    header: <span className="hidden md:inline">Code</span>,
-    cell: (c) => <span className="hidden tabular-nums md:inline">{c.code}</span>,
+    header: "Code",
+    wideOnly: true,
+    cell: (c) => <span className="tabular-nums">{c.code}</span>,
   },
-  { id: "warehouse", header: "Warehouse", cell: (c) => c.warehouse.name },
+  { id: "warehouse", header: "Warehouse", wideOnly: true, cell: (c) => c.warehouse.name },
   { id: "status", header: "Status", cell: (c) => <ClientStatusPill status={c.status} /> },
 ];
 

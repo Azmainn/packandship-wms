@@ -5,7 +5,7 @@ import { PlusIcon } from "@phosphor-icons/react";
 import { useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useRef, useState } from "react";
 import { toast } from "sonner";
-import { useMounted } from "@/components/app/clients-mounted";
+import { useMounted } from "@/lib/use-mounted";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -19,7 +19,7 @@ import {
 } from "@/components/ui/dialog";
 import { Field, FormError } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { api, messageOf } from "@/lib/api";
+import { api } from "@/lib/api";
 import {
   CLIENT_PARAM,
   clientDetailSchema,
@@ -28,8 +28,10 @@ import {
   draftAfter,
   draftErrors,
   EMPTY_DRAFT,
+  isUnsure,
   type NewClientDraft,
   type NewClientErrors,
+  saveFailure,
 } from "@/lib/clients";
 import { ME_CONTEXT_KEY } from "@/lib/context";
 import { useDrawerParam } from "@/lib/drawer-param";
@@ -54,6 +56,8 @@ export function NewClientDialog() {
   const queryClient = useQueryClient();
   const drawer = useDrawerParam(CLIENT_PARAM);
   const mounted = useMounted();
+  // An earlier try of this form had no clear answer: the client may exist.
+  const unsure = useRef(false);
   const createButton = useRef<HTMLButtonElement>(null);
 
   function change(field: "name" | "code", value: string) {
@@ -92,12 +96,19 @@ export function NewClientDialog() {
       toast.success("Client created");
       // The person left this page: its drawer must not open, nor the address change.
       if (!mounted.current) return;
+      unsure.current = false;
       setOpen(false);
       setDraft(EMPTY_DRAFT);
       drawer.open(created.id);
     } catch (err) {
-      if (mounted.current) setErrors(createErrors(err));
-      else toast.error(messageOf(err));
+      if (mounted.current) setErrors(createErrors(err, unsure.current));
+      else toast.error(saveFailure(err));
+      if (isUnsure(err)) {
+        unsure.current = true;
+        // Show it in the list, if it is there, before a second try.
+        void queryClient.invalidateQueries({ queryKey: clientKeys.lists });
+        void queryClient.invalidateQueries({ queryKey: ME_CONTEXT_KEY });
+      }
     } finally {
       setBusy(false);
     }

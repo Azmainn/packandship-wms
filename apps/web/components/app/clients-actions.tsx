@@ -1,8 +1,9 @@
 "use client";
 
+import type { ClientCommand } from "@pns/domain/browser";
 import { DotsThreeIcon } from "@phosphor-icons/react";
 import Link from "next/link";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
@@ -11,13 +12,20 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { messageOf } from "@/lib/api";
-import { type ClientAction, clientActions, type ClientDetail } from "@/lib/clients";
+import { ApiFailure } from "@/lib/api";
+import {
+  type ClientAction,
+  clientActions,
+  type ClientDetail,
+  commandLanded,
+  isUnsure,
+  saveFailure,
+} from "@/lib/clients";
 import { useClientWrites } from "@/lib/clients-query";
 import { inviteLink } from "@/lib/invites";
 import { ConfirmDialog } from "./confirm-dialog";
 import { EditClientDialog } from "./clients-edit-dialog";
-import { useMounted } from "./clients-mounted";
+import { useMounted } from "@/lib/use-mounted";
 
 const LABELS: Record<ClientAction, string> = {
   edit: "Edit",
@@ -57,6 +65,25 @@ export function ClientActions({ client, canInvite }: { client: ClientDetail; can
     if (!open) setDialog(null);
   };
 
+  // The command whose last try had no clear answer.
+  const unsure = useRef<ClientCommand | null>(null);
+  /**
+   * Sends one command. After a try with no clear answer, a refusal that says the client is
+   * already where the command leads means that try went through.
+   */
+  async function run(command: ClientCommand) {
+    try {
+      await writes.command(command);
+    } catch (error) {
+      if (!(unsure.current === command && commandLanded(command, error))) {
+        unsure.current = isUnsure(error) ? command : null;
+        throw error;
+      }
+    }
+    unsure.current = null;
+    toast.success(DONE[command]);
+  }
+
   async function start(action: ClientAction) {
     if (action === "edit" || asksFirst(action)) {
       setDialog(action);
@@ -65,10 +92,9 @@ export function ClientActions({ client, canInvite }: { client: ClientDetail; can
     if (busy) return;
     setBusy(true);
     try {
-      await writes.command(action);
-      toast.success(DONE[action]);
+      await run(action);
     } catch (error) {
-      toast.error(messageOf(error));
+      toast.error(saveFailure(error));
     } finally {
       setBusy(false);
     }
@@ -116,12 +142,12 @@ export function ClientActions({ client, canInvite }: { client: ClientDetail; can
           variant={action === "archive" ? "danger" : "normal"}
           onConfirm={async () => {
             try {
-              await writes.command(action);
-              toast.success(DONE[action]);
+              await run(action);
             } catch (error) {
-              // The dialog shows it; with the drawer gone, a toast does.
-              if (mounted.current) throw error;
-              toast.error(messageOf(error));
+              // With the drawer gone a toast says it, else the dialog does.
+              if (!mounted.current) toast.error(saveFailure(error));
+              else if (isUnsure(error)) throw new ApiFailure(0, "UNSURE", saveFailure(error));
+              else throw error;
             }
           }}
         />

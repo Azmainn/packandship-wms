@@ -15,6 +15,7 @@ const client: ClientDetail = {
   shippingOnly: false,
   returnAddress: null,
   userCount: null,
+  invitedCount: null,
   stores: [
     {
       id: "11111111-2222-4333-8444-555555555555",
@@ -48,7 +49,7 @@ describe("ClientDetailBody (spec 0009 AC-9)", () => {
       "Created",
       "Shipping mode Stock control",
       "Return address Not set",
-      "Manual and CSV Last sync: Never Active",
+      "Manual and CSV Active",
       "Acme shop acme.myshopify.com Last sync: Never Disconnected",
     ]) {
       expect(t).toContain(s);
@@ -75,6 +76,9 @@ describe("ClientDetailBody (spec 0009 AC-9)", () => {
     );
     expect(t).toContain("Shipping mode Shipping only");
     expect(t).toContain("Return address Acme Returns 1 Main St Austin, TX 78701 512-555-0100");
+    // Not again while the setup list above shows it.
+    const below = text(renderToStaticMarkup(<ClientDetailBody client={client} inSetup />));
+    expect(below).not.toContain("Return address");
   });
 
   it("is read only: no input, button or form", () => {
@@ -125,9 +129,10 @@ describe("ClientsTable (spec 0009 AC-8, AC-10)", () => {
     expect(headers).toEqual(["Name", "Code", "Warehouse", "Status"]);
     expect(html.match(/data-row-id=/g)).toHaveLength(2);
     // The code twice: under the name on a phone, and in its column from 768 px up.
+    // Code and Warehouse, header and cells, are left out on a phone so the status fits.
     expect(text(html)).toContain("Bolt Goods BOLT BOLT Main warehouse Active");
     expect(html.match(/md:hidden/g)).toHaveLength(2);
-    expect(html.match(/hidden [a-z- ]*md:inline/g)).toHaveLength(3);
+    expect(html.match(/md:table-cell/g)).toHaveLength(6);
   });
 
   it("opens a client by a link in the first cell, which a screen reader announces", () => {

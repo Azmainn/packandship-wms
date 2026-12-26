@@ -6,12 +6,14 @@ import {
   clientCreateInputSchema,
   clientEditInputSchema,
   type ClientStatus,
+  nextClientStatus,
   RETURN_ADDRESS_MAX,
   type ReturnAddress,
   suggestClientCode,
 } from "@pns/domain/browser";
 import {
   type ClientDetail,
+  clientAddressChangedSchema,
   clientDetailSchema,
   clientListSchema,
   type ClientSummary,
@@ -106,6 +108,9 @@ export const NAME_ERROR = `Enter a name of 1 to ${CLIENT_NAME_MAX} characters on
 export const CODE_ERROR =
   "Use 2 to 12 letters, digits or hyphens, starting and ending with a letter or a digit.";
 export const CODE_TAKEN_ERROR = "This code is already used by another client.";
+/** After a try with no clear answer: that try may be the one that took it. */
+const CODE_MAYBE_YOURS_ERROR =
+  "This code is already used, maybe by the client you just tried to create. Check the list first.";
 
 /** The same rule the API holds, checked before the call; empty when the draft passes. */
 export function draftErrors(draft: Pick<NewClientDraft, "name" | "code">): NewClientErrors {
@@ -125,12 +130,13 @@ const issuesSchema = z.object({
 /**
  * A refused create, mapped to the field it names (AC-8): `422 VALIDATION_FAILED` by
  * its issue paths, `409 CLIENT_CODE_TAKEN` under Code, anything else (409
- * `DEFAULT_WAREHOUSE_MISSING`, 403, a network failure) for the whole form.
+ * `DEFAULT_WAREHOUSE_MISSING`, 403, a network failure) for the whole form. `afterUnsure`
+ * says that an earlier try of this form had no clear answer.
  */
-export function createErrors(error: unknown): NewClientErrors {
+export function createErrors(error: unknown, afterUnsure = false): NewClientErrors {
   if (error instanceof ApiFailure) {
     if (error.status === 409 && error.code === "CLIENT_CODE_TAKEN")
-      return { code: CODE_TAKEN_ERROR };
+      return { code: afterUnsure ? CODE_MAYBE_YOURS_ERROR : CODE_TAKEN_ERROR };
     if (error.status === 422 && error.code === "VALIDATION_FAILED") {
       const parsed = issuesSchema.safeParse(error.details);
       const paths = new Set(parsed.success ? parsed.data.issues.map((i) => i.path) : []);
@@ -141,7 +147,7 @@ export function createErrors(error: unknown): NewClientErrors {
       return out.name || out.code ? out : { form: error.message };
     }
   }
-  return { form: messageOf(error) };
+  return { form: isUnsure(error) ? saveFailure(error) : messageOf(error) };
 }
 
 /** What a client's drawer offers someone who manages clients (spec 0015 AC-15). */
@@ -162,19 +168,36 @@ export function clientActions(status: ClientStatus): {
   return { main, menu: all.filter((action) => action !== main) };
 }
 
+/** True when a refused command finds the client already in the status it leads to. */
+export function commandLanded(command: ClientCommand, error: unknown): boolean {
+  if (!(error instanceof ApiFailure) || error.code !== "CLIENT_STATUS_CONFLICT") return false;
+  const now = z.object({ status: z.enum(CLIENT_STATUSES) }).safeParse(error.details);
+  return (
+    now.success &&
+    CLIENT_STATUSES.some((from) => nextClientStatus(command, from) === now.data.status)
+  );
+}
+
 export const shippingModeText = (shippingOnly: boolean): string =>
   shippingOnly ? "Shipping only" : "Stock control";
 
 /** The setup list of an Onboarding client (spec 0015 AC-9). Nothing in it blocks Activate. */
-export function setupList(client: Pick<ClientDetail, "returnAddress" | "userCount" | "stores">) {
+export function setupList(
+  client: Pick<ClientDetail, "returnAddress" | "userCount" | "invitedCount" | "stores">,
+) {
   const channels = client.stores.filter((s) => s.channel !== "manual");
   const users = client.userCount ?? 0;
+  const invited = client.invitedCount ?? 0;
+  const people = [
+    ...(users > 0 ? [`${users} ${users === 1 ? "user" : "users"}`] : []),
+    ...(invited > 0 ? [`${invited} invited`] : []),
+  ];
   return {
     returnAddress: client.returnAddress
       ? "Added"
       : "Not added. Returns come back to the warehouse.",
-    users: users === 0 ? "No user invited yet" : `${users} ${users === 1 ? "user" : "users"}`,
-    noUsers: users === 0,
+    users: people.length === 0 ? "No user invited yet" : people.join(", "),
+    nobody: people.length === 0,
     salesChannel: channels.some((s) => s.status === "active")
       ? "Connected"
       : channels.some((s) => s.status !== "archived")
@@ -281,6 +304,20 @@ function editErrorsAt(paths: readonly string[]): ClientEditErrors {
   return out;
 }
 
+/**
+ * What to say of a save that failed, away from its form: whether it was refused, or may
+ * still have been saved, and then why.
+ */
+export const saveFailure = (error: unknown): string =>
+  `${isUnsure(error) ? "The client may not be saved." : "Client not saved."} ${messageOf(error)}`;
+
+/** The address someone else saved while the form was open; undefined for any other error. */
+export function changedAddress(error: unknown): ClientDetail["returnAddress"] | undefined {
+  if (!(error instanceof ApiFailure) || error.code !== "CLIENT_ADDRESS_CHANGED") return undefined;
+  const parsed = clientAddressChangedSchema.safeParse(error.details);
+  return parsed.success ? parsed.data.returnAddress : undefined;
+}
+
 /** What an edit can change, as the body names it. */
 export type ClientEditKey = "name" | "shippingOnly" | "returnAddress";
 const NONE: ReadonlySet<ClientEditKey> = new Set();
@@ -296,7 +333,9 @@ export const isUnsure = (error: unknown): boolean =>
  * The body of an edit: only what differs from the client as it was when the form opened,
  * checked with the API's own rule. `unsure` names what an earlier save sent without a clear
  * answer: the server may hold that value, so it is sent again even when the person put the
- * old one back. An address with every field empty clears it. Empty when nothing differs.
+ * old one back. An address with every field empty clears it, and it travels with the one the
+ * form started from: the server refuses it when someone else changed that. Empty when
+ * nothing differs.
  */
 export function readClientEdit(
   opened: ClientDetail,
@@ -312,7 +351,10 @@ export function readClientEdit(
       : { shippingOnly: draft.shippingOnly }),
     ...(sameAddress && !unsure.has("returnAddress")
       ? {}
-      : { returnAddress: addressIsEmpty(draft.address) ? null : { ...draft.address } }),
+      : {
+          returnAddress: addressIsEmpty(draft.address) ? null : { ...draft.address },
+          previousReturnAddress: opened.returnAddress,
+        }),
   };
   if (Object.keys(body).length === 0) return { ok: true as const, body: {} };
   const parsed = clientEditInputSchema.safeParse(body);
@@ -337,5 +379,5 @@ export function clientEditErrors(error: unknown): ClientEditErrors {
       if (Object.keys(errors).length > 0) return errors;
     }
   }
-  return { form: messageOf(error) };
+  return { form: isUnsure(error) ? saveFailure(error) : messageOf(error) };
 }

@@ -2,6 +2,7 @@
 
 import { CLIENT_NAME_MAX, RETURN_ADDRESS_MAX, US_REGIONS } from "@pns/domain/browser";
 import { type FormEvent, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
@@ -23,9 +24,10 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
-import { messageOf } from "@/lib/api";
 import {
   addressIsEmpty,
+  addressLines,
+  changedAddress,
   type AddressField,
   type ClientDetail,
   type ClientEditDraft,
@@ -37,9 +39,10 @@ import {
   EMPTY_ADDRESS,
   isUnsure,
   readClientEdit,
+  saveFailure,
 } from "@/lib/clients";
 import { useClientWrites } from "@/lib/clients-query";
-import { useMounted } from "./clients-mounted";
+import { useMounted } from "@/lib/use-mounted";
 
 const LABELS: Record<AddressField, string> = {
   name: "Contact or business name",
@@ -51,6 +54,16 @@ const LABELS: Record<AddressField, string> = {
   postalCode: "ZIP code",
   phone: "Phone (optional)",
 };
+
+/** An address as on a label, or that there is none. */
+export function AddressText({ address }: { address: ClientDetail["returnAddress"] }) {
+  if (!address) return <span className="text-muted-foreground">Not set</span>;
+  return addressLines(address).map((line, i) => (
+    <span key={i} className="block">
+      {line}
+    </span>
+  ));
+}
 
 function EditForm({
   client,
@@ -65,16 +78,21 @@ function EditForm({
 }) {
   // The client as it was when the form opened. A read that lands while the form is open
   // changes `client`, and must not change what counts as the person's edit.
-  const [opened] = useState(client);
+  // Only an address someone else saved, shown to the person, moves it.
+  const [opened, setOpened] = useState(client);
+  // Set by a refusal: the address as it is now, for the person to compare with.
+  const [addressNow, setAddressNow] = useState<ClientDetail["returnAddress"]>();
+  const addressNote = useRef<HTMLDivElement>(null);
   const [draft, setDraft] = useState<ClientEditDraft>(() => editDraftOf(opened));
-  // What a save without a clear answer sent: the server may hold it.
-  const [unsure, setUnsure] = useState<ReadonlySet<ClientEditKey>>(new Set());
   const [errors, setErrors] = useState<ClientEditErrors>({});
   const form = useRef<HTMLFormElement>(null);
   const firstAddressField = useRef<HTMLInputElement>(null);
   const saveButton = useRef<HTMLButtonElement>(null);
   const mounted = useMounted();
   const writes = useClientWrites(client.id);
+  // What a save without a clear answer sent, in this form or an earlier one: the server may
+  // hold it. A later read does not clear it here, for `opened` stays what it was.
+  const [unsure, setUnsure] = useState<ReadonlySet<ClientEditKey>>(writes.unsureFields);
 
   /** Takes a change, and drops the errors of what changed (the form's on any change). */
   function change(next: Partial<ClientEditDraft>, ...fields: readonly ClientEditField[]) {
@@ -90,11 +108,23 @@ function EditForm({
     change({ address: { ...draft.address, [field]: value } }, `returnAddress.${field}`);
 
   function refuse(next: ClientEditErrors) {
-    setErrors(next);
-    // The form scrolls: bring the first field with an error into view.
-    requestAnimationFrame(() => {
-      form.current?.querySelector<HTMLElement>(":not(form)[aria-invalid=true]")?.focus();
+    // Drawn at once, with the fields usable again, so the first one with an error can take
+    // focus: the form scrolls, and focus brings that field into view.
+    flushSync(() => {
+      setBusy(false);
+      setErrors(next);
     });
+    form.current?.querySelector<HTMLElement>(":not(form)[aria-invalid=true]")?.focus();
+  }
+
+  /** Someone else changed the address. Saving again now replaces what is shown here. */
+  function showChangedAddress(now: ClientDetail["returnAddress"]) {
+    flushSync(() => {
+      setBusy(false);
+      setOpened((before) => ({ ...before, returnAddress: now }));
+      setAddressNow(now);
+    });
+    addressNote.current?.focus();
   }
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
@@ -113,24 +143,28 @@ function EditForm({
     saveButton.current?.focus();
     setBusy(true);
     setErrors({});
+    setAddressNow(undefined);
     try {
       await writes.edit(read.body);
-      toast.success("Client saved");
-      onDone();
     } catch (error) {
       if (!mounted.current) {
         // The form is gone (Back, a link): say it where the person is now.
-        toast.error(messageOf(error));
+        toast.error(saveFailure(error));
         return;
       }
       if (isUnsure(error)) {
-        const sent = Object.keys(read.body) as ClientEditKey[];
+        const sent = writes.unsureFields();
         setUnsure((before) => new Set([...before, ...sent]));
       }
-      refuse(clientEditErrors(error));
-    } finally {
-      setBusy(false);
+      const now = changedAddress(error);
+      if (now === undefined) refuse(clientEditErrors(error));
+      else showChangedAddress(now);
+      return;
     }
+    toast.success("Client saved");
+    if (!mounted.current) return;
+    setBusy(false);
+    onDone();
   }
 
   const addressText = (field: Exclude<AddressField, "region">) => (
@@ -211,6 +245,22 @@ function EditForm({
               </Button>
             )}
           </div>
+          {addressNow === undefined ? null : (
+            <div
+              ref={addressNote}
+              role="alert"
+              tabIndex={-1}
+              className="grid gap-1 rounded-control border border-destructive-text p-3 text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            >
+              <p className="font-medium">
+                Nothing was saved. This address changed after you opened the form. It is now:
+              </p>
+              <div>
+                <AddressText address={addressNow} />
+              </div>
+              <p className="text-muted-foreground">Saving again replaces it with yours below.</p>
+            </div>
+          )}
           {addressText("name")}
           {addressText("company")}
           {addressText("address1")}

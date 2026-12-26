@@ -3,19 +3,14 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
-import {
-  addressLines,
-  type ClientDetail,
-  CLIENT_PARAM,
-  setupList,
-  shippingModeText,
-} from "@/lib/clients";
+import { type ClientDetail, CLIENT_PARAM, setupList, shippingModeText } from "@/lib/clients";
 import { inviteLink } from "@/lib/invites";
 import { useClientDetail } from "@/lib/clients-query";
 import { useDrawerParam } from "@/lib/drawer-param";
 import { STORE_CHANNEL_LABELS } from "@/lib/status";
 import { cn } from "@/lib/utils";
 import { ClientActions } from "./clients-actions";
+import { AddressText } from "./clients-edit-dialog";
 import { DetailDrawer } from "./detail-drawer";
 import { LocalDate } from "./local-date";
 import { ClientStatusPill, StoreStatusPill } from "./status-pill";
@@ -47,11 +42,14 @@ function SetupList({ client, canInvite }: { client: ClientDetail; canInvite: boo
         Setup
       </h3>
       <dl className="grid gap-4">
-        <Detail label="Return address">{setup.returnAddress}</Detail>
+        <Detail label="Return address">
+          {setup.returnAddress}
+          {client.returnAddress ? <AddressText address={client.returnAddress} /> : null}
+        </Detail>
         <Detail label="Users">
           <span className="flex flex-wrap items-center gap-3">
             {setup.users}
-            {setup.noUsers && canInvite ? (
+            {setup.nobody && canInvite ? (
               <Button asChild size="sm">
                 <Link href={inviteLink(client.id)}>Invite user</Link>
               </Button>
@@ -70,8 +68,17 @@ function storeLine(store: ClientDetail["stores"][number]): string | null {
   return store.shopDomain ?? (channel === store.name ? null : channel);
 }
 
-/** The drawer's body: only text, for every role. The actions are in the footer. */
-export function ClientDetailBody({ client }: { client: ClientDetail }) {
+/**
+ * The drawer's body: only text, for every role. The actions are in the footer. `inSetup`
+ * says that the setup list above already shows the return address.
+ */
+export function ClientDetailBody({
+  client,
+  inSetup = false,
+}: {
+  client: ClientDetail;
+  inSetup?: boolean;
+}) {
   return (
     <div className="grid gap-6">
       <dl className="grid grid-cols-2 gap-x-6 gap-y-4">
@@ -84,17 +91,11 @@ export function ClientDetailBody({ client }: { client: ClientDetail }) {
           <LocalDate iso={client.createdAt} />
         </Detail>
         <Detail label="Shipping mode">{shippingModeText(client.shippingOnly)}</Detail>
-        <Detail label="Return address" wide>
-          {client.returnAddress ? (
-            addressLines(client.returnAddress).map((line, i) => (
-              <span key={i} className="block">
-                {line}
-              </span>
-            ))
-          ) : (
-            <span className="text-muted-foreground">Not set</span>
-          )}
-        </Detail>
+        {inSetup ? null : (
+          <Detail label="Return address" wide>
+            <AddressText address={client.returnAddress} />
+          </Detail>
+        )}
       </dl>
       <section className="grid gap-3">
         <h3 id="client-stores-h" className="text-sm font-semibold">
@@ -114,10 +115,13 @@ export function ClientDetailBody({ client }: { client: ClientDetail }) {
                   {storeLine(s) ? (
                     <span className="truncate text-xs text-muted-foreground">{storeLine(s)}</span>
                   ) : null}
-                  <span className="text-xs text-muted-foreground">
-                    Last sync:{" "}
-                    {s.lastSyncedAt ? <LocalDate iso={s.lastSyncedAt} withTime /> : "Never"}
-                  </span>
+                  {/* The manual store has nothing to sync with. */}
+                  {s.channel === "manual" ? null : (
+                    <span className="text-xs text-muted-foreground">
+                      Last sync:{" "}
+                      {s.lastSyncedAt ? <LocalDate iso={s.lastSyncedAt} withTime /> : "Never"}
+                    </span>
+                  )}
                 </span>
                 <StoreStatusPill status={s.status} />
               </li>
@@ -145,6 +149,7 @@ export function ClientDrawer({ canInvite, canManage }: { canInvite: boolean; can
   const { value, close } = useDrawerParam(CLIENT_PARAM);
   const { query, state } = useClientDetail(value);
   const client = state === "ready" ? (query.data ?? null) : null;
+  const settingUp = canManage && client?.status === "onboarding";
   let footer: ReactNode = null;
   if (client && canManage) {
     footer = <ClientActions key={client.id} client={client} canInvite={canInvite} />;
@@ -174,10 +179,8 @@ export function ClientDrawer({ canInvite, canManage }: { canInvite: boolean; can
     >
       {client ? (
         <>
-          {canManage && client.status === "onboarding" ? (
-            <SetupList client={client} canInvite={canInvite} />
-          ) : null}
-          <ClientDetailBody client={client} />
+          {settingUp ? <SetupList client={client} canInvite={canInvite} /> : null}
+          <ClientDetailBody client={client} inSetup={settingUp} />
         </>
       ) : null}
     </DetailDrawer>
