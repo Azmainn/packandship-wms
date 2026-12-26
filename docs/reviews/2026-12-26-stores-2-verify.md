@@ -39,13 +39,23 @@ The race tests were checked by breaking the locks. With `FOR UPDATE` on the clie
 
 ## Full runs
 
-RUNS
+- `NODE_OPTIONS=--max-old-space-size=4096 pnpm run ci`: exit 0. Tests passed: db 290, api 597, web 635, domain 231, worker 48, shared 18, email 5; 2 skip, as on `main`.
+- `pnpm e2e` (offset 20): 272 passed, exit 0.
+- Secret scan (`gitleaks`, `origin/main..HEAD`): no leaks.
+
+Both ran on the code of `af13b90`; only this file and pictures came after it.
+
+**`pnpm run ci` without that setting fails here, and so does `main` at `d61d365`.** Every test passes, then ESLint runs out of memory: this Mac has 8 GB, so Node takes 2.2 GB at most, and linting the whole repository now needs slightly more. Nothing in this branch causes it.
+
+The first `pnpm e2e` stopped at one test, `isolation-thread.spec.ts`, which lists the buttons of the client drawer. It names the new ones now.
 
 ## Decided while building
 
 - **"Add store", not "Add Shopify store".** The session asked for texts that name no channel. The form shows "Sales channel: Shopify" as text, because there is only one to choose.
 - The archive question has no text in the spec. It says "Stops new orders from this store. You can restore it later, and then it must be connected again."
 - A rename to the name a store already has writes nothing, like a client edit.
+
+- A store's name and shop domain wrap in the drawer. They were cut before, and on a phone a longer domain could not be read.
 
 ## What is left
 
