@@ -30,10 +30,10 @@ const CAUSE_LABELS: Record<RecheckCause, string> = {
   client_change: "client status changed",
 };
 
-const waitingFor = (blockers: readonly ReadinessBlocker[]): string | null =>
+const cantShip = (blockers: readonly ReadinessBlocker[]): string | null =>
   blockers.length === 0
     ? null
-    : `Waiting for: ${blockers.map((b) => READINESS_BLOCKER_LABELS[b]).join(", ")}.`;
+    : `Can't ship yet: ${blockers.map((b) => READINESS_BLOCKER_LABELS[b]).join(", ")}.`;
 
 const sentences = (...parts: (string | null)[]): string => parts.filter(Boolean).join(" ");
 
@@ -53,7 +53,7 @@ export function describeOrderEvent(
     return staff ? `Order received (${ORDER_SOURCE_LABELS[event.source]}).` : "Order received.";
   }
   if (command === "release") {
-    return sentences(`Released from hold. ${to}.`, staff ? waitingFor(blockers) : null);
+    return sentences(`Released from hold. ${to}.`, staff ? cantShip(blockers) : null);
   }
   const moved = fromStatus !== toStatus;
   if (moved && toStatus === "READY_TO_SHIP") {
@@ -66,7 +66,7 @@ export function describeOrderEvent(
     return staff ? "Not enough stock. Awaiting stock." : "Awaiting stock.";
   }
   if (moved && toStatus === "NEW") {
-    return sentences(staff ? "Moved back to New." : "Back to New.", waitingFor(blockers));
+    return sentences(staff ? "Moved back to New." : "Back to New.", cantShip(blockers));
   }
   if (command === "hold") {
     if (reasonCode === "cancellation_requested") return "Cancellation requested.";
@@ -77,7 +77,7 @@ export function describeOrderEvent(
   if (command === "recheck" && !moved) {
     return sentences(
       cause === null ? "Checked again." : `Checked again (${CAUSE_LABELS[cause]}).`,
-      waitingFor(blockers) ?? "Nothing is failing.",
+      cantShip(blockers) ?? "Nothing is failing.",
     );
   }
   if (command === "stock_reserved" && !moved) return "Stock reserved.";

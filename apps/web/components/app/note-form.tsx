@@ -1,10 +1,7 @@
 "use client";
 
 import type { Role } from "@pns/domain";
-import { useQueryClient } from "@tanstack/react-query";
-import { type FormEvent, useEffect, useId, useRef, useState } from "react";
-import { flushSync } from "react-dom";
-import { toast } from "sonner";
+import { type FormEvent, useEffect, useId, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Field, FormError } from "@/components/ui/field";
@@ -17,175 +14,67 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import { api, messageOf } from "@/lib/api";
 import { useHydrated } from "@/lib/hydrated";
+import type { NoteState } from "@/lib/note-state";
 import {
   audienceText,
   canShow,
   counterText,
-  emptyNote,
   isClientRole,
-  NOTE_MAY_EXIST,
   type NoteDraft,
   type NoteErrors,
-  noteErrors,
-  noteSchemaFor,
   type NoteType,
   noteTypeOptions,
-  noteUnclearText,
-  orderDetailKeys,
-  orderUrl,
-  readNote,
 } from "@/lib/order-detail";
-import { useUnsureNote } from "@/lib/order-detail-query";
-import { orderKeys, saveUnclear } from "@/lib/orders";
 import { useOpenForm } from "@/lib/use-open-form";
-
-/**
- * Where the form stands. `unclear`: a save got no clear answer, so the note may exist. The
- * fields stay locked and the one thing to do is to ask again, with the same key and body.
- */
-type Phase = "editing" | "saving" | "unclear";
 
 /**
  * Adds a note to an order (spec 0018 AC-21), by the save rules of the New order form: one key
  * per note, sent with every try, and nothing is ever sent again by itself. A note can't be
- * changed or taken back, so the form says who will read it before it is saved.
+ * changed or taken back, so the form says who will read it before it is saved. What is typed is
+ * kept with the order (`useNoteState`), so the form may go away at any time.
  */
 export function NoteForm({
-  orderId,
   role,
-  onSaving,
+  state,
+  focus,
+  onChange,
+  onSave,
 }: {
-  orderId: string;
   role: Role;
-  onSaving: (saving: boolean) => void;
+  state: NoteState;
+  /** Takes the focus as it appears. */
+  focus: boolean;
+  onChange: (next: Partial<NoteDraft>, field: keyof NoteErrors) => void;
+  onSave: () => void;
 }) {
-  const unsureNote = useUnsureNote(orderId);
-  // A note of this order with no clear answer comes back as it was, to be asked for again.
-  const [left] = useState(unsureNote.read);
-  const [draft, setDraft] = useState<NoteDraft>(() => left?.draft ?? emptyNote(role));
-  const [errors, setErrors] = useState<NoteErrors>(() =>
-    left ? { form: noteUnclearText(null) } : {},
-  );
-  const [phase, setPhase] = useState<Phase>(left ? "unclear" : "editing");
-  /** The running save is a "Check again". */
-  const [again, setAgain] = useState(false);
-  const [key, setKey] = useState(() => left?.key ?? crypto.randomUUID());
-  /** The body of the save whose outcome is not known; only this one is sent again. */
-  const unsure = useRef(left?.body);
-  /** True from the start of a save until a clear answer. */
-  const unsettled = useRef(left !== null);
+  const { draft, errors, phase, answered } = state;
   const form = useRef<HTMLFormElement>(null);
+  const text = useRef<HTMLTextAreaElement>(null);
   const submit = useRef<HTMLButtonElement>(null);
   const hydrated = useHydrated();
-  const queryClient = useQueryClient();
   const showId = useId();
   const audienceId = useId();
   const client = isClientRole(role);
-  // Only once something is typed: an empty form must not hold a page whose session is gone.
-  useOpenForm(draft.text.trim() !== "" || phase !== "editing", () => unsettled.current);
+  // Only once something is typed: an empty form must not hold a page whose session is gone. A
+  // note that may exist leaves a warning as the form closes, which must stay on screen.
+  useOpenForm(draft.text.trim() !== "" || phase !== "editing", () => phase !== "editing");
 
-  // The form goes with its drawer: Back, a link, another order. A note that may exist says so.
-  const mounted = useRef(false);
-  const inFlight = useRef(false);
   useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-      // One still on its way tells its own outcome when it lands.
-      if (unsettled.current && !inFlight.current) toast.error(NOTE_MAY_EXIST);
-    };
-  }, []);
-
-  function change(next: Partial<NoteDraft>, field: keyof NoteErrors) {
-    setDraft((before) => ({ ...before, ...next }));
-    setErrors((before) => ({ ...before, [field]: undefined, form: undefined }));
-  }
-
-  function show(next: NoteErrors, nextPhase: Phase) {
-    // Drawn at once, with the fields usable again, so the wrong one can take focus.
-    flushSync(() => {
-      setPhase(nextPhase);
-      setErrors(next);
-    });
-    if (nextPhase === "unclear") submit.current?.focus();
+    if (focus) text.current?.focus();
+  }, [focus]);
+  // After each answer the focus goes to what is to be done; not as the form appears.
+  const seen = useRef(answered);
+  useEffect(() => {
+    if (seen.current === answered) return;
+    seen.current = answered;
+    if (phase === "unclear") submit.current?.focus();
     else form.current?.querySelector<HTMLElement>("[aria-invalid=true]")?.focus(); // token-exempt: selector, not a class
-  }
-
-  async function save() {
-    if (phase === "saving") return;
-    const repeat = phase === "unclear";
-    let body = unsure.current;
-    if (!repeat || !body) {
-      const read = readNote(draft, role);
-      if (!read.ok) {
-        show(read.errors, "editing");
-        return;
-      }
-      body = read.body;
-    }
-    // The fields go inert while the save runs, so focus waits on the button.
-    submit.current?.focus();
-    setAgain(repeat);
-    setPhase("saving");
-    setErrors({});
-    unsettled.current = true;
-    inFlight.current = true;
-    // From here on, not from a missing answer: Back may take this form away while it runs.
-    unsureNote.open({ key, body, draft });
-    onSaving(true);
-    const readAgain = () => {
-      void queryClient.invalidateQueries({ queryKey: orderDetailKeys.notes(orderId) });
-      void queryClient.invalidateQueries({ queryKey: orderKeys.lists });
-    };
-    try {
-      await api(`${orderUrl(orderId)}/notes`, {
-        method: "POST",
-        body,
-        idempotencyKey: key,
-        schema: noteSchemaFor(role),
-      });
-    } catch (error) {
-      const unclear = saveUnclear(error, repeat);
-      unsure.current = unclear ? body : undefined;
-      unsettled.current = unclear;
-      if (!unclear) unsureNote.settled(key);
-      if (unclear) readAgain();
-      if (!mounted.current) {
-        toast.error(unclear ? NOTE_MAY_EXIST : `Note not saved. ${messageOf(error)}`);
-      } else if (unclear) {
-        show({ form: noteUnclearText(error) }, "unclear");
-      } else {
-        // Nothing was saved under this key, or another note was: the next try is a new one.
-        setKey(crypto.randomUUID());
-        show(noteErrors(error), "editing");
-      }
-      return;
-    } finally {
-      inFlight.current = false;
-      onSaving(false);
-    }
-    unsettled.current = false;
-    unsure.current = undefined;
-    unsureNote.settled(key);
-    // A list still on its way may be from before this save: its answer is dropped.
-    await Promise.all([
-      queryClient.cancelQueries({ queryKey: orderDetailKeys.notes(orderId) }),
-      queryClient.cancelQueries({ queryKey: orderKeys.lists }),
-    ]);
-    readAgain();
-    toast.success("Note added");
-    if (!mounted.current) return;
-    // The next note starts over: its own key, and hidden from the client.
-    setDraft(emptyNote(role));
-    setKey(crypto.randomUUID());
-    setPhase("editing");
-  }
+  }, [answered, phase]);
 
   const saving = phase === "saving";
   /** The note may exist: from the unclear answer on, also while "Check again" runs. */
-  const asking = phase === "unclear" || (saving && again);
+  const asking = phase === "unclear" || (saving && state.again);
   const counter = counterText(draft.text);
   return (
     <form
@@ -195,7 +84,9 @@ export function NoteForm({
       noValidate
       onSubmit={(e: FormEvent) => {
         e.preventDefault();
-        void save();
+        // The fields go inert while the save runs, so focus waits on the button.
+        submit.current?.focus();
+        onSave();
       }}
       // The box and the select each hold a hidden input placed by its nearest positioned parent:
       // without one here that is the drawer itself, which could then scroll its title away.
@@ -210,7 +101,7 @@ export function NoteForm({
               onValueChange={(value) => {
                 const type = value as NoteType;
                 // Off with Internal, and it stays off after it: showing is always a choice.
-                change({ type, ...(canShow(type) ? {} : { show: false }) }, "type");
+                onChange({ type, ...(canShow(type) ? {} : { show: false }) }, "type");
               }}
             >
               <SelectTrigger {...control}>
@@ -239,8 +130,9 @@ export function NoteForm({
           {(control) => (
             <Textarea
               {...control}
+              ref={text}
               value={draft.text}
-              onChange={(e) => change({ text: e.target.value }, "body")}
+              onChange={(e) => onChange({ text: e.target.value }, "body")}
             />
           )}
         </Field>
@@ -253,7 +145,7 @@ export function NoteForm({
                 disabled={!canShow(draft.type)}
                 aria-describedby={audienceId}
                 {...(errors.visibleToClient ? { "aria-invalid": true } : {})}
-                onCheckedChange={(on) => change({ show: on === true }, "visibleToClient")}
+                onCheckedChange={(on) => onChange({ show: on === true }, "visibleToClient")}
               />
               <Label htmlFor={showId}>Show to client</Label>
             </div>

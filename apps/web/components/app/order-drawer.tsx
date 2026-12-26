@@ -1,7 +1,8 @@
 "use client";
 
 import type { Role } from "@pns/domain";
-import { type ReactNode, useCallback, useRef } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import type { ReactNode } from "react";
 import { Tag } from "@/components/ui/tag";
 import type { useDrawerParam } from "@/lib/drawer-param";
 import {
@@ -14,6 +15,7 @@ import {
   stockText,
   waitText,
 } from "@/lib/order-detail";
+import { isSavingNote } from "@/lib/note-state";
 import { useOrderDetail } from "@/lib/order-detail-query";
 import { ADDRESS_UNREADABLE, NO_ADDRESS, NOT_IN_CATALOG } from "@/lib/orders";
 import { DetailDrawer } from "./detail-drawer";
@@ -172,16 +174,13 @@ export function OrderDrawer({
 }) {
   const { id, query, state } = useOrderDetail(drawer.value);
   const order = state === "ready" ? query.data : undefined;
-  // A note on its way may still land, so closing must not seem to stop it.
-  const saving = useRef(false);
-  const onSaving = useCallback((on: boolean) => {
-    saving.current = on;
-  }, []);
+  const queryClient = useQueryClient();
   return (
     <DetailDrawer
       open={state !== "closed"}
       onClose={() => {
-        if (!saving.current) drawer.close();
+        // A note of this very order on its way may still land: closing must not seem to stop it.
+        if (id === null || !isSavingNote(queryClient, id)) drawer.close();
       }}
       wide
       title={order ? order.number : "Order"}
@@ -193,8 +192,7 @@ export function OrderDrawer({
       {order && id ? (
         <>
           <OrderDetailBody order={order} role={role} />
-          {/* By order, so a draft never moves along to another one. */}
-          <OrderNotes key={id} orderId={id} role={role} canNote={canNote} onSaving={onSaving} />
+          <OrderNotes key={id} orderId={id} role={role} canNote={canNote} />
           <OrderHistory key={`history-${id}`} orderId={id} role={role} />
         </>
       ) : null}

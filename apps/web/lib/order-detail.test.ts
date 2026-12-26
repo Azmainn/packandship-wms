@@ -8,6 +8,7 @@ import {
   counterText,
   emptyNote,
   latestNoteText,
+  noteAnswer,
   noteErrors,
   notesSchemaFor,
   noteTypeOptions,
@@ -41,10 +42,10 @@ describe("the order drawer's texts (spec 0018)", () => {
     const wait = (over: Partial<Parameters<typeof waitText>[0]>) =>
       waitText({ status: "NEW", hold: null, blockers: [], ...over });
     expect(wait({ blockers: ["address_incomplete", "sku_unmapped"] })).toBe(
-      "Waiting for: Address incomplete, Product not matched",
+      "Can't ship yet: Address incomplete, Product not matched",
     );
     expect(wait({ status: "AWAITING_STOCK", blockers: ["stock_short"] })).toBe(
-      "Waiting for: Not enough stock",
+      "Can't ship yet: Not enough stock",
     );
     for (const reason of HOLD_REASONS) {
       // The hold is the reason, not the checks that would fail after it.
@@ -204,6 +205,29 @@ describe("the note form (spec 0018 AC-21)", () => {
     expect(at("idempotency-key")).toEqual({ form: "Server says no" });
     expect(refused("NOTE_TYPE_NOT_ALLOWED")).toEqual({ type: "Server says no" });
     expect(refused("NOTE_REQUEST_KEY_CONFLICT")).toEqual({ form: "Server says no" });
+  });
+
+  it("after an unclear try only a saved note or a taken key settles it", () => {
+    const refused = (status: number, code: string) => new ApiFailure(status, code, "x");
+    const taken = refused(409, "NOTE_REQUEST_KEY_CONFLICT");
+    expect([noteAnswer(taken, false), noteAnswer(taken, true)]).toEqual(["exists", "exists"]);
+    for (const error of [new ApiTimeout(true), new TypeError("lost"), refused(500, "X")]) {
+      expect([noteAnswer(error, false), noteAnswer(error, true)]).toEqual(["unclear", "unclear"]);
+    }
+    // Another person may be asking by now: a no to them says nothing about the first try.
+    for (const [status, code] of [
+      [401, "UNAUTHENTICATED"],
+      [403, "FORBIDDEN"],
+      [404, "NOT_FOUND"],
+      [422, "NOTE_TYPE_NOT_ALLOWED"],
+      [422, "VALIDATION_FAILED"],
+    ] as const) {
+      const error = refused(status, code);
+      expect([noteAnswer(error, false), noteAnswer(error, true)], code).toEqual([
+        "refused",
+        "unclear",
+      ]);
+    }
   });
 
   it("after no clear answer, says what Check again does", () => {

@@ -59,8 +59,8 @@ describe("an order's history in words (spec 0018 AC-16, AC-17)", () => {
         blockers: ["client_inactive", "address_incomplete"],
       }),
     ).toEqual([
-      "Moved back to New. Waiting for: Client not active, Address incomplete.",
-      "Back to New. Waiting for: Client not active, Address incomplete.",
+      "Moved back to New. Can't ship yet: Client not active, Address incomplete.",
+      "Back to New. Can't ship yet: Client not active, Address incomplete.",
     ]);
     const hold = { command: "hold", toStatus: "ON_HOLD" } as const;
     expect(both({ ...hold, reasonCode: "stock_problem" })).toEqual([
@@ -79,7 +79,7 @@ describe("an order's history in words (spec 0018 AC-16, AC-17)", () => {
       "Released from hold. Ready to ship.",
     ]);
     expect(both({ ...release, blockers: ["stock_pending"] })).toEqual([
-      "Released from hold. New. Waiting for: Waiting for stock check.",
+      "Released from hold. New. Can't ship yet: Waiting for stock check.",
       "Released from hold. New.",
     ]);
     expect(both({ command: "cancel", toStatus: "CANCELLED" })).toEqual([
@@ -87,7 +87,7 @@ describe("an order's history in words (spec 0018 AC-16, AC-17)", () => {
       "Cancelled.",
     ]);
     expect(say({ cause: "client_change", blockers: ["unpaid"] })).toBe(
-      "Checked again (client status changed). Waiting for: Not paid on the store.",
+      "Checked again (client status changed). Can't ship yet: Not paid on the store.",
     );
     expect(say({ cause: "edited" })).toBe("Checked again (order edited). Nothing is failing.");
     expect(say({ command: "stock_reserved" })).toBe("Stock reserved.");

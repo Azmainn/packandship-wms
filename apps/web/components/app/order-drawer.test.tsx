@@ -53,8 +53,8 @@ const text = (over: Partial<OrderDetail> = {}, role: "operator" | "client_admin"
 describe("OrderDetailBody (spec 0018 AC-19, AC-20)", () => {
   it("shows the sections in order, each name once", () => {
     const out = text();
-    const at = ["Waiting for: Address incomplete", "Items", "Ship to", "Order details"].map((t) =>
-      out.indexOf(t),
+    const at = ["Can&#x27;t ship yet: Address incomplete", "Items", "Ship to", "Order details"].map(
+      (t) => out.indexOf(t),
     );
     expect(at).toEqual([...at].sort((a, b) => a - b));
     expect(at[0]).toBeGreaterThan(-1);

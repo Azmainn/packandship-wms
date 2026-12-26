@@ -40,6 +40,12 @@ const notes = (page: Page) =>
   drawer(page).getByRole("list", { name: "Order notes" }).getByRole("listitem");
 const form = (page: Page) => drawer(page).getByRole("form", { name: "Add a note" });
 const noteText = (page: Page) => form(page).getByRole("textbox", { name: "Note" });
+/** What stands in place of the form until it is asked for. */
+const opener = (page: Page) => section(page, "Notes").getByRole("button", { name: "Add note" });
+async function openForm(page: Page) {
+  await opener(page).click();
+  await expect(noteText(page)).toBeFocused();
+}
 const addNote = (page: Page) => form(page).getByRole("button", { name: "Add note" });
 const checkAgain = (page: Page) => form(page).getByRole("button", { name: "Check again" });
 const showToClient = (page: Page) => form(page).getByRole("checkbox", { name: "Show to client" });
@@ -218,7 +224,7 @@ test("AC-20: an order that is not complete says what is missing", async ({ page 
   const all = drawer(page);
   await expect(all.locator("[data-slot=status-pill]")).toHaveText("New");
   await expect(
-    all.getByText("Waiting for: Address incomplete, Product not matched", { exact: true }),
+    all.getByText("Can't ship yet: Address incomplete, Product not matched", { exact: true }),
   ).toBeVisible();
   await expect(section(page, "Items")).toContainText("Hand carved spoon");
   await expect(section(page, "Items").getByText("Not in catalog", { exact: true })).toBeVisible();
@@ -240,6 +246,8 @@ test("AC-21, AC-22, AC-25: the operator adds an Internal note and one the client
     if (r.method() === "POST")
       sent.push({ key: r.headers()["idempotency-key"], body: r.postDataJSON() as unknown });
   });
+  await expect(form(page)).toHaveCount(0);
+  await openForm(page);
   await expect(form(page).getByRole("combobox", { name: "Type" })).toHaveText("Internal");
   await form(page).getByRole("combobox", { name: "Type" }).click();
   await expect(page.getByRole("option")).toHaveText([
@@ -264,10 +272,13 @@ test("AC-21, AC-22, AC-25: the operator adds an Internal note and one the client
   await noteText(page).fill("Snickerdoodle box is on shelf 4\nsecond line");
   await addNote(page).click();
   await expect(toastOf(page, "Note added")).toBeVisible();
-  await expect(noteText(page)).toHaveValue("");
+  // Saved: the form is gone again, and the focus is where it was opened.
+  await expect(form(page)).toHaveCount(0);
+  await expect(opener(page)).toBeFocused();
   await expect(notes(page)).toHaveCount(1);
   await expect(notes(page).first()).toContainText("InternalSnickerdoodle box is on shelf 4");
 
+  await openForm(page);
   await pickType(page, "Customer issue");
   await expect(showToClient(page)).toBeEnabled();
   await expect(showToClient(page)).not.toBeChecked();
@@ -281,6 +292,7 @@ test("AC-21, AC-22, AC-25: the operator adds an Internal note and one the client
   await expect(notes(page).first()).toContainText("Customer issueClient can see this");
   await expect(notes(page).last()).not.toContainText("Client can see this");
   // The next note starts hidden again, and every note had a key of its own.
+  await openForm(page);
   await expect(form(page).getByRole("combobox", { name: "Type" })).toHaveText("Internal");
   await expect(showToClient(page)).not.toBeChecked();
   expect(sent.map((s) => s.body)).toEqual([
@@ -324,6 +336,7 @@ test("AC-25: the client admin sees only the shared note, from the organization, 
   for (const name of [orders.full.number, CEDAR.name, "Manual and CSV", JOAN.name]) {
     await expect(all.getByText(name, { exact: true }), name).toHaveCount(1);
   }
+  await openForm(page);
   await expect(showToClient(page)).toHaveCount(0);
   await expect(form(page).getByRole("status")).toHaveText(
     "The warehouse team and everyone on your account will see this.",
@@ -368,6 +381,7 @@ test.describe("a note under trouble (AC-21)", () => {
   test("a lost answer leaves only Check again: same key, same note, once", async ({ page }) => {
     await openOrder(page, OPERATOR, orders.gaps);
     const seen = await answers(page, lost, lost, (route) => route.continue());
+    await openForm(page);
     await pickType(page, "Customer issue");
     await noteText(page).fill("Asked for a snickerdoodle spoon");
     await addNote(page).click();
@@ -390,8 +404,9 @@ test.describe("a note under trouble (AC-21)", () => {
     expect(seen[1]).toEqual(seen[0]);
     expect(seen[2]).toEqual(seen[0]);
     await expect(notes(page)).toHaveCount(1);
-    await expect(noteText(page)).toHaveValue("");
     // The next note has a key of its own.
+    await openForm(page);
+    await expect(noteText(page)).toHaveValue("");
     await noteText(page).fill("Another snickerdoodle");
     await addNote(page).click();
     await expect(notes(page)).toHaveCount(2);
@@ -406,6 +421,7 @@ test.describe("a note under trouble (AC-21)", () => {
       await held;
       await route.continue();
     });
+    await openForm(page);
     await noteText(page).fill("Slow snickerdoodle");
     await addNote(page).click();
     await expect(addNote(page)).toHaveAttribute("aria-busy", "true");
@@ -420,26 +436,33 @@ test.describe("a note under trouble (AC-21)", () => {
     await expect(drawer(page)).toHaveCount(0);
   });
 
-  test("an unclear note comes back with its order; one that lands after Back says so", async ({
-    page,
-  }) => {
+  const open = async (page: Page, order: { id: string }) => {
+    await row(page, order).getByRole("link").click();
+    await expect(section(page, "Notes").getByRole("button").first()).toBeVisible();
+  };
+  const close = async (page: Page) => {
+    await page.keyboard.press("Escape");
+    await expect(drawer(page)).toHaveCount(0);
+  };
+  const MAY_NOT = "The note may not be saved. Open the order again and choose Check again.";
+  const EXISTS = "This note was already saved. Check the notes below before adding it again.";
+
+  test("an unclear note comes back with its order, open, and with its key", async ({ page }) => {
     await openList(page, OPERATOR);
-    await row(page, orders.gaps).getByRole("link").click();
+    await open(page, orders.gaps);
     const seen = await answers(page, lost, (route) => route.continue());
+    await openForm(page);
     await noteText(page).fill("Lost snickerdoodle");
     await addNote(page).click();
     await expect(checkAgain(page)).toBeVisible();
-    await page.keyboard.press("Escape");
-    await expect(drawer(page)).toHaveCount(0);
-    await expect(
-      toastOf(page, "The note may not be saved. Open the order again and choose Check again."),
-    ).toBeVisible();
-    // Another order has a form of its own; this one still has the note, and the same key.
-    await row(page, orders.full).getByRole("link").click();
-    await expect(addNote(page)).toBeVisible();
-    await expect(noteText(page)).toHaveValue("");
-    await page.keyboard.press("Escape");
-    await row(page, orders.gaps).getByRole("link").click();
+    await close(page);
+    await expect(toastOf(page, MAY_NOT)).toBeVisible();
+    // Another order has no form open; this one has it, as it was left.
+    await open(page, orders.full);
+    await expect(opener(page)).toBeVisible();
+    await expect(form(page)).toHaveCount(0);
+    await close(page);
+    await open(page, orders.gaps);
     await expect(noteText(page)).toHaveValue("Lost snickerdoodle");
     await expect(form(page).getByRole("alert")).toContainText("The note may not be saved.");
     await checkAgain(page).click();
@@ -447,28 +470,200 @@ test.describe("a note under trouble (AC-21)", () => {
     expect(seen).toHaveLength(2);
     expect(seen[1]).toEqual(seen[0]);
     await expect(notes(page).filter({ hasText: "Lost snickerdoodle" })).toHaveCount(1);
-    await expect(addNote(page)).toBeVisible();
-    await page.keyboard.press("Escape");
-    await expect(drawer(page)).toHaveCount(0);
-    await page.unroute(NOTES);
+    await expect(form(page)).toHaveCount(0);
+  });
 
+  test("Back during a save: another order is free, and the form follows the answer", async ({
+    page,
+  }) => {
+    await openList(page, OPERATOR);
+    await open(page, orders.gaps);
+    const release: (() => void)[] = [];
+    await answers(page, async (route) => {
+      await new Promise<void>((resolve) => release.push(resolve));
+      await route.continue();
+    });
+    await openForm(page);
+    await noteText(page).fill("Late snickerdoodle");
+    await addNote(page).click();
+    await expect.poll(() => release.length).toBe(1);
+    await page.goBack();
+    await expect(drawer(page)).toHaveCount(0);
+    // The save of that order holds no other drawer.
+    await open(page, orders.full);
+    await close(page);
+    // Opened again while it runs, it shows it running, and goes with the answer.
+    await open(page, orders.gaps);
+    await expect(addNote(page)).toHaveAttribute("aria-busy", "true");
+    await page.keyboard.press("Escape");
+    await expect(drawer(page)).toBeVisible();
+    release[0]!();
+    await expect(toastOf(page, "Note added")).toBeVisible();
+    await expect(form(page)).toHaveCount(0);
+    await expect(notes(page).first()).toContainText("Late snickerdoodle");
+    await close(page);
+    await expect(toastOf(page, MAY_NOT)).toHaveCount(0);
+  });
+
+  test("a colleague who signs in in another tab can't add the same note again", async ({
+    page,
+  }) => {
+    await openOrder(page, OPERATOR, orders.gaps);
+    const seen = await answers(page, lost, (route) => route.continue());
+    await openForm(page);
+    await pickType(page, "Customer issue");
+    await noteText(page).fill("Colleague snickerdoodle");
+    await showToClient(page).click();
+    await addNote(page).click();
+    await expect(checkAgain(page)).toBeVisible();
+    await endSession(page);
+    await signInAgain(page, ADMIN);
+    await checkAgain(page).click();
+    // The server has a note under this key, and it is not this person's.
+    await expect(section(page, "Notes").getByRole("alert")).toHaveText(EXISTS);
+    await expect(form(page)).toHaveCount(0);
+    await expect(opener(page)).toBeFocused();
+    await expect(notes(page).filter({ hasText: "Colleague snickerdoodle" })).toHaveCount(1);
+    expect(seen).toHaveLength(2);
+    expect(seen[1]).toEqual(seen[0]);
+    await shots(page, "staff-note-exists", () =>
+      drawer(page)
+        .getByRole("heading", { level: 3, name: "Notes" })
+        .evaluate((el) => el.scrollIntoView({ block: "start" })),
+    );
+    // A new form is empty: the words are not one press away.
+    await openForm(page);
+    await expect(noteText(page)).toHaveValue("");
+    await expect(section(page, "Notes").getByRole("alert")).toHaveCount(0);
+  });
+
+  test("nor is a stored note that can't be read written again", async ({ page }) => {
+    await openOrder(page, OPERATOR, orders.gaps);
+    const seen = await answers(
+      page,
+      async (route) => {
+        await route.fetch();
+        await sql(
+          `update order_notes set body_enc = left(body_enc, -8)
+            where id = (select id from order_notes where order_id = $1
+                         order by created_at desc limit 1)`,
+          [orders.gaps.id],
+        );
+        await route.abort("connectionreset");
+      },
+      (route) => route.continue(),
+    );
+    await openForm(page);
+    await noteText(page).fill("Broken snickerdoodle");
+    await addNote(page).click();
+    await checkAgain(page).click();
+    await expect(section(page, "Notes").getByRole("alert")).toHaveText(EXISTS);
+    await expect(form(page)).toHaveCount(0);
+    await expect(notes(page).first()).toContainText("This note can't be shown right now.");
+    expect(seen).toHaveLength(2);
+  });
+
+  test("a no to someone else says nothing about the first try", async ({ page }) => {
+    await openOrder(page, OPERATOR, orders.gaps);
+    const refuse = (status: number, code: string) => (route: Route) =>
+      route.fulfill({ status, json: { code, message: "You can't add this type of note" } });
+    const seen = await answers(
+      page,
+      lost,
+      refuse(422, "NOTE_TYPE_NOT_ALLOWED"),
+      refuse(404, "NOT_FOUND"),
+      (route) => route.continue(),
+    );
+    await openForm(page);
+    await noteText(page).fill("Patient snickerdoodle");
+    await addNote(page).click();
+    for (let i = 0; i < 3; i++) {
+      await expect(form(page).getByRole("alert")).toContainText("The note may not be saved.");
+      await checkAgain(page).click();
+      await expect.poll(() => seen.length).toBe(i + 2);
+    }
+    await expect(toastOf(page, "Note added")).toBeVisible();
+    expect(new Set(seen.map((sent) => JSON.stringify(sent))).size).toBe(1);
+    await expect(notes(page).filter({ hasText: "Patient snickerdoodle" })).toHaveCount(1);
+  });
+
+  test("a typed note is kept for its order when the drawer closes, until it is emptied", async ({
+    page,
+  }) => {
+    await openList(page, OPERATOR);
+    await open(page, orders.gaps);
+    await openForm(page);
+    await pickType(page, "Customer issue");
+    await noteText(page).fill("Half a snickerdoodle");
+    await showToClient(page).click();
+    await close(page);
+    await expect(page.locator("[data-sonner-toast]")).toHaveCount(0); // and nothing is asked
+    await open(page, orders.full);
+    await expect(form(page)).toHaveCount(0);
+    await close(page);
+    await open(page, orders.gaps);
+    await expect(noteText(page)).toHaveValue("Half a snickerdoodle");
+    await expect(form(page).getByRole("combobox", { name: "Type" })).toHaveText("Customer issue");
+    await expect(showToClient(page)).toBeChecked();
+    // In the page's memory only.
+    expect(
+      await page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }])),
+    ).not.toContain("snickerdoodle");
+    await noteText(page).fill("");
+    await expect(form(page)).toBeVisible();
+    await close(page);
+    await open(page, orders.gaps);
+    await expect(opener(page)).toBeVisible();
+    await expect(form(page)).toHaveCount(0);
+  });
+
+  test("a refusal that lands after Back keeps the words, and says so", async ({ page }) => {
+    await openList(page, OPERATOR);
+    await open(page, orders.gaps);
     let release = () => {};
     const held = new Promise<void>((resolve) => (release = resolve));
     await answers(page, async (route) => {
       await held;
-      await route.continue();
+      await route.fulfill({
+        status: 422,
+        json: { code: "NOTE_TYPE_NOT_ALLOWED", message: "You can't add this type of note" },
+      });
     });
-    await row(page, orders.gaps).getByRole("link").click();
-    await noteText(page).fill("Late snickerdoodle");
+    await openForm(page);
+    await noteText(page).fill("Turned down snickerdoodle");
     await addNote(page).click();
     await page.goBack();
     await expect(drawer(page)).toHaveCount(0);
     release();
-    await expect(row(page, orders.gaps)).toContainText("Internal · Late snickerdoodle");
-    // It is settled: the order opens with an empty form.
-    await row(page, orders.gaps).getByRole("link").click();
-    await expect(addNote(page)).toBeVisible();
-    await expect(noteText(page)).toHaveValue("");
+    await expect(
+      toastOf(
+        page,
+        "Note not saved. You can't add this type of note. What you wrote is kept in the order.",
+      ),
+    ).toBeVisible();
+    await open(page, orders.gaps);
+    await expect(noteText(page)).toHaveValue("Turned down snickerdoodle");
+    await expect(form(page).getByText("You can't add this type of note")).toBeVisible();
+  });
+
+  test("a next page that is no longer there says so, and does not load for ever", async ({
+    page,
+  }) => {
+    await page.route("**/api/v1/orders/*/history?*", async (route) => {
+      if (new URL(route.request().url()).searchParams.has("cursor")) {
+        return route.fulfill({
+          status: 404,
+          json: { code: "NOT_FOUND", message: "Order not found" },
+        });
+      }
+      const res = await route.fetch();
+      const body = (await res.json()) as object;
+      return route.fulfill({ response: res, json: { ...body, nextCursor: "next" } });
+    });
+    await openOrder(page, OPERATOR, orders.full);
+    await drawer(page).getByRole("button", { name: "Show more history" }).click();
+    await expect(section(page, "History").getByRole("alert")).toContainText("Order not found");
+    await expect(section(page, "History").getByRole("status")).toHaveCount(0);
   });
 
   test("a refusal shows under its field, keeps the text and can be sent again", async ({
@@ -486,6 +681,7 @@ test.describe("a note under trouble (AC-21)", () => {
       refuse({ code: "NOTE_TYPE_NOT_ALLOWED", message: "You can't add this type of note" }),
       (route) => route.continue(),
     );
+    await openForm(page);
     await noteText(page).fill("Refused snickerdoodle");
     await addNote(page).click();
     await expect(form(page).getByText("Write a note of up to 2,000 characters.")).toBeVisible();
@@ -496,7 +692,8 @@ test.describe("a note under trouble (AC-21)", () => {
     await expect(noteText(page)).toHaveValue("Refused snickerdoodle");
     await addNote(page).click();
     await expect(notes(page).first()).toContainText("Refused snickerdoodle");
-    expect(new Set(seen.map((s) => s.key)).size).toBe(3);
+    // One key from its first letter to its clear answer, like the order form.
+    expect(new Set(seen.map((s) => s.key)).size).toBe(1);
   });
 
   test("a session that ended keeps what was typed; with nothing typed the page leaves", async ({
@@ -508,6 +705,7 @@ test.describe("a note under trouble (AC-21)", () => {
       `/api/v1/orders/${orders.gaps.id}/notes`,
       "/api/v1/orders",
     ];
+    await openForm(page);
     await noteText(page).fill("Kept snickerdoodle");
     await endSession(page);
     await reconnectRefused(page, reads);
@@ -658,6 +856,8 @@ test.describe("pictures of every state, with axe", () => {
     await openOrder(page, OPERATOR, orders.full);
     await shots(page, "staff-order", top(page));
     await shots(page, "staff-notes", at(page, "Notes"));
+    await openForm(page);
+    await shots(page, "staff-form", at(page, "Notes"));
     await shots(page, "staff-history", at(page, "History"));
     await pickType(page, "Customer issue");
     await noteText(page).fill("The customer asked for a gift box.");
@@ -719,6 +919,9 @@ test.describe("pictures of every state, with axe", () => {
     await openOrder(page, CLIENT_ADMIN, orders.full);
     await shots(page, "client-order", top(page));
     await shots(page, "client-notes", at(page, "Notes"));
+    await openForm(page);
+    await shots(page, "client-form", at(page, "Notes"));
+    await page.keyboard.press("Escape");
     await shots(page, "client-history", at(page, "History"));
     await openOrder(page, CLIENT_ADMIN, orders.gaps);
     await expect(drawer(page).getByText("On hold: Stock problem", { exact: true })).toBeVisible();

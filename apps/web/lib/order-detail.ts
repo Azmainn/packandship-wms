@@ -26,6 +26,7 @@ import {
 } from "@pns/shared/orders";
 import { z } from "zod";
 import { ApiFailure, messageOf } from "./api";
+import { outcomeUnknown } from "./skus";
 import { STORE_CHANNEL_LABELS } from "./status";
 
 /**
@@ -79,7 +80,7 @@ export function waitText({
   if (status === "ON_HOLD") return hold ? `On hold: ${HOLD_REASON_LABELS[hold.reason]}` : null;
   if (status !== "NEW" && status !== "AWAITING_STOCK") return null;
   const labels = blockers.map((b) => READINESS_BLOCKER_LABELS[b]);
-  return labels.length === 0 ? null : `Waiting for: ${labels.join(", ")}`;
+  return labels.length === 0 ? null : `Can't ship yet: ${labels.join(", ")}`;
 }
 
 /** The address as it is written on a parcel, a line each; empty when there is nothing of it. */
@@ -194,6 +195,20 @@ export function noteErrors(error: unknown): NoteErrors {
 }
 
 const NOTE_MAY_NOT_BE_SAVED = "The note may not be saved.";
+/**
+ * What an answer to a failed save means (AC-21). A key that is taken says that a note is stored
+ * under it, one this person can't read: another person's, after signing in in another tab, or
+ * one that can't be decrypted. After an unclear try no other refusal tells what became of that
+ * try: the server looks at the person, the type and the text before it looks for the key.
+ */
+export function noteAnswer(error: unknown, again: boolean): "exists" | "unclear" | "refused" {
+  if (error instanceof ApiFailure && error.code === "NOTE_REQUEST_KEY_CONFLICT") return "exists";
+  return again || outcomeUnknown(error) ? "unclear" : "refused";
+}
+/** Said in place of the form, so the same words are not one press away from a second note. */
+export const NOTE_EXISTS =
+  "This note was already saved. Check the notes below before adding it again.";
+
 /** The toast once the form is gone. Opening the order brings the note back, to ask again. */
 export const NOTE_MAY_EXIST = `${NOTE_MAY_NOT_BE_SAVED} Open the order again and choose Check again.`;
 /** What the form says while the outcome is not known. */

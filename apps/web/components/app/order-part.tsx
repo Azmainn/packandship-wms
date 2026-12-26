@@ -65,8 +65,13 @@ export function PartList<T extends { id: string }>({
       {hasMore ? (
         <div className="flex flex-wrap items-center gap-3 text-sm">
           {moreFailed ? <span role="alert">The older ones could not be loaded.</span> : null}
-          <Button size="sm" loading={loadingMore} onClick={showMore}>
-            Show more {what}
+          <Button
+            size="sm"
+            aria-label={`Show more ${what}`}
+            loading={loadingMore}
+            onClick={showMore}
+          >
+            Show more
           </Button>
         </div>
       ) : null}
