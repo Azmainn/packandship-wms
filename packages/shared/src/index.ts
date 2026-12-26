@@ -7,5 +7,6 @@ export * from "./errors";
 export * from "./me-context";
 export * from "./clients";
 export * from "./skus";
+export * from "./stock";
 export * from "./users";
 export * from "./orders";

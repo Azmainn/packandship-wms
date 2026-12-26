@@ -30,6 +30,11 @@ export const jobs = {
     name: "auth.cleanup",
     payload: z.object({}),
   },
+  /** Nightly check that every balance equals its ledger (spec 0017 AC-17). Slice 2 adds its queue. */
+  stockCheckLedger: {
+    name: "stock.check-ledger",
+    payload: z.object({}),
+  },
 } as const;
 
 /**

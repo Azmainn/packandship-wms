@@ -60,6 +60,11 @@ export const events = {
     }),
     routes: [],
   },
+  /** A product's stock went in or out (spec 0017 AC-16). Feature 18 will listen. */
+  "stock.changed": {
+    payload: z.strictObject({ skuId: z.uuid() }),
+    routes: [],
+  },
 } as const satisfies Record<string, { payload: z.ZodObject; routes: readonly string[] }>;
 
 export type EventType = keyof typeof events;
