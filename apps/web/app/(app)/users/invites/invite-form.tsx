@@ -19,10 +19,17 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { api, messageOf } from "@/lib/api";
+import { api, formText, messageOf } from "@/lib/api";
 import { useHydrated } from "@/lib/hydrated";
 import { invitePrefill, invitesKey, inviteSelection, picksAfterRole } from "@/lib/invites";
 import { roleLabel } from "@/lib/nav";
+import { useOpenForm } from "@/lib/use-open-form";
+
+/** True while the email or the name holds something. */
+function hasTypedText(form: HTMLFormElement): boolean {
+  const data = new FormData(form);
+  return ["email", "name"].some((field) => formText(data, field).trim() !== "");
+}
 
 /**
  * Invite someone (spec 0004 AC-12). From a client's drawer the URL carries `clientId`
@@ -38,6 +45,10 @@ export function InviteForm({ canInviteStaff }: { canInviteStaff: boolean }) {
   const [pickedChoice, setPicked] = useState<ReadonlySet<string> | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  // The form is part of its page, so it only counts as open while it holds typed text: with
+  // none there is nothing to lose, and an ended session goes to sign in like anywhere else.
+  const [typed, setTyped] = useState(false);
+  useOpenForm(typed);
   const hydrated = useHydrated();
   const roleId = useId();
   const params = useSearchParams();
@@ -91,6 +102,7 @@ export function InviteForm({ canInviteStaff }: { canInviteStaff: boolean }) {
         schema: z.unknown(),
       });
       formEl.reset();
+      setTyped(false);
       setPicked(new Set());
       toast.success("Invite sent");
       await queryClient.invalidateQueries({ queryKey: invitesKey });
@@ -102,7 +114,12 @@ export function InviteForm({ canInviteStaff }: { canInviteStaff: boolean }) {
   }
 
   return (
-    <form method="post" onSubmit={(e) => void onSubmit(e)} className="grid max-w-105 gap-4">
+    <form
+      method="post"
+      onSubmit={(e) => void onSubmit(e)}
+      onInput={(e) => setTyped(hasTypedText(e.currentTarget))}
+      className="grid max-w-105 gap-4"
+    >
       <h2 className="text-md font-semibold">Invite someone</h2>
       <FormError>{error}</FormError>
       <Field label="Email">
