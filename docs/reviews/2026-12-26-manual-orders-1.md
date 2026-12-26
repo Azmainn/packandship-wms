@@ -60,3 +60,33 @@ Covered well: the key rules in all three places that check them (API start, pre 
 Gaps, all tied to the findings above: no browser case ends the session for real after an unclear save (the major), none opens the picker on an ended session (the first minor), and the Docker image cases for the keys wait for their first CI run (the second minor). Nothing else new is untested as far as I could find.
 
 Not findings, as agreed: the browser test fails on this branch alone at its setup step, because it needs the client routes of PR 125; slices 2 and 3 (the `all` tab, `allowIncomplete`, description lines in the form, "Save anyway", the "View" action and the remaining exports for spec 0018) are not built yet and nothing here stands in their way.
+
+## Outcome (builder, Opus 5.6, 26 Dec 2026)
+
+| Finding | Outcome |
+| --- | --- |
+| Major: "Check again" on an ended session loses the form | **Fixed.** Seen first: with the session really ended, the page went to sign in. `api()` takes `keepsPage` per call; the list behind the form uses it while the form is open (`lib/open-form.ts`), so it fails in place. Browser test "a lost answer leaves only Check again" ends the session for real, sees the list read answer `401`, and finds the order after signing in again. With no form open the page still goes to sign in (own test) |
+| Minor: the product picker on an ended session | **Fixed.** The picker's read and the form's read of the clients fail in place, with "Sign in again in a new tab". Browser test "adding a product on an ended session" |
+| Minor: the image checks have never run | **No code change.** They first run in GitHub CI on the PR; its result goes in the verify file then |
+| Nit: inner join on line 1 | **Fixed.** Left join; API test "an order that lost its first line, or every line" |
+| Nit: overlay or Escape drops a typed address | **Left as it is** (main session): the same as every other dialog |
+| Nit: a forged root key answers with the path `""` | **Left as it is** (main session): the shared `parseInput` behaviour |
+| Nit: the missing key message does not say how to make one | **Fixed.** `missing (for a first setup: ... openssl rand -base64 32)`, for these two names only |
+| Nit: two pairs of equal pictures at 1280 px | **Fixed.** The plain form is taken before the refused save; no two pictures are equal |
+| Nit: the spec's status line | **Left** to the main session |
+
+### Second review (independent Opus, in place of Greptile)
+
+| Finding | Outcome |
+| --- | --- |
+| The client pick goes out of step between tabs | **Fixed.** `use-client-pick.ts` also looks on `focus` and `visibilitychange`; browser test. The New product form now keeps the pick it opened with, or its client could change under the person |
+| The fixed client label can differ from the order's client | **Fixed.** `clientOf` (`lib/orders.ts`): the name shows as text only when it is the order's client. When the last line goes, the lock on the client goes; a client the person chose by hand stays chosen. Unit and browser test |
+| `clean()` keeps marks nobody can see | **Fixed** in `address.ts`. The two joiners (U+200C, U+200D) go at the ends only: inside a name they change how it is written. A ZIP+4 with a space or an en dash is stored with its hyphen |
+| The toast after closing an unclear save | **Fixed.** It adds "It may also already exist, so entering it again can make a duplicate.", also when the answer comes after the person left |
+| Decrypt a stored order before a deploy | **Not built** (main session): goes in the spec's Follow-up |
+
+### Approved by Ayaz
+
+- The phone list has no photo and no Store column, so Order, Item and Ship to fit at 390 px. A long name takes a second line.
+- The form says "Enter a 5 digit ZIP, or ZIP+4"; `ADDRESS_PROBLEM_LABELS` is unchanged.
+- The Item cell's weight is the whole order's: confirmed.

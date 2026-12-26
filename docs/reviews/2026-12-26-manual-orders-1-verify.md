@@ -4,7 +4,7 @@
 **Contract**: [spec 0016](../specs/0016-manual-order-ready-to-ship/index.md), build plan tasks 1 to 5.
 **Verdict**: PASS for slice 1, with two limits: the browser test needs spec 0015 slice 1 (PR 125) and passes only with it, and the image checks run in CI only.
 
-"API test" is `apps/api/src/orders/orders.e2e.test.ts` (53 tests, the real API on PostgreSQL 16 as `pns_app`). "Browser test" is `apps/web/e2e/manual-order.spec.ts`. "Stubbed" marks an answer the browser was given in place of the API's.
+"API test" is `apps/api/src/orders/orders.e2e.test.ts` (54 tests, the real API on PostgreSQL 16 as `pns_app`). "Browser test" is `apps/web/e2e/manual-order.spec.ts`. "Stubbed" marks an answer the browser was given in place of the API's.
 
 ## What could not run on this branch alone
 
@@ -16,7 +16,7 @@ The browser test activates its clients and sets one to shipping only through the
 | --- | --- | --- | --- |
 | 1 | Both keys required and well formed, in development, staging and production | `config/env.test.ts`, `packages/db/src/protection.test.ts` | missing, no key id, 31 bytes, unpadded, a key id twice, index key equal to an encryption key (the active or an older one): each refuses the start, names the variable and the rule, and holds no part of a key |
 | 1 | A key id is not echoed either | `protection.test.ts` | it may be a key typed in the wrong place, so an error names the entry's position |
-| 2 | Checked before the backup and any migration | `predeploy.test.ts`, `free-start.test.ts`; the built `free-start.js` and `predeploy.js` run by hand with a wrong database login | with a bad key: `DATA_INDEX_KEY: missing` or `must be 32 bytes, base64 encoded`, exit 1, no `predeploy:` line; with good keys they get as far as the refused database login |
+| 2 | Checked before the backup and any migration | `predeploy.test.ts`, `free-start.test.ts`; the built `free-start.js` and `predeploy.js` run by hand with a wrong database login | with a bad key: `DATA_INDEX_KEY: missing (for a first setup: ...)` or `must be 32 bytes, base64 encoded`, exit 1, no `predeploy:` line; with good keys they get as far as the refused database login |
 | 2 | One `DATA_PROTECTION`, read in one place | `infra.module.ts` | the only reader of the two variables after the check |
 | 2 | Every place that starts the API gets keys, none committed | `vitest.config.mts`, `global-setup.ts`, `ci.yml`, `ci-check.sh`, `.env.example`; `turbo.json` listed both already | made at random for each run. The image cases (a missing key, a wrong key, no key in the log, none in the web app) **have not run**: no Docker here. Checked: `bash -n`, the YAML parses |
 | 3 | A complete order is Ready at once | API test `AC-3` | `201`; source, key, store, warehouse, country and time as specified; two events, one audit row, one outbox row; address stored encrypted and read back |
@@ -29,11 +29,11 @@ The browser test activates its clients and sets one to shipping only through the
 | 10 | The list, `ready` tab | API tests `AC-10`, `AC-21` | Ready only; five orders with one placed time over pages of 2, none skipped; a client out of scope is an empty list; bad `tab`, `clientId`, `limit`, `cursor` are `422` |
 | 11 | The item's shape | API test `AC-11`, on the raw body | exactly the named fields; weight 26.25 oz over two lines, null when a product has none; the create answer is the same item |
 | 12 | Customer details | API tests; browser test | five roles read name, city and state; finance `J. Q***`, and nothing for a company; no other field for anyone; none in logs, audit rows, events or the running API's log |
-| 13 | The page, one tab | browser test | four columns, second part beside the first at 1280 px and under it at 390 px; loading, empty; the sidebar's client narrows it ([light](evidence/2026-12-26-manual-orders-1/list-1280-light.webp), [dark](evidence/2026-12-26-manual-orders-1/list-1280-dark.webp), [390](evidence/2026-12-26-manual-orders-1/list-390-light.webp), [390 dark](evidence/2026-12-26-manual-orders-1/list-390-dark.webp)) |
-| 15, 16 | The form, catalog lines | browser test | client fixed for one client and while a product is on the order; a product on the order is not offered again; Enter right after typing never picks from the search before; the 62 states scroll with the wheel ([form](evidence/2026-12-26-manual-orders-1/form-1280-light.webp), [dark](evidence/2026-12-26-manual-orders-1/form-1280-dark.webp), [390](evidence/2026-12-26-manual-orders-1/form-390-light.webp), [picker](evidence/2026-12-26-manual-orders-1/picker-390-light.webp)) |
-| 17 | Problems at their fields | browser test; `lib/orders.test.ts` | all missing ones at once, in the shared words; the first takes focus and its message is on screen ([390](evidence/2026-12-26-manual-orders-1/form-error-390-light.webp)) |
+| 13 | The page, one tab | browser test | four columns, second part beside the first at 1280 px and under it at 390 px, where the photo and the Store column are left out and the table fits without a scroll, also with long names; loading, empty; the sidebar's client narrows it ([light](evidence/2026-12-26-manual-orders-1/list-1280-light.webp), [dark](evidence/2026-12-26-manual-orders-1/list-1280-dark.webp), [390](evidence/2026-12-26-manual-orders-1/list-390-light.webp), [390 dark](evidence/2026-12-26-manual-orders-1/list-390-dark.webp)) |
+| 15, 16 | The form, catalog lines | browser test | client fixed for one client and while a product is on the order, and never shown under another name; a pick made in another tab counts on coming back; a product on the order is not offered again; Enter right after typing never picks from the search before; the 62 states scroll with the wheel ([form](evidence/2026-12-26-manual-orders-1/form-1280-light.webp), [dark](evidence/2026-12-26-manual-orders-1/form-1280-dark.webp), [390](evidence/2026-12-26-manual-orders-1/form-390-light.webp), [picker](evidence/2026-12-26-manual-orders-1/picker-390-light.webp)) |
+| 17 | Problems at their fields | browser test; `lib/orders.test.ts` | all missing ones at once, in the shared words (a wrong ZIP in the form's own: "Enter a 5 digit ZIP, or ZIP+4"); the first takes focus and its message is on screen ([390](evidence/2026-12-26-manual-orders-1/form-error-390-light.webp)) |
 | 18 | The toasts slice 1 needs | browser test; `lib/orders.test.ts` | ready, waits in New with its reasons, already saved |
-| 19 | A save under trouble | browser tests (stubbed answers; the lost one was saved for real) | inert while saving, no close, one request; after an unclear save only "Check again", with the same key and body, and one order; closing it says so again; a refusal after leaving is a toast and the page stays |
+| 19 | A save under trouble | browser tests (stubbed answers; the lost one was saved for real) | inert while saving, no close, one request; after an unclear save only "Check again", with the same key and body, and one order; closing it says so again; a refusal after leaving is a toast and the page stays. With the session really ended, neither "Check again" nor the product picker leaves the page, and after signing in again both go on |
 | 20 | Refusals at their fields | browser test (stubbed); `lib/orders.test.ts` | client, product, quantity, form |
 | 21 | Isolation and roles | API test `AC-21`, in `pnpm run ci` | the role table on both routes, two orgs, two warehouses; signed out `401`; forged keys `422` |
 | 22 | Browser walk and axe | browser test | no serious or critical issue on the list, form and picker, light and dark, 1280 and 390 px |
@@ -57,14 +57,16 @@ The API test was checked by breaking the code: without the masking, the check af
 - Fixed: a refused ZIP took focus with its message hidden behind the buttons. The form now brings the whole field into view, and the browser test measures it.
 - Until slice 2, an order that waits in New is saved but has no list to show on (known, in the build plan). The toast names it.
 - `apps/web/lib/nav.ts` still gives Orders a phase, although null means "built". Nothing shows it. The plan calls any change to that file a finding, so it was left alone.
-- The Item cell shows the whole order's weight (`weightOz`), after "+N more". The spec does not say which weight.
+- The Item cell shows the whole order's weight (`weightOz`), after "+N more". The spec does not say which; Ayaz confirmed it.
 
 ## Checks run
 
 | Where | `pnpm run ci` | `pnpm e2e` (`E2E_PORT_OFFSET=10`) |
 | --- | --- | --- |
-| This branch, at `16eef6e` (only this file and its pictures came after) | green: web 524, api 416, db 175, domain 166, worker 39, shared 15, email 5; script tests, knip, lint and format clean | **fails**, as expected: 130 passed, 1 failed, 19 did not run. The one is this feature's setup step, on `POST /clients/:id/activate` (`404`, spec 0015); the 19 are the steps after it |
-| The throwaway merge with `phase-1/0015-clients-1` at `66a5f23` | green: web 552, api 449, db 181, domain 177, worker 39, shared 17, email 5 | 172 of 172 |
+| This branch, at `556e38b` (only docs came after) | green: web 529, api 417, db 175, domain 168, worker 39, shared 15, email 5; script tests, knip, lint and format clean | not repeated: it stops at this feature's setup step, on `POST /clients/:id/activate` (`404`, spec 0015), as it did at `16eef6e` (130 passed, 1 failed, 19 did not run) |
+| A throwaway merge of `556e38b` and `phase-1/0015-clients-1` at `66a5f23` | green: web 557, api 450, db 181, domain 179, worker 39, shared 17, email 5 | 177 of 177 |
+
+The review round's browser tests were run first against the code before the fixes: 10 of the 32 failed, among them the redirect to sign in.
 
 The 2 skipped API tests in both are `launch.test.ts`, which runs on Linux only. Every database test ran.
 
