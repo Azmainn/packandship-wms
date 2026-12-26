@@ -1,7 +1,7 @@
 "use client";
 
 import { STORE_NAME_MAX, type StoreCommand } from "@pns/domain/browser";
-import { type FormEvent, type ReactNode, useRef, useState } from "react";
+import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -36,7 +36,10 @@ import { useOpenForm } from "@/lib/use-open-form";
 import { ConfirmDialog } from "./confirm-dialog";
 
 /** What the drawer's Stores section can open: a form, or a question about one store. */
-export type StoreDialog = { kind: "add" } | { kind: "rename" | "pause" | "archive"; store: Store };
+export type StoreDialog = {
+  /** The button it was opened from. The keyboard goes back there. */
+  opener: HTMLElement | null;
+} & ({ kind: "add" } | { kind: "rename" | "pause" | "archive"; store: Store });
 
 export const STORE_LABELS: Record<StoreAction, string> = {
   rename: "Rename",
@@ -348,6 +351,16 @@ export function StoreDialogs({
   dialog: StoreDialog;
   onClose: () => void;
 }) {
+  const { opener } = dialog;
+  // Radix gives focus back to a dialog's own trigger only, and these have none.
+  useEffect(
+    () => () => {
+      setTimeout(() => {
+        if (opener?.isConnected) opener.focus();
+      });
+    },
+    [opener],
+  );
   if (dialog.kind === "add") return <AddStoreDialog clientId={clientId} onClose={onClose} />;
   const { kind, store } = dialog;
   return kind === "rename" ? (

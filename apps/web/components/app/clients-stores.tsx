@@ -1,7 +1,7 @@
 "use client";
 
 import { DotsThreeIcon } from "@phosphor-icons/react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
@@ -35,9 +35,10 @@ function StoreMenu({
 }) {
   const [busy, setBusy] = useState(false);
   const run = useStoreCommand(clientId, store.id);
+  const trigger = useRef<HTMLButtonElement>(null);
   async function start(action: StoreAction) {
     if (action === "rename" || action === "pause" || action === "archive") {
-      open({ kind: action, store });
+      open({ kind: action, store, opener: trigger.current });
       return;
     }
     setBusy(true);
@@ -52,7 +53,13 @@ function StoreMenu({
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button size="icon" variant="ghost" aria-label={`Actions for ${store.name}`} loading={busy}>
+        <Button
+          ref={trigger}
+          size="icon"
+          variant="ghost"
+          aria-label={`Actions for ${store.name}`}
+          loading={busy}
+        >
           <DotsThreeIcon aria-hidden />
         </Button>
       </DropdownMenuTrigger>
@@ -89,7 +96,7 @@ export function ClientStores({
           Stores
         </h3>
         {manage ? (
-          <Button size="sm" onClick={() => manage({ kind: "add" })}>
+          <Button size="sm" onClick={(e) => manage({ kind: "add", opener: e.currentTarget })}>
             Add store
           </Button>
         ) : null}
