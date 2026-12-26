@@ -32,7 +32,13 @@ import { Label } from "@/components/ui/label";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Tag } from "@/components/ui/tag";
 import { api, messageOf } from "@/lib/api";
-import { ME_CONTEXT_KEY, meContextSchema } from "@/lib/context";
+import {
+  CLIENT_COOKIE,
+  ME_CONTEXT_KEY,
+  meContextSchema,
+  readCookie,
+  selectedClientId,
+} from "@/lib/context";
 import { useHydrated } from "@/lib/hydrated";
 import { useOpenForm } from "@/lib/use-open-form";
 import {
@@ -42,6 +48,7 @@ import {
   EMPTY_ORDER_DRAFT,
   inactiveProducts,
   INCOMPLETE_WARNING,
+  lineName,
   MAY_EXIST,
   NOT_IN_CATALOG,
   orderCreateResultSchema,
@@ -50,7 +57,7 @@ import {
   orderErrors,
   orderKeys,
   type OrderLine,
-  pickerNote,
+  pickerChoices,
   productLine,
   readOrder,
   savedToast,
@@ -114,13 +121,14 @@ function ProductSearch({
   });
   // Never the results of an earlier text: Enter right after typing would pick a wrong product.
   const ready = q === typed && !found.isPending;
-  const products = ready ? (found.data?.items ?? []).filter((p) => !taken.has(p.id)) : [];
-  const more = Boolean(found.data?.nextCursor);
-  const note = !ready
-    ? "Searching…"
-    : found.isError
-      ? messageOf(found.error)
-      : pickerNote({ shown: products.length, more, searched: q !== "" });
+  const choices = pickerChoices({
+    found: ready ? (found.data?.items ?? []) : [],
+    onOrder: taken,
+    more: Boolean(found.data?.nextCursor),
+    text,
+  });
+  const { products } = choices;
+  const note = !ready ? "Searching…" : found.isError ? messageOf(found.error) : choices.note;
   return (
     <Command shouldFilter={false}>
       <CommandInput
@@ -142,9 +150,9 @@ function ProductSearch({
               </span>
             </CommandItem>
           ))}
-          {/* Only once the search has answered: Enter right after typing, or a scan, must not
-              describe a product that is in the catalog after all. */}
-          {ready && description !== "" ? (
+          {/* Only once the search has answered, and never when it failed: Enter right after
+              typing, or a scan, must not describe a product that is in the catalog after all. */}
+          {ready && !found.isError && choices.describe ? (
             <CommandItem
               // A new item for each text, so one from before never stays the chosen one.
               key={`text:${description}`}
@@ -200,6 +208,7 @@ function Lines({
             const wrongLine = errors[`lines.${i}.skuId`] ?? errors[`lines.${i}.description`];
             const error = [wrongQuantity, wrongLine].filter(Boolean).join(" ");
             const field = `${id}-${lineId}`;
+            const name = lineName(lines, i);
             return (
               <li key={lineId} className="grid gap-1">
                 <div className="flex items-end gap-3">
@@ -220,12 +229,15 @@ function Lines({
                     <Label htmlFor={field}>Quantity</Label>
                     <Input
                       id={field}
-                      aria-label={`Quantity of ${title}`}
+                      aria-label={`Quantity of ${name}`}
                       inputMode="numeric"
                       autoComplete="off"
                       maxLength={7}
                       value={quantity}
                       {...(wrongQuantity ? { "aria-invalid": true } : {})}
+                      // The line is wrong, not its quantity, but this is where focus goes:
+                      // it reads the message, and Enter here never takes the line off.
+                      data-invalid={wrongLine ? true : undefined}
                       {...(error ? { "aria-describedby": `${field}-error` } : {})}
                       onChange={(e) =>
                         onChange(
@@ -238,7 +250,7 @@ function Lines({
                   <Button
                     variant="ghost"
                     size="icon"
-                    aria-label={`Remove ${title}`}
+                    aria-label={`Remove ${name}`}
                     onClick={() => {
                       onChange(
                         lines.filter((_, j) => j !== i),
@@ -328,6 +340,8 @@ function OrderForm({
   const [errors, setErrors] = useState<OrderErrors>({});
   /** The person was told that the order can't ship yet, until it can. */
   const [warned, setWarned] = useState(false);
+  /** The warning is read out as it appears, and not again for each thing the person types. */
+  const [warnings, setWarnings] = useState({ shown: 0, aloud: false });
   /** Products that the server said are no longer active. */
   const [inactive, setInactive] = useState<ReadonlySet<string>>(new Set());
   // One key per opening: every save of this form is the same order (AC-19).
@@ -337,8 +351,8 @@ function OrderForm({
   const form = useRef<HTMLFormElement>(null);
   const submit = useRef<HTMLButtonElement>(null);
   const saveAnyway = useRef<HTMLButtonElement>(null);
-  /** Which of the two buttons the running save came from. */
-  const [savingAnyway, setSavingAnyway] = useState(false);
+  /** What started the running save: "Create order", "Save anyway" or "Check again". */
+  const [from, setFrom] = useState<"create" | "anyway" | "again">("create");
   const hydrated = useHydrated();
   const queryClient = useQueryClient();
   const router = useRouter();
@@ -351,7 +365,7 @@ function OrderForm({
     queryKey: ME_CONTEXT_KEY,
     queryFn: () => api("/api/v1/me/context", { schema: meContextSchema }),
   });
-  const [picked] = useClientPick();
+  const [picked, setPick] = useClientPick();
   // The pick as it was when the form opened: another tab may change it since.
   const [stored] = useState(picked);
   const clients = context.data?.clients ?? [];
@@ -373,6 +387,7 @@ function OrderForm({
   function change(next: Partial<OrderDraft>, path: string) {
     setDraft((before) => ({ ...before, ...next }));
     setErrors((before) => withoutErrors(before, path));
+    if (warnings.aloud) setWarnings({ ...warnings, aloud: false });
     // Complete now: a later gap is a new one, and gets its own warning on Create order.
     if (warned && readOrder({ ...draft, clientId, ...next }, inactive).kind === "complete") {
       setWarned(false);
@@ -389,6 +404,12 @@ function OrderForm({
       onChange: (e: { target: { value: string } }) =>
         change({ shipTo: { ...draft.shipTo, [field]: e.target.value } }, `shipTo.${field}`),
     };
+  }
+
+  /** Warns, or stops warning: "Save anyway" and why the order can't ship. */
+  function warn(on: boolean) {
+    setWarned(on);
+    if (on) setWarnings(({ shown }) => ({ shown: shown + 1, aloud: true }));
   }
 
   function show(next: OrderErrors, nextPhase: Phase) {
@@ -417,7 +438,7 @@ function OrderForm({
     if (!again || !body) {
       const read = readOrder({ ...draft, clientId }, inactive);
       if (read.kind === "refused" || (read.kind === "incomplete" && !anyway)) {
-        setWarned(read.kind === "incomplete");
+        warn(read.kind === "incomplete");
         show(read.errors, "editing");
         return;
       }
@@ -425,7 +446,7 @@ function OrderForm({
     }
     // The fields go inert while the save runs, so focus waits on the button.
     (anyway ? saveAnyway : submit).current?.focus();
-    setSavingAnyway(anyway);
+    setFrom(again ? "again" : anyway ? "anyway" : "create");
     setPhase("saving");
     unsettled.current = true;
     setErrors({});
@@ -452,7 +473,7 @@ function OrderForm({
         const gone = inactiveProducts(error, draft.lines);
         if (gone.length > 0) {
           setInactive((before) => new Set([...before, ...gone]));
-          setWarned(true);
+          warn(true);
         }
         show(orderErrors(error, draft.lines), "editing");
       }
@@ -462,14 +483,20 @@ function OrderForm({
     // A list still on its way may be from before this save: its answer is dropped.
     await queryClient.cancelQueries({ queryKey: orderKeys.lists });
     void refreshLists();
-    const { text: saved, view } = savedToast(result);
+    // As it is now: the person may have changed it since the form opened.
+    const pick = selectedClientId(clients, readCookie(CLIENT_COOKIE));
+    const { text: saved, view } = savedToast(result, pick);
     const id = toast.success(saved, {
+      // Two lines and a button take longer to read and reach than the usual 4 seconds.
+      ...(view ? { duration: 10_000 } : {}),
       action: view ? (
         <Button
           size="sm"
           onClick={() => {
             toast.dismiss(id);
-            router.push(view);
+            // Or the list it leads to would leave this very order out.
+            if (view.clientId) setPick(view.clientId);
+            router.push(view.href);
           }}
         >
           View
@@ -482,6 +509,8 @@ function OrderForm({
   }
 
   const saving = phase === "saving";
+  /** The order may exist: from the unclear answer on, also while "Check again" runs. */
+  const asking = phase === "unclear" || (saving && from === "again");
   return (
     <form
       ref={form}
@@ -548,6 +577,11 @@ function OrderForm({
             onChange={(lines, path) => {
               const holdsProduct = lines.some((line) => line.product);
               change({ lines, linesClientId: holdsProduct ? clientId : null }, path);
+              // A product taken off is forgotten: it may be active again when it comes back.
+              setInactive((before) => {
+                const kept = [...before].filter((id) => lines.some((l) => l.product?.id === id));
+                return kept.length === before.size ? before : new Set(kept);
+              });
             }}
           />
         </Group>
@@ -601,23 +635,29 @@ function OrderForm({
       </div>
       <div className="grid gap-3 border-t border-border px-6 py-4">
         <FormError>{errors.form}</FormError>
-        {reasons !== null && phase !== "unclear" ? (
-          <div role="alert" className="grid gap-1 text-sm">
+        {reasons !== null && !asking ? (
+          <div
+            // A new one each time, or a warning given twice would be read out once.
+            key={warnings.shown}
+            data-slot="order-warning"
+            role={warnings.aloud ? "alert" : undefined}
+            className="grid gap-1 text-sm"
+          >
             <p className="font-medium">This order can&apos;t ship yet: {reasons}</p>
             <p className="text-muted-foreground">{INCOMPLETE_WARNING}</p>
           </div>
         ) : null}
         <DialogFooter>
-          {phase === "unclear" ? null : (
+          {asking ? null : (
             <DialogClose asChild>
               <Button disabled={saving}>Cancel</Button>
             </DialogClose>
           )}
-          {reasons !== null && phase !== "unclear" ? (
+          {reasons !== null && !asking ? (
             <Button
               ref={saveAnyway}
-              loading={saving && savingAnyway}
-              disabled={saving && !savingAnyway}
+              loading={saving && from === "anyway"}
+              disabled={saving && from !== "anyway"}
               onClick={() => void save(true)}
             >
               Save anyway
@@ -627,10 +667,10 @@ function OrderForm({
             ref={submit}
             variant="primary"
             type="submit"
-            loading={saving && !savingAnyway}
-            disabled={!hydrated || (saving && savingAnyway)}
+            loading={saving && from !== "anyway"}
+            disabled={!hydrated || (saving && from === "anyway")}
           >
-            {phase === "unclear" ? "Check again" : "Create order"}
+            {asking ? "Check again" : "Create order"}
           </Button>
         </DialogFooter>
       </div>

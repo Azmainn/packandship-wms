@@ -1,4 +1,4 @@
-import { ADDRESS_PROBLEM_LABELS, ADDRESS_PROBLEMS } from "@pns/domain/browser";
+import { ADDRESS_PROBLEM_LABELS, ADDRESS_PROBLEMS, ORDER_STATUSES } from "@pns/domain/browser";
 import { describe, expect, it } from "vitest";
 import { ApiFailure, ApiTimeout } from "./api";
 import {
@@ -12,7 +12,8 @@ import {
   orderErrors,
   type OrderListItem,
   ordersUrl,
-  pickerNote,
+  lineName,
+  pickerChoices,
   placeText,
   plural,
   readOrder,
@@ -82,7 +83,7 @@ describe("the list's texts", () => {
   it("counts units and names a place with what is there", () => {
     expect([plural(1, "unit"), plural(1200, "unit")]).toEqual(["1 unit", "1,200 units"]);
     const place = (city: string | null, region: string | null) =>
-      placeText({ name: null, city, region });
+      placeText({ name: null, city, region, unreadable: false });
     expect([place("Austin", "TX"), place(null, "TX"), place(null, null)]).toEqual([
       "Austin, TX",
       "TX",
@@ -91,15 +92,70 @@ describe("the list's texts", () => {
   });
 });
 
-it.each([
-  [0, true, false, "There are more products. Search for the one you need."],
-  [0, true, true, "Type more to narrow it."],
-  [3, true, false, "Type to find more."],
-  [3, false, true, null],
-  [0, false, true, "No product matches."],
-  [0, false, false, "No products to add."],
-])("the picker with %i to show, more: %s, searched: %s", (shown, more, searched, text) => {
-  expect(pickerNote({ shown, more, searched })).toBe(text);
+describe("the product picker (AC-16)", () => {
+  const tee = { ...TEE, barcodes: ["4006381333931"] };
+  const mug = { ...MUG, barcodes: [] };
+  const choices = (over: Partial<Parameters<typeof pickerChoices>[0]>) => {
+    const at = { found: [tee, mug], onOrder: new Set<string>(), more: false, text: "" };
+    const { products, describe: described, note } = pickerChoices({ ...at, ...over });
+    return [products.map((p) => p.name), described, note];
+  };
+  const both = new Set([TEE.id, MUG.id]);
+
+  it("offers what is not on the order yet, and says when there is more", () => {
+    expect(choices({})).toEqual([["Black tee", "Mug"], false, null]);
+    expect(choices({ more: true, onOrder: new Set([TEE.id]) })).toEqual([
+      ["Mug"],
+      false,
+      "Type to find more.",
+    ]);
+    expect(choices({ onOrder: both })).toEqual([[], false, "No products to add."]);
+    expect(choices({ onOrder: both, more: true })).toEqual([
+      [],
+      false,
+      "There are more products. Search for the one you need.",
+    ]);
+    expect(choices({ onOrder: both, more: true, text: "e" })).toEqual([
+      [],
+      true,
+      "Type more to narrow it.",
+    ]);
+  });
+
+  it("offers the typed text as a description, also beside products", () => {
+    expect(choices({ found: [], text: " A lamp " })).toEqual([[], true, "No product matches."]);
+    expect(choices({ found: [mug], text: "mug" })).toEqual([["Mug"], true, null]);
+  });
+
+  it.each(["TEE-1", "tee-1", " black TEE ", "4006381333931"])(
+    "%j names a product on the order: it says so, and offers no description",
+    (text) => {
+      const onOrder = new Set([TEE.id]);
+      expect(choices({ found: [tee], onOrder, text })).toEqual([
+        [],
+        false,
+        "Already on this order.",
+      ]);
+    },
+  );
+
+  it("a part of such a name may still describe something else", () => {
+    const onOrder = new Set([TEE.id]);
+    expect(choices({ found: [tee], onOrder, text: "tee" })).toEqual([
+      [],
+      true,
+      "Already on this order.",
+    ]);
+  });
+});
+
+it("lines that read the same are told apart by their place", () => {
+  const lines = [describedLine("a", "Lamp"), productLine(TEE), describedLine("b", "Lamp")];
+  expect(lines.map((_, i) => lineName(lines, i))).toEqual([
+    "Lamp, line 1",
+    "Black tee",
+    "Lamp, line 3",
+  ]);
 });
 
 describe("the form's body (AC-4, AC-17)", () => {
@@ -354,23 +410,37 @@ describe("the tabs and the reasons (AC-13, AC-14)", () => {
   });
 
   it("names the first reason, counts the others, and holds them all", () => {
-    expect(reasonsOf([])).toBeNull();
-    expect(reasonsOf(["stock_pending"])).toEqual({
+    const reasons = (...blockers: OrderListItem["blockers"]) =>
+      reasonsOf({ status: "NEW", blockers });
+    expect(reasons()).toBeNull();
+    expect(reasons("stock_pending")).toEqual({
       short: "Waiting for stock check",
       all: "Waiting for stock check",
     });
-    expect(reasonsOf(["address_incomplete", "sku_unmapped", "stock_pending"])).toEqual({
+    expect(reasons("address_incomplete", "sku_unmapped", "stock_pending")).toEqual({
       short: "Address incomplete +2",
       all: "Address incomplete, Product not matched, Waiting for stock check",
     });
   });
+
+  it("gives a reason only to an order that can still wait", () => {
+    const waits = ORDER_STATUSES.filter((status) =>
+      reasonsOf({ status, blockers: ["address_incomplete"] }),
+    );
+    expect(waits).toEqual(["NEW", "READY_TO_SHIP", "ON_HOLD", "AWAITING_STOCK"]);
+  });
 });
 
 describe("the toast (AC-18)", () => {
-  const ready = { number: "PS-000123", status: "READY_TO_SHIP", blockers: [] };
-  const toastFor = (over: Partial<OrderListItem>, created = true) =>
-    savedToast({ order: { ...ready, ...over } as unknown as OrderListItem, created });
-  const view = "/orders?tab=all";
+  const ready = {
+    number: "PS-000123",
+    status: "READY_TO_SHIP",
+    blockers: [],
+    client: { id: CLIENT, code: "ACME", name: "Acme" },
+  };
+  const toastFor = (over: Partial<OrderListItem>, created = true, picked: string | null = null) =>
+    savedToast({ order: { ...ready, ...over } as unknown as OrderListItem, created }, picked);
+  const view = { href: "/orders?tab=all", clientId: null };
 
   it("says what happened, from the answer, and leads to the order unless it is Ready", () => {
     expect(toastFor({})).toEqual({ text: "Order PS-000123 is ready to ship.", view: null });
@@ -391,5 +461,21 @@ describe("the toast (AC-18)", () => {
         view,
       });
     }
+  });
+
+  it("with no reason to give, it names the status", () => {
+    expect(toastFor({ status: "NEW" }).text).toBe("Order PS-000123 saved. Its status is New.");
+    expect(toastFor({ status: "AWAITING_STOCK", blockers: ["stock_short"] }).text).toBe(
+      "Order PS-000123 saved. It waits in Awaiting stock: Not enough stock.",
+    );
+  });
+
+  it("switches the sidebar only when it is on another client, and then a Ready order has View", () => {
+    const other = { href: "/orders?tab=all", clientId: CLIENT };
+    expect(toastFor({}, true, CLIENT).view).toBeNull();
+    expect(toastFor({}, true, TEE.id).view).toEqual(other);
+    expect(toastFor({ status: "NEW" }, true, CLIENT).view).toEqual(view);
+    expect(toastFor({ status: "NEW" }, true, TEE.id).view).toEqual(other);
+    expect(toastFor({}, false, TEE.id).view).toEqual(other);
   });
 });

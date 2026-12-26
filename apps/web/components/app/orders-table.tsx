@@ -2,6 +2,7 @@
 
 import { type ComponentProps, type ReactNode, useMemo } from "react";
 import {
+  ADDRESS_UNREADABLE,
   ageText,
   NO_ADDRESS,
   NOT_IN_CATALOG,
@@ -58,12 +59,16 @@ const ITEM: DataTableColumn<OrderListItem> = {
           <ProductPhoto src={firstLine.sku?.imageUrl ?? null} alt="" />
         </span>
         <span className="block md:flex md:items-baseline md:gap-2">
-          <span className="flex gap-1 font-medium">
-            <span className={TEXT} title={firstLine.title}>
+          {/* On a phone the whole name wraps and the quantity follows its last word (Ayaz, 26 Dec
+              2026); from 768 px up the name is one line, cut at the end, with the quantity beside it. */}
+          <span className="block max-w-28 font-medium whitespace-normal wrap-anywhere md:flex md:max-w-none md:gap-1">
+            <span className="md:max-w-60 md:truncate" title={firstLine.title}>
               {firstLine.title}
-            </span>
+            </span>{" "}
             {firstLine.quantity > 1 ? (
-              <span className="shrink-0 tabular-nums">× {firstLine.quantity}</span>
+              <span className="whitespace-nowrap tabular-nums md:shrink-0">
+                × {firstLine.quantity}
+              </span>
             ) : null}
           </span>
           {described || more || weightOz !== null ? (
@@ -84,6 +89,7 @@ const SHIP_TO: DataTableColumn<OrderListItem> = {
   id: "shipTo",
   header: "Ship to",
   cell: ({ shipTo }) => {
+    if (shipTo.unreadable) return <span>{ADDRESS_UNREADABLE}</span>;
     const place = placeText(shipTo);
     if (!shipTo.name && !place) {
       return <span className="text-muted-foreground">{NO_ADDRESS}</span>;
@@ -96,8 +102,8 @@ const SHIP_TO: DataTableColumn<OrderListItem> = {
 const STATUS: DataTableColumn<OrderListItem> = {
   id: "status",
   header: "Status",
-  cell: ({ status, blockers }) => {
-    const reasons = reasonsOf(blockers);
+  cell: ({ status, blockers, shipTo }) => {
+    const reasons = reasonsOf({ status, blockers });
     return (
       <span className="block">
         <OrderStatusPill status={status} />
@@ -105,6 +111,10 @@ const STATUS: DataTableColumn<OrderListItem> = {
           <span className="block text-xs text-muted-foreground" title={reasons.all}>
             {reasons.short}
           </span>
+        ) : null}
+        {/* The address column is left out on a phone, and this must not go unseen. */}
+        {shipTo.unreadable ? (
+          <span className="block text-xs md:hidden">{ADDRESS_UNREADABLE}</span>
         ) : null}
       </span>
     );

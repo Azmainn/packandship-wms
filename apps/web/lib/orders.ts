@@ -2,7 +2,9 @@ import {
   ADDRESS_PROBLEM_LABELS,
   type AddressProblem,
   checkAddress,
+  EARLY_ORDER_STATUSES,
   normalizeShipTo,
+  ORDER_STATUS_LABELS,
   READINESS_BLOCKER_LABELS,
   SKU_NAME_MAX,
 } from "@pns/domain/browser";
@@ -45,6 +47,7 @@ export const viewHref = (): string => tabHref("all");
 /** Said for a line with no product, and for an order with nothing of its address to show. */
 export const NOT_IN_CATALOG = "Not in catalog";
 export const NO_ADDRESS = "No address";
+export const ADDRESS_UNREADABLE = "Address can't be read";
 
 export interface OrderFilter {
   tab: OrderTab;
@@ -86,8 +89,13 @@ export const plural = (count: number, noun: string): string =>
 export const placeText = ({ city, region }: OrderListItem["shipTo"]): string =>
   [city, region].filter(Boolean).join(", ");
 
-/** Why an order waits, in few words: the first reason, how many more, and all of them. */
-export function reasonsOf(blockers: OrderListItem["blockers"]) {
+/**
+ * Why an order waits, in few words: the first reason, how many more, and all of them. Only
+ * while it can still wait: a cancelled or shipped order keeps its last reasons in the
+ * database, and showing them would say that something is still to be done (Ayaz, 26 Dec 2026).
+ */
+export function reasonsOf({ status, blockers }: Pick<OrderListItem, "status" | "blockers">) {
+  if (!(EARLY_ORDER_STATUSES as readonly string[]).includes(status)) return null;
   const labels = blockers.map((b) => READINESS_BLOCKER_LABELS[b]);
   if (labels.length === 0) return null;
   const more = labels.length > 1 ? ` +${labels.length - 1}` : "";
@@ -111,28 +119,53 @@ export const SHIP_TO_MAX = 1_000;
 
 export type OrderProduct = Pick<Sku, "id" | "sku" | "name" | "imageUrl">;
 
-/** What the product picker says under its results, or nothing when they speak for themselves. */
-export function pickerNote({
-  shown,
+/**
+ * What the product picker offers for an answered search: the products not on the order yet,
+ * whether the typed text may become a description, and what to say under them.
+ */
+export function pickerChoices({
+  found,
+  onOrder,
   more,
-  searched,
+  text,
 }: {
-  /** Products offered: those found that are not on the order yet. */
-  shown: number;
+  /** The products of the answer, those on the order too. */
+  found: readonly Pick<Sku, "id" | "sku" | "name" | "imageUrl" | "barcodes">[];
+  /** The ids of the products on the order. */
+  onOrder: ReadonlySet<string>;
   /** The server has more than the page it answered with. */
   more: boolean;
-  searched: boolean;
-}): string | null {
-  if (more) {
+  text: string;
+}) {
+  const typed = text.trim();
+  const products = found.filter((p) => !onOrder.has(p.id));
+  const named = found.filter((p) => onOrder.has(p.id));
+  // The code, the name or a scanned barcode of a product on the order: more of it is a
+  // quantity there. Described here it would be in the order twice, once without its product.
+  const same = (a: string) => a.toLowerCase() === typed.toLowerCase();
+  const already = named.some((p) => same(p.sku) || same(p.name) || p.barcodes.includes(typed));
+  return {
+    products,
+    describe: typed !== "" && !already,
+    note: pickerNote({
+      shown: products.length,
+      already: already || (typed !== "" && named.length > 0),
+      more,
+      searched: typed !== "",
+    }),
+  };
+}
+
+function pickerNote(at: { shown: number; already: boolean; more: boolean; searched: boolean }) {
+  if (at.shown > 0) return at.more ? "Type to find more." : null;
+  if (at.more) {
     // A full page can be on the order already, and then the rest is a search away.
-    return shown > 0
-      ? "Type to find more."
-      : searched
-        ? "Type more to narrow it."
-        : "There are more products. Search for the one you need.";
+    return at.searched
+      ? "Type more to narrow it."
+      : "There are more products. Search for the one you need.";
   }
-  if (shown > 0) return null;
-  return searched ? "No product matches." : "No products to add.";
+  if (at.already) return "Already on this order.";
+  return at.searched ? "No product matches." : "No products to add.";
 }
 
 /** The longest description of a line (a product's name has the same limit). */
@@ -159,6 +192,14 @@ export const describedLine = (id: string, text: string): OrderLine => ({
   title: text.trim(),
   quantity: "1",
 });
+
+/** Names a line for its controls. Two lines may read the same, and then the place tells them apart. */
+export function lineName(lines: readonly OrderLine[], i: number): string {
+  const { title } = lines[i]!;
+  return lines.filter((line) => line.title === title).length > 1
+    ? `${title}, line ${i + 1}`
+    : title;
+}
 
 /** What the form holds: text as typed, so nothing is lost or changed under the person. */
 export interface OrderDraft {
@@ -400,19 +441,26 @@ export function unclearText(error: unknown): string {
 }
 
 /**
- * The toast after a save, from the answer alone (AC-18). "View" leads to the order; a Ready
- * one has none, because it is on the list the person sees.
+ * The toast after a save, from the answer alone (AC-18). "View" leads to the order: every
+ * order that is not on the list the person sees has one, so a Ready one has it only when the
+ * sidebar is on another client. `view.clientId` is the client to switch the sidebar to then.
  */
-export function savedToast({ order, created }: OrderCreateResult): {
-  text: string;
-  view: string | null;
-} {
-  const { number, status, blockers } = order;
-  if (!created) return { text: `This order was already saved as ${number}.`, view: viewHref() };
-  if (status === "READY_TO_SHIP") return { text: `Order ${number} is ready to ship.`, view: null };
-  const incomplete = blockers.some((b) => b === "address_incomplete" || b === "sku_unmapped");
-  return {
-    text: `Order ${number} saved${incomplete ? " as incomplete" : ""}. It waits in New: ${reasonsOf(blockers)?.all ?? ""}.`,
-    view: viewHref(),
-  };
+export function savedToast(
+  { order, created }: OrderCreateResult,
+  /** The sidebar's pick; null is every client. */
+  picked: string | null,
+): { text: string; view: { href: string; clientId: string | null } | null } {
+  const { number, status, client } = order;
+  const clientId = picked !== null && picked !== client.id ? client.id : null;
+  const view = { href: viewHref(), clientId };
+  if (!created) return { text: `This order was already saved as ${number}.`, view };
+  if (status === "READY_TO_SHIP") {
+    return { text: `Order ${number} is ready to ship.`, view: clientId ? view : null };
+  }
+  const label = ORDER_STATUS_LABELS[status];
+  const reasons = reasonsOf(order);
+  if (!reasons) return { text: `Order ${number} saved. Its status is ${label}.`, view };
+  const incomplete = order.blockers.some((b) => b === "address_incomplete" || b === "sku_unmapped");
+  const saved = incomplete ? "saved as incomplete" : "saved";
+  return { text: `Order ${number} ${saved}. It waits in ${label}: ${reasons.all}.`, view };
 }

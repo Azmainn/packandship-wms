@@ -28,45 +28,48 @@ function useNow(): number {
   return now;
 }
 
-const emptyOf = (tab: OrderTab, canCreate: boolean) =>
-  tab === "ready"
-    ? {
-        title: "No orders are ready to ship",
-        description: "Orders that can't ship yet wait under All orders, each with its reason.",
-        action: (
-          <Button asChild>
-            <Link href={tabHref("all")}>Open All orders</Link>
-          </Button>
-        ),
-      }
-    : {
-        title: "No orders yet",
-        description: canCreate
-          ? "Add the first one with New order, at the top of the page."
-          : "Every order shows here, also one that can't ship yet.",
-      };
+/** `client` is the one the sidebar narrows the list to, if any: "none" is then only about it. */
+function emptyOf(tab: OrderTab, canCreate: boolean, client: string | null) {
+  if (tab === "ready") {
+    return {
+      title: client ? `No orders are ready to ship for ${client}` : "No orders are ready to ship",
+      description: "Orders that can't ship yet wait under All orders, each with its reason.",
+      action: (
+        <Button asChild>
+          <Link href={tabHref("all")}>Open All orders</Link>
+        </Button>
+      ),
+    };
+  }
+  if (client) {
+    return {
+      title: `No orders for ${client} yet`,
+      description: "Choose All clients to see the orders of the others.",
+    };
+  }
+  return {
+    title: "No orders yet",
+    description: canCreate
+      ? "Add the first one with New order, at the top of the page."
+      : "Every order shows here, also one that can't ship yet.",
+  };
+}
 
 function OrdersList({
   filter,
   oneClient,
-  canCreate,
+  empty,
 }: {
   filter: OrderFilter;
   oneClient: boolean;
-  canCreate: boolean;
+  empty: ReturnType<typeof emptyOf>;
 }) {
   const { list } = usePagedList({
     queryKey: orderKeys.list(filter),
     load: (cursor) => api(ordersUrl(cursor, filter), { schema: orderListSchema }),
   });
   return (
-    <OrdersTable
-      {...list}
-      tab={filter.tab}
-      oneClient={oneClient}
-      now={useNow()}
-      empty={emptyOf(filter.tab, canCreate)}
-    />
+    <OrdersTable {...list} tab={filter.tab} oneClient={oneClient} now={useNow()} empty={empty} />
   );
 }
 
@@ -91,10 +94,14 @@ export function OrdersPanel({ tab, canCreate }: { tab: OrderTab; canCreate: bool
         state="loading"
         oneClient={false}
         now={0}
-        empty={emptyOf(tab, canCreate)}
+        empty={emptyOf(tab, canCreate, null)}
       />
     );
   }
+  const clientId = selectedClientId(clients, stored);
+  // The caller's one client is no narrowing: there is nothing else to choose.
+  const narrowedTo =
+    clients.length > 1 ? (clients.find((c) => c.id === clientId)?.name ?? null) : null;
   return (
     <>
       {context.isError && !context.data && stored !== null ? (
@@ -107,9 +114,9 @@ export function OrdersPanel({ tab, canCreate }: { tab: OrderTab; canCreate: bool
         </div>
       ) : null}
       <OrdersList
-        filter={{ tab, clientId: selectedClientId(clients, stored) }}
+        filter={{ tab, clientId }}
         oneClient={clients.length === 1}
-        canCreate={canCreate}
+        empty={emptyOf(tab, canCreate, narrowedTo)}
       />
     </>
   );
