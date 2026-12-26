@@ -4,8 +4,10 @@ const EMAIL = /[^\s@"'<>]{1,64}@[^\s@"'<>]{1,255}\.[A-Za-z]{2,}/g;
 /** Longer strings are cut before they are cleaned: a log line needs no more. */
 const MAX_LENGTH = 20_000;
 // Drizzle's DrizzleQueryError message is "Failed query: <sql>\nparams: <values>". The
-// values can be anything (IP addresses, emails, ciphertext), so they go; the SQL stays.
-const QUERY_PARAMS = /\nparams: [\s\S]*?(?=\n[ \t]+at |$)/g;
+// values can be anything (an address, a note of several lines), so text alone cannot tell
+// where they end: a line of a value may look like a line of the stack. Everything after them
+// goes, the stack too. An error that is still an object keeps its stack: `query-error.ts`.
+const QUERY_PARAMS = /\nparams: [\s\S]*$/;
 
 /**
  * Cuts a long text. An address across the cut would be too broken to recognise, so when

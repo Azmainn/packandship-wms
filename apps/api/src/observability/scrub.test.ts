@@ -4,7 +4,7 @@ import { scrubText } from "./scrub";
 // Spec 0007, AC-8 and AC-9: found in verify, a failed query's message carried its
 // parameter values (an IP address) into Sentry and the log.
 describe("scrubText", () => {
-  it("drops Drizzle query params but keeps the SQL and the stack", () => {
+  it("drops Drizzle query params and all that follows, and keeps the SQL", () => {
     const stack =
       "DrizzleQueryError: Failed query: insert into t (a) values ($1)\n" +
       "params: 203.0.113.9,buyer@example.com\n" +
@@ -12,7 +12,8 @@ describe("scrubText", () => {
     const out = scrubText(stack);
     expect(out).toContain("insert into t (a) values ($1)");
     expect(out).toContain("params: [redacted]");
-    expect(out).toContain("at run (/app/y.js:2:2)");
+    // Text cannot tell a real stack line from a value's: query-error.test.ts keeps the stack.
+    expect(out).not.toContain("/app/");
     expect(out).not.toContain("203.0.113.9");
     expect(out).not.toContain("buyer@example.com");
   });

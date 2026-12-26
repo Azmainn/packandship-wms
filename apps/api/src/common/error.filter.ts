@@ -7,6 +7,7 @@ import {
 } from "@nestjs/common";
 import { SentryGlobalFilter } from "@sentry/nestjs/setup";
 import type { Response } from "express";
+import { dropQueryValues } from "../observability/query-error";
 import { ApiError } from "./errors";
 
 const ANSWERS: Record<number, [code: string, message: string]> = {
@@ -51,6 +52,8 @@ export class ApiErrorFilter extends SentryGlobalFilter {
   readonly #log = new Logger("ExceptionsHandler");
 
   override catch(exception: unknown, host: ArgumentsHost): void {
+    // First of all: Sentry and the log both make text of it below.
+    dropQueryValues(exception);
     if (exception instanceof ApiError || isHealthAnswer(exception)) {
       super.catch(exception, host);
       return;
