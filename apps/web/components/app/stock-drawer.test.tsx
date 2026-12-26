@@ -63,7 +63,7 @@ describe("StockMovementRow (AC-23)", () => {
         }}
       />,
     );
-    expect(text(html)).toMatch(/^Opening stock \+3 .*· System$/);
+    expect(text(html)).toMatch(/^Opening stock \+3 .*· Automatic$/);
     expect(html).not.toContain("<p");
   });
 });

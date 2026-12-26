@@ -1260,7 +1260,7 @@ test.describe("corrections and the history", () => {
     await expect(page).toHaveURL(/\/sign-in$/);
   });
 
-  test("Load more reaches the first entry, and a page that fails says so", async ({ page }) => {
+  test("Show more reaches the first entry, and a page that fails says so", async ({ page }) => {
     await signInAs(page, SUPERVISOR);
     for (let i = 1; i <= 2; i++) expect(await correctAside(page, "6", "add", i)).toBe(201);
     // The real server's pages, one entry long.
@@ -1269,7 +1269,7 @@ test.describe("corrections and the history", () => {
       route.continue({ url: route.request().url().replace("limit=50", "limit=1") }),
     );
     await openDrawer(page, "6");
-    const more = page.getByRole("button", { name: "Load more" });
+    const more = page.getByRole("button", { name: "Show more" });
     await expect(history(page)).toHaveCount(1);
     await more.click();
     await expect(history(page)).toHaveCount(2);

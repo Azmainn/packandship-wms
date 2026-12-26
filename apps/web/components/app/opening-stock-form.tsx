@@ -8,7 +8,7 @@ import { useClientPick } from "@/components/shell/use-client-pick";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { api } from "@/lib/api";
+import { api, keepsLoaded } from "@/lib/api";
 import { ME_CONTEXT_KEY, meContextSchema, selectedClientId } from "@/lib/context";
 import { useDrawerParam } from "@/lib/drawer-param";
 import { listState } from "@/lib/paged-list";
@@ -189,7 +189,8 @@ function UncountedProducts({
           error: query.error,
         })}
         // A page that could not be added says so at its own button, below.
-        error={query.isFetchNextPageError ? null : query.error}
+        // Beside rows that stay; a 403 or 404 takes them away, and then this is the list's own.
+        error={query.isFetchNextPageError && keepsLoaded(query) ? null : query.error}
         onRetry={() => void query.refetch()}
         empty={
           q

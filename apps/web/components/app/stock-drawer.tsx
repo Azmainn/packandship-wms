@@ -64,7 +64,7 @@ export function StockMovementRow({ movement: m }: { movement: StockMovement }) {
         <span className="font-medium tabular-nums">{signedQuantity(m)}</span>
       </div>
       <div className="text-xs wrap-anywhere text-muted-foreground">
-        <LocalDate iso={m.createdAt} withTime /> · {m.actor?.name ?? "System"}
+        <LocalDate iso={m.createdAt} withTime /> · {m.actor?.name ?? "Automatic"}
       </div>
       {m.note ? (
         <p className="text-sm wrap-anywhere whitespace-pre-line text-muted-foreground">{m.note}</p>
@@ -107,7 +107,7 @@ function StockHistory({ skuId }: { skuId: string }) {
                 <span role="alert">The older entries could not be loaded.</span>
               ) : null}
               <Button loading={query.isFetchingNextPage} onClick={() => void query.fetchNextPage()}>
-                Load more
+                Show more
               </Button>
             </div>
           ) : null}
