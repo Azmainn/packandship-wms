@@ -1,6 +1,8 @@
+import { createDataProtection, DataKeyError } from "@pns/db";
 import {
   baseEnvSchema,
   databaseEnvSchema,
+  dataProtectionEnvSchema,
   deployEnvIssues,
   deployEnvSchema,
   envFlag,
@@ -12,8 +14,28 @@ import { z } from "zod";
 const LOCAL_HOSTS = ["localhost", "127.0.0.1"];
 const httpUrl = z.url({ protocol: /^https?$/ });
 
+/**
+ * Builds the real key set once, so a wrong key stops the start and not a later save (spec
+ * 0016 AC-1, AC-2). The issue names the variable and the rule, never a part of a key.
+ */
+export function checkDataKeys(
+  env: z.output<typeof dataProtectionEnvSchema>,
+  ctx: z.RefinementCtx,
+): void {
+  try {
+    createDataProtection({
+      encryptionKeys: env.DATA_ENCRYPTION_KEYS,
+      indexKey: env.DATA_INDEX_KEY,
+    });
+  } catch (error) {
+    if (!(error instanceof DataKeyError)) throw error;
+    ctx.addIssue({ code: "custom", path: [error.variable], message: error.rule });
+  }
+}
+
 const apiEnvSchema = baseEnvSchema
   .extend(databaseEnvSchema.shape)
+  .extend(dataProtectionEnvSchema.shape)
   .extend(deployEnvSchema.shape)
   .extend({
     /** Better Auth's login, `pns_auth` (ADR 0005). Required: sign in can't work without it. */
@@ -73,6 +95,7 @@ const apiEnvSchema = baseEnvSchema
     REAL_CUSTOMER_DATA: envFlag.default(false),
   })
   .superRefine((env, ctx) => {
+    checkDataKeys(env, ctx);
     for (const issue of deployEnvIssues(env)) {
       ctx.addIssue({ code: "custom", path: [issue.path], message: issue.message });
     }

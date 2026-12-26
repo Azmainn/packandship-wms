@@ -108,7 +108,15 @@ jobs:
         -e DATABASE_RELAY_PASSWORD=pns-relay-ci-only-password
         -e DATABASE_AUTH_PASSWORD=pns-auth-ci-only-password
         -e MAIL_TRANSPORT=log -e SENTRY_DSN= -e RENDER_GIT_COMMIT=0123456789abcdef
+        -e DATA_ENCRYPTION_KEYS -e DATA_INDEX_KEY
     steps:
+      - name: Data keys for this run only (spec 0016 AC-2)
+        run: |
+          key=$(openssl rand -base64 32) index=$(openssl rand -base64 32)
+          echo "::add-mask::$key"
+          echo "::add-mask::$index"
+          echo "DATA_ENCRYPTION_KEYS=ci:$key" >> "$GITHUB_ENV"
+          echo "DATA_INDEX_KEY=$index" >> "$GITHUB_ENV"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -168,6 +176,9 @@ jobs:
           # An `if`, because `bash -e` ignores the result of a line that starts with `!`.
           if grep -qE "pns-(owner|app|relay|auth)-ci-only|ci-only-secret" /tmp/api.log; then
             echo "a password or secret is in the API's log"; exit 1
+          fi
+          if grep -qF -e "${DATA_ENCRYPTION_KEYS#*:}" -e "$DATA_INDEX_KEY" /tmp/api.log; then
+            echo "a data key is in the API's log"; exit 1
           fi
       - name: The running API holds no owner login, not even in /proc (spec 0007, AC-5)
         run: |

@@ -1,6 +1,7 @@
 import { runMigrations, runSeed, setupRoles, withDeployLock, type RolePasswords } from "@pns/db";
 import {
   baseEnvSchema,
+  dataProtectionEnvSchema,
   deployEnvSchema,
   envFlag,
   parseEnv,
@@ -10,12 +11,16 @@ import {
 } from "@pns/shared";
 import { setupQueues } from "@pns/worker";
 import { z } from "zod";
+import { checkDataKeys } from "../config/env";
 import { parsePublicKey } from "./backup-crypto";
 import { runBackup, type BackupResult } from "./backup";
 import { S3ObjectStore, type ObjectStore } from "./object-store";
 
 export const predeployEnvSchema = baseEnvSchema
   .extend(deployEnvSchema.shape)
+  // Not used here: a wrong key must stop the deploy before the backup and any migration
+  // (spec 0016 AC-2), while the version before it still serves.
+  .extend(dataProtectionEnvSchema.shape)
   .extend({
     DATABASE_MIGRATOR_URL: pgUrlSchema,
     DATABASE_APP_PASSWORD: rolePasswordSchema,
@@ -31,6 +36,7 @@ export const predeployEnvSchema = baseEnvSchema
     BACKUP_S3_SECRET_ACCESS_KEY: z.string().min(1).optional(),
   })
   .superRefine((env, ctx) => {
+    checkDataKeys(env, ctx);
     if (env.DEPLOY_ENV === "production" && !env.BACKUP_BEFORE_MIGRATE) {
       // CLAUDE.md rule 13: never migrate production without a fresh backup.
       ctx.addIssue({

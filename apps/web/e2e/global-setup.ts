@@ -4,7 +4,7 @@ import { createServer } from "node:net";
 import { join } from "node:path";
 import { Client } from "pg";
 import { runSeed } from "@pns/db";
-import { createTestDatabase } from "@pns/db/testing";
+import { createTestDatabase, testKey } from "@pns/db/testing";
 import { setupQueues } from "@pns/worker";
 import { SESSIONS_DIR } from "./session";
 import {
@@ -81,6 +81,8 @@ export default async function globalSetup(): Promise<void> {
       WEB_ORIGIN: webOrigin,
       BETTER_AUTH_URL: webOrigin,
       BETTER_AUTH_SECRET: "e2e-only-secret-0123456789abcdef-0123456789",
+      DATA_ENCRYPTION_KEYS: `e2e:${testKey()}`,
+      DATA_INDEX_KEY: testKey(),
       MAIL_TRANSPORT: "log",
       REAL_CUSTOMER_DATA: "false",
       LOG_LEVEL: "info",

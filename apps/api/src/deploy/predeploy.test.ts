@@ -2,8 +2,9 @@ import { randomBytes } from "node:crypto";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { setupRoles } from "@pns/db";
-import { testBaseUrl, testPasswords, withRolesLock } from "@pns/db/testing";
+import { testBaseUrl, testKey, testPasswords, withRolesLock } from "@pns/db/testing";
 import { EnvError, parseEnv } from "@pns/shared";
+import { badDataKeys } from "../testing/data-keys";
 import { generateBackupKeyPair } from "./backup-crypto";
 import {
   defaultSteps,
@@ -19,6 +20,8 @@ const base = {
   DATABASE_APP_PASSWORD: "a".repeat(20),
   DATABASE_RELAY_PASSWORD: "r".repeat(20),
   DATABASE_AUTH_PASSWORD: "t".repeat(20),
+  DATA_ENCRYPTION_KEYS: `k1:${testKey()}`,
+  DATA_INDEX_KEY: testKey(),
 };
 const backupVars = {
   BACKUP_PUBLIC_KEY: generateBackupKeyPair().publicKeyEnv,
@@ -49,6 +52,20 @@ describe("predeploy env", () => {
       /DEPLOY_ENV: must be staging or production/,
     );
   });
+
+  // The entry point parses before `runPredeploy`, so before the backup and any migration.
+  it.each(badDataKeys())(
+    "refuses $name, naming the variable and no value (spec 0016 AC-2)",
+    ({ env, message, secrets }) => {
+      try {
+        parse({ ...base, DEPLOY_ENV: "staging", ...env });
+        expect.unreachable();
+      } catch (e) {
+        expect(String(e)).toContain(message);
+        for (const part of secrets) expect(String(e)).not.toContain(part);
+      }
+    },
+  );
 
   it("names every missing backup setting, never a value", () => {
     try {

@@ -141,9 +141,8 @@ export const databaseEnvSchema = z.object({
 /**
  * Data protection keys (spec 0002). `DATA_ENCRYPTION_KEYS` is a keyring
  * `kid:base64key,kid:base64key` of 32 byte AES-256-GCM keys, active key first.
- * `DATA_INDEX_KEY` is one 32 byte base64 HMAC key for blind indexes. Nothing reads them
- * yet: the first feature that stores ship to details adds this to the API's schema.
- * @public
+ * `DATA_INDEX_KEY` is one 32 byte base64 HMAC key for blind indexes. The API and the
+ * steps before its start require both and check their shape (`checkDataKeys`, spec 0016).
  */
 export const dataProtectionEnvSchema = z.object({
   DATA_ENCRYPTION_KEYS: z.string().min(1),

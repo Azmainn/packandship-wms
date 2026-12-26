@@ -1,8 +1,12 @@
+import { testKey } from "@pns/db/testing";
 import { describe, expect, it } from "vitest";
+import { badDataKeys } from "../testing/data-keys";
 import { validateApiEnv } from "./env";
 
 describe("validateApiEnv", () => {
   const ok = {
+    DATA_ENCRYPTION_KEYS: `k1:${testKey()}`,
+    DATA_INDEX_KEY: testKey(),
     DATABASE_URL: "postgres://u:p@localhost/db",
     DATABASE_AUTH_URL: "postgres://pns_auth:p@localhost/db",
     WEB_ORIGIN: "http://localhost:3000",
@@ -20,6 +24,43 @@ describe("validateApiEnv", () => {
     );
     expect(() => validateApiEnv({ ...ok, DATABASE_AUTH_URL: "http://x/db" })).toThrow(
       /DATABASE_AUTH_URL/,
+    );
+  });
+
+  describe.each(["development", "staging", "production"])("data keys in %s", (DEPLOY_ENV) => {
+    const env =
+      DEPLOY_ENV === "development"
+        ? ok
+        : {
+            ...ok,
+            DEPLOY_ENV,
+            NODE_ENV: "production",
+            TRUST_PROXY: "1",
+            WEB_ORIGIN: "https://app.example.com",
+            MAIL_TRANSPORT: "resend",
+            EMAIL_FROM: "Pack and Ship <no-reply@mail.example.com>",
+            RESEND_API_KEY: "re_x",
+          };
+
+    it("starts with two good keys, also with an older key in the ring", () => {
+      expect(validateApiEnv(env).DATA_INDEX_KEY).toBe(ok.DATA_INDEX_KEY);
+      const DATA_ENCRYPTION_KEYS = `k2:${testKey()},${ok.DATA_ENCRYPTION_KEYS}`;
+      expect(validateApiEnv({ ...env, DATA_ENCRYPTION_KEYS }).DATA_ENCRYPTION_KEYS).toBe(
+        DATA_ENCRYPTION_KEYS,
+      );
+    });
+
+    it.each(badDataKeys())(
+      "refuses to boot with $name, naming the variable and no value (spec 0016 AC-1)",
+      ({ env: bad, message, secrets }) => {
+        try {
+          validateApiEnv({ ...env, ...bad });
+          expect.unreachable();
+        } catch (e) {
+          expect(String(e)).toContain(message);
+          for (const part of secrets) expect(String(e)).not.toContain(part);
+        }
+      },
     );
   });
 

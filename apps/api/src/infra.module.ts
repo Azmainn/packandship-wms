@@ -1,6 +1,12 @@
 import { Global, Inject, Logger, Module, type OnApplicationShutdown } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
-import { assertAuthLogin, assertRestrictedLogin, Database } from "@pns/db";
+import {
+  assertAuthLogin,
+  assertRestrictedLogin,
+  createDataProtection,
+  Database,
+  type DataProtection,
+} from "@pns/db";
 import { startWorker, type RunningWorker } from "@pns/worker";
 import type { ApiEnv } from "./config/env";
 import { BackgroundWork } from "./common/background";
@@ -8,10 +14,12 @@ import { reportToSentry } from "./observability/sentry";
 
 export const DATABASE = Symbol("DATABASE");
 export const WORKER = Symbol("WORKER");
+/** Encrypts and reads customer details. The only reader of the two data keys (spec 0016). */
+export const DATA_PROTECTION = Symbol("DATA_PROTECTION");
 
 type Config = ConfigService<ApiEnv, true>;
 
-/** Database pool and job queue, shared by every module. Closed on shutdown. */
+/** Database pool, job queue and data keys, shared by every module. Closed on shutdown. */
 @Global()
 @Module({
   providers: [
@@ -33,6 +41,15 @@ type Config = ConfigService<ApiEnv, true>;
         await assertAuthLogin(db);
         return db;
       },
+    },
+    {
+      provide: DATA_PROTECTION,
+      inject: [ConfigService],
+      useFactory: (config: Config): DataProtection =>
+        createDataProtection({
+          encryptionKeys: config.get("DATA_ENCRYPTION_KEYS"),
+          indexKey: config.get("DATA_INDEX_KEY"),
+        }),
     },
     {
       provide: WORKER,
@@ -57,7 +74,7 @@ type Config = ConfigService<ApiEnv, true>;
       },
     },
   ],
-  exports: [DATABASE, WORKER, BackgroundWork],
+  exports: [DATABASE, DATA_PROTECTION, WORKER, BackgroundWork],
 })
 export class InfraModule implements OnApplicationShutdown {
   constructor(
