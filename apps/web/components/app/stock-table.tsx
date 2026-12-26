@@ -26,8 +26,8 @@ const PRODUCT: DataTableColumn<StockItem> = {
     <StockProduct
       sku={i.sku}
       second={
-        // On a phone the other columns are off to the side, so what the page is for comes
-        // along here. The number never gives way to a long code.
+        // On a phone the SKU and On hand columns are left out and both sit here. The number
+        // never gives way to a long code.
         <span className="flex gap-1 text-xs text-muted-foreground md:hidden">
           <span className="truncate">{i.sku.sku}</span>
           <span className="shrink-0 tabular-nums">
@@ -41,6 +41,7 @@ const PRODUCT: DataTableColumn<StockItem> = {
 const SKU: DataTableColumn<StockItem> = {
   id: "sku",
   header: "SKU",
+  wideOnly: true,
   cell: (i) => <span className="block max-w-60 truncate">{i.sku.sku}</span>,
 };
 const CLIENT: DataTableColumn<StockItem> = {
@@ -51,6 +52,7 @@ const CLIENT: DataTableColumn<StockItem> = {
 const ON_HAND: DataTableColumn<StockItem> = {
   id: "on-hand",
   header: "On hand",
+  wideOnly: true,
   align: "end",
   cell: (i) =>
     i.counted ? formatCount(i.onHand) : <span className="text-muted-foreground">Not counted</span>,
@@ -71,14 +73,11 @@ export function StockTable({
   "label" | "columns" | "rowId"
 >) {
   return (
-    // On a phone the SKU sits under the name, so its own column (the second) goes away.
-    <div className="max-md:[&_:is(td,th):nth-child(2)]:hidden">
-      <DataTable
-        label="Stock"
-        columns={oneClient ? COLUMNS_ONE_CLIENT : COLUMNS}
-        rowId={(i) => i.sku.id}
-        {...props}
-      />
-    </div>
+    <DataTable
+      label="Stock"
+      columns={oneClient ? COLUMNS_ONE_CLIENT : COLUMNS}
+      rowId={(i) => i.sku.id}
+      {...props}
+    />
   );
 }

@@ -21,14 +21,17 @@ import {
   type OpeningDraft,
   openingStockResultSchema,
   openingTotals,
+  provesUnsaved,
   quantityError,
   refusedLine,
   setCount,
   type StockItem,
+  stockItemSchema,
   stockKeys,
   stockListSchema,
   stockUrl,
   withoutCounts,
+  wrongText,
 } from "@/lib/stock";
 import { AppPage } from "./app-page";
 import { Combobox } from "./combobox";
@@ -299,16 +302,21 @@ export function OpeningStockForm() {
       if (unknown) {
         setUnsure((all) => new Map(all).set(sent, idempotencyKey));
         void refreshLists();
+      } else if (provesUnsaved(error)) {
+        // Settled: "may be saved already" is no longer true of these counts.
+        setUnsure((all) => {
+          const rest = new Map(all);
+          rest.delete(sent);
+          return rest;
+        });
       }
       const line = refusedLine(error, body);
       let skuIds = line ? [line.skuId] : [];
       if (line?.code === ALREADY_COUNTED && stillHere()) {
         // The answer names one product. Ask which others have a count too, so the person
         // settles them in one go; without an answer the one it named is enough to go on.
-        const others = await countedNow(review.draft.keys(), (cursor) =>
-          api(stockUrl(cursor, { q: "", clientId: body.clientId, limit: 100 }), {
-            schema: stockListSchema,
-          }),
+        const others = await countedNow(review.draft.keys(), (skuId) =>
+          api(`/api/v1/stock/${skuId}`, { schema: stockItemSchema }),
         ).catch(() => []);
         skuIds = [...new Set([line.skuId, ...others])];
       }
@@ -411,14 +419,7 @@ export function OpeningStockForm() {
           ) : null}
           {checkedFor === client.id && totals.wrong.length > 0 ? (
             <div role="alert" className="flex flex-wrap items-center gap-3 px-4 pb-3 text-sm">
-              <span className="text-destructive-text">
-                Fix the quantity of{" "}
-                {totals.wrong
-                  .slice(0, 3)
-                  .map((sku) => sku.sku)
-                  .join(", ")}
-                {totals.wrong.length > 3 ? ` and ${totals.wrong.length - 3} more` : ""} first.
-              </span>
+              <span className="text-destructive-text">{wrongText(totals.wrong)}</span>
               {/* A product counted or archived since is in no list, so its field is gone. */}
               <LeaveOut skuIds={totals.wrong.map((sku) => sku.id)} onClick={leaveOut} />
             </div>

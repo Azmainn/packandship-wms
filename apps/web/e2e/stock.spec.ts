@@ -404,7 +404,9 @@ for (const theme of ["light", "dark"] as const) {
         const under = row(page, `${PREFIX}-A2`).getByText(/1,200 on hand/);
         await expect(under).toBeInViewport({ ratio: 1 });
         expect(await under.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
-        await expect(stock(page).getByRole("columnheader", { name: "SKU" })).toBeHidden();
+        // What sits there has no column of its own, so nothing is cut off at the edge.
+        await expect(stock(page).locator("th:visible")).toHaveText(["Product", "Client"]);
+        await expect(page.getByRole("region", { name: /scrolls sideways/ })).toHaveCount(0);
       }
       await openCount(page);
       await quantity(page, `${PREFIX}-A9`).fill("0");
@@ -506,12 +508,60 @@ test.describe("what the reviews of 26 Dec 2026 found", () => {
     await onHand(page, "03", "3");
   });
 
+  test("an answer that settles a lost save takes the line away; any other keeps the key", async ({
+    page,
+  }) => {
+    await signInAs(page, OPERATOR);
+    await openCount(page, `?q=${F}`);
+    const keys: (string | undefined)[] = [];
+    await page.route(POST, async (route) => {
+      keys.push(route.request().headers()["idempotency-key"]);
+      if (keys.length === 1) return route.abort(); // never reached the server
+      if (keys.length === 2) {
+        return route.fulfill({
+          status: 429,
+          json: { code: "TOO_MANY_REQUESTS", message: "Too many requests." },
+        });
+      }
+      return route.continue();
+    });
+    const maybe = page.getByText(/The last save got no answer/);
+    const tryOnce = async () => {
+      await review(page).click();
+      await confirm(page).click();
+    };
+    const cancel = async () => {
+      await expect(dialog(page).getByRole("alert")).toBeVisible();
+      await dialog(page).getByRole("button", { name: "Cancel" }).click();
+    };
+    await count(page, { "11": "11", "12": "12" });
+    await tryOnce();
+    await cancel();
+    await expect(maybe).toBeVisible();
+    // Refused before the server looked at anything: still not known.
+    await tryOnce();
+    await cancel();
+    await expect(maybe).toBeVisible();
+    await aside(page, "11");
+    await tryOnce();
+    await expect(notice(page, `Nothing was saved. ${F}-11 already has a count.`)).toBeVisible();
+    await expect(maybe).toHaveCount(0);
+    expect(keys).toHaveLength(3);
+    expect(new Set(keys).size).toBe(1);
+    // Settled, so the same counts are a new save now.
+    await tryOnce();
+    await expect.poll(() => keys.length).toBe(4);
+    expect(keys[3]).not.toBe(keys[0]);
+  });
+
   test("every product counted meanwhile is left out in one press", async ({ page }) => {
     await signInAs(page, OPERATOR);
-    // Pages of two: the server's answer must be read to its end, whatever the list shows.
-    await page.route(/\/api\/v1\/stock\?/, (route) =>
-      route.continue({ url: route.request().url().replace("limit=100", "limit=2") }),
-    );
+    // One question per product filled in, however many products the client has.
+    const asked: string[] = [];
+    page.on("request", (r) => {
+      const id = /\/api\/v1\/stock\/([0-9a-f-]{36})$/.exec(r.url())?.[1];
+      if (id) asked.push(id);
+    });
     await openCount(page, `?q=${F}-04`);
     for (const sku of ["04", "05", "06", "07"]) {
       await search(page, `${F}-${sku}`);
@@ -523,6 +573,7 @@ test.describe("what the reviews of 26 Dec 2026 found", () => {
     await expect(dialog(page)).toHaveCount(0);
     const several = notice(page, "Nothing was saved. 3 products already have a count.");
     await expect(several).toBeVisible();
+    expect(asked.sort()).toEqual(["04", "05", "06", "07"].map((n) => ids[`${F}-${n}`]!).sort());
     // Beside each of them, though the search and the list no longer show them.
     for (const sku of ["04", "05", "06"]) {
       await expect(row(page, `${F}-${sku}`)).toContainText(ON_RECORD);

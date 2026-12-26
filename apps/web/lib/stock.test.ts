@@ -10,6 +10,7 @@ import {
   type OpeningDraft,
   openingTotals,
   parseQuantity,
+  provesUnsaved,
   QUANTITY_ERROR,
   quantityError,
   refusedLine,
@@ -17,6 +18,7 @@ import {
   stockKeys,
   stockUrl,
   withoutCounts,
+  wrongText,
 } from "./stock";
 
 const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -120,6 +122,16 @@ describe("the counts on the page", () => {
     });
   });
 
+  it("say how many need fixing, also when not all are named", () => {
+    const wrong = (n: number) => wrongText(Array.from({ length: n }, (_, i) => product(i + 1)));
+    expect([1, 2, 3, 5].map(wrong)).toEqual([
+      "Fix the quantity of S-1 first.",
+      "Fix 2 quantities first: S-1, S-2.",
+      "Fix 3 quantities first: S-1, S-2, S-3.",
+      "Fix 5 quantities first: S-1, S-2, S-3 and 2 more.",
+    ]);
+  });
+
   it("200 products fit in a post; it says how many are over", () => {
     const many = (n: number) =>
       typed(...Array.from({ length: n }, (_, i): [number, string] => [i, "1"]));
@@ -157,44 +169,75 @@ describe("refusedLine (AC-22)", () => {
 });
 
 describe("countedNow", () => {
-  const item = (n: number, counted: boolean) => ({
-    sku: product(n),
-    client: { id: CLIENT, code: "C", name: "C" },
-    onHand: 0,
-    counted,
-    postable: true,
-  });
-  const pages = [
-    { items: [item(1, true), item(2, false)], nextCursor: "a" },
-    { items: [item(3, true), item(4, true)], nextCursor: "b" },
-    { items: [item(5, true)], nextCursor: null },
-  ];
-  const loader = () => {
-    const asked: (string | null)[] = [];
-    const load = (cursor: string | null) => {
-      asked.push(cursor);
-      return Promise.resolve(pages[cursor === null ? 0 : cursor === "a" ? 1 : 2]!);
-    };
-    return { asked, load };
-  };
+  const notFound = () => new ApiFailure(404, "NOT_FOUND", "Product not found");
 
-  it("reads every page it needs and stops once each product was seen", async () => {
-    const { asked, load } = loader();
-    expect(await countedNow([uuid(2), uuid(3)], load)).toEqual([uuid(3)]);
-    expect(asked).toEqual([null, "a"]);
+  it("asks once per product, a few at a time, and keeps their order", async () => {
+    const asked: string[] = [];
+    let running = 0;
+    let most = 0;
+    const ids = Array.from({ length: 200 }, (_, i) => uuid(i));
+    const counted = await countedNow(ids, async (id) => {
+      asked.push(id);
+      most = Math.max(most, ++running);
+      await new Promise((r) => setTimeout(r, id === uuid(0) ? 5 : 0));
+      running--;
+      return { counted: Number(id.slice(-3)) % 50 === 0 };
+    });
+    expect(asked.sort()).toEqual([...ids].sort());
+    expect(most).toBe(6);
+    expect(counted).toEqual([0, 50, 100, 150].map(uuid));
   });
 
-  it("does not call a product that is in no page counted", async () => {
-    const { asked, load } = loader();
-    expect(await countedNow([uuid(9), uuid(5)], load)).toEqual([uuid(5)]);
-    expect(asked).toEqual([null, "a", "b"]);
+  it("a product that is not found is not called counted, and does not stop the rest", async () => {
+    const load = (id: string) =>
+      id === uuid(1) ? Promise.reject(notFound()) : Promise.resolve({ counted: true });
+    expect(await countedNow([uuid(1), uuid(2)], load)).toEqual([uuid(2)]);
   });
 
-  it("fails when a page fails, so nothing is concluded from half a list", async () => {
-    await expect(
-      countedNow([uuid(9)], (c) =>
-        c === null ? Promise.resolve(pages[0]!) : Promise.reject(new Error("down")),
-      ),
-    ).rejects.toThrow("down");
+  it("any other failure ends it, and no more are asked", async () => {
+    let asked = 0;
+    const down = countedNow(
+      Array.from({ length: 200 }, (_, i) => uuid(i)),
+      () => {
+        asked++;
+        return Promise.reject(new ApiFailure(500, "INTERNAL_ERROR", "down"));
+      },
+    );
+    await expect(down).rejects.toThrow("down");
+    expect(asked).toBeLessThanOrEqual(6);
+  });
+});
+
+// The server's side of this is in stock.e2e.test.ts: which refusals come before the key.
+describe("provesUnsaved", () => {
+  const answer = (status: number, code: string, details?: unknown) =>
+    provesUnsaved(new ApiFailure(status, code, "x", details));
+
+  it("is true for a refusal given after the key was looked up", () => {
+    for (const code of ["CLIENT_ARCHIVED", "CLIENT_SHIPPING_ONLY"]) {
+      expect(answer(409, code), code).toBe(true);
+    }
+    for (const code of ["SKU_ARCHIVED", "OPENING_ALREADY_POSTED"]) {
+      expect(answer(409, code, { index: 0 }), code).toBe(true);
+    }
+    expect(answer(404, "NOT_FOUND", { index: 3 })).toBe(true);
+  });
+
+  it("is false for one given before, and for no answer at all", () => {
+    for (const [status, code] of [
+      [401, "SESSION_EXPIRED"],
+      [403, "FORBIDDEN"],
+      [404, "NOT_FOUND"], // the client
+      [409, "STOCK_REQUEST_KEY_CONFLICT"],
+      [409, "SOMETHING_NEW"],
+      [413, "PAYLOAD_TOO_LARGE"],
+      [422, "VALIDATION_FAILED"],
+      [429, "TOO_MANY_REQUESTS"],
+      [500, "INTERNAL_ERROR"],
+    ] as const) {
+      expect(answer(status, code), `${status} ${code}`).toBe(false);
+    }
+    expect(provesUnsaved(new ApiTimeout(true))).toBe(false);
+    expect(provesUnsaved(new TypeError("network"))).toBe(false);
   });
 });

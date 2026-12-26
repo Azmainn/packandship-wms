@@ -6,7 +6,7 @@ import {
 import {
   openingStockResultSchema,
   type StockItem,
-  type StockList,
+  stockItemSchema,
   stockListSchema,
 } from "@pns/shared/stock";
 import { z } from "zod";
@@ -17,7 +17,7 @@ import { ApiFailure } from "./api";
  * counts a person types on the opening stock page. The API shapes are the shared Zod schemas
  * the API itself answers with.
  */
-export { openingStockResultSchema, type StockItem, stockListSchema };
+export { openingStockResultSchema, type StockItem, stockItemSchema, stockListSchema };
 
 export interface StockFilter {
   q: string;
@@ -116,6 +116,14 @@ export function openingTotals(draft: OpeningDraft) {
   return { products: draft.size, units, wrong, over: Math.max(0, draft.size - STOCK_LINES_MAX) };
 }
 
+/** What must be fixed first. With several it says how many, since not all are named. */
+export function wrongText(wrong: readonly StockItem["sku"][]): string {
+  const named = wrong.slice(0, 3).map((sku) => sku.sku);
+  if (wrong.length === 1) return `Fix the quantity of ${named[0]} first.`;
+  const more = wrong.length - named.length;
+  return `Fix ${wrong.length} quantities first: ${named.join(", ")}${more > 0 ? ` and ${more} more` : ""}.`;
+}
+
 type OpeningBody = z.input<typeof openingStockInputSchema>;
 
 /** The body of the post, its lines in the order they were first filled in. */
@@ -140,24 +148,53 @@ export function refusedLine(
   return line ? { skuId: line.skuId, code: error.code, message: error.message } : null;
 }
 
+/** The refusals the server gives only after it looked for the key's rows and found none. */
+const AFTER_KEY = new Set([
+  "CLIENT_ARCHIVED",
+  "CLIENT_SHIPPING_ONLY",
+  "SKU_ARCHIVED",
+  "OPENING_ALREADY_POSTED",
+]);
+
 /**
- * Which of these products have a count now, asked from the server: the client's whole list,
- * page by page, until each one was seen. A product that is only missing from a list (archived,
- * say) is not said to be counted.
+ * True when a refused try proves that an earlier one with the same key saved nothing. Most
+ * refusals prove nothing: a session that ended, a role, a rate limit or a client out of scope
+ * is answered before the server looks for the key, also when the first try did land.
+ */
+export function provesUnsaved(error: unknown): boolean {
+  if (!(error instanceof ApiFailure)) return false;
+  // A product that is not found carries its place; a client that is not found does not.
+  if (error.status === 404) return lineSchema.safeParse(error.details).success;
+  return error.status === 409 && AFTER_KEY.has(error.code);
+}
+
+/** How many products are asked about at the same time. */
+const ASK_AT_ONCE = 6;
+
+/**
+ * Which of these products have a count now, asked from the server one by one: as many requests
+ * as products filled in, however many the client has. One that is not found is not counted; any
+ * other failure ends it, so nothing is concluded from half an answer.
  */
 export async function countedNow(
   skuIds: Iterable<string>,
-  load: (cursor: string | null) => Promise<StockList>,
+  load: (skuId: string) => Promise<Pick<StockItem, "counted">>,
 ): Promise<string[]> {
-  const wanted = new Set(skuIds);
-  const counted: string[] = [];
-  let cursor: string | null = null;
-  do {
-    const page: StockList = await load(cursor);
-    for (const { sku, counted: has } of page.items) {
-      if (wanted.delete(sku.id) && has) counted.push(sku.id);
+  const ids = [...skuIds];
+  const counted = new Set<string>();
+  let next = 0;
+  const ask = async () => {
+    while (next < ids.length) {
+      const id = ids[next++]!;
+      try {
+        if ((await load(id)).counted) counted.add(id);
+      } catch (error) {
+        if (error instanceof ApiFailure && error.status === 404) continue;
+        next = ids.length; // the others stop too
+        throw error;
+      }
     }
-    cursor = page.nextCursor;
-  } while (cursor !== null && wanted.size > 0);
-  return counted;
+  };
+  await Promise.all(Array.from({ length: ASK_AT_ONCE }, ask));
+  return ids.filter((id) => counted.has(id));
 }

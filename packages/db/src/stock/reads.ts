@@ -23,6 +23,10 @@ export async function defaultStockLocation(tx: Tx, warehouseId: string) {
 /**
  * Gives the warehouse its default location when it has none. One that was renamed counts:
  * the seed runs on every deploy and must not add a second. Needs the migrator's login.
+ *
+ * A warehouse with a `GENERAL` location that is no longer its default, and no other default,
+ * fails here on the code's unique key, and the deploy with it. That is meant: opening stock
+ * would have nowhere to go, and a person must say which location is the default.
  */
 export async function ensureDefaultStockLocation(
   tx: Tx,

@@ -470,6 +470,40 @@ describe.skipIf(!baseUrl && !process.env.CI)("stock API and isolation (spec 0017
       expect(await written()).toEqual(before);
     });
 
+    it("a landed key is found before any refusal about stock, but not before access is checked", async () => {
+      // The page keeps or drops a key by this order (`provesUnsaved` in apps/web/lib/stock.ts).
+      const clientId = await newClient();
+      const skuId = await product(a, clientId);
+      const key = crypto.randomUUID();
+      const body = { clientId, lines: [{ skuId, quantity: 7 }] };
+      expect((await open(cookies.operator, body, key)).status).toBe(201);
+      const again = async (cookie: string, sent: object = body) => {
+        const res = await open(cookie, sent, key);
+        return [res.status, res.body.code ?? res.body.repeated, res.body.details];
+      };
+      // These refusals can only come when the key saved nothing: here it did, so none does.
+      const archived = { status: "archived", archivedAt: new Date() } as const;
+      const saved = [200, true, undefined];
+      expect(await again(cookies.operator), "already has a count").toEqual(saved);
+      await setClient(clientId, { shippingOnly: true });
+      expect(await again(cookies.operator), "shipping only").toEqual(saved);
+      await setClient(clientId, { shippingOnly: false, ...archived });
+      expect(await again(cookies.operator), "client archived").toEqual(saved);
+      await setClient(clientId, { status: "active", archivedAt: null });
+      await rows("update skus set status = 'archived', archived_at = now() where id = $1", [skuId]);
+      expect(await again(cookies.operator), "product archived").toEqual(saved);
+      // These say nothing about the key: it did save, and still they are the answer.
+      expect((await again(""))[0]).toBe(401);
+      expect(await again(cookies.finance)).toEqual([403, "FORBIDDEN", undefined]);
+      expect((await again(cookies.operator, { ...body, lines: [] }))[0]).toBe(422);
+      await setClient(clientId, { warehouseId: a.w2.id });
+      expect(await again(cookies.operator), "client out of scope").toEqual([
+        404,
+        "NOT_FOUND",
+        undefined,
+      ]);
+    });
+
     it("the same key with other content is 409 and writes nothing", async () => {
       const [p, q] = [await product(a, a.c1.id), await product(a, a.c1.id)];
       const key = crypto.randomUUID();
