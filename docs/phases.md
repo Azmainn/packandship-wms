@@ -174,7 +174,8 @@ Each one blocks the phase it's listed under. Tick them as they're settled.
 
 **Before Phase 3**
 
-- [ ] Bin naming, adjustment reason codes and approvers, return dispositions
+- [x] Adjustment reason codes and approvers ([ADR 0006](adr/0006-phase-1-owner-answers.md), 25 Dec 2026)
+- [ ] Bin naming, return dispositions
 
 **Before Phase 4**
 

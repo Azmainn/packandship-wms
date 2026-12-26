@@ -34,8 +34,17 @@ Feature 24 is split over two waves. Until reservations land in wave 3, a stock c
 
 Feature 12 (user management) goes to the first free builder after wave 1.
 
+Changed on 25 Dec 2026: "Complete an incomplete order" (scope row 21a, split from 21) comes first in wave 3, because a manual order may be saved incomplete. The rest of 21 stays in wave 5.
+
 One import pipeline serves all three sources. It ends by emitting `order.imported`; the reservation step (18) consumes it, which removes the loop between issues #4 and #8.
 
 ## Owed
 
 - The first feature that reads `DATA_ENCRYPTION_KEYS` and `DATA_INDEX_KEY` checks their shape when the app starts, so a wrong key stops the deploy and not a later save.
+
+## Answers for wave 2 (Ayaz, 25 and 26 Dec 2026)
+
+- **Manual orders (0016):** may be saved with an incomplete address and with typed products that aren't in the catalog. Admins, supervisors and client admins create them.
+- **Stock (0017):** one opening count per product, then corrections with a reason: entry mistake, count correction, stock received, damaged, lost, found, returned to client, other (needs a note). Operators, supervisors and admins count; supervisors and admins correct. A client with stock on hand can't be archived or switched to shipping only.
+- **Order notes (0018):** clients see status changes with the real hold reason, that a cancellation request arrived, and why an order went back to New; staff read as the organization's name; "Show to client" starts off; finance reads notes in full; client admins may add notes.
+- **A cancel needs a written reason.**

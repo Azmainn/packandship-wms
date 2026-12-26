@@ -14,7 +14,7 @@ _After `/develop`, the closing steps (`/check verify`, `/test`, a fresh model `/
 | Phase | File | Features | Exit check | Status |
 |---|---|---|---|---|
 | 0 Foundation | [foundation.md](foundation.md) | 1 to 10 | Sandbox accounts and decisions approved; isolation test passes. Then the close out (code audit, study guide, exam) before Phase 1 | in progress |
-| 1 OMS core | [oms-core.md](oms-core.md) | 11 to 25 | No duplicate imports; orders reach Ready to Ship | not started |
+| 1 OMS core | [oms-core.md](oms-core.md) | 11 to 25 | No duplicate imports; orders reach Ready to Ship | in progress |
 | 2 Shipping MVP | [shipping.md](shipping.md) | 26 to 36 | One real test shipment; correct debit and refund | not started |
 | 3 Warehouse | [warehouse.md](warehouse.md) | 37 to 48 | Inventory matches a physical count | not started |
 | 4 SKU batches + billing | [batches-billing.md](batches-billing.md) | 49 to 57 | 100 order sandbox batch; costs reconcile | not started |
@@ -37,14 +37,15 @@ _After `/develop`, the closing steps (`/check verify`, `/test`, a fresh model `/
 | 10 | Tenant isolation thread (walking skeleton) | Foundation | planned |
 | 11 | Client & store management | 1 OMS core | in-progress |
 | 12 | User management & invites | 1 OMS core | planned |
-| 13 | Product catalog (SKUs) | 1 OMS core | in-progress |
-| 14 | Stock ledger core & opening stock | 1 OMS core | planned |
+| 13 | Product catalog (SKUs) | 1 OMS core | done |
+| 14 | Stock ledger core & opening stock | 1 OMS core | in-progress |
 | 15 | Order lifecycle & status machine | 1 OMS core | in-progress |
-| 16 | Manual order to Ready to Ship | 1 OMS core | planned |
+| 16 | Manual order to Ready to Ship | 1 OMS core | in-progress |
 | 17 | Orders queue: tabs, columns, filters, saved views | 1 OMS core | planned |
 | 18 | Stock reservation & Awaiting stock | 1 OMS core | planned |
-| 19 | Order detail drawer & order notes | 1 OMS core | planned |
+| 19 | Order detail drawer & order notes | 1 OMS core | in-progress |
 | 20 | Holds, cancellations & exception queue | 1 OMS core | planned |
+| 21a | Complete an incomplete order | 1 OMS core | planned |
 | 21 | Address & item edits | 1 OMS core | planned |
 | 22 | CSV order import | 1 OMS core | planned |
 | 23 | Shopify connect, SKU mapping & backfill | 1 OMS core | planned |
