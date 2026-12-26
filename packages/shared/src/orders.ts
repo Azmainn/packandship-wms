@@ -165,6 +165,8 @@ export const orderListItemSchema = z.object({
     name: z.string().nullable(),
     city: z.string().nullable(),
     region: z.string().nullable(),
+    /** True when the stored address could not be decrypted; the three above are then null. */
+    unreadable: z.boolean(),
   }),
   lineCount: z.number().int(),
   unitCount: z.number().int(),

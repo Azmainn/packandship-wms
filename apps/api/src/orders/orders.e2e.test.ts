@@ -245,6 +245,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("orders API and isolation (spec 001
           name: role === "finance" ? "J. Q***" : "Jane Quillfeather",
           city: "Austin",
           region: "TX",
+          unreadable: false,
         });
         // Nothing else of the address, for any role.
         const all = JSON.stringify((await list(cookies[role])).body);
@@ -417,7 +418,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("orders API and isolation (spec 001
       placedAt: expect.any(String) as string,
       client: { id: a.c1.id, code: "C1", name: "C1" },
       store: { id: stores[a.c1.id], name: "Manual and CSV", channel: "manual" },
-      shipTo: { name: "Jane Quillfeather", city: "Austin", region: "TX" },
+      shipTo: { name: "Jane Quillfeather", city: "Austin", region: "TX", unreadable: false },
       lineCount: 2,
       unitCount: 5,
       firstLine: {
@@ -601,6 +602,13 @@ describe.skipIf(!baseUrl && !process.env.CI)("orders API and isolation (spec 001
   describe("AC-5, AC-6: an incomplete order saved on purpose", () => {
     const save = async (over: object, clientId = a.c1.id) =>
       make({ ...over, allowIncomplete: true }, clientId);
+    /** The two rows an import leaves for other modules, whatever the order's gaps. */
+    const recordsOf = async (orderId: string) => ({
+      audit: await count("audit_log where target_id = $1 and action = 'order.imported'", [orderId]),
+      outbox: await count("outbox where payload->>'orderId' = $1 and type = 'order.imported'", [
+        orderId,
+      ]),
+    });
     const onTab = async (tab: string, id: string) =>
       (await listed(cookies.admin, `&tab=${tab}`)).some((o) => o.id === id);
 
@@ -624,12 +632,13 @@ describe.skipIf(!baseUrl && !process.env.CI)("orders API and isolation (spec 001
         expect(
           await sql1("select command, to_status from order_events where order_id = $1", [order.id]),
         ).toEqual([{ command: "import", to_status: "NEW" }]);
+        expect(await recordsOf(order.id)).toEqual({ audit: 1, outbox: 1 });
       }
     });
 
     it("with an empty address: no ship to detail, and every problem on record", async () => {
       const order = await save({ shipTo: { name: " ", city: "\u200b" } });
-      expect(order.shipTo).toEqual({ name: null, city: null, region: null });
+      expect(order.shipTo).toEqual({ name: null, city: null, region: null, unreadable: false });
       const [row] = await sql1("select address_problems from orders where id = $1", [order.id]);
       expect(row).toEqual({
         address_problems: [
@@ -716,7 +725,13 @@ describe.skipIf(!baseUrl && !process.env.CI)("orders API and isolation (spec 001
       const send = () => post(cookies.admin, { ...body, allowIncomplete: true }, key);
       const answers = await Promise.all(Array.from({ length: 5 }, () => send().then((r) => r)));
       expect(answers.map((r) => r.status).sort()).toEqual([200, 200, 200, 200, 201]);
-      expect(new Set(answers.map((r) => (r.body.order as OrderListItem).id)).size).toBe(1);
+      const orderIds = new Set(answers.map((r) => (r.body.order as OrderListItem).id));
+      expect(orderIds.size).toBe(1);
+      const [orderId] = [...orderIds];
+      expect(
+        await count("order_events where order_id = $1 and command = 'import'", [orderId]),
+      ).toBe(1);
+      expect(await recordsOf(orderId!)).toEqual({ audit: 1, outbox: 1 });
     });
 
     it("a supervisor and a client admin may save one too", async () => {
@@ -951,6 +966,76 @@ describe.skipIf(!baseUrl && !process.env.CI)("orders API and isolation (spec 001
       const all = await listed(cookies.admin, "&tab=ready");
       expect(all.map((o) => o.id)).toContain(order.id);
       expect(new Set(all.map((o) => o.status))).toEqual(new Set(["READY_TO_SHIP"]));
+    });
+  });
+
+  describe("an address that can't be read (Ayaz, 26 Dec 2026)", () => {
+    const unread = { name: null, city: null, region: null, unreadable: true };
+    /** Damages one stored field of an order, as a restore gone wrong would. */
+    const damage = (id: string, column: string, value: string) =>
+      sql1(`update orders set ${column} = $2 where id = $1`, [id, value]);
+    /** What the logger is given while `fn` runs. */
+    async function logged(fn: () => Promise<unknown>) {
+      const lines: unknown[] = [];
+      const spies = (["log", "warn", "error"] as const).map((level) =>
+        vi.spyOn(Logger.prototype, level).mockImplementation((...args: unknown[]) => {
+          lines.push(args[0]);
+        }),
+      );
+      try {
+        await fn();
+      } finally {
+        for (const spy of spies) spy.mockRestore();
+      }
+      return lines;
+    }
+
+    it("marks its own row, on both tabs and for every role, and the others stay whole", async () => {
+      const key = crypto.randomUUID();
+      const before = await make();
+      const sent = await post(cookies.admin, bodyFor(a.c1.id), key);
+      const { id } = orderCreateResultSchema.parse(sent.body).order;
+      const after = await make();
+      const [row] = await sql1<{ enc: string }>(
+        "select ship_to_city_enc as enc from orders where id = $1",
+        [before.id],
+      );
+      for (const [column, value] of [
+        // Another order's ciphertext, a key this API does not hold, and no ciphertext at all.
+        ["ship_to_city_enc", row!.enc],
+        ["ship_to_name_enc", `v1:gone:${"A".repeat(60)}`],
+        ["ship_to_region_enc", "TX"],
+      ] as const) {
+        await damage(id, column, value);
+        for (const tab of ["ready", "all"]) {
+          for (const role of ["admin", "finance", "client_admin"] as const) {
+            const items = await listed(cookies[role], `&tab=${tab}`);
+            const of = (orderId: string) => items.find((o) => o.id === orderId)!;
+            // Not the fields that could still be read either: half an address misleads.
+            expect(of(id).shipTo, `${column} ${tab} ${role}`).toEqual(unread);
+            expect(of(id)).toMatchObject({ number: expect.stringMatching(/^PS-/) as string });
+            for (const good of [before, after]) {
+              expect(of(good.id).shipTo).toEqual({
+                name: role === "finance" ? "J. Q***" : "Jane Quillfeather",
+                city: "Austin",
+                region: "TX",
+                unreadable: false,
+              });
+            }
+          }
+        }
+      }
+      // The log names the order and nothing of the address or the key.
+      const lines = await logged(() => listed(cookies.admin));
+      expect(lines).toEqual([
+        { event: "order.address_unreadable", orderId: id, code: "DECRYPTION_FAILED" },
+      ]);
+      // An answer about this very order still fails loudly, and says nothing of the cause.
+      const repeat = await post(cookies.admin, bodyFor(a.c1.id), key);
+      expect([repeat.status, repeat.body]).toEqual([
+        500,
+        { code: "INTERNAL_ERROR", message: "Something went wrong" },
+      ]);
     });
   });
 

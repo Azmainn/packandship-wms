@@ -2,6 +2,7 @@ import { Inject, Injectable, Logger } from "@nestjs/common";
 import {
   type Database,
   type DataProtection,
+  DataProtectionError,
   decryptShipTo,
   ImportInputError,
   importOrder,
@@ -24,6 +25,7 @@ import {
   type OrderCreateResult,
   orderCreateResultSchema,
   type OrderList,
+  type OrderListItem,
   orderListSchema,
   type OrderTab,
 } from "@pns/shared";
@@ -226,7 +228,7 @@ export class OrdersService {
     );
     const { page, nextCursor } = toPage(rows, query.limit);
     return orderListSchema.parse({
-      items: page.map((row) => this.#toItem(row, actor.role)),
+      items: page.map((row) => this.#toItem(row, this.#listedShipTo(row, actor.role))),
       nextCursor,
     });
   }
@@ -246,22 +248,55 @@ export class OrdersService {
   async #result(tx: Tx, role: Role, orderId: string, created: boolean) {
     const [row] = await items(tx).where(eq(s.orders.id, orderId));
     if (!row) throw new Error("the order is not readable after its import");
-    return orderCreateResultSchema.parse({ order: this.#toItem(row, role), created });
+    return orderCreateResultSchema.parse({
+      order: this.#toItem(row, this.#shipTo(row, role)),
+      created,
+    });
   }
 
-  #toItem(row: ItemRow, role: Role) {
-    const { id, orgId, sku } = row;
-    const full = decryptShipTo(this.dp, { orgId, orderId: id }, { ...row, ...NOT_READ });
-    const shipTo = visibilityFor(role).customer === "masked" ? maskShipTo(full) : full;
+  /** The three details of the address, as this role may see them. Throws on a damaged one. */
+  #shipTo(row: ItemRow, role: Role): OrderListItem["shipTo"] {
+    const owner = { orgId: row.orgId, orderId: row.id };
+    const full = decryptShipTo(this.dp, owner, { ...row, ...NOT_READ });
+    const seen = visibilityFor(role).customer === "masked" ? maskShipTo(full) : full;
     return {
-      id,
+      name: seen.name ?? seen.company ?? null,
+      city: seen.city ?? null,
+      region: seen.region ?? null,
+      unreadable: false,
+    };
+  }
+
+  /**
+   * The same for a row of a list, where one damaged address must not hide every other order:
+   * the row is marked and its id is logged, never a part of the address or of a key (Ayaz, 26
+   * Dec 2026). Any other error still fails the list.
+   */
+  #listedShipTo(row: ItemRow, role: Role): OrderListItem["shipTo"] {
+    try {
+      return this.#shipTo(row, role);
+    } catch (error) {
+      if (!(error instanceof DataProtectionError)) throw error;
+      this.#log.error({
+        event: "order.address_unreadable",
+        orderId: row.id,
+        code: "DECRYPTION_FAILED",
+      });
+      return { name: null, city: null, region: null, unreadable: true };
+    }
+  }
+
+  #toItem(row: ItemRow, shipTo: OrderListItem["shipTo"]) {
+    const { sku } = row;
+    return {
+      id: row.id,
       number: row.number,
       status: row.status,
       blockers: row.blockers,
       placedAt: row.placedAt.toISOString(),
       client: row.client,
       store: row.store,
-      shipTo: { name: shipTo.name ?? shipTo.company, city: shipTo.city, region: shipTo.region },
+      shipTo,
       lineCount: row.lineCount,
       unitCount: row.unitCount,
       firstLine: {
