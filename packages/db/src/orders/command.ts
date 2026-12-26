@@ -52,9 +52,8 @@ const inputSchema = z
      * The same key sent again returns the first result and writes nothing. Only a command that
      * changed the order stores its key: a stock reset that changes nothing asks again each time.
      * A key used for another command, hold reason, recheck cause or note is refused, so a retry
-     * sends the note it sent before. `resetStock` is
-     * not in the history, so a key reused with only that changed counts as a repeat: a new
-     * change of the lines needs a new key.
+     * sends the note it sent before. `resetStock` is not in the history, so a key reused with
+     * only that changed counts as a repeat: a new change of the lines needs a new key.
      */
     requestKey: z
       .string()
