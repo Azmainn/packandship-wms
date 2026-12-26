@@ -59,3 +59,38 @@ Covered well. API (65 tests, run here): the refusal without the flag and the sav
 Not covered: focus and view for an error at a line (the first minor), and the audit and outbox rows of an incomplete save by a test of their own (a nit, same code path). The `warned` state lives in the component and is tested only in the browser, which is the project's rule for hooks and interaction.
 
 Claims of the verify file I could not check: 198 of 198 browser tests, the full `pnpm run ci`, and the gitleaks run over `origin/main`.
+
+## Outcome (builder, Opus 5.6, 26 Dec 2026)
+
+"Browser test" is `apps/web/e2e/manual-order.spec.ts`, "unit test" `apps/web/lib/orders.test.ts`, "API test" `apps/api/src/orders/orders.e2e.test.ts`.
+
+| Finding above | Outcome |
+| --- | --- |
+| Minor: an error at a line takes no focus | **Fixed.** Focus goes to that line's quantity, which reads the message, and the whole line comes into view. Not to its Remove button: a second Enter would take the line off. Browser tests: a described line, and a product that is no longer active |
+| Minor: a phone leaves out Ship to on All orders, unrecorded | **Main session**: recorded in the spec |
+| Minor: one unreadable address fails the whole list | **Fixed**, as Ayaz decided on 26 Dec 2026: the row says "Address can't be read" and the list loads. API test with one damaged row among good ones, both tabs, three roles, three kinds of damage; browser test on a row damaged in the database |
+| Nit: reasons under an end state | **Fixed** (Ayaz). Only New, Ready to ship, On hold and Awaiting stock can give a reason. Unit test over every status; browser test on a cancelled order |
+| Nit: the summary is read out again on every change | **Fixed.** Read out as it appears; typing changes it silently; pressing Create order again reads it again. Browser test |
+| Nit: two described lines with the same names | **Fixed.** "Sample, line 2" when two lines read the same. Unit and browser test |
+| Nit: toasts with "View" close after 4 seconds | **Fixed.** 10 seconds. No test of its own |
+| Nit: the text for a waiting order without blockers | **Fixed.** "Order PS-000123 saved. Its status is New." and the real status name everywhere. Unit test |
+| Nit: text the browser puts back in the invite form | **Fixed** with item 8 below: the form is read once when the page is ready |
+| Nit: audit and outbox rows of an incomplete save | **Added** to the API tests, for one save and for five at once |
+| Nit: the fixed one second wait | **Left**: it proves that nothing happens, as the review says |
+
+### Second review (independent Opus, in place of Greptile): sound to merge, one major in CI
+
+| Finding | Outcome |
+| --- | --- |
+| 1. Major: `.gitleaksignore` was removed too early | **Restored**, the same as on `main`. CI scans every remote branch, and `origin/phase-1/0016-manual-orders-1` still holds that commit. Remove it once that branch is gone |
+| 2. A product already on the order reads "No product matches." and Enter describes it | **Fixed.** "Already on this order.", and no description for text that is the code, the name or a barcode of a product on the order. After a failed search no description is offered. Unit and browser tests |
+| 3. "View" opens a list narrowed to another client | **Fixed.** "View" switches the sidebar to the order's client when another one is picked, and only then a Ready toast has "View" too. An empty list that is narrowed names the client. Unit and browser tests |
+| 4. A role or ticks alone don't hold the invite form open | **Fixed.** They count until the invite is sent. Browser test |
+| 5. The warning comes back while "Check again" runs | **Fixed.** Only "Check again" shows until there is an answer. Browser test |
+| 6. A product that is active again stays refused | **Fixed.** Taking it off the order forgets it. Browser test |
+| 7. A phone leaves out Ship to on All orders | **Main session**: recorded in the spec |
+| 8. Text typed in the invite form before the page is ready | **Fixed.** Browser test that holds the scripts back |
+
+### Also approved by Ayaz
+
+On a phone the quantity follows the last word of the full product name. The name is not cut there any more, so a very long one makes a tall row. Browser test that measures the places.
