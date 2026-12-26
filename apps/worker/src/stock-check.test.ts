@@ -12,7 +12,7 @@ import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { queueDefinitions, scheduleDefinitions } from "./queues";
 import { setupQueues } from "./setup";
-import { checkStockLedger } from "./stock-check";
+import { runStockCheck, STOCK_CHECK_TIMEOUT_MS } from "./stock-check";
 import { type RunningWorker, startWorker } from "./worker";
 
 // Integration (spec 0017 AC-17): the nightly check of the ledger against the balances, as the
@@ -28,30 +28,11 @@ it("runs every day at 08:37 UTC, on a queue with the retries of the auth cleanup
   expect(options(name)).toEqual(options(jobs.authCleanup.name));
 });
 
-it("counts every difference and names at most 20, by ids only", async () => {
-  const rows = Array.from({ length: 25 }, (_, i) => ({
-    org_id: `org-${i % 3}`,
-    client_id: "client",
-    sku_id: `sku-${i}`,
-    location_id: "location",
-    on_hand: "7",
-    ledger: "5",
-  }));
-  const infos: Line[] = [];
-  const errors: Line[] = [];
-  const reports: Line[] = [];
-  await checkStockLedger(
-    { executeSql: () => Promise.resolve({ rows }) },
-    { info: (m, meta) => infos.push([m, meta]), error: (m, meta) => errors.push([m, meta]) },
-    { report: (m, context) => reports.push([m, context]) },
-  );
-  expect(infos).toEqual([]);
-  expect(reports).toEqual([["stock ledger differs from balances", { rows: 25, orgs: 3 }]]);
-  expect(errors).toHaveLength(20);
-  expect(errors[1]).toEqual([
-    "stock ledger difference",
-    { orgId: "org-1", skuId: "sku-1", locationId: "location" },
-  ]);
+it("a check gives up long before the queue gives the job up", () => {
+  // pg-boss' own default, which no queue of ours changes.
+  const expiry = 15 * 60_000;
+  expect(queueDefinitions.some((q) => "expireInSeconds" in q.options)).toBe(false);
+  expect(STOCK_CHECK_TIMEOUT_MS).toBeLessThanOrEqual(expiry / 2);
 });
 
 describe.skipIf(!baseUrl && !process.env.CI)("stock.check-ledger", () => {
@@ -121,6 +102,20 @@ describe.skipIf(!baseUrl && !process.env.CI)("stock.check-ledger", () => {
     await tdb?.drop();
   });
 
+  /** One check outside the queue, with what it said. */
+  const check = async (limits: { signal?: AbortSignal; timeoutMs?: number } = {}) => {
+    const out = { infos: [] as string[], errors: [] as Line[], reports: [] as Line[] };
+    await runStockCheck(
+      tdb.relayUrl,
+      {
+        info: (message) => out.infos.push(message),
+        error: (message, meta) => out.errors.push([message, meta]),
+      },
+      { report: (message, context) => out.reports.push([message, context]) },
+      limits,
+    );
+    return out;
+  };
   const run = () => worker.queue.send(jobs.stockCheckLedger, {});
   const setOnHand = (onHand: number) =>
     pg.query("update stock_balances set on_hand = $1", [onHand]);
@@ -154,6 +149,94 @@ describe.skipIf(!baseUrl && !process.env.CI)("stock.check-ledger", () => {
       await setOnHand(5);
     }
     await expectLedgerMatches(owner);
+  });
+
+  it("counts every difference, and names 20 of them by id only", async () => {
+    // Made up balances with no movement, in two more orgs.
+    await pg.query(`
+      with o as (insert into organizations (slug, name)
+                 select 'more-' || g || gen_random_uuid(), 'O' from generate_series(1, 2) g
+                 returning id),
+           w as (insert into warehouses (org_id, code, name) select id, 'W', 'W' from o
+                 returning id, org_id),
+           l as (insert into locations (org_id, warehouse_id, code, name, type)
+                 select org_id, id, 'X', 'X', 'sellable' from w returning id, org_id),
+           c as (insert into clients (org_id, warehouse_id, code, name)
+                 select org_id, id, 'CX', 'C' from w returning id, org_id),
+           k as (insert into skus (org_id, client_id, sku, name)
+                 select org_id, id, 'S' || g, 'Secret name' from c, generate_series(1, 13) g
+                 returning id, org_id, client_id)
+      select 1`);
+    await pg.query(`
+      insert into stock_balances (org_id, client_id, sku_id, location_id, on_hand)
+      select k.org_id, k.client_id, k.id, l.id, 7 from skus k join locations l using (org_id)
+       where k.name = 'Secret name'`);
+    try {
+      const out = await check();
+      expect(out.reports).toEqual([["stock ledger differs from balances", { rows: 26, orgs: 2 }]]);
+      expect(out.errors).toHaveLength(20);
+      const uuid = /^[0-9a-f-]{36}$/;
+      for (const [message, meta] of out.errors) {
+        expect(message).toBe("stock ledger difference");
+        expect(meta).toEqual({
+          orgId: expect.stringMatching(uuid) as string,
+          skuId: expect.stringMatching(uuid) as string,
+          locationId: expect.stringMatching(uuid) as string,
+        });
+      }
+      expect(new Set(out.errors.map(([, meta]) => meta!.skuId)).size).toBe(20);
+    } finally {
+      await pg.query("delete from stock_balances where on_hand = 7");
+    }
+  });
+
+  describe("a check that can't go on", () => {
+    /** Holds the ledger, so the check waits for as long as `fn` runs. */
+    const whileLocked = async (fn: () => Promise<void>) => {
+      const holder = new Client({ connectionString: tdb.url });
+      await holder.connect();
+      try {
+        await holder.query("begin; lock table stock_movements in access exclusive mode");
+        await fn();
+      } finally {
+        await holder.query("rollback");
+        await holder.end();
+      }
+    };
+    /** Checks that are still running or connected on the server. */
+    const left = async () =>
+      (
+        await pg.query<{ n: number }>(
+          `select count(*)::int as n from pg_stat_activity
+            where datname = current_database() and application_name = 'pns-stock-check'`,
+        )
+      ).rows[0]!.n;
+
+    it("ends with one error at its time limit, and leaves nothing running", async () => {
+      await whileLocked(async () => {
+        await expect(check({ timeoutMs: 300 })).rejects.toMatchObject({ code: "57014" });
+        await expect.poll(left).toBe(0);
+      });
+      expect((await check()).infos).toEqual(["stock ledger checked"]);
+    });
+
+    it("ends on the server when the queue gives the job up, so two never overlap", async () => {
+      await whileLocked(async () => {
+        const job = new AbortController();
+        const running = check({ signal: job.signal }).catch((error: unknown) => error);
+        await expect.poll(left).toBe(1);
+        job.abort();
+        expect(await running).toMatchObject({ code: "57014" });
+        // The lock is still held: without the cancel the query would wait on, unseen.
+        await expect.poll(left).toBe(0);
+      });
+    });
+
+    it("never starts for a job that is over", async () => {
+      const over = AbortSignal.abort(new Error("over"));
+      await expect(check({ signal: over })).rejects.toThrow("over");
+      expect(await left()).toBe(0);
+    });
   });
 
   it("closes its connection after each run", async () => {

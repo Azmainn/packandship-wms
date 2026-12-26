@@ -41,4 +41,4 @@ select on_hand, updated_at from stock_balances where sku_id = '<skuId>';
 
 ## The job itself failed
 
-A "job dead lettered" report with `queue` = `stock.check-ledger` means the check could not run, usually because the database was away. It tells nothing about the stock. Run the query of step 1 by hand; the next run is a day later.
+A "job dead lettered" report with `queue` = `stock.check-ledger` means the check could not run, usually because the database was away or something held the tables. A check gives up after 5 minutes: the job's error then says "canceling statement due to statement timeout", so look for a long transaction in `pg_stat_activity`. It tells nothing about the stock. Run the query of step 1 by hand; the next run is a day later.

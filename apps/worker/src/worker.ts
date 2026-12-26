@@ -7,7 +7,7 @@ import { startRelay, type RunningRelay } from "./relay";
 import { allQueueNames } from "./setup";
 import { runAuthCleanup } from "./auth-cleanup";
 import { recheckClientOrders } from "./orders-recheck";
-import { checkStockLedger } from "./stock-check";
+import { runStockCheck } from "./stock-check";
 
 export interface WorkerLogger {
   info(message: string, meta?: Record<string, unknown>): void;
@@ -179,25 +179,9 @@ export async function startWorker(options: StartWorkerOptions): Promise<RunningW
       }
     });
     const relayUrl = options.relayConnectionString!;
-    await boss.work(jobs.stockCheckLedger.name, async () => {
-      // Its own connection as pns_relay, only for the job, like the auth sweep.
-      const client = new Client({
-        connectionString: relayUrl,
-        application_name: "pns-stock-check",
-        connectionTimeoutMillis: 5_000,
-      });
-      client.on("error", (err) =>
-        logger.error("stock check connection error", { error: err.message }),
-      );
-      await client.connect();
-      try {
-        await checkStockLedger(
-          { executeSql: (text, values) => client.query(text, values) },
-          logger,
-          reporter,
-        );
-      } finally {
-        await client.end();
+    await boss.work(jobs.stockCheckLedger.name, async (batch) => {
+      for (const job of batch) {
+        await runStockCheck(relayUrl, logger, reporter, { signal: job.signal });
       }
     });
     relay = startRelay(relayUrl, boss, logger);
