@@ -7,7 +7,7 @@ import { ADMIN } from "./users";
 
 // Spec 0015 AC-17, first half: the admin edits a client, activates, pauses, resumes,
 // archives and restores it, while that client's own user sees the notice, loses the client
-// and gets it back. Made up client and user only. The store steps come with slice 2.
+// and gets it back. Second half: that client's stores. Made up client, shops and user only.
 test.describe.configure({ mode: "serial" });
 
 const FIRST_NAME = "Harbor Goods";
@@ -724,6 +724,405 @@ test("a new client with no clear answer shows in the list, and its code is not c
   await expect(form.getByText(/maybe by the client you just tried to create/)).toBeVisible();
 });
 
+test.describe("the stores of a client", () => {
+  const SHOP = "made-up-harbor.myshopify.com";
+  const store = { id: "", name: "Harbor shop" };
+  const stores = (page: Page) =>
+    drawerOf(page).getByRole("list", { name: "Stores" }).getByRole("listitem");
+  const line = (page: Page, name = store.name) =>
+    stores(page).filter({ has: page.getByText(name, { exact: true }) });
+  const actions = (page: Page, name = store.name) =>
+    drawerOf(page).getByRole("button", {
+      name: `Actions for ${name}${name === store.name ? `, ${SHOP}` : ""}`,
+      exact: true,
+    });
+  const addButton = (page: Page) => drawerOf(page).getByRole("button", { name: "Add store" });
+  const addForm = (page: Page) => page.getByRole("dialog", { name: "Add store" });
+  const renameForm = (page: Page) => page.getByRole("dialog", { name: "Rename store" });
+  const storeUrl = (rest = "") => `${oneClient()}/stores${rest}`;
+  async function pick(page: Page, item: string, name = store.name) {
+    await actions(page, name).click();
+    await page.getByRole("menuitem", { name: item }).click();
+  }
+  async function items(page: Page, name = store.name) {
+    await actions(page, name).click();
+    const all = await page.getByRole("menuitem").allTextContents();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("menuitem")).toHaveCount(0);
+    return all;
+  }
+  /** No screen connects a store yet (feature 23), so the test does it in the database. */
+  async function setStore(status: "active" | "disconnected", synced = false) {
+    const db = new Client({ connectionString: databaseUrl() });
+    await db.connect();
+    try {
+      await db.query(
+        `update stores set status = $2, last_synced_at = case when $3 then timestamptz '2026-12-20T10:00:00Z' end
+          where id = $1`,
+        [store.id, status, synced],
+      );
+    } finally {
+      await db.end();
+    }
+  }
+
+  test("the admin adds a store, which is not connected yet", async ({ page }) => {
+    await signInAs(page, ADMIN);
+    await openClient(page);
+    // The manual store can be renamed, and nothing else.
+    expect(await items(page, "Manual and CSV")).toEqual(["Rename"]);
+    await addButton(page).click();
+    const form = addForm(page);
+    await expect(form).toHaveAccessibleDescription(
+      "You can connect it later. No orders come in until then.",
+    );
+    await expect(form.getByText("Shopify", { exact: true })).toBeVisible();
+    let posts = 0;
+    page.on("request", (r) => void (r.method() === "POST" && posts++));
+    // An empty form names what is missing, and sends nothing.
+    await form.getByRole("button", { name: "Add store" }).click();
+    await expect(form.getByLabel("Name")).toBeFocused();
+    await expect(form.getByLabel("Name")).toHaveAccessibleDescription("Enter a name.");
+    await form.getByLabel("Name").fill(store.name);
+    await form.getByLabel("Shop domain").fill("harbor.example");
+    await form.getByRole("button", { name: "Add store" }).click();
+    await expect(form.getByLabel("Shop domain")).toBeFocused();
+    await expect(form.getByLabel("Shop domain")).toHaveAccessibleDescription(
+      "yourshop.myshopify.com Enter the shop's address, ending in .myshopify.com.",
+    );
+    expect(posts).toBe(0);
+
+    await form.getByLabel("Shop domain").fill(`https://${SHOP.toUpperCase()}/admin`);
+    const answer = page.waitForResponse((r) => r.request().method() === "POST");
+    await form.getByRole("button", { name: "Add store" }).click();
+    const sent = await answer;
+    expect(sent.request().postDataJSON()).toEqual({
+      channel: "shopify",
+      name: store.name,
+      shopDomain: SHOP,
+    });
+    const saved = (await sent.json()) as { stores: { id: string }[] };
+    store.id = saved.stores[1]!.id;
+    await expect(page.getByText("Store added", { exact: true })).toBeVisible();
+    await expect(form).toHaveCount(0);
+    await expect(addButton(page)).toBeFocused();
+    await expect(line(page)).toContainText(SHOP);
+    await expect(line(page)).toContainText("Last sync: Never");
+    await expect(line(page).locator("[data-slot=status-pill]")).toHaveText("Not connected");
+    await expect(line(page).locator("[data-slot=status-pill]")).toHaveAttribute(
+      "data-tone",
+      "grey",
+    );
+    expect(await items(page)).toEqual(["Rename", "Archive"]);
+  });
+
+  test("a shop that is taken is said at its field, and what was typed stays", async ({ page }) => {
+    await signInAs(page, ADMIN);
+    const other = await call(page, "/api/v1/clients", { name: "Quay Goods", code: "QUAY" });
+    const taken = await call(page, `/api/v1/clients/${String(other.body.id)}/stores`, {
+      channel: "shopify",
+      name: "Quay shop",
+      shopDomain: "made-up-quay.myshopify.com",
+    });
+    expect(taken.status).toBe(201);
+    await openClient(page);
+    await addButton(page).click();
+    const form = addForm(page);
+    await form.getByLabel("Name").fill("Again");
+    for (const [domain, says] of [
+      [SHOP, "This shop is already on this client. Restore it from the list if it is archived."],
+      ["made-up-quay.myshopify.com", "This shop is already linked to another client."],
+    ] as const) {
+      await form.getByLabel("Shop domain").fill(domain);
+      await form.getByRole("button", { name: "Add store" }).click();
+      await expect(form.getByText(says)).toBeVisible();
+      await expect(form.getByLabel("Shop domain")).toBeFocused();
+      await expect(form.getByLabel("Name")).toHaveValue("Again");
+    }
+    await form.getByRole("button", { name: "Cancel" }).click();
+    await expect(form).toHaveCount(0);
+    await expect(stores(page)).toHaveCount(2);
+  });
+
+  test("rename: the store and the manual store", async ({ page }) => {
+    await signInAs(page, ADMIN);
+    await openClient(page);
+    await pick(page, "Rename");
+    const form = renameForm(page);
+    await expect(form.getByLabel("Name")).toHaveValue(store.name);
+    await form.getByLabel("Name").fill(" ");
+    await form.getByRole("button", { name: "Save store" }).click();
+    await expect(form.getByLabel("Name")).toHaveAccessibleDescription("Enter a name.");
+    store.name = "Harbor online";
+    await form.getByLabel("Name").fill(store.name);
+    await form.getByRole("button", { name: "Save store" }).click();
+    await expect(page.getByText("Store saved", { exact: true })).toBeVisible();
+    await expect(line(page)).toContainText(SHOP);
+    await expect(actions(page)).toBeFocused();
+
+    await pick(page, "Rename", "Manual and CSV");
+    await form.getByLabel("Name").fill("By hand");
+    await form.getByRole("button", { name: "Save store" }).click();
+    // Its channel shows once its name no longer says it.
+    await expect(line(page, "By hand")).toContainText("Manual and CSV");
+    await pick(page, "Rename", "By hand");
+    await form.getByLabel("Name").fill("Manual and CSV");
+    await form.getByRole("button", { name: "Save store" }).click();
+    await expect(line(page, "Manual and CSV")).toHaveCount(1);
+  });
+
+  test("a pause says what it stops; a resume acts at once", async ({ page }) => {
+    await setStore("active", true);
+    await signInAs(page, ADMIN);
+    await openClient(page);
+    expect(await items(page)).toEqual(["Rename", "Pause", "Archive"]);
+    await pick(page, "Pause");
+    const ask = page.getByRole("alertdialog", { name: `Pause ${store.name}?` });
+    await expect(ask).toContainText(
+      "Stops new orders from this store. Orders already here carry on, and orders placed meanwhile are fetched when you resume it.",
+    );
+    await ask.getByRole("button", { name: "Cancel" }).click();
+    await expect(actions(page)).toBeFocused();
+    await pick(page, "Pause");
+    await ask.getByRole("button", { name: "Pause store" }).click();
+    await expect(page.getByText("Store paused", { exact: true })).toBeVisible();
+    await expect(line(page).locator("[data-slot=status-pill]")).toHaveText("Paused");
+    // One store's pause is not the client's.
+    await expect(mainButton(page)).toHaveText("Edit");
+    expect(await items(page)).toEqual(["Rename", "Resume", "Archive"]);
+    await pick(page, "Resume");
+    await expect(page.getByText("Store resumed", { exact: true })).toBeVisible();
+    await expect(line(page).locator("[data-slot=status-pill]")).toHaveText("Active");
+  });
+
+  test("an archive is refused with the count, then done; a restore must be connected again", async ({
+    page,
+  }) => {
+    await signInAs(page, ADMIN);
+    await openClient(page);
+    await pick(page, "Archive");
+    const ask = page.getByRole("alertdialog", { name: `Archive ${store.name}?` });
+    await expect(ask).toContainText(
+      "You can restore it later, and then it must be connected again.",
+    );
+    const archive = storeUrl(`/${store.id}/archive`);
+    const refusal = "This store has 2 open orders. Finish or cancel every open order first.";
+    await page.route(archive, (route) =>
+      route.fulfill({
+        status: 409,
+        json: { code: "STORE_HAS_OPEN_ORDERS", message: refusal, details: { count: 2 } },
+      }),
+    );
+    await ask.getByRole("button", { name: "Archive store" }).click();
+    await expect(ask.getByRole("alert")).toHaveText(refusal);
+    await page.unroute(archive);
+
+    // The next one is saved and its answer lost: the second press finds it done.
+    let tries = 0;
+    await page.route(archive, async (route) => {
+      const res = await route.fetch();
+      if (++tries === 1) await route.abort("connectionreset");
+      else await route.fulfill({ response: res });
+    });
+    await ask.getByRole("button", { name: "Archive store" }).click();
+    await expect(ask.getByRole("alert")).toContainText("The store may not be archived.");
+    await ask.getByRole("button", { name: "Archive store" }).click();
+    await expect(page.getByText("Store archived", { exact: true })).toBeVisible();
+    await expect(ask).toHaveCount(0);
+    await expect(line(page).locator("[data-slot=status-pill]")).toHaveText("Archived");
+    expect(await items(page)).toEqual(["Restore"]);
+    await pick(page, "Restore");
+    await expect(page.getByText("Store restored. It is not connected.")).toBeVisible();
+    // It has synced before, so now it has lost its connection.
+    await expect(line(page).locator("[data-slot=status-pill]")).toHaveText("Disconnected");
+    await expect(line(page).locator("[data-slot=status-pill]")).toHaveAttribute("data-tone", "red");
+    await expect(line(page)).toContainText("Last sync: Dec 20, 2026");
+    await setStore("disconnected");
+  });
+
+  test("the client's own user sees the stores and no control", async ({ page }) => {
+    await signInAs(page, VIEWER);
+    await open(page, "/");
+    await row(page).click();
+    await expect(line(page)).toContainText(SHOP);
+    await expect(line(page).locator("[data-slot=status-pill]")).toHaveText("Not connected");
+    await expect(drawerOf(page).getByRole("button")).toHaveText(["Close"]);
+  });
+
+  test("an archived client's stores take nothing", async ({ page }) => {
+    await signInAs(page, ADMIN);
+    await page.route(oneClient(), async (route) => {
+      const res = await route.fetch();
+      await route.fulfill({
+        response: res,
+        json: { ...((await res.json()) as object), status: "archived" },
+      });
+    });
+    await openClient(page);
+    await expect(mainButton(page)).toHaveText("Restore");
+    await expect(stores(page)).toHaveCount(2);
+    await expect(addButton(page)).toHaveCount(0);
+    await expect(drawerOf(page).getByRole("button", { name: /^Actions for/ })).toHaveCount(0);
+  });
+
+  test("a lost answer keeps the form; a second try that finds the store there has added it", async ({
+    page,
+  }) => {
+    await signInAs(page, ADMIN);
+    await openClient(page);
+    await addButton(page).click();
+    const form = addForm(page);
+    await form.getByLabel("Name").fill("Lost shop");
+    await form.getByLabel("Shop domain").fill("made-up-lost.myshopify.com");
+    let tries = 0;
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    await page.route(storeUrl(), async (route) => {
+      const res = await route.fetch(); // added on the server
+      if (++tries === 1) {
+        await held;
+        await route.abort("connectionreset");
+      } else await route.fulfill({ response: res });
+    });
+    await form.getByRole("button", { name: "Add store" }).click();
+    // While it runs the fields take nothing and nothing closes the form.
+    await expect(form.locator("[inert]")).toHaveCount(1);
+    await page.keyboard.press("Escape");
+    await expect(form).toBeVisible();
+    release();
+    await expect(form.getByRole("alert")).toContainText("The store may not be saved.");
+    await expect(form.getByLabel("Name")).toHaveValue("Lost shop");
+    await page.waitForTimeout(500);
+    expect(tries).toBe(1); // nothing by itself
+    // The drawer behind has read again, and shows it.
+    await expect(page.locator("[data-slot=detail-drawer]")).toContainText("Lost shop");
+    // Under another name it is not the store asked for, so the refusal stands.
+    await form.getByLabel("Name").fill("Another name");
+    await form.getByRole("button", { name: "Add store" }).click();
+    await expect(form.getByText(/^This shop is already on this client\./)).toBeVisible();
+    await form.getByLabel("Name").fill("Lost shop");
+    await form.getByRole("button", { name: "Add store" }).click();
+    await expect(page.getByText("Store added", { exact: true })).toBeVisible();
+    await expect(form).toHaveCount(0);
+    await expect(line(page, "Lost shop")).toHaveCount(1);
+    expect(tries).toBe(3);
+  });
+
+  test("an archived store is listed last", async ({ page }) => {
+    await signInAs(page, ADMIN);
+    await openClient(page);
+    const names = [/^Manual and CSV/, new RegExp(`^${store.name}`), /^Lost shop/];
+    await expect(stores(page)).toHaveText(names);
+    await pick(page, "Archive");
+    await page.getByRole("button", { name: "Archive store" }).click();
+    await expect(stores(page)).toHaveText([names[0]!, names[2]!, names[1]!]);
+    await pick(page, "Restore");
+    await expect(stores(page)).toHaveText(names);
+  });
+
+  test("an ended session after an unclear add makes no claim about it", async ({ page }) => {
+    await signInAs(page, ADMIN);
+    await openClient(page);
+    await addButton(page).click();
+    const form = addForm(page);
+    await form.getByLabel("Name").fill("Never sent");
+    await form.getByLabel("Shop domain").fill("made-up-never.myshopify.com");
+    await page.route(storeUrl(), (route) => route.abort("connectionreset"));
+    await form.getByRole("button", { name: "Add store" }).click();
+    await expect(form.getByRole("alert")).toContainText("The store may not be saved.");
+    await page.unroute(storeUrl());
+    await page.context().clearCookies();
+    await form.getByRole("button", { name: "Add store" }).click();
+    await expect(form.getByRole("alert")).toHaveText(
+      "Your session has ended. Sign in again in a new tab, then come back here and check what was saved before you send this again.",
+    );
+    await expect(form.getByLabel("Name")).toHaveValue("Never sent");
+  });
+
+  test("an answer that comes after Back is told in a toast", async ({ page }) => {
+    await signInAs(page, ADMIN);
+    await open(page, "/stores?q=harbor");
+    await row(page).click();
+    await pick(page, "Rename");
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    await page.route(storeUrl(`/${store.id}`), async (route) => {
+      await held;
+      await route.fulfill({
+        status: 409,
+        json: { code: "STORE_ARCHIVED", message: "This store is archived" },
+      });
+    });
+    await renameForm(page).getByLabel("Name").fill("Never Seen");
+    const sent = page.waitForRequest((r) => r.method() === "PATCH");
+    await renameForm(page).getByRole("button", { name: "Save store" }).click();
+    await sent;
+    await page.goBack();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    release();
+    await expect(page.getByText("Store not saved. This store is archived")).toBeVisible();
+    // Opened again, the drawer is there and the form is not.
+    await row(page).click();
+    await expect(line(page)).toBeVisible();
+    await expect(renameForm(page)).toHaveCount(0);
+  });
+
+  test("a read that finds the client gone keeps the form and what was typed", async ({ page }) => {
+    await signInAs(page, ADMIN);
+    await openClient(page);
+    await addButton(page).click();
+    await addForm(page).getByLabel("Name").fill("Typed with care");
+    await page.route(oneClient(), (route) =>
+      route.fulfill({ status: 404, json: { code: "NOT_FOUND", message: "Client not found" } }),
+    );
+    const read = page.waitForResponse(oneClient());
+    await page.evaluate(() => {
+      window.dispatchEvent(new Event("offline"));
+      window.dispatchEvent(new Event("online"));
+    });
+    await read;
+    await expect(page.locator("[data-slot=detail-drawer]")).toContainText("Not available");
+    await expect(addForm(page).getByLabel("Name")).toHaveValue("Typed with care");
+  });
+
+  for (const theme of ["light", "dark"] as const) {
+    for (const width of [1280, 390]) {
+      test(`no serious axe issue in the stores, forms and question, ${theme} at ${width} px`, async ({
+        page,
+      }) => {
+        await page.setViewportSize({ width, height: 844 });
+        await page.addInitScript((t) => window.localStorage.setItem("theme", t), theme);
+        await signInAs(page, ADMIN);
+        await openClient(page);
+        const fits = async () => {
+          expect(
+            await page.evaluate(() => document.documentElement.scrollWidth),
+          ).toBeLessThanOrEqual(width);
+          expect(await seriousAxe(page)).toEqual([]);
+        };
+        await line(page).scrollIntoViewIfNeeded();
+        // The shop's domain is not cut, and the status and the menu are whole on the screen.
+        const cut = (el: HTMLElement) => el.scrollWidth > el.clientWidth;
+        expect(await line(page).getByText(SHOP).evaluate(cut)).toBe(false);
+        const box = (await actions(page).boundingBox())!;
+        expect(box.x + box.width).toBeLessThanOrEqual(width);
+        await fits();
+        await actions(page).click();
+        await expect(page.getByRole("menuitem")).toHaveCount(2);
+        await fits();
+        await page.getByRole("menuitem", { name: "Archive" }).click();
+        await expect(page.getByRole("alertdialog")).toBeVisible();
+        await fits();
+        await page.getByRole("button", { name: "Cancel" }).click();
+        await addButton(page).click();
+        await addForm(page).getByRole("button", { name: "Add store" }).click();
+        await expect(addForm(page).getByLabel("Name")).toBeFocused();
+        await fits();
+      });
+    }
+  }
+});
+
 for (const theme of ["light", "dark"] as const) {
   for (const width of [1280, 390]) {
     test(`no serious axe issue: list, drawer, menu, dialog and form, ${theme} at ${width} px`, async ({
@@ -793,13 +1192,25 @@ test("every step left its audit row, with no name, address or phone (AC-18)", as
   const edits = rows.filter((r) => r.action === "client.updated").map((r) => r.details);
   expect(edits.filter((d) => "shippingOnly" in d)).toEqual([{ shippingOnly: true }]);
   expect(edits.length).toBeGreaterThanOrEqual(2);
+  // The stores leave their own rows, by id and channel only.
+  const own = (action: string) => rows.filter((r) => r.action === action).map((r) => r.details);
+  expect(own("store.created")).toEqual([{ channel: "shopify" }, { channel: "shopify" }]);
+  expect(own("store.updated")).toEqual([{}, {}, {}]);
+  expect(own("store.status_changed").reverse()).toEqual([
+    { from: "active", to: "paused" },
+    { from: "paused", to: "active" },
+    { from: "active", to: "archived" },
+    { from: "archived", to: "disconnected" },
+    { from: "disconnected", to: "archived" },
+    { from: "archived", to: "disconnected" },
+  ]);
   const raw = JSON.stringify(rows);
-  for (const value of [FIRST_NAME, CODE, CONTACT, STREET, PHONE, "Austin", VIEWER]) {
+  for (const value of [FIRST_NAME, CODE, CONTACT, STREET, PHONE, "Austin", VIEWER, "myshopify"]) {
     expect(raw, value).not.toContain(value);
   }
 });
 
-for (const what of ["New client", "Edit client"]) {
+for (const what of ["New client", "Edit client", "Add store"]) {
   test(`a reconnect on an ended session keeps the ${what} form and what was typed`, async ({
     page,
   }) => {
@@ -813,8 +1224,12 @@ for (const what of ["New client", "Edit client"]) {
       const first = page.locator("[data-row-id]").first();
       reads.push(`/api/v1/clients/${await first.getAttribute("data-row-id")}`);
       await first.click();
-      await page.getByRole("button", { name: "More actions" }).click();
-      await page.getByRole("menuitem", { name: "Edit" }).click();
+      if (what === "Add store") {
+        await page.getByRole("button", { name: what }).click();
+      } else {
+        await page.getByRole("button", { name: "More actions" }).click();
+        await page.getByRole("menuitem", { name: "Edit" }).click();
+      }
     }
     const typed = page.getByRole("dialog", { name: what }).getByLabel("Name", { exact: true });
     await typed.fill("Typed with care");

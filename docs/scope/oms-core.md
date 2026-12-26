@@ -11,12 +11,12 @@ Store management screens: edit a client (name, return address, shipping only), c
 **Done when:** an admin can edit, pause and archive a client and its stores; an inactive client fails the readiness gate (proven by spec 0013); client roles cannot reach this screen.
 spec [0015](../specs/0015-client-store-management/index.md) (approved by Ayaz, 25 Dec 2026) · [wave 1 plan](../reviews/2026-12-25-wave-1-plan.md)
 - [x] Design it (spec): `/architect client & store management`
-- [ ] Build it: `/develop client & store management`
+- [x] Build it: `/develop client & store management`
   - [x] Slice 1: the client (AC-1 to AC-9, AC-12 to AC-19, client parts); [verify ledger](../reviews/2026-12-25-clients-1-verify.md) PASS, [Fable review and independent review](../reviews/2026-12-25-clients-1.md) resolved
-  - [ ] Slice 2: the stores (AC-10, AC-11, AC-13 to AC-19, store parts)
-- [ ] Verify it: `/check verify client & store management`
-- [ ] Test it: `/test client & store management`
-- [ ] Review it (fresh model): `/check review client & store management`
+  - [x] Slice 2: the stores (AC-10, AC-11, AC-13 to AC-19, store parts); [verify ledger](../reviews/2026-12-26-stores-2-verify.md) PASS, [Fable review and independent review](../reviews/2026-12-26-stores-2.md) resolved
+- [x] Verify it: `/check verify client & store management`
+- [x] Test it: `/test client & store management`
+- [x] Review it (fresh model): `/check review client & store management`
 - [ ] Document it: `/document client & store management`
 
 ### 12. User management & invites · planned · needs a decision · Alif

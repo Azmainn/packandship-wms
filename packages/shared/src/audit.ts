@@ -11,6 +11,8 @@ import {
   STOCK_LINES_MAX,
   STOCK_QUANTITY_MAX,
   STOCK_REASON_CODES,
+  STORE_CHANNELS,
+  STORE_STATUSES,
   type Action,
 } from "@pns/domain";
 
@@ -50,6 +52,16 @@ export const auditActions = {
   "client.status_changed": {
     targetType: "client",
     details: z.strictObject({ from: z.enum(CLIENT_STATUSES), to: z.enum(CLIENT_STATUSES) }),
+  },
+  // Spec 0015 AC-18: a store by its id and channel, never its name or shop domain.
+  "store.created": {
+    targetType: "store",
+    details: z.strictObject({ channel: z.enum(STORE_CHANNELS) }),
+  },
+  "store.updated": { targetType: "store", details: none },
+  "store.status_changed": {
+    targetType: "store",
+    details: z.strictObject({ from: z.enum(STORE_STATUSES), to: z.enum(STORE_STATUSES) }),
   },
   // Spec 0013 AC-20: a new order, from any source. Automatic moves are in order_events only.
   "order.imported": {

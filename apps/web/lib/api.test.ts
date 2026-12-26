@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { api, ApiFailure, ApiTimeout, isSignedOut, messageOf } from "./api";
+import { api, ApiFailure, ApiTimeout, endedAfterUnclear, isSignedOut, messageOf } from "./api";
 import { openForm } from "./open-form";
 
 const replace = vi.fn();
@@ -51,6 +51,39 @@ describe("api", () => {
     expect(replace).not.toHaveBeenCalled();
     await read();
     expect(replace).toHaveBeenCalledExactlyOnceWith("/sign-in");
+  });
+
+  it("an ended session after an unclear try says nothing about that try, until one is saved", async () => {
+    const send = (path = "/api/v1/things", method: "POST" | "PATCH" = "POST") =>
+      thrown(api(path, { method, body: {}, schema: z.unknown() }));
+    const ended = async (...to: Parameters<typeof send>) => {
+      answer(401, { code: "SESSION_EXPIRED", message: "x" });
+      return send(...to);
+    };
+    const unclear = [
+      () => fails(new DOMException("timed out", "TimeoutError")),
+      () => fails(new TypeError("fetch failed")),
+      () => answer(500, { code: "INTERNAL_ERROR", message: "x" }),
+    ];
+    for (const lose of unclear) {
+      expect(messageOf(await ended())).toContain("nothing was saved");
+      lose();
+      await send();
+      // A refusal in between does not say what became of the first.
+      answer(409, { code: "X", message: "x" });
+      await send();
+      for (let i = 0; i < 2; i++) {
+        const error = await ended();
+        expect(messageOf(error)).toMatch(/^Your session has ended\. .*check what was saved/);
+        expect(messageOf(error)).not.toMatch(/(nothing|not) (was )?saved/);
+        expect([isSignedOut(error), endedAfterUnclear(error)]).toEqual([true, true]);
+      }
+      // Another write is not this one.
+      expect(endedAfterUnclear(await ended("/api/v1/others"))).toBe(false);
+      expect(endedAfterUnclear(await ended("/api/v1/things", "PATCH"))).toBe(false);
+      answer(200, {});
+      expect(await send()).toBeNull();
+    }
   });
 
   it("sends the idempotency key only when it is given one", async () => {

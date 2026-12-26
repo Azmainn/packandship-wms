@@ -19,6 +19,20 @@ export {
   nextClientStatus,
 } from "./clients/status";
 export {
+  nextStoreStatus,
+  STORE_CHANNELS,
+  STORE_NAME_MAX,
+  STORE_STATUSES,
+  type StoreChannel,
+  type StoreCommand,
+  storeCommandsFrom,
+  type StoreCreateInput,
+  storeCreateInputSchema,
+  type StoreRenameInput,
+  storeRenameInputSchema,
+  type StoreStatus,
+} from "./clients/stores";
+export {
   HANDLING_FLAG_LABELS,
   HANDLING_FLAGS,
   type HandlingFlag,

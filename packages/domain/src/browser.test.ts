@@ -49,6 +49,9 @@ it("lets exactly these reach the browser", () => {
     "STOCK_REASON_LABELS",
     "STOCK_STATES",
     "STOCK_STATE_LABELS",
+    "STORE_CHANNELS",
+    "STORE_NAME_MAX",
+    "STORE_STATUSES",
     "US_REGIONS",
     "checkAddress",
     "clientCommandsFrom",
@@ -56,6 +59,7 @@ it("lets exactly these reach the browser", () => {
     "clientEditInputSchema",
     "isDirectOrderSource",
     "nextClientStatus",
+    "nextStoreStatus",
     "normalizeShipTo",
     "noteBodySchema",
     "noteHeading",
@@ -67,6 +71,9 @@ it("lets exactly these reach the browser", () => {
     "skuCreateInputSchema",
     "skuEditInputSchema",
     "stockCorrectionInputSchema",
+    "storeCommandsFrom",
+    "storeCreateInputSchema",
+    "storeRenameInputSchema",
     "suggestClientCode",
   ]);
 });

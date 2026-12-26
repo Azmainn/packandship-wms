@@ -48,6 +48,18 @@ export const STORE_STATUS_DISPLAY: Record<StoreStatus, { label: string; tone: To
   archived: { label: "Archived", tone: "grey" },
 };
 
+/**
+ * A store's label and tone (spec 0015 AC-16). One that has never synced was never connected,
+ * which is no fault: grey. One that has lost its connection.
+ */
+export const storeStatusDisplay = (store: {
+  status: StoreStatus;
+  lastSyncedAt: string | null;
+}): { label: string; tone: Tone } =>
+  store.status === "disconnected" && store.lastSyncedAt === null
+    ? { label: "Not connected", tone: "grey" }
+    : STORE_STATUS_DISPLAY[store.status];
+
 /** How a store's channel reads (spec 0009, client drawer). */
 export const STORE_CHANNEL_LABELS: Record<StoreChannel, string> = {
   manual: "Manual and CSV",

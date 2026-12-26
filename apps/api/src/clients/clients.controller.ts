@@ -21,6 +21,7 @@ import { Can } from "../auth/decorators";
 import { CurrentAuth, type RequestAuth } from "../auth/request-auth";
 import { pageQuerySchema } from "../common/cursor";
 import { parseInput } from "../common/errors";
+import { parseNoBody } from "../common/no-body";
 import { ClientsService } from "./clients.service";
 
 const listQuerySchema = pageQuerySchema.extend({
@@ -34,9 +35,6 @@ const listQuerySchema = pageQuerySchema.extend({
     .refine((q) => !q.includes("\0"))
     .optional(),
 });
-
-/** A command takes no input: anything in the body is refused. */
-const noBodySchema = z.strictObject({});
 
 /**
  * Clients (specs 0009 and 0015): admins create, edit and move them between statuses, every
@@ -131,8 +129,7 @@ export class ClientsController {
   }
 
   #command(auth: RequestAuth, id: string, command: ClientCommand, body: unknown) {
-    // A request with no body at all is as empty as `{}`.
-    parseInput(noBodySchema, body ?? {});
+    parseNoBody(body);
     return this.clients.command(auth, id, command);
   }
 }

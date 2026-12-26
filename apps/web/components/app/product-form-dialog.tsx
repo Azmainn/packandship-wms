@@ -28,7 +28,7 @@ import {
 import { Field, FormError } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Tag } from "@/components/ui/tag";
-import { api, messageOf } from "@/lib/api";
+import { api, endedAfterUnclear, messageOf } from "@/lib/api";
 import { ME_CONTEXT_KEY, meContextSchema, selectedClientId } from "@/lib/context";
 import { useDrawerParam } from "@/lib/drawer-param";
 import { useHydrated } from "@/lib/hydrated";
@@ -291,7 +291,9 @@ function ProductForm({
         refuse(saveErrors(error, { barcodes: complete.barcodes, isNew: !product }));
       } else {
         toast.error(
-          `${unknown ? "The product may not be saved." : "Product not saved."} ${messageOf(error)}`,
+          endedAfterUnclear(error)
+            ? messageOf(error)
+            : `${unknown ? "The product may not be saved." : "Product not saved."} ${messageOf(error)}`,
         );
       }
       return;

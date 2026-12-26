@@ -60,9 +60,23 @@ const SIGNED_OUT = new Set(["UNAUTHENTICATED", "SESSION_EXPIRED", "UNAUTHORIZED"
 const ENDED_DURING_WRITE =
   "Your session has ended, so nothing was saved. Sign in again in a new tab, then come back here and send this again.";
 
+/** The same after an earlier try with no clear answer: that one may have been saved. */
+const ENDED_AFTER_UNCLEAR =
+  "Your session has ended. Sign in again in a new tab, then come back here and check what was saved before you send this again.";
+/**
+ * The writes whose last answer was not clear (none in time, a lost connection, a fault of the
+ * server's own), by method and path. One that is saved takes its mark away; a refusal does
+ * not, for it says nothing about the try before it. Kept in this tab's memory.
+ */
+const unclearWrites = new Set<string>();
+
 /** True for the answer that the session has ended. */
 export const isSignedOut = (error: unknown): boolean =>
   error instanceof ApiFailure && error.status === 401 && SIGNED_OUT.has(error.code);
+
+/** The same, when an earlier try may have been saved: then not even "not saved" is true. */
+export const endedAfterUnclear = (error: unknown): boolean =>
+  isSignedOut(error) && messageOf(error) === ENDED_AFTER_UNCLEAR;
 
 const ENDED_DURING_READ =
   "Your session has ended. Sign in again in a new tab, then come back here and try again.";
@@ -75,25 +89,36 @@ const ENDED_DURING_READ =
  * write stays, so what the user typed is not lost, and so does a read while a form is open
  * (`useOpenForm`), whoever started it.
  */
-export async function api<T>(
-  path: string,
-  init: {
-    method?: "GET" | "POST" | "PATCH";
-    body?: unknown;
-    schema: z.ZodType<T>;
-    /** A POST that changes nothing (it keeps a token out of the URL). */
-    readOnly?: boolean;
-    /** What to say when a write gets no answer, where reloading is the wrong advice. */
-    unsure?: string;
-    /**
-     * For a command that changes money or stock: `ConfirmDialog` makes one per opening.
-     * The same key on a retry, so the server runs the command once.
-     */
-    idempotencyKey?: string;
-  },
-): Promise<T> {
+export async function api<T>(path: string, init: ApiCall<T>): Promise<T> {
   const method = init.method ?? (init.body === undefined ? "GET" : "POST");
-  const write = method !== "GET" && !init.readOnly;
+  if (method === "GET" || init.readOnly) return call(path, method, false, init);
+  const key = `${method} ${path}`;
+  try {
+    const saved = await call(path, method, true, init);
+    unclearWrites.delete(key);
+    return saved;
+  } catch (error) {
+    if (!(error instanceof ApiFailure) || error.status >= 500) unclearWrites.add(key);
+    throw error;
+  }
+}
+
+interface ApiCall<T> {
+  method?: "GET" | "POST" | "PATCH";
+  body?: unknown;
+  schema: z.ZodType<T>;
+  /** A POST that changes nothing (it keeps a token out of the URL). */
+  readOnly?: boolean;
+  /** What to say when a write gets no answer, where reloading is the wrong advice. */
+  unsure?: string;
+  /**
+   * For a command that changes money or stock: `ConfirmDialog` makes one per opening.
+   * The same key on a retry, so the server runs the command once.
+   */
+  idempotencyKey?: string;
+}
+
+async function call<T>(path: string, method: string, write: boolean, init: ApiCall<T>): Promise<T> {
   const formWasOpen = formIsOpen();
   const orTimeout = (error: unknown): never => {
     if (error instanceof DOMException && error.name === "TimeoutError")
@@ -123,7 +148,9 @@ export async function api<T>(
     throw new ApiFailure(
       res.status,
       (e.success && e.data.code) || `HTTP_${res.status}`,
-      (signedOut && write && ENDED_DURING_WRITE) ||
+      (signedOut &&
+        write &&
+        (unclearWrites.has(`${method} ${path}`) ? ENDED_AFTER_UNCLEAR : ENDED_DURING_WRITE)) ||
         (stays && ENDED_DURING_READ) ||
         (e.success && e.data.message) ||
         "Something went wrong. Try again.",

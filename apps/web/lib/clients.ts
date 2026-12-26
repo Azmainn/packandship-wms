@@ -19,7 +19,7 @@ import {
   type ClientSummary,
 } from "@pns/shared/clients";
 import { z } from "zod";
-import { ApiFailure, messageOf } from "./api";
+import { ApiFailure, endedAfterUnclear, messageOf } from "./api";
 import { pageUrl } from "./paged-list";
 
 /**
@@ -126,6 +126,11 @@ export function draftErrors(draft: Pick<NewClientDraft, "name" | "code">): NewCl
 const issuesSchema = z.object({
   issues: z.array(z.object({ path: z.string() })),
 });
+/** The fields a `422 VALIDATION_FAILED` names. */
+export function issuePaths(error: ApiFailure): string[] {
+  const parsed = issuesSchema.safeParse(error.details);
+  return parsed.success ? parsed.data.issues.map((i) => i.path) : [];
+}
 
 /**
  * A refused create, mapped to the field it names (AC-8): `422 VALIDATION_FAILED` by
@@ -138,8 +143,7 @@ export function createErrors(error: unknown, afterUnsure = false): NewClientErro
     if (error.status === 409 && error.code === "CLIENT_CODE_TAKEN")
       return { code: afterUnsure ? CODE_MAYBE_YOURS_ERROR : CODE_TAKEN_ERROR };
     if (error.status === 422 && error.code === "VALIDATION_FAILED") {
-      const parsed = issuesSchema.safeParse(error.details);
-      const paths = new Set(parsed.success ? parsed.data.issues.map((i) => i.path) : []);
+      const paths = new Set(issuePaths(error));
       const out: NewClientErrors = {
         ...(paths.has("name") ? { name: NAME_ERROR } : {}),
         ...(paths.has("code") ? { code: CODE_ERROR } : {}),
@@ -306,10 +310,19 @@ function editErrorsAt(paths: readonly string[]): ClientEditErrors {
 
 /**
  * What to say of a save that failed, away from its form: whether it was refused, or may
- * still have been saved, and then why.
+ * still have been saved, and then why. `done` names a command's own action.
  */
-export const saveFailure = (error: unknown): string =>
-  `${isUnsure(error) ? "The client may not be saved." : "Client not saved."} ${messageOf(error)}`;
+export function saveFailure(
+  error: unknown,
+  what: "client" | "store" = "client",
+  done: "saved" | "paused" | "resumed" | "archived" | "restored" = "saved",
+): string {
+  if (endedAfterUnclear(error)) return messageOf(error);
+  const says = isUnsure(error)
+    ? `The ${what} may not be ${done}.`
+    : `${what === "client" ? "Client" : "Store"} not ${done}.`;
+  return `${says} ${messageOf(error)}`;
+}
 
 /** The address someone else saved while the form was open; undefined for any other error. */
 export function changedAddress(error: unknown): ClientDetail["returnAddress"] | undefined {
@@ -376,8 +389,7 @@ export function clientEditErrors(error: unknown): ClientEditErrors {
       return { shippingOnly: error.message };
     }
     if (error.code === "VALIDATION_FAILED") {
-      const parsed = issuesSchema.safeParse(error.details);
-      const errors = editErrorsAt(parsed.success ? parsed.data.issues.map((i) => i.path) : []);
+      const errors = editErrorsAt(issuePaths(error));
       if (Object.keys(errors).length > 0) return errors;
     }
   }

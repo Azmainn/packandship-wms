@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { ClientDetail, ClientSummary } from "@/lib/clients";
@@ -50,7 +51,7 @@ describe("ClientDetailBody (spec 0009 AC-9)", () => {
       "Shipping mode Stock control",
       "Return address Not set",
       "Manual and CSV Active",
-      "Acme shop acme.myshopify.com Last sync: Never Disconnected",
+      "Acme shop acme.myshopify.com Last sync: Never Not connected",
     ]) {
       expect(t).toContain(s);
     }
@@ -84,6 +85,32 @@ describe("ClientDetailBody (spec 0009 AC-9)", () => {
   it("is read only: no input, button or form", () => {
     const html = renderToStaticMarkup(<ClientDetailBody client={client} />);
     expect(html).not.toMatch(/<(input|button|form|select|textarea)\b/);
+  });
+
+  it("a store that lost its connection says so, and when it last synced (spec 0015 AC-16)", () => {
+    const [manual, shop] = client.stores;
+    const stores = [manual!, { ...shop!, lastSyncedAt: "2026-12-20T10:00:00.000Z" }];
+    const t = text(renderToStaticMarkup(<ClientDetailBody client={{ ...client, stores }} />));
+    expect(t).toMatch(/Last sync: .*Disconnected/);
+    expect(t).not.toMatch(/Never|Not connected/);
+    // The manual store never syncs.
+    expect(t.match(/Last sync/g)).toHaveLength(1);
+  });
+
+  it("who manages clients can add a store and gets a menu per store (spec 0015 AC-15)", () => {
+    const html = renderToStaticMarkup(
+      <QueryClientProvider client={new QueryClient()}>
+        <ClientDetailBody client={client} manageStores={() => undefined} />
+      </QueryClientProvider>,
+    );
+    expect([...html.matchAll(/<button[^>]*?(?:aria-label="([^"]+)")?[^>]*>/g)]).toHaveLength(3);
+    expect(text(html)).toContain("Add store");
+    for (const label of [
+      "Actions for Manual and CSV",
+      "Actions for Acme shop, acme.myshopify.com",
+    ]) {
+      expect(html).toContain(`aria-label="${label}"`);
+    }
   });
 
   it("says when stores were cut off, and when there are none", () => {

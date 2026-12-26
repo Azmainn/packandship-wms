@@ -445,7 +445,7 @@ Slice 2 (26 Dec 2026):
 - "Correct it instead." is back on the opening page, with a "Correct it" button for who may correct and "See its stock" for operators. The drawer opens over the page, so typed counts stay.
 - The history shows the person as a plain name; the answer holds no email, so `PersonCell` isn't used.
 - The correction form itself refuses to remove more than the number on screen and asks for a fresh number. The server still decides.
-- A lost connection or a server fault reads like a timeout: the save may have landed. The product then keeps a warning to check its history, also after leaving the page, until a later correction is saved. It can't be settled from the history, because a movement doesn't say which request made it.
+- A lost connection or a server fault reads like a timeout: the save may have landed. The product then keeps a warning to check its history, also after leaving the page, until a later correction of that product is saved; a reload forgets it, and reads the history afresh. It can't be settled from the history, because a movement doesn't say which request made it.
 - The nightly check ends after 5 minutes, and its query is cancelled on the server when its job is over, so two scans never overlap.
 - The Products and Stock tabs share one product search.
 - The values of a failed query are taken out of the error itself before the API logs or reports it.

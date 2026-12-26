@@ -1,7 +1,13 @@
 "use client";
 
-import type { ClientCommand, ClientEditInput } from "@pns/domain";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import type {
+  ClientCommand,
+  ClientEditInput,
+  StoreCommand,
+  StoreCreateInput,
+  StoreRenameInput,
+} from "@pns/domain";
+import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, ApiFailure } from "./api";
 import { clientDetailSchema, type ClientEditKey, clientKeys, isUnsure } from "./clients";
 import { ME_CONTEXT_KEY } from "./context";
@@ -18,6 +24,14 @@ interface UnsureEdit {
   at: number;
 }
 
+async function readClient(queryClient: QueryClient, id: string) {
+  const left = performance.now();
+  const client = await api(`/api/v1/clients/${id}`, { schema: clientDetailSchema });
+  const mark = queryClient.getQueryData<UnsureEdit>(unsureKey(client.id));
+  if (mark && mark.at <= left) queryClient.removeQueries({ queryKey: unsureKey(client.id) });
+  return client;
+}
+
 /**
  * One client for the drawer (AC-6, AC-9). A param that is not a UUID makes no call;
  * the drawer shows "not available" for it, exactly as for a `404`.
@@ -27,13 +41,7 @@ export function useClientDetail(rawId: string | null) {
   const queryClient = useQueryClient();
   const q = useQuery({
     queryKey: clientKeys.detail(id ?? ""),
-    queryFn: async () => {
-      const left = performance.now();
-      const client = await api(`/api/v1/clients/${id}`, { schema: clientDetailSchema });
-      const mark = queryClient.getQueryData<UnsureEdit>(unsureKey(client.id));
-      if (mark && mark.at <= left) queryClient.removeQueries({ queryKey: unsureKey(client.id) });
-      return client;
-    },
+    queryFn: () => readClient(queryClient, id!),
     enabled: id !== null,
   });
   return { query: q, state: drawerStateOf(rawId, q) };
@@ -98,5 +106,17 @@ export function useClientWrites(id: string) {
         });
       }),
     command: (command: ClientCommand) => send(`/${command}`, "POST", {}),
+    addStore: (body: StoreCreateInput) => send("/stores", "POST", body),
+    /** The client as the server has it now. */
+    readNow: () =>
+      queryClient.fetchQuery({
+        queryKey: detail,
+        queryFn: () => readClient(queryClient, id),
+        staleTime: 0,
+      }),
+    renameStore: (storeId: string, body: StoreRenameInput) =>
+      send(`/stores/${storeId}`, "PATCH", body),
+    storeCommand: (storeId: string, command: StoreCommand) =>
+      send(`/stores/${storeId}/${command}`, "POST", {}),
   };
 }

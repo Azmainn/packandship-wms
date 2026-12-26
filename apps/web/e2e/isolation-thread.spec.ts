@@ -111,7 +111,7 @@ test("the admin creates two clients on Store management (AC-8)", async () => {
   await expect(stores).toContainText("Active");
   await expect(drawer.getByRole("textbox")).toHaveCount(0);
   // Its actions are client-management.spec.ts's subject (spec 0015).
-  await expect(drawer.getByRole("button")).toHaveText(["Close", "", "Activate"]);
+  await expect(drawer.getByRole("button")).toHaveText(["Close", "Add store", "", "", "Activate"]);
   await expect(drawer.getByRole("link", { name: "Invite user" })).toBeVisible();
   await admin.keyboard.press("Escape");
   await expect(drawer).toHaveCount(0);

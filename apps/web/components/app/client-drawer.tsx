@@ -1,19 +1,20 @@
 "use client";
 
 import Link from "next/link";
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { type ClientDetail, CLIENT_PARAM, setupList, shippingModeText } from "@/lib/clients";
 import { inviteLink } from "@/lib/invites";
 import { useClientDetail } from "@/lib/clients-query";
-import { useDrawerParam } from "@/lib/drawer-param";
-import { STORE_CHANNEL_LABELS } from "@/lib/status";
+import { recordIdParam, useDrawerParam } from "@/lib/drawer-param";
 import { cn } from "@/lib/utils";
 import { ClientActions } from "./clients-actions";
 import { AddressText } from "./clients-edit-dialog";
+import { type StoreDialog, StoreDialogs } from "./clients-store-dialogs";
+import { ClientStores } from "./clients-stores";
 import { DetailDrawer } from "./detail-drawer";
 import { LocalDate } from "./local-date";
-import { ClientStatusPill, StoreStatusPill } from "./status-pill";
+import { ClientStatusPill } from "./status-pill";
 
 function Detail({
   label,
@@ -62,22 +63,20 @@ function SetupList({ client, canInvite }: { client: ClientDetail; canInvite: boo
   );
 }
 
-/** One line under a store's name: its shop, or its channel unless the name says it. */
-function storeLine(store: ClientDetail["stores"][number]): string | null {
-  const channel = STORE_CHANNEL_LABELS[store.channel];
-  return store.shopDomain ?? (channel === store.name ? null : channel);
-}
-
 /**
- * The drawer's body: only text, for every role. The actions are in the footer. `inSetup`
- * says that the setup list above already shows the return address.
+ * The drawer's body: only text, for every role, but for the stores of a client that
+ * `manageStores` is given for. The client's own actions are in the footer. `inSetup` says
+ * that the setup list above already shows the return address.
  */
 export function ClientDetailBody({
   client,
   inSetup = false,
+  manageStores,
 }: {
   client: ClientDetail;
   inSetup?: boolean;
+  /** Opens a store's form or question. Left out: the stores are read only. */
+  manageStores?: ((dialog: StoreDialog) => void) | undefined;
 }) {
   return (
     <div className="grid gap-6">
@@ -97,43 +96,7 @@ export function ClientDetailBody({
           </Detail>
         )}
       </dl>
-      <section className="grid gap-3">
-        <h3 id="client-stores-h" className="text-sm font-semibold">
-          Stores
-        </h3>
-        {client.stores.length === 0 ? (
-          <p className="text-sm text-muted-foreground">No stores yet.</p>
-        ) : (
-          <ul className="grid gap-2" aria-labelledby="client-stores-h">
-            {client.stores.map((s) => (
-              <li
-                key={s.id}
-                className="flex items-center justify-between gap-3 border-b border-border py-2"
-              >
-                <span className="grid min-w-0">
-                  <span className="truncate font-medium">{s.name}</span>
-                  {storeLine(s) ? (
-                    <span className="truncate text-xs text-muted-foreground">{storeLine(s)}</span>
-                  ) : null}
-                  {/* The manual store has nothing to sync with. */}
-                  {s.channel === "manual" ? null : (
-                    <span className="text-xs text-muted-foreground">
-                      Last sync:{" "}
-                      {s.lastSyncedAt ? <LocalDate iso={s.lastSyncedAt} withTime /> : "Never"}
-                    </span>
-                  )}
-                </span>
-                <StoreStatusPill status={s.status} />
-              </li>
-            ))}
-          </ul>
-        )}
-        {client.storesTruncated ? (
-          <p className="text-xs text-muted-foreground">
-            Showing the first {client.stores.length} stores.
-          </p>
-        ) : null}
-      </section>
+      <ClientStores client={client} manage={manageStores} />
     </div>
   );
 }
@@ -150,6 +113,18 @@ export function ClientDrawer({ canInvite, canManage }: { canInvite: boolean; can
   const { query, state } = useClientDetail(value);
   const client = state === "ready" ? (query.data ?? null) : null;
   const settingUp = canManage && client?.status === "onboarding";
+  const openId = recordIdParam(value);
+  /** The store form or question that is open, and the client it is about. */
+  const [storeDialog, setStoreDialog] = useState<{ clientId: string; what: StoreDialog } | null>(
+    null,
+  );
+  // Back, or another client: it goes with the drawer it was opened from.
+  if (storeDialog && storeDialog.clientId !== openId) setStoreDialog(null);
+  // An archived client is only restored.
+  const manageStores =
+    canManage && client && client.status !== "archived"
+      ? (what: StoreDialog) => setStoreDialog({ clientId: client.id, what })
+      : undefined;
   let footer: ReactNode = null;
   if (client && canManage) {
     footer = <ClientActions key={client.id} client={client} canInvite={canInvite} />;
@@ -161,28 +136,38 @@ export function ClientDrawer({ canInvite, canManage }: { canInvite: boolean; can
     );
   }
   return (
-    <DetailDrawer
-      open={state !== "closed"}
-      onClose={close}
-      // The one place the name shows, so a long one wraps here instead of being cut.
-      title={
-        client ? (
-          <span className="block wrap-anywhere whitespace-normal">{client.name}</span>
-        ) : (
-          "Client"
-        )
-      }
-      state={state === "closed" ? "loading" : state}
-      error={query.error}
-      onRetry={() => void query.refetch()}
-      footer={footer}
-    >
-      {client ? (
-        <>
-          {settingUp ? <SetupList client={client} canInvite={canInvite} /> : null}
-          <ClientDetailBody client={client} inSetup={settingUp} />
-        </>
+    <>
+      <DetailDrawer
+        open={state !== "closed"}
+        onClose={close}
+        // The one place the name shows, so a long one wraps here instead of being cut.
+        title={
+          client ? (
+            <span className="block wrap-anywhere whitespace-normal">{client.name}</span>
+          ) : (
+            "Client"
+          )
+        }
+        state={state === "closed" ? "loading" : state}
+        error={query.error}
+        onRetry={() => void query.refetch()}
+        footer={footer}
+      >
+        {client ? (
+          <>
+            {settingUp ? <SetupList client={client} canInvite={canInvite} /> : null}
+            <ClientDetailBody client={client} inSetup={settingUp} manageStores={manageStores} />
+          </>
+        ) : null}
+      </DetailDrawer>
+      {storeDialog && storeDialog.clientId === openId ? (
+        // Beside the drawer, not in it: a read that changes the drawer keeps what is typed.
+        <StoreDialogs
+          clientId={storeDialog.clientId}
+          dialog={storeDialog.what}
+          onClose={() => setStoreDialog(null)}
+        />
       ) : null}
-    </DetailDrawer>
+    </>
   );
 }

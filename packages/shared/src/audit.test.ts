@@ -75,6 +75,27 @@ describe("audit and event registries", () => {
     expect(moved.safeParse({ from: "active", to: "paused", reason: "x" }).success).toBe(false);
   });
 
+  it("take only the known keys of the store actions and events (spec 0015 AC-18)", () => {
+    const storeId = "11111111-2222-4333-8444-555555555555";
+    const created = auditActions["store.created"].details;
+    expect(created.safeParse({ channel: "shopify" }).success).toBe(true);
+    expect(created.safeParse({ channel: "shopify", shopDomain: "x" }).success).toBe(false);
+    expect(auditActions["store.updated"].details.safeParse({ name: "x" }).success).toBe(false);
+    for (const [schema, ids] of [
+      [auditActions["store.status_changed"].details, {}],
+      [events["store.status_changed"].payload, { storeId }],
+    ] as const) {
+      expect(schema.safeParse({ ...ids, from: "active", to: "paused" }).success).toBe(true);
+      expect(schema.safeParse({ ...ids, from: "active", to: "gone" }).success).toBe(false);
+      expect(schema.safeParse({ ...ids, from: "active", to: "paused", name: "x" }).success).toBe(
+        false,
+      );
+    }
+    const added = events["store.created"].payload;
+    expect(added.safeParse({ storeId, channel: "shopify" }).success).toBe(true);
+    expect(added.safeParse({ storeId, channel: "shopify", name: "x" }).success).toBe(false);
+  });
+
   it("refuse an id inside a route pattern", () => {
     const route = auditActions["authz.denied"].details.shape.route;
     expect(route.safeParse("POST /api/v1/invites/:id/resend").success).toBe(true);

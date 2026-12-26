@@ -1,6 +1,6 @@
 import { ORDER_SOURCES, SKU_CHANGED_FIELDS } from "@pns/domain/browser";
 import { z } from "zod";
-import { CLIENT_STATUSES } from "./clients";
+import { CLIENT_STATUSES, STORE_CHANNELS, STORE_STATUSES } from "./clients";
 import { jobs } from "./jobs";
 
 /**
@@ -27,6 +27,20 @@ export const events = {
       to: z.enum(CLIENT_STATUSES),
     }),
     routes: [jobs.ordersRecheckClient.name],
+  },
+  /** A client got a store (spec 0015 AC-10). Features 23 and 24 will listen. */
+  "store.created": {
+    payload: z.strictObject({ storeId: z.uuid(), channel: z.enum(STORE_CHANNELS) }),
+    routes: [],
+  },
+  /** A store's status changed (spec 0015 AC-11). Features 23 and 24 will listen. */
+  "store.status_changed": {
+    payload: z.strictObject({
+      storeId: z.uuid(),
+      from: z.enum(STORE_STATUSES),
+      to: z.enum(STORE_STATUSES),
+    }),
+    routes: [],
   },
   /** Once per new order (spec 0013 AC-18). Feature 18 will answer with stock. */
   "order.imported": {
