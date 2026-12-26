@@ -24,6 +24,22 @@ import { OrderDetailService } from "./order-detail.service";
 export class OrderDetailController {
   constructor(@Inject(OrderDetailService) private readonly detail: OrderDetailService) {}
 
+  @Get()
+  @Can("orders.read")
+  get(@CurrentAuth() auth: RequestAuth, @Param("id", ParseUUIDPipe) id: string) {
+    return this.detail.get(auth, id);
+  }
+
+  @Get("history")
+  @Can("orders.read")
+  history(
+    @CurrentAuth() auth: RequestAuth,
+    @Param("id", ParseUUIDPipe) id: string,
+    @Query() query: unknown,
+  ) {
+    return this.detail.history(auth, id, parseInput(pageQuerySchema, query));
+  }
+
   @Get("notes")
   @Can("orders.read")
   notes(

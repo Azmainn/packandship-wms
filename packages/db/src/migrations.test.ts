@@ -109,7 +109,10 @@ describe.skipIf(!baseUrl && !process.env.CI)("migrations on a database that hold
         "insert into clients (org_id, warehouse_id, code, name) select org_id, warehouse_id, 'low', 'L' from clients limit 1",
       ),
     ).rejects.toMatchObject({ code: "23514" });
-  });
+    // The first test of this file starts with every other database file, and each of them makes
+    // and migrates a database of its own, so it waits for them: 18 to 26 seconds on a computer
+    // with 8 GB, against the 20 of every test.
+  }, 60_000);
 
   it("a code outside the rule stops the migration and applies nothing", async () => {
     // upper() would quietly make `ıd` into `ID` (and could collide with a stored

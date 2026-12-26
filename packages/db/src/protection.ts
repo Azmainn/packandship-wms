@@ -9,7 +9,15 @@ import { createCipheriv, createDecipheriv, createHmac, randomBytes } from "node:
  * to another field or org fails to decrypt.
  */
 export class DataProtectionError extends Error {
-  constructor(message: string) {
+  constructor(
+    message: string,
+    /**
+     * What went wrong, for a log or an alert: the text above may name a key id. An unknown key
+     * id points to the keys; the other two to the stored value, or to a wrong key under a
+     * known id.
+     */
+    readonly code: "UNKNOWN_KEY_ID" | "DECRYPTION_FAILED" | "NOT_ENCRYPTED" | "BAD_KEY",
+  ) {
     super(message);
     this.name = "DataProtectionError";
   }
@@ -27,7 +35,7 @@ export class DataKeyError extends DataProtectionError {
     readonly variable: KeyVariable,
     readonly rule: string,
   ) {
-    super(`${variable} ${rule}`);
+    super(`${variable} ${rule}`, "BAD_KEY");
     this.name = "DataKeyError";
   }
 }
@@ -105,12 +113,13 @@ export function createDataProtection(config: DataProtectionKeys): DataProtection
     decryptField(stored, context) {
       const [version, kid, packed, extra] = stored.split(":");
       if (version !== "v1" || !kid || packed === undefined || extra !== undefined) {
-        throw new DataProtectionError("not an encrypted value");
+        throw new DataProtectionError("not an encrypted value", "NOT_ENCRYPTED");
       }
       const key = keys.get(kid);
-      if (!key) throw new DataProtectionError(`unknown key id ${kid}`);
+      if (!key) throw new DataProtectionError(`unknown key id ${kid}`, "UNKNOWN_KEY_ID");
       const raw = Buffer.from(packed, "base64");
-      if (raw.length < IV_BYTES + TAG_BYTES) throw new DataProtectionError("ciphertext too short");
+      if (raw.length < IV_BYTES + TAG_BYTES)
+        throw new DataProtectionError("ciphertext too short", "NOT_ENCRYPTED");
       const decipher = createDecipheriv("aes-256-gcm", key, raw.subarray(0, IV_BYTES));
       decipher.setAAD(Buffer.from(context, "utf8"));
       decipher.setAuthTag(raw.subarray(IV_BYTES, IV_BYTES + TAG_BYTES));
@@ -120,7 +129,10 @@ export function createDataProtection(config: DataProtectionKeys): DataProtection
           decipher.final(),
         ]).toString("utf8");
       } catch {
-        throw new DataProtectionError("decryption failed (wrong key, context or tampered value)");
+        throw new DataProtectionError(
+          "decryption failed (wrong key, context or tampered value)",
+          "DECRYPTION_FAILED",
+        );
       }
     },
 

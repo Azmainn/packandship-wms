@@ -32,14 +32,17 @@ interface StoredText {
   bodyEnc: string | null;
 }
 
-/** The plain text. One note that does not decrypt must not fail the page it is on. */
+/**
+ * The plain text. One note that does not decrypt must not fail the page it is on: `unreadable`
+ * is then why, as a code for the log, and null for a note that is fine or has no words.
+ */
 function readText(dp: DataProtection, row: StoredText) {
-  if (row.bodyEnc === null) return { text: null, unreadable: false };
+  if (row.bodyEnc === null) return { text: null, unreadable: null };
   try {
     const text = dp.decryptField(row.bodyEnc, bodyContext(row.orgId, row.id));
-    return { text, unreadable: false };
+    return { text, unreadable: null };
   } catch (error) {
-    if (error instanceof DataProtectionError) return { text: null, unreadable: true };
+    if (error instanceof DataProtectionError) return { text: null, unreadable: error.code };
     throw error;
   }
 }
@@ -329,8 +332,6 @@ const toOneLine = (text: string) =>
 /**
  * The newest note the reader may see of each order of a page (AC-22), for at most 100 orders,
  * in one query that reads one note per order. An order without one is not in the map.
- *
- * @public Slice 2 of spec 0018 shows it on the Orders list.
  */
 export async function latestNotesFor(
   tx: Tx,

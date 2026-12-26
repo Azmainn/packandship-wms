@@ -18,7 +18,7 @@
     "typecheck": "turbo run typecheck",
     "test": "turbo run test",
     "knip": "knip --treat-config-hints-as-errors",
-    "lint": "pnpm run build:packages && eslint . --max-warnings=0",
+    "lint": "pnpm run build:packages && node --max-old-space-size=3072 node_modules/eslint/bin/eslint.js . --max-warnings=0",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "test:scripts": "node --test scripts/*.test.mjs",

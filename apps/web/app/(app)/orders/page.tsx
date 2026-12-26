@@ -9,7 +9,8 @@ import { requireNav } from "@/lib/server-api";
 
 /**
  * Orders (spec 0016 AC-13, AC-15): what can ship, and under All orders every order with its
- * status and why it waits, with the one main action "New order" for `orders.create`.
+ * status and why it waits, with the one main action "New order" for `orders.create`. Each opens
+ * its drawer (spec 0018).
  */
 export default async function OrdersPage({
   searchParams,
@@ -35,7 +36,12 @@ export default async function OrdersPage({
       flush
     >
       <Suspense>
-        <OrdersPanel tab={tab} canCreate={canCreate} />
+        <OrdersPanel
+          tab={tab}
+          canCreate={canCreate}
+          role={me.role}
+          canNote={meCan(me, "orders.notes")}
+        />
       </Suspense>
     </AppPage>
   );

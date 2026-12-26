@@ -37,12 +37,11 @@ export const tabOf = (raw: string | string[] | undefined): OrderTab =>
   raw === "all" ? "all" : "ready";
 export const tabHref = (tab: OrderTab): string =>
   tab === "all" ? `/orders?${TAB_PARAM}=all` : "/orders";
-/**
- * Where "View" in a toast leads: to the list that holds every order.
- *
- * @public Spec 0018 makes it open the order's drawer there.
- */
-export const viewHref = (): string => tabHref("all");
+/** The search param that opens the order's drawer (spec 0018 AC-19). */
+export const ORDER_PARAM = "order";
+/** Where "View" in a toast leads: to the order's drawer, over the list that holds every order. */
+const viewHref = (orderId: string): string =>
+  `${tabHref("all")}&${new URLSearchParams({ [ORDER_PARAM]: orderId }).toString()}`;
 
 /** Said for a line with no product, and for an order with nothing of its address to show. */
 export const NOT_IN_CATALOG = "Not in catalog";
@@ -454,8 +453,8 @@ export function savedToast(
   /** The sidebar's pick; null is every client. */
   picked: string | null,
 ): { text: string; view: string | null } {
-  const { number, status, client } = order;
-  const view = viewHref();
+  const { id, number, status, client } = order;
+  const view = viewHref(id);
   if (!created) return { text: `This order was already saved as ${number}.`, view };
   if (status === "READY_TO_SHIP") {
     return {

@@ -12,6 +12,7 @@ import {
   plural,
   reasonsOf,
 } from "@/lib/orders";
+import { latestNoteText } from "@/lib/order-detail";
 import { Tag } from "@/components/ui/tag";
 import { cn } from "@/lib/utils";
 import { DataTable, type DataTableColumn } from "./data-table";
@@ -124,13 +125,28 @@ const STATUS: DataTableColumn<OrderListItem> = {
 const orderColumn = (now: number): DataTableColumn<OrderListItem> => ({
   id: "order",
   header: "Order",
-  cell: (o) => (
-    <Parts
-      // A number that breaks at its hyphen reads as two, so it never does.
-      first={<span className="whitespace-nowrap">{o.number}</span>}
-      second={`${ageText(o.placedAt, now)} · ${plural(o.unitCount, "unit")}`}
-    />
-  ),
+  cell: (o) => {
+    const note = latestNoteText(o.latestNote);
+    return (
+      <span className="block">
+        <Parts
+          // A number that breaks at its hyphen reads as two, so it never does.
+          first={<span className="whitespace-nowrap">{o.number}</span>}
+          second={`${ageText(o.placedAt, now)} · ${plural(o.unitCount, "unit")}`}
+        />
+        {note ? (
+          // One line at every width. On a phone it takes the width the number has, so no column
+          // is cut off; the whole note is in the drawer.
+          <span
+            className="block w-0 min-w-full truncate text-xs text-muted-foreground md:w-auto md:max-w-44 md:min-w-0"
+            title={note}
+          >
+            {note}
+          </span>
+        ) : null}
+      </span>
+    );
+  },
 });
 
 const storeColumn = (oneClient: boolean, stacked = false): DataTableColumn<OrderListItem> => ({
@@ -149,7 +165,8 @@ const storeColumn = (oneClient: boolean, stacked = false): DataTableColumn<Order
  * The orders table (spec 0016 AC-13, AC-14), newest first, paged by the server. For a caller
  * with one client the client's name would say the same on every row, so it is left out. All
  * orders adds the status, and there the store takes two lines too, so that all five columns
- * fit beside the sidebar; on a phone it takes the place of the address, which would be cut off.
+ * fit beside the sidebar; on a phone it takes the place of the address, which is one tap away in
+ * the drawer. The latest note goes under the number (spec 0018 AC-22), with no colour or mark.
  */
 export function OrdersTable({
   tab,

@@ -50,6 +50,24 @@ describe("field encryption (AC-6)", () => {
     expect(rotated.encryptField("new", "ctx")).toMatch(/^v1:b:/);
   });
 
+  it("says what went wrong as a code, so nobody reads the text", () => {
+    const codeOf = (fn: () => unknown) => {
+      try {
+        fn();
+      } catch (error) {
+        return (error as DataProtectionError).code;
+      }
+      return "none";
+    };
+    const stored = dp.encryptField("x", "c");
+    const other = createDataProtection({ encryptionKeys: `b:${keyB}`, indexKey });
+    expect(codeOf(() => dp.decryptField(stored, "elsewhere"))).toBe("DECRYPTION_FAILED");
+    expect(codeOf(() => other.decryptField(stored, "c"))).toBe("UNKNOWN_KEY_ID");
+    expect(codeOf(() => dp.decryptField("plain", "c"))).toBe("NOT_ENCRYPTED");
+    expect(codeOf(() => dp.decryptField("v1:a:AAAA", "c"))).toBe("NOT_ENCRYPTED");
+    expect(codeOf(() => createDataProtection({ encryptionKeys: "", indexKey }))).toBe("BAD_KEY");
+  });
+
   it("names an unknown key id without leaking anything", () => {
     const other = createDataProtection({ encryptionKeys: `b:${keyB}`, indexKey });
     expect(() => other.decryptField(dp.encryptField("x", "c"), "c")).toThrow("unknown key id a");

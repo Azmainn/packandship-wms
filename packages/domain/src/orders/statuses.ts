@@ -56,6 +56,13 @@ export type EarlyOrderStatus = (typeof EARLY_ORDER_STATUSES)[number];
 export const ORDER_SOURCES = ["shopify", "csv", "manual"] as const;
 export type OrderSource = (typeof ORDER_SOURCES)[number];
 
+export const ORDER_SOURCE_LABELS: Record<OrderSource, string> = {
+  shopify: "Shopify",
+  // In backticks, or boundary.test.ts takes the end of this text for a package it names.
+  csv: `CSV import`,
+  manual: "Manual entry",
+};
+
 /**
  * Orders we take in ourselves, with no sales channel and no store payment behind them.
  * Drives three rules: the paid gate, who gets one of our own order numbers, and which
@@ -90,6 +97,12 @@ export const READINESS_BLOCKER_LABELS: Record<ReadinessBlocker, string> = {
 /** The last answer of the stock module for an order. */
 export const STOCK_STATES = ["pending", "reserved", "short"] as const;
 export type StockState = (typeof STOCK_STATES)[number];
+
+export const STOCK_STATE_LABELS: Record<StockState, string> = {
+  pending: "Waiting for stock check",
+  reserved: "Stock reserved",
+  short: "Not enough stock",
+};
 
 /** What a row of `order_events` records. The last five are for later phases (AC-8). */
 export const ORDER_COMMANDS = [

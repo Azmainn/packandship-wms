@@ -435,6 +435,7 @@ describe("the tabs and the reasons (AC-13, AC-14)", () => {
 
 describe("the toast (AC-18)", () => {
   const ready = {
+    id: "o-1",
     number: "PS-000123",
     status: "READY_TO_SHIP",
     blockers: [],
@@ -442,7 +443,7 @@ describe("the toast (AC-18)", () => {
   };
   const toastFor = (over: Partial<OrderListItem>, created = true, picked: string | null = null) =>
     savedToast({ order: { ...ready, ...over } as unknown as OrderListItem, created }, picked);
-  const view = "/orders?tab=all";
+  const view = "/orders?tab=all&order=o-1";
 
   it("says what happened, from the answer, and leads to the order unless it is Ready", () => {
     expect(toastFor({})).toEqual({ text: "Order PS-000123 is ready to ship.", view: null });
@@ -487,5 +488,7 @@ describe("the toast (AC-18)", () => {
     const { shipTo } = orderListItemSchema.shape;
     const old = { name: "Jane", city: null, region: null };
     expect(shipTo.parse(old)).toEqual({ ...old, unreadable: false });
+    // Nor of notes (spec 0018).
+    expect(orderListItemSchema.shape.latestNote.parse(undefined)).toBeNull();
   });
 });
