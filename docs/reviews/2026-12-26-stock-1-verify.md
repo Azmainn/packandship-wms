@@ -1,12 +1,12 @@
 # Verify: stock ledger and opening stock, slice 1 (feature 14, spec 0017)
 
-**Date**: 26 Dec 2026 · **Branch**: `phase-1/0017-stock-1`, rebased onto `main` at `151d112` · **By**: builder agent (Opus 5.6)
+**Date**: 26 Dec 2026 · **Branch**: `phase-1/0017-stock-1`, on slice 1 of spec 0016 (`3709d15`), which sits on `main` at `151d112` · **By**: builder agent (Opus 5.6)
 **Contract**: [spec 0017](../specs/0017-stock-ledger-opening-stock/index.md), slice 1.
-**Verdict**: tasks 1 to 7 PASS. Task 7 (AC-19) has not been reviewed yet.
+**Verdict**: tasks 1 to 7 PASS. Both reviews of the whole slice are in, and their last points are fixed.
 
 The migration is `0012_stock_ledger`, made again on top of `0011_client_store_rules`: the SQL that was reviewed plus one index, on `stock_balances (location_id)`.
 
-"Db test" is `packages/db/src/stock/stock.test.ts` (48 tests on PostgreSQL 16; stock is posted as `pns_app`, under scopes that list clients). "API test" is `apps/api/src/stock/stock.e2e.test.ts` (21 tests on the real API). "Browser test" is `apps/web/e2e/stock.spec.ts` (22 tests). "Clients test" is the block `spec 0017 AC-19` in `apps/api/src/clients/client-management.e2e.test.ts` (10 tests on the real API). "Live" is a script and SQL run by hand against the kept browser stack (`E2E_KEEP=1`, offset 20).
+"Db test" is `packages/db/src/stock/stock.test.ts` (48 tests on PostgreSQL 16; stock is posted as `pns_app`, under scopes that list clients). "API test" is `apps/api/src/stock/stock.e2e.test.ts` (21 tests on the real API). "Browser test" is `apps/web/e2e/stock.spec.ts` (26 tests). "Clients test" is the block `spec 0017 AC-19` in `apps/api/src/clients/client-management.e2e.test.ts` (10 tests on the real API). "Live" is a script and SQL run by hand against the kept browser stack (`E2E_KEEP=1`, offset 20).
 
 ## Evidence ledger
 
@@ -40,6 +40,8 @@ The migration is `0012_stock_ledger`, made again on top of `0011_client_store_ru
 | 22 | Opening stock page | browser test; live | [error](evidence/2026-12-26-stock-1/opening-error-1280-light.webp) ([390 px](evidence/2026-12-26-stock-1/opening-error-390-light.webp)), [review](evidence/2026-12-26-stock-1/opening-confirm-1280-light.webp) ([390 px dark](evidence/2026-12-26-stock-1/opening-confirm-390-dark.webp)), [refused](evidence/2026-12-26-stock-1/opening-refused-1280-light.webp) ([390 px](evidence/2026-12-26-stock-1/opening-refused-390-light.webp)); search and Load more keep what was typed; 201 products disable the button and the footer says how many fields to empty ([203](evidence/2026-12-26-stock-1/opening-over-200-1280-light.webp), [390 px](evidence/2026-12-26-stock-1/opening-over-200-390-light.webp)); not found for a client admin |
 | 22 | No answer | browser test (the web's 30 seconds cut to 2) | the dialog stays, nothing is sent by itself, the second try sends the same key and body, and the product has its units once. The same after the dialog was closed in between: the page says these counts may be saved already ([light](evidence/2026-12-26-stock-1/opening-no-answer-1280-light.webp), [390 px dark](evidence/2026-12-26-stock-1/opening-no-answer-390-dark.webp)), and pressing again finds the first save. An answer that proves nothing was saved takes that line away; a `429` does not |
 | 22 | Counted by someone else meanwhile | browser tests | the reason shows once, beside each product; one press leaves out all that have a count, asked from the server for each filled in product, and says how many ([after](evidence/2026-12-26-stock-1/opening-left-out-1280-light.webp)) |
+| 22 | Counts for two clients | browser test `saving one client keeps…` | saving Acme keeps the page, moves to Bolt with its count still typed, and says so; saving Bolt then opens the Stock tab |
+| 22 | The session ends meanwhile | browser tests | typed counts stay on screen, also through a reconnect; with none typed, or once the last is emptied, the page goes to sign in; a second try says nothing about the first |
 | 22 | The person left | browser test | they stay on the page they went to, and a toast tells them |
 | 21, 22 | Axe | browser test | no serious or critical issue on both pages and the dialog, light and dark, 1280 and 390 px; no sideways scroll |
 | 19 | Archive, and the switch to shipping only, with stock on hand | clients test `both are refused…` | `409 CLIENT_HAS_STOCK` with the number of products (2 of 3, one of them in two places; a product at zero and another client's stock don't count); nothing of the edit is saved; stock in quarantine counts; at zero both go through |
@@ -111,11 +113,14 @@ After the re-review (same day): `pnpm run ci` exit 0 (db 220, api 334, web 517, 
 
 The one conflict was the list of names in `packages/domain/src/browser.test.ts`: both sides' names stay. One db test case went: a client with only `archived_at` set can no longer exist (`clients_archived_agree`, migration 0011).
 
-Seen, not changed: the hint under Shipping only says it can change only without open orders. Stock now holds it back as well.
+## Last round
+
+`pnpm run ci` exit 0 (db 230 tests, api 482, web 594, domain 207, worker 39, shared 17, email 5; the same 2 skipped), `pnpm e2e` (offset 20) 214 passed, exit 0. The secret scan of CI (`gitleaks`, `151d112..HEAD`) found nothing. Three of the four new browser tests failed on the code before them; the fourth, "with nothing typed", held already and must stay so.
+
+The rebase had three conflicts, each because both sides added lines, and both sides stay: `packages/domain/src/browser.ts` with its test, and `apps/api/src/app.module.ts`. The hint under Shipping only now names stock too (Ayaz, 26 Dec 2026).
 
 ## What is left
 
 - Until slice 2 there is no way to take stock off on screen, so a client with stock can't be archived or switched at all, though the message says to remove it first.
 - One shared helper each for the search field and the product search, with the Products list (files of spec 0014).
-- When `apps/api/src/common/idempotency-key.ts` (spec 0016) is on `main`: remove the inline copy in `stock.controller.ts`.
 - Slice 2: the correction and history routes, the drawer, the nightly job and its runbook, the rest of AC-24 and AC-25. Until then a wrong first count can't be corrected on screen.
