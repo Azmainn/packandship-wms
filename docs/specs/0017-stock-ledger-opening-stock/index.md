@@ -441,9 +441,19 @@ Slice 1 (26 Dec 2026). Where this differs from the text above, this wins:
 - Saving one client keeps the counts typed for another, and moves to that client.
 - A transaction that posts more than once first calls `lockSkusForStock` once with every product of all its posts.
 
+Slice 2 (26 Dec 2026):
+- "Correct it instead." is back on the opening page, with a "Correct it" button for who may correct and "See its stock" for operators. The drawer opens over the page, so typed counts stay.
+- The history shows the person as a plain name; the answer holds no email, so `PersonCell` isn't used.
+- The correction form itself refuses to remove more than the number on screen and asks for a fresh number. The server still decides.
+- A lost connection or a server fault reads like a timeout: the save may have landed. The product then keeps a warning to check its history, also after leaving the page, until a later correction gets a clear answer. It can't be settled from the history, because a movement doesn't say which request made it.
+- The nightly check ends after 5 minutes, and its query is cancelled on the server when its job is over, so two scans never overlap.
+- The Products and Stock tabs share one product search.
+- The values of a failed query are taken out of the error itself before the API logs or reports it.
+
 ## Follow-up
 
-- [ ] Slice 2: a wrong first count and leftover stock can be removed only then, so until it ships a client with any stock can't be archived or switched to shipping only. Also two small wordings on the opening page (last section of `docs/reviews/2026-12-26-stock-1.md`), and one shared product search for the Products and Stock tabs.
+- [ ] Before feature 18's consumer: pg-boss keeps the error of a failed job in `pgboss.job.output` for 7 days, with a query's values. Clean it like the API's log.
+- [x] Slice 2: a wrong first count and leftover stock can be removed only then, so until it ships a client with any stock can't be archived or switched to shipping only. Also two small wordings on the opening page (last section of `docs/reviews/2026-12-26-stock-1.md`), and one shared product search for the Products and Stock tabs.
 - [ ] Owner: AC-19 adds a refusal to two commands of the approved spec 0015 (`archive`, and `PATCH` when it turns shipping only on). It is written here as this feature's own task, the last of slice 1, built after spec 0015's client slice merges. `/sync` then adds a note to spec 0015 (AC-3, AC-5).
 - [x] Owner: the one way reasons ("Stock received" and "Found" only add; "Damaged", "Lost" and "Returned to client" only remove) were shown to the owner, who raised no objection (25 Dec 2026). The other calls are in [rationale.md](rationale.md), "Added while writing".
 - [ ] Moderator: the migration order is set (0011 of spec 0015, then 0012 here, then 0013 of spec 0018, with the swap rule). Moving the client rule into slice 1 changes three rows of the wave 2 plan: seat B has no "0017 slice 3"; the file table's "slice 3 only" paths become "task 7 of slice 1 only"; the rule "0015 slice 2 is never open with 0017 slice 3" becomes "never open with 0017 slice 1". Confirm, or fall back to a separate slice 3 with a one time query at its deploy that lists archived or shipping only clients with a balance above zero.

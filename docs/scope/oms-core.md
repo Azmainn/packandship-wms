@@ -44,12 +44,12 @@ The append only stock movement ledger and the on hand balance the database keeps
 **Done when:** an opening stock post inserts its movements and updates the balances in one transaction, a repeated request never posts twice, on hand can never go below zero, and a client with stock on hand can't be archived or switched to shipping only.
 spec [0017](../specs/0017-stock-ledger-opening-stock/index.md) (approved by Ayaz, 26 Dec 2026) · [wave 2 plan](../reviews/2026-12-25-wave-2-plan.md)
 - [x] Design it (spec): `/architect stock ledger core`
-- [ ] Build it: `/develop stock ledger core`
+- [x] Build it: `/develop stock ledger core`
   - [x] Slice 1: migration 0012, `postStock`, opening stock, the Stock tab and the client rule; [verify ledger](../reviews/2026-12-26-stock-1-verify.md) PASS, [Fable review](../reviews/2026-12-26-stock-1.md) approved
-  - [ ] Slice 2: corrections, history, the nightly check, role and browser tests
-- [ ] Verify it: `/check verify stock ledger core`
-- [ ] Test it: `/test stock ledger core`
-- [ ] Review it (fresh model): `/check review stock ledger core`
+  - [x] Slice 2: corrections, history, the nightly check, role and browser tests; [verify ledger](../reviews/2026-12-26-stock-2-verify.md) PASS, [Fable review](../reviews/2026-12-26-stock-2.md) approve with nits
+- [x] Verify it: `/check verify stock ledger core`
+- [x] Test it: `/test stock ledger core`
+- [x] Review it (fresh model): `/check review stock ledger core`
 - [ ] Document it: `/document stock ledger core`
 
 ### 15. Order lifecycle & status machine · in-progress · Ayaz · two key
