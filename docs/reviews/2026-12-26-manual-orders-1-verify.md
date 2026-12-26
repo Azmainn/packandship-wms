@@ -2,9 +2,9 @@
 
 **Date**: 26 Dec 2026 · **Branch**: `phase-1/0016-manual-orders-1`, on `151d112` (`main` with PR 125) · **By**: builder agent (Opus 5.6)
 **Contract**: [spec 0016](../specs/0016-manual-order-ready-to-ship/index.md), build plan tasks 1 to 5.
-**Verdict**: PASS for slice 1, with one limit: the image checks run in CI only.
+**Verdict**: PASS for slice 1. The image checks run in CI only, and passed there.
 
-"API test" is `apps/api/src/orders/orders.e2e.test.ts` (54 tests, the real API on PostgreSQL 16 as `pns_app`). "Browser test" is `apps/web/e2e/manual-order.spec.ts`. "Stubbed" marks an answer the browser was given in place of the API's.
+"API test" is `apps/api/src/orders/orders.e2e.test.ts` (55 tests, the real API on PostgreSQL 16 as `pns_app`). "Browser test" is `apps/web/e2e/manual-order.spec.ts`. "Stubbed" marks an answer the browser was given in place of the API's.
 
 ## The rebase
 
@@ -20,7 +20,7 @@ Read after the rebase: the clients screens of spec 0015 use neither the sidebar'
 | 1 | A key id is not echoed either | `protection.test.ts` | it may be a key typed in the wrong place, so an error names the entry's position |
 | 2 | Checked before the backup and any migration | `predeploy.test.ts`, `free-start.test.ts`; the built `free-start.js` and `predeploy.js` run by hand with a wrong database login | with a bad key: `DATA_INDEX_KEY: missing (for a first setup: ...)` or `must be 32 bytes, base64 encoded`, exit 1, no `predeploy:` line; with good keys they get as far as the refused database login |
 | 2 | One `DATA_PROTECTION`, read in one place | `infra.module.ts` | the only reader of the two variables after the check |
-| 2 | Every place that starts the API gets keys, none committed | `vitest.config.mts`, `global-setup.ts`, `ci.yml`, `ci-check.sh`, `.env.example`; `turbo.json` listed both already | made at random for each run. The image cases (a missing key, a wrong key, no key in the log, none in the web app) **have not run**: no Docker here. Checked: `bash -n`, the YAML parses |
+| 2 | Every place that starts the API gets keys, none committed | `vitest.config.mts`, `global-setup.ts`, `ci.yml`, `ci-check.sh`, `.env.example`; `turbo.json` listed both already | made at random for each run. The image cases (a missing key, a wrong key, no key in the log, none in the web app) **passed in CI** on their first run: job "Docker images and Render Blueprint" of PR 126, at `2dc8060` |
 | 3 | A complete order is Ready at once | API test `AC-3` | `201`; source, key, store, warehouse, country and time as specified; two events, one audit row, one outbox row; address stored encrypted and read back |
 | 4 | Never savable | API tests `AC-4` (27 cases) | `422` at the path, value not echoed, no row and no number used; another client's product is refused at its line |
 | 5 | Slice 1's part: an incomplete order is refused | API test | `422 ORDER_INCOMPLETE` with the address codes and line positions; nothing stored. `allowIncomplete` is an unknown key until slice 2 |
@@ -35,7 +35,7 @@ Read after the rebase: the clients screens of spec 0015 use neither the sidebar'
 | 15, 16 | The form, catalog lines | browser test | client fixed for one client and while a product is on the order, and never shown under another name; a pick made in another tab counts on coming back; a product on the order is not offered again; Enter right after typing never picks from the search before; the 62 states scroll with the wheel ([form](evidence/2026-12-26-manual-orders-1/form-1280-light.webp), [dark](evidence/2026-12-26-manual-orders-1/form-1280-dark.webp), [390](evidence/2026-12-26-manual-orders-1/form-390-light.webp), [picker](evidence/2026-12-26-manual-orders-1/picker-390-light.webp)) |
 | 17 | Problems at their fields | browser test; `lib/orders.test.ts` | all missing ones at once, in the shared words (a wrong ZIP in the form's own: "Enter a 5 digit ZIP, or ZIP+4"); the first takes focus and its message is on screen ([390](evidence/2026-12-26-manual-orders-1/form-error-390-light.webp)) |
 | 18 | The toasts slice 1 needs | browser test; `lib/orders.test.ts` | ready, waits in New with its reasons, already saved |
-| 19 | A save under trouble | browser tests (stubbed answers; the lost one was saved for real) | inert while saving, no close, one request; after an unclear save only "Check again", with the same key and body, and one order; closing it says so again; a refusal after leaving is a toast and the page stays. With the session really ended, neither "Check again" nor the product picker leaves the page, and after signing in again both go on |
+| 19 | A save under trouble | browser tests (stubbed answers; the lost one was saved for real) | inert while saving, no close, one request; after an unclear save only "Check again", with the same key and body, and one order; closing it says so again; a refusal after leaving is a toast and the page stays. With the session really ended, neither "Check again" nor the product picker leaves the page, and after signing in again both go on. Nor does a reconnect, for any form in a dialog: an unclear order is still found by "Check again" |
 | 20 | Refusals at their fields | browser test (stubbed); `lib/orders.test.ts` | client, product, quantity, form |
 | 21 | Isolation and roles | API test `AC-21`, in `pnpm run ci` | the role table on both routes, two orgs, two warehouses; signed out `401`; forged keys `422` |
 | 22 | Browser walk and axe | browser test | no serious or critical issue on the list, form and picker, light and dark, 1280 and 390 px |
@@ -65,8 +65,8 @@ The API test was checked by breaking the code: without the masking, the check af
 
 | Where | `pnpm run ci` | `pnpm e2e` (`E2E_PORT_OFFSET=10`) |
 | --- | --- | --- |
-| This branch, rebased on `151d112`, at `6884ad5` (only docs came after) | green: web 557, api 450, db 181, domain 184, worker 39, shared 17, email 5; script tests, knip, lint and format clean | 181 of 181 |
+| This branch, on `151d112`, at `9c3932a` (only docs came after) | green: web 564, api 451, db 181, domain 184, worker 39, shared 17, email 5; script tests, knip, lint and format clean | 188 of 188 |
 
-The review round's browser tests were run first against the code before the fixes: 10 of the 32 failed, among them the redirect to sign in.
+The review round's browser tests were run first against the code before the fixes: 10 of the 32 failed, among them the redirect to sign in. So were the six reconnect cases of the last round: all six failed.
 
 The 2 skipped API tests are `launch.test.ts`, which runs on Linux only. Every database test ran.

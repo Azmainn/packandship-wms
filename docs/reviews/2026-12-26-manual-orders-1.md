@@ -67,7 +67,7 @@ Not findings, as agreed: the browser test fails on this branch alone at its setu
 | --- | --- |
 | Major: "Check again" on an ended session loses the form | **Fixed.** Seen first: with the session really ended, the page went to sign in. `api()` takes `keepsPage` per call; the list behind the form uses it while the form is open (`lib/open-form.ts`), so it fails in place. Browser test "a lost answer leaves only Check again" ends the session for real, sees the list read answer `401`, and finds the order after signing in again. With no form open the page still goes to sign in (own test) |
 | Minor: the product picker on an ended session | **Fixed.** The picker's read and the form's read of the clients fail in place, with "Sign in again in a new tab". Browser test "adding a product on an ended session" |
-| Minor: the image checks have never run | **No code change.** They first run in GitHub CI on the PR; its result goes in the verify file then |
+| Minor: the image checks have never run | **Closed.** No code change. The job "Docker images and Render Blueprint" passed on its first run on PR 126, at `2dc8060`, the missing and the wrong data key cases included |
 | Nit: inner join on line 1 | **Fixed.** Left join; API test "an order that lost its first line, or every line" |
 | Nit: overlay or Escape drops a typed address | **Left as it is** (main session): the same as every other dialog |
 | Nit: a forged root key answers with the path `""` | **Left as it is** (main session): the shared `parseInput` behaviour |
@@ -147,3 +147,52 @@ What I ran: `packages/domain` `orders/address.test.ts` (33 pass) and a probe of 
 | Note for feature 17 | **Recorded.** Its search must clean a term the way `normalizeShipTo` cleans what is stored, or a pasted term with a hidden mark finds nothing |
 
 Seen while fixing, not changed: the product drawer's own read (`product-drawer.tsx`) still goes to sign in. It runs behind an open Edit form only after a save with no clear answer, so it needs the session to end in that same moment. It was so before this branch. Same one line fix.
+
+## Independent review, 2026-12-26
+
+**Reviewed by**: an independent Opus agent in a fresh context, in place of Greptile (ADR 0006 item 8)
+**Verdict**: Sound to merge
+
+| Finding | Outcome |
+| --- | --- |
+| Minor: on a reconnect with an ended session, an open order or product form is still lost | **Fixed**, with the major of the final check below, which is the same gap |
+| Nit: when the whole first page of products is on the order already, the picker says there are none | **Fixed.** `pickerNote` (`lib/orders.ts`) looks at `nextCursor` first: "There are more products. Search for the one you need." Unit test |
+| For slice 2: 500 description lines of 200 characters are about 117 kB, maybe over the request limit | **Checked now, nothing to change.** `bootstrap.ts` sets the limit to 1 MB, not the default. API test: 500 lines of 200 characters at 4 bytes each, with every address field full, are read and answered by the rules |
+
+## Final check, 2026-12-26 (`e7ce2af` and the rebase on `151d112`, branch at `f3b8af0`)
+
+**Reviewed by**: Fable 5.2 (`claude-fable-5-2`), the same reviewer, reading only
+**Scope**: commit `e7ce2af`; `git range-diff 9930089..39a89f0 151d112..f3b8af0`; how spec 0015 on `main` fits this branch
+**Verdict**: Changes requested
+
+One major is still open, and I missed it in both earlier passes: I checked the refetch on window focus and not the one on reconnect. The rest of this round is right.
+
+What I ran: `packages/domain` `orders/address.test.ts`, `browser.test.ts`, `clients/edit.test.ts` (48 pass); `apps/web` `lib/api.test.ts`, `lib/orders.test.ts`, `checks/tokens.test.ts` (339 pass); `apps/api` `orders/orders.e2e.test.ts` on the rebased branch with migration 0011 (54 of 54). Not run: the browser tests, the full `pnpm run ci`, typecheck, lint, knip. The verify file's "both commands green" stays a claim.
+
+### Major, still open
+
+#### A reconnect on an ended session still sends an open form to sign in, `apps/web/components/shell/client-switcher.tsx:41` with `apps/web/components/shell/user-query-scope.tsx:17`
+**Problem**: The query client turns off the refetch on window focus but not the one on reconnect, which TanStack Query has on by default. When the network comes back, every query on screen is read again, each by its first observer with that observer's own function (`query-core` `onOnline`). For the clients query that first observer is the sidebar's switcher, whose read has no `keepsPage`. With the session ended it answers `401` and `apps/web/lib/api.ts:120` opens sign in. The Orders and Products lists are guarded; the switcher's read is not, and neither is the drawer's product read behind an Edit product form (`apps/web/components/app/product-drawer.tsx:98`).
+**Why it matters**: This is the case the first major named: a connection lost in the middle of a save, back after the session's 12 hours. The page leaves by itself, before "Check again" is even pressed, and the key and the body go with it. A second order or no order can follow. Any typed form is lost the same way, also those of specs 0014 and 0015. Found by reading the library's code and ours, not by a run.
+**Suggested fix**: Decide it in one place and not per caller: let `api()` ask `formIsOpen()` for every read (open when it started or when the answer comes), so no read can leave while a form is open, whoever started it. Then the close step needs one check that covers reads without a list (the switcher's, the drawer's). Turning off `refetchOnReconnect` would close today's trigger only. Add the browser cases for the order form, the unclear order, and both product forms.
+
+### `e7ce2af`
+
+The open product form, `formIsOpen` on shared keys, the list read again on close, and ZIP+4 with blank marks are closed. The exception (an unclear order closes without that read) is right.
+
+### The rebase
+
+The range-diff shows two differences and both are right. Spec 0015 fits. For an archived client's own users a create answers `404` and not `409`, so "Check again" after an unclear save stays unclear; staff still get `409` and the stored order. No change needed.
+
+### Nits
+
+- `packages/domain/src/clients/edit.ts:10` and `packages/domain/src/orders/address.ts:115`: the 62 region codes are written twice (`US_REGIONS`, `SHIP_TO_REGIONS`). A test holds them together; tidy later.
+
+### Outcome of the final check (builder, Opus 5.6, 26 Dec 2026)
+
+| Finding | Outcome |
+| --- | --- |
+| Major: a reconnect on an ended session sends an open form to sign in | **Fixed**, at `d13689a`, in one place as suggested. `api()` asks `formIsOpen()` for every read, when it starts and when the answer comes; `keepsPage` is gone. Every form in a dialog counts as open (`lib/use-open-form.ts`): New order, New and Edit product, New and Edit client. Once a form closes, every read on screen that found the session ended is asked again, the switcher's and the drawers' too; not after an unclear order, whose warning must stay. Seven browser tests: the five forms and an unclear order, whose "Check again" then finds the order, each seen to fail first; with no form open the page goes to sign in, as before |
+| Nit: the 62 region codes are written twice | **Left for later**, as the reviewer suggests |
+
+**Still open: the invite form** (`users/invites/invite-form.tsx`). It is part of its page and not a dialog, so the hook alone would keep that page from ever going to sign in. It needs to know that something was typed, and to forget it after a send. Until then a reconnect on an ended session still loses what was typed there, as before this branch.
