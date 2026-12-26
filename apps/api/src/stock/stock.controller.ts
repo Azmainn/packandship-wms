@@ -10,7 +10,7 @@ import {
   Query,
   Res,
 } from "@nestjs/common";
-import { openingStockInputSchema } from "@pns/domain";
+import { openingStockInputSchema, stockCorrectionInputSchema } from "@pns/domain";
 import type { Response } from "express";
 import { z } from "zod";
 import { Can } from "../auth/decorators";
@@ -28,7 +28,10 @@ const listQuerySchema = pageQuerySchema.extend({
 });
 export type StockListQuery = z.output<typeof listQuerySchema>;
 
-/** Stock (spec 0017): every role reads what is in its scope, warehouse staff count. */
+/**
+ * Stock (spec 0017): every role reads what is in its scope, warehouse staff count and see the
+ * history, supervisors and admins correct.
+ */
 @Controller("v1/stock")
 export class StockController {
   constructor(@Inject(StockService) private readonly stock: StockService) {}
@@ -45,6 +48,16 @@ export class StockController {
     return this.stock.get(auth, skuId);
   }
 
+  @Get(":skuId/movements")
+  @Can("stock.work")
+  movements(
+    @CurrentAuth() auth: RequestAuth,
+    @Param("skuId", ParseUUIDPipe) skuId: string,
+    @Query() query: unknown,
+  ) {
+    return this.stock.movements(auth, skuId, parseInput(pageQuerySchema, query));
+  }
+
   /** `201` for a new post, `200` for a repeat of the same request. */
   @Post("opening")
   @Can("stock.work")
@@ -58,6 +71,24 @@ export class StockController {
       auth,
       idempotencyKey(key),
       parseInput(openingStockInputSchema, body),
+    );
+    res.status(result.repeated ? 200 : 201);
+    return result;
+  }
+
+  /** `201` for a new correction, `200` for a repeat of the same request. */
+  @Post("adjustments")
+  @Can("stock.approve")
+  async correct(
+    @CurrentAuth() auth: RequestAuth,
+    @Headers(IDEMPOTENCY_KEY_HEADER) key: unknown,
+    @Body() body: unknown,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const result = await this.stock.correct(
+      auth,
+      idempotencyKey(key),
+      parseInput(stockCorrectionInputSchema, body),
     );
     res.status(result.repeated ? 200 : 201);
     return result;

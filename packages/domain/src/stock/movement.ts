@@ -17,7 +17,6 @@ export const LOCATION_TYPES = [
 export const STOCK_MOVEMENT_TYPES = ["opening", "adjustment"] as const;
 export type StockMovementType = (typeof STOCK_MOVEMENT_TYPES)[number];
 
-/** @public Slice 2 of spec 0017 shows them in the history. */
 export const STOCK_MOVEMENT_TYPE_LABELS: Record<StockMovementType, string> = {
   opening: "Opening stock",
   adjustment: "Correction",

@@ -32,8 +32,8 @@ export const openingStockInputSchema = z.strictObject({
 export type OpeningStockInput = z.output<typeof openingStockInputSchema>;
 
 /**
- * `POST /api/v1/stock/adjustments` body (spec 0017 AC-10).
- * @public Slice 2 of spec 0017 adds the route and the form that use it.
+ * `POST /api/v1/stock/adjustments` body (spec 0017 AC-10): units added to or taken off one
+ * product, with a reason. The form checks the same schema.
  */
 export const stockCorrectionInputSchema = z
   .strictObject({
@@ -44,3 +44,4 @@ export const stockCorrectionInputSchema = z
     note: stockNote,
   })
   .superRefine((v, ctx) => checkCorrection(v, ctx, { direction: "direction", note: "note" }));
+export type StockCorrectionInput = z.output<typeof stockCorrectionInputSchema>;

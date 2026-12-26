@@ -1,11 +1,18 @@
 import { schema as s } from "@pns/db";
 import { ensureTestStockLocation, expectLedgerMatches, testBaseUrl } from "@pns/db/testing";
-import { ROLES, type Role } from "@pns/domain";
+import {
+  ROLES,
+  type Role,
+  STOCK_REASON_CODES,
+  STOCK_REASON_DIRECTIONS,
+  stockCorrectionInputSchema,
+} from "@pns/domain";
 import {
   openingStockResultSchema,
   type StockItem,
   stockItemSchema,
   stockListSchema,
+  stockMovementListSchema,
 } from "@pns/shared";
 import { eq } from "drizzle-orm";
 import { Client } from "pg";
@@ -20,8 +27,8 @@ import {
   startHarness,
 } from "../testing/harness";
 
-// Integration (spec 0017 AC-5, AC-7 to AC-9, AC-12 to AC-14, AC-16 and the lines of AC-24 for
-// these three endpoints): opening stock, the list and one product, for all six roles.
+// Integration (spec 0017 AC-5, AC-7 to AC-16 and AC-24): opening stock, corrections, the
+// list, one product and its history, for all six roles.
 const baseUrl = testBaseUrl();
 
 type Org = Awaited<ReturnType<typeof makeOrg>>;
@@ -61,6 +68,31 @@ describe.skipIf(!baseUrl && !process.env.CI)("stock API and isolation (spec 0017
   const open = (cookie: string, body: object, key: string | null = crypto.randomUUID()) => {
     const req = api(h, cookie).post("/api/v1/stock/opening", body);
     return (key === null ? req : req.set("idempotency-key", key)) as unknown as Promise<Res>;
+  };
+  const correct = (
+    cookie: string,
+    body: object,
+    key: string | null = crypto.randomUUID(),
+  ): Promise<Res> => {
+    const req = api(h, cookie).post("/api/v1/stock/adjustments", body);
+    return key === null ? req : req.set("idempotency-key", key);
+  };
+  const history = (cookie: string, id: string, query = "") =>
+    api(h, cookie).get(`/api/v1/stock/${id}/movements${query}`) as unknown as Promise<Res>;
+  /** The whole history as short lines, newest first. */
+  const movesOf = async (id: string) => {
+    const res = await history(cookies.operator, id);
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    return stockMovementListSchema
+      .parse(res.body)
+      .items.map((m) => `${m.direction === "in" ? "+" : "-"}${m.quantity} ${m.reason ?? m.type}`);
+  };
+  /** A product with an opening count. */
+  const counted = async (quantity: number, clientId = a.c1.id) => {
+    const skuId = await product(a, clientId);
+    const res = await open(cookies.admin, { clientId, lines: [{ skuId, quantity }] });
+    expect(res.status).toBe(201);
+    return skuId;
   };
   const listed = async (cookie: string, query = "") => {
     const res = await list(cookie, `?limit=100${query}`);
@@ -290,16 +322,83 @@ describe.skipIf(!baseUrl && !process.env.CI)("stock API and isolation (spec 0017
       expect(await written()).toEqual(before);
     });
 
-    it("signed out gets 401 on all three; an admin without two factor gets 403", async () => {
+    it("the history: warehouse roles in scope; 403 for the others, 404 for a hidden product", async () => {
+      for (const role of ROLES) {
+        const before = await count("audit_log");
+        const works = role === "admin" || role === "supervisor" || role === "operator";
+        for (const id of [p1, p2, pB, crypto.randomUUID()]) {
+          const res = await history(cookies[role], id);
+          if (!works) {
+            expect([res.status, res.body.code], role).toEqual([403, "FORBIDDEN"]);
+          } else if (visible()[role].includes(id)) {
+            expect(res.status, role).toBe(200);
+            expect(stockMovementListSchema.parse(res.body).items, role).toHaveLength(1);
+          } else {
+            expect([res.status, res.body], role).toEqual([404, PRODUCT_NOT_FOUND]);
+          }
+        }
+        // A 404 writes nothing; a 403 its one row, however often it is asked.
+        expect(await count("audit_log"), role).toBe(before + (works ? 0 : 1));
+      }
+    });
+
+    it("corrections: admin and supervisor, for products in scope; the others 403 and nothing else", async () => {
+      const mine = await counted(10);
+      const other = await counted(10, a.c2.id);
+      const body = { skuId: mine, direction: "remove", quantity: 1, reason: "damaged" };
+      for (const role of ["finance", "operator", "client_admin", "client_viewer"] as const) {
+        const before = await written();
+        const res = await correct(cookies[role], body);
+        expect([res.status, res.body.code], role).toEqual([403, "FORBIDDEN"]);
+        expect(await written(), role).toEqual({ ...before, audit: before.audit + 1 });
+        const [row] = await rows(
+          `select details from audit_log where action = 'authz.denied' and actor_user_id = $1
+             and details->>'action' = 'stock.approve'`,
+          [ids[role]],
+        );
+        expect(row).toEqual({
+          details: { action: "stock.approve", route: "POST /api/v1/stock/adjustments" },
+        });
+      }
+      for (const role of ["admin", "supervisor"] as const) {
+        expect((await correct(cookies[role], body)).status, role).toBe(201);
+      }
+      expect((await correct(cookies.admin, { ...body, skuId: other })).status).toBe(201);
+      const before = await written();
+      // Out of scope, another org's, missing: one answer.
+      for (const [role, skuId] of [
+        ["supervisor", other],
+        ["admin", pB],
+        ["admin", crypto.randomUUID()],
+      ] as const) {
+        const res = await correct(cookies[role], { ...body, skuId });
+        expect([res.status, res.body], role).toEqual([404, PRODUCT_NOT_FOUND]);
+      }
+      for (const forged of [
+        { orgId: b.org.id },
+        { clientId: a.c2.id },
+        { locationId: crypto.randomUUID() },
+        { actorUserId: ids.admin },
+        { type: "opening" },
+      ]) {
+        const res = await correct(cookies.supervisor, { ...body, ...forged });
+        expect([res.status, res.body.code]).toEqual([422, "VALIDATION_FAILED"]);
+      }
+      expect(await written()).toEqual(before);
+    });
+
+    it("signed out gets 401 on all five; an admin without two factor gets 403", async () => {
       const all = async (cookie: string) => [
         await list(cookie),
         await getOne(cookie, p1),
         await open(cookie, { clientId: a.c1.id, lines: [{ skuId: p1, quantity: 1 }] }),
+        await history(cookie, p1),
+        await correct(cookie, { skuId: p1, direction: "add", quantity: 1, reason: "found" }),
       ];
-      expect((await all("")).map((r) => r.status)).toEqual([401, 401, 401]);
+      expect((await all("")).map((r) => r.status)).toEqual([401, 401, 401, 401, 401]);
       const { cookie } = await invitePerson(h, cookies.admin, { role: "admin" });
       expect((await all(cookie)).map((r) => r.body.code)).toEqual(
-        Array(3).fill("MFA_ENROLLMENT_REQUIRED"),
+        Array(5).fill("MFA_ENROLLMENT_REQUIRED"),
       );
     });
   });
@@ -594,7 +693,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("stock API and isolation (spec 0017
         409,
         {
           code: "OPENING_ALREADY_POSTED",
-          message: "This product already has stock on record.",
+          message: "This product already has stock on record. Correct it instead.",
           details: { index: 1, skuId: counted },
         },
       ]);
@@ -625,6 +724,331 @@ describe.skipIf(!baseUrl && !process.env.CI)("stock API and isolation (spec 0017
       const res = await open(cookies.admin, { clientId, lines });
       expect(res.status).toBe(500);
       expect(JSON.stringify(res.body)).not.toContain("location");
+    });
+  });
+
+  describe("AC-10, AC-11 and AC-16: corrections", () => {
+    it("removes units: the movement, one audit row with no note, one event, and the item as it is now", async () => {
+      const skuId = await counted(40);
+      const before = await written();
+      const key = crypto.randomUUID();
+      const note = "Two crushed, one wet";
+      const body = { skuId, direction: "remove", quantity: 3, reason: "damaged", note };
+      const res = await correct(cookies.supervisor, body, key);
+      expect([res.status, res.body]).toEqual([
+        201,
+        { repeated: false, item: { ...(await item(skuId)), onHand: 37 } },
+      ]);
+      expect(await written()).toEqual({
+        movements: before.movements + 1,
+        balances: before.balances,
+        audit: before.audit + 1,
+        events: before.events + 1,
+      });
+      expect(
+        await rows(
+          `select m.type, m.from_location_id = l.id as from_default, m.to_location_id, m.qty,
+                  m.reason_code, m.note, m.scan_id, m.actor_user_id
+             from stock_movements m, locations l
+            where m.sku_id = $1 and m.type = 'adjustment' and l.warehouse_id = $2 and l.is_default`,
+          [skuId, a.w1.id],
+        ),
+      ).toEqual([
+        {
+          type: "adjustment",
+          from_default: true,
+          to_location_id: null,
+          qty: 3,
+          reason_code: "damaged",
+          note,
+          scan_id: `request:${key}`,
+          actor_user_id: ids.supervisor,
+        },
+      ]);
+      expect(
+        await rows(
+          `select org_id, client_id, actor_user_id, target_type, details from audit_log
+            where action = 'stock.adjusted' and target_id = $1`,
+          [skuId],
+        ),
+      ).toEqual([
+        {
+          org_id: a.org.id,
+          client_id: a.c1.id,
+          actor_user_id: ids.supervisor,
+          target_type: "sku",
+          details: { reason: "damaged", direction: "remove", quantity: 3 },
+        },
+      ]);
+      expect(
+        await rows(
+          "select client_id, payload from outbox where type = 'stock.changed' and payload->>'skuId' = $1",
+          [skuId],
+        ),
+      ).toEqual(Array(2).fill({ client_id: a.c1.id, payload: { skuId } }));
+    });
+
+    it("each reason goes exactly the ways it allows", async () => {
+      const skuId = await counted(100);
+      for (const reason of STOCK_REASON_CODES) {
+        for (const direction of ["add", "remove"] as const) {
+          const body = { skuId, direction, quantity: 1, reason, note: "why" };
+          const res = await correct(cookies.admin, body);
+          if (STOCK_REASON_DIRECTIONS[reason].includes(direction)) {
+            expect(res.status, `${reason} ${direction}`).toBe(201);
+          } else {
+            expect(res.status, `${reason} ${direction}`).toBe(422);
+            expect(res.body.details).toMatchObject({ issues: [{ path: "direction" }] });
+          }
+        }
+      }
+      // Five reasons may add, six may remove.
+      expect((await item(skuId)).onHand).toBe(99);
+    });
+
+    it("a body that breaks a rule is 422, names the field, and never says the value", async () => {
+      const skuId = await counted(5);
+      const good = { skuId, direction: "add", quantity: 1, reason: "other", note: "why" };
+      expect(stockCorrectionInputSchema.safeParse(good).success).toBe(true);
+      const before = await written();
+      for (const [over, path] of [
+        [{ note: undefined }, "note"],
+        [{ note: "  \n " }, "note"],
+        [{ note: "x".repeat(501) }, "note"],
+        [{ note: "tab\there" }, "note"],
+        [{ quantity: 0 }, "quantity"],
+        [{ quantity: 1.5 }, "quantity"],
+        [{ quantity: 1_000_001 }, "quantity"],
+        [{ reason: "theft" }, "reason"],
+        [{ direction: "in" }, "direction"],
+        [{ skuId: "x" }, "skuId"],
+      ] as const) {
+        const res = await correct(cookies.admin, { ...good, ...over });
+        expect([res.status, res.body.code], path).toEqual([422, "VALIDATION_FAILED"]);
+        expect(res.body.details, path).toMatchObject({ issues: [{ path }] });
+        expect(JSON.stringify(res.body)).not.toContain("theft");
+      }
+      for (const key of [null, "abc"]) {
+        const res = await correct(cookies.admin, good, key);
+        expect(res.body.details).toMatchObject({ issues: [{ path: "idempotency-key" }] });
+      }
+      expect(await written()).toEqual(before);
+    });
+
+    it("stock that arrives before a count is a correction; the product then counts as counted", async () => {
+      const skuId = await product(a, a.c1.id);
+      const res = await correct(cookies.supervisor, {
+        skuId,
+        direction: "add",
+        quantity: 8,
+        reason: "received",
+      });
+      expect([res.status, res.body.item]).toMatchObject([201, { onHand: 8, counted: true }]);
+      const lines = [{ skuId, quantity: 8 }];
+      const opening = await open(cookies.supervisor, { clientId: a.c1.id, lines });
+      expect([opening.status, opening.body.code]).toEqual([409, "OPENING_ALREADY_POSTED"]);
+    });
+
+    it("AC-11: more than there is answers what there is, and writes nothing", async () => {
+      const skuId = await counted(5);
+      const never = await product(a, a.c1.id);
+      const before = await written();
+      for (const [id, onHand] of [
+        [skuId, 5],
+        [never, 0],
+      ] as const) {
+        const res = await correct(cookies.admin, {
+          skuId: id,
+          direction: "remove",
+          quantity: 6,
+          reason: "lost",
+        });
+        expect([res.status, res.body]).toEqual([
+          409,
+          {
+            code: "INSUFFICIENT_STOCK",
+            message: "Not enough stock on hand",
+            details: { skuId: id, onHand },
+          },
+        ]);
+      }
+      expect(await written()).toEqual(before);
+    });
+
+    it("two removals for the last units at once: one 201, one told what is left", async () => {
+      const skuId = await counted(10);
+      const body = { skuId, direction: "remove", quantity: 7, reason: "lost" };
+      const both = await Promise.all([
+        correct(cookies.admin, body),
+        correct(cookies.supervisor, body),
+      ]);
+      expect(both.map((r) => r.status).sort()).toEqual([201, 409]);
+      expect(both.find((r) => r.status === 409)!.body).toMatchObject({
+        code: "INSUFFICIENT_STOCK",
+        details: { onHand: 3 },
+      });
+      expect((await item(skuId)).onHand).toBe(3);
+    });
+
+    it("AC-5: 20 with one key at once correct once; a repeat answers today's number", async () => {
+      const skuId = await counted(50);
+      const before = await written();
+      const key = crypto.randomUUID();
+      const body = { skuId, direction: "remove", quantity: 5, reason: "lost", note: " gone " };
+      const all = await Promise.all(
+        Array.from({ length: 20 }, () => correct(cookies.admin, body, key)),
+      );
+      expect(all.map((r) => r.status).sort()).toEqual([...Array<number>(19).fill(200), 201]);
+      expect(await written()).toEqual({
+        ...before,
+        movements: before.movements + 1,
+        audit: before.audit + 1,
+        events: before.events + 1,
+      });
+      await correct(cookies.admin, { ...body, quantity: 1 });
+      const repeat = await correct(
+        cookies.admin,
+        { ...body, skuId: skuId.toUpperCase() },
+        key.toUpperCase(),
+      );
+      expect([repeat.status, repeat.body]).toMatchObject([
+        200,
+        { repeated: true, item: { onHand: 44 } },
+      ]);
+      const now = await written();
+      for (const other of [
+        { quantity: 6 },
+        { reason: "damaged" },
+        { note: "other" },
+        { note: undefined },
+        { reason: "count_correction", direction: "add" },
+        { skuId: await product(a, a.c1.id) },
+      ]) {
+        const res = await correct(cookies.admin, { ...body, ...other }, key);
+        expect([res.status, res.body.code]).toEqual([409, "STOCK_REQUEST_KEY_CONFLICT"]);
+      }
+      expect(await written()).toEqual(now);
+    });
+
+    it("AC-7: an archived product or client and a shipping only client are refused, without a line", async () => {
+      const archived = await product(a, a.c1.id, { archived: true });
+      const gone = await newClient({ status: "archived", archivedAt: new Date() });
+      const shipping = await newClient({ shippingOnly: true });
+      const before = [
+        [archived, "SKU_ARCHIVED"],
+        [await product(a, gone), "CLIENT_ARCHIVED"],
+        [await product(a, shipping), "CLIENT_SHIPPING_ONLY"],
+      ] as const;
+      const was = await written();
+      for (const [skuId, code] of before) {
+        const res = await correct(cookies.admin, {
+          skuId,
+          direction: "add",
+          quantity: 1,
+          reason: "found",
+        });
+        expect([res.status, res.body.code, res.body.details]).toEqual([409, code, undefined]);
+      }
+      expect(await written()).toEqual(was);
+    });
+  });
+
+  describe("AC-15: the history", () => {
+    it("newest first, with the reason, the note, who did it, and the system without a name", async () => {
+      const skuId = await counted(40);
+      await correct(cookies.supervisor, {
+        skuId,
+        direction: "remove",
+        quantity: 3,
+        reason: "damaged",
+        note: "Two lines\nof note",
+      });
+      await rows(
+        `insert into stock_movements (org_id, client_id, sku_id, type, to_location_id, qty,
+                                      reason_code, scan_id, created_at)
+         select org_id, client_id, sku_id, 'adjustment', to_location_id, 2, 'found', $2,
+                clock_timestamp()
+           from stock_movements where sku_id = $1 and type = 'opening'`,
+        [skuId, `request:${crypto.randomUUID()}`],
+      );
+      const res = await history(cookies.operator, skuId);
+      expect(res.status).toBe(200);
+      const { items, nextCursor } = stockMovementListSchema.parse(res.body);
+      const person = (role: Role) => ({ id: ids[role], name: expect.any(String) as string });
+      const common = {
+        id: expect.any(String) as string,
+        createdAt: expect.any(String) as string,
+      };
+      expect(items).toEqual([
+        {
+          ...common,
+          type: "adjustment",
+          direction: "in",
+          quantity: 2,
+          reason: "found",
+          note: null,
+          actor: null,
+        },
+        {
+          ...common,
+          type: "adjustment",
+          direction: "out",
+          quantity: 3,
+          reason: "damaged",
+          note: "Two lines\nof note",
+          actor: person("supervisor"),
+        },
+        {
+          ...common,
+          type: "opening",
+          direction: "in",
+          quantity: 40,
+          reason: null,
+          note: null,
+          actor: person("admin"),
+        },
+      ]);
+      expect(nextCursor).toBeNull();
+      // Nothing beside the shape: no location, key or org leaves.
+      expect(Object.keys((res.body.items as object[])[0]!).sort()).toEqual(
+        Object.keys(items[0]!).sort(),
+      );
+      expect(await movesOf(await product(a, a.c1.id))).toEqual([]);
+    });
+
+    it("pages over rows that share a time, none skipped or repeated", async () => {
+      const skuId = await counted(1);
+      await rows(
+        `insert into stock_movements (org_id, client_id, sku_id, type, to_location_id, qty,
+                                      reason_code, scan_id, created_at)
+         select org_id, client_id, sku_id, 'adjustment', to_location_id, n, 'found',
+                'request:' || gen_random_uuid(), created_at + interval '1 second'
+           from stock_movements, generate_series(1, 6) n where sku_id = $1 and type = 'opening'`,
+        [skuId],
+      );
+      const want = (
+        await rows<{ id: string }>(
+          "select id from stock_movements where sku_id = $1 order by created_at desc, id desc",
+          [skuId],
+        )
+      ).map((r) => r.id);
+      const seen: string[] = [];
+      let cursor = "";
+      do {
+        const res = await history(cookies.admin, skuId, `?limit=2${cursor}`);
+        const page = stockMovementListSchema.parse(res.body);
+        seen.push(...page.items.map((m) => m.id));
+        cursor = page.nextCursor ? `&cursor=${encodeURIComponent(page.nextCursor)}` : "";
+      } while (cursor);
+      expect(seen).toEqual(want);
+      expect((await history(cookies.admin, skuId, "?cursor=nonsense")).status).toBe(422);
+      expect((await history(cookies.admin, skuId, "?limit=101")).status).toBe(422);
+    });
+
+    it("an archived product keeps its history", async () => {
+      const skuId = await counted(4);
+      await rows("update skus set status = 'archived', archived_at = now() where id = $1", [skuId]);
+      expect(await movesOf(skuId)).toEqual(["+4 opening"]);
     });
   });
 
