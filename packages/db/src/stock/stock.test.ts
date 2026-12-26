@@ -41,6 +41,27 @@ import {
 // `pns_app` under real scopes. Skipped locally without a database URL, never in CI.
 const baseUrl = testBaseUrl();
 
+/** Connections of the app login, so this many statements really run at the same moment. */
+const POOL = 20;
+
+/**
+ * Runs every task, `POOL` of them at any moment. More at once would only wait in the pool,
+ * which gives up after 5 seconds: on a busy machine that looks like a refused insert.
+ */
+async function allAtOnce<T>(tasks: readonly (() => Promise<T>)[]) {
+  const results: PromiseSettledResult<T>[] = [];
+  let next = 0;
+  const lane = async () => {
+    while (next < tasks.length) {
+      const i = next++;
+      const [result] = await Promise.allSettled([tasks[i]!()]);
+      results[i] = result!;
+    }
+  };
+  await Promise.all(Array.from({ length: POOL }, lane));
+  return results;
+}
+
 type PgError = { code?: string; constraint?: string; message: string };
 
 /** The Postgres error behind a drizzle error, or the error itself. */
@@ -62,7 +83,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("stock ledger", () => {
   beforeAll(async () => {
     tdb = await createTestDatabase(baseUrl ?? "");
     owner = new MigratorDatabase({ connectionString: tdb.url, poolMax: 4, applicationName: "t" });
-    app = new Database({ connectionString: tdb.appUrl, poolMax: 20, applicationName: "stock-t" });
+    app = new Database({ connectionString: tdb.appUrl, poolMax: POOL, applicationName: "stock-t" });
   }, 30_000);
 
   // AC-17: after every test, every balance equals its ledger.
@@ -534,12 +555,21 @@ describe.skipIf(!baseUrl && !process.env.CI)("stock ledger", () => {
       const t = await makeTenant();
       await insertRaw(t, { qty: 100 });
       const out = { fromLocationId: t.locationId, toLocationId: null };
-      const results = await Promise.allSettled(
+      const results = await allAtOnce(
         // 40 in of 3, 60 out of 4: raw, so only the database guards them.
-        Array.from({ length: 100 }, (_, i) =>
-          insertRaw(t, i < 40 ? { qty: 3 } : { qty: 4, ...out }),
+        Array.from(
+          { length: 100 },
+          (_, i) => () => insertRaw(t, i < 40 ? { qty: 3 } : { qty: 4, ...out }),
         ),
       );
+      // The only reason one may fail for.
+      for (const r of results) {
+        if (r.status === "rejected") {
+          expect(await failure(Promise.reject(r.reason as Error))).toMatchObject({
+            constraint: "stock_balances_on_hand_check",
+          });
+        }
+      }
       const done = (from: number, to: number) =>
         results.slice(from, to).filter((r) => r.status === "fulfilled").length;
       expect(done(0, 40)).toBe(40);
@@ -811,7 +841,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("stock ledger", () => {
           const n = (i % 7) + 1;
           return { lines: [remove(t, a, n * 2), add(t, b, n)], a, b, n };
         });
-        const results = await Promise.allSettled(plan.map((p) => post(t, p.lines)));
+        const results = await allAtOnce(plan.map((p) => () => post(t, p.lines)));
         const want = new Map(skuIds.map((id) => [id, 50]));
         results.forEach((r, i) => {
           if (r.status === "rejected") {
