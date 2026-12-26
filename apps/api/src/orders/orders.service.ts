@@ -2,7 +2,6 @@ import { Inject, Injectable, Logger } from "@nestjs/common";
 import {
   type Database,
   type DataProtection,
-  DataProtectionError,
   ImportInputError,
   importOrder,
   ImportRefusedError,
@@ -32,7 +31,13 @@ import type { RequestAuth } from "../auth/request-auth";
 import { afterCursor, exactTime, toPage } from "../common/cursor";
 import { ApiError } from "../common/errors";
 import { DATA_PROTECTION, DATABASE } from "../infra.module";
-import { audienceOf, readShipTo, UnreadableReports } from "./order-reader";
+import {
+  audienceOf,
+  readShipTo,
+  tryShipTo,
+  type Unreadable,
+  UnreadableReports,
+} from "./order-reader";
 
 /** Manual orders ship inside the US only, so nobody is asked (spec 0016 AC-3). */
 const COUNTRY = "US";
@@ -100,6 +105,18 @@ type LatestNote =
   Awaited<ReturnType<typeof latestNotesFor>> extends Map<string, infer Note> ? Note : never;
 
 const toNumber = (v: string | null) => (v === null ? null : Number(v));
+
+/** What the list shows of an address: three details, and whether it can be read. */
+const listed = (shipTo: ReturnType<typeof tryShipTo>["shipTo"]): OrderListItem["shipTo"] => ({
+  name: shipTo.name ?? shipTo.company,
+  city: shipTo.city,
+  region: shipTo.region,
+  unreadable: shipTo.unreadable,
+});
+const unreadableNotes = (notes: Awaited<ReturnType<typeof latestNotesFor>>): Unreadable[] =>
+  [...notes.values()].flatMap(({ id, unreadable }) =>
+    unreadable ? [{ id, code: unreadable }] : [],
+  );
 
 const hasAddress = (row: ItemRow): boolean =>
   [row.shipToNameEnc, row.shipToCompanyEnc, row.shipToCityEnc, row.shipToRegionEnc].some(
@@ -235,7 +252,7 @@ export class OrdersService {
       const { page, nextCursor } = toPage(rows, query.limit);
       return { page, nextCursor, notes: await this.#latestNotes(tx, page, actor.role) };
     });
-    const shipTos = this.#listedShipTos(page, actor.role);
+    const shipTos = this.#listedShipTos(page, actor.role, unreadableNotes(notes));
     return orderListSchema.parse({
       items: page.map((row, i) => this.#toItem(row, shipTos[i]!, notes.get(row.id))),
       nextCursor,
@@ -258,6 +275,7 @@ export class OrdersService {
     const [row] = await items(tx).where(eq(s.orders.id, orderId));
     if (!row) throw new Error("the order is not readable after its import");
     const notes = await this.#latestNotes(tx, [row], role);
+    this.reports.report({ notes: unreadableNotes(notes) });
     return orderCreateResultSchema.parse({
       order: this.#toItem(row, this.#shipTo(row, role), notes.get(row.id)),
       created,
@@ -267,20 +285,12 @@ export class OrdersService {
   /** The newest note this role may read, per order (spec 0018 AC-22). */
   async #latestNotes(tx: Tx, rows: readonly ItemRow[], role: Role) {
     const ids = rows.map((row) => row.id);
-    const notes = await latestNotesFor(tx, this.dp, ids, audienceOf(role));
-    for (const [orderId, note] of notes) if (note.unreadable) this.reports.note(orderId, note.id);
-    return notes;
+    return latestNotesFor(tx, this.dp, ids, audienceOf(role));
   }
 
   /** The three details of the address, as this role may see them. Throws on a damaged one. */
   #shipTo(row: ItemRow, role: Role): OrderListItem["shipTo"] {
-    const seen = readShipTo(this.dp, { ...row, ...NOT_READ }, role);
-    return {
-      name: seen.name ?? seen.company ?? null,
-      city: seen.city ?? null,
-      region: seen.region ?? null,
-      unreadable: false,
-    };
+    return listed(readShipTo(this.dp, { ...row, ...NOT_READ }, role));
   }
 
   /**
@@ -289,26 +299,22 @@ export class OrdersService {
    * of two or more can be read, the keys are wrong and not the rows, and then the list fails:
    * every order saved meanwhile would be written with the wrong key too.
    */
-  #listedShipTos(rows: readonly ItemRow[], role: Role): OrderListItem["shipTo"][] {
-    const unreadable: { id: string; code: DataProtectionError["code"] }[] = [];
-    const shipTos = rows.map((row) => {
-      try {
-        return this.#shipTo(row, role);
-      } catch (error) {
-        if (!(error instanceof DataProtectionError)) throw error;
-        unreadable.push({ id: row.id, code: error.code });
-        return { name: null, city: null, region: null, unreadable: true };
-      }
-    });
-    if (unreadable.length === 0) return shipTos;
+  #listedShipTos(
+    rows: readonly ItemRow[],
+    role: Role,
+    /** Those of the same page that can't be read: one request, one report. */
+    notes: Unreadable[],
+  ): OrderListItem["shipTo"][] {
+    const tried = rows.map((row) => tryShipTo(this.dp, { ...row, ...NOT_READ }, role));
+    const addresses = tried.flatMap(({ trouble }) => trouble ?? []);
     // An order without an address needs no key, so it says nothing about them.
-    const none = unreadable.length > 1 && unreadable.length === rows.filter(hasAddress).length;
-    const codes = this.reports.addresses(unreadable, { sentry: !none });
+    const none = addresses.length > 1 && addresses.length === rows.filter(hasAddress).length;
+    const codes = this.reports.report({ addresses, notes }, { sentry: !none });
     if (none) {
       // Reaches Sentry through the error filter, like every 500.
       throw new Error(`No address on this page could be read (${codes}): check the data keys`);
     }
-    return shipTos;
+    return tried.map(({ shipTo }) => listed(shipTo));
   }
 
   #toItem(row: ItemRow, shipTo: OrderListItem["shipTo"], note: LatestNote | undefined) {

@@ -1,7 +1,7 @@
 import { Injectable, Logger } from "@nestjs/common";
 import {
   type DataProtection,
-  type DataProtectionError,
+  DataProtectionError,
   decryptShipTo,
   type OrderNote,
   schema as s,
@@ -39,12 +39,23 @@ export async function actorsFor(tx: Tx, reader: RequestAuth) {
   };
 }
 
+type ErrorCode = DataProtectionError["code"];
+
+/** An address nobody can read. No part of it that could still be read: half of one misleads. */
+const UNREADABLE = {
+  name: null,
+  company: null,
+  address1: null,
+  address2: null,
+  city: null,
+  region: null,
+  postalCode: null,
+  phone: null,
+  email: null,
+} as const;
+
 /** An order's address as this role may see it. Throws `DataProtectionError` on a damaged one. */
-export function readShipTo(
-  dp: DataProtection,
-  row: { id: string; orgId: string } & Parameters<typeof decryptShipTo>[2],
-  role: Role,
-) {
+export function readShipTo(dp: DataProtection, row: StoredShipTo, role: Role) {
   const full = decryptShipTo(dp, { orgId: row.orgId, orderId: row.id }, row);
   const seen = visibilityFor(role).customer === "masked" ? maskShipTo(full) : full;
   return {
@@ -55,15 +66,75 @@ export function readShipTo(
     city: seen.city ?? null,
     region: seen.region ?? null,
     postalCode: seen.postalCode ?? null,
-    country: row.shipToCountry,
     phone: seen.phone ?? null,
     email: seen.email ?? null,
+    country: row.shipToCountry,
+    unreadable: false,
   };
+}
+type StoredShipTo = { id: string; orgId: string } & Parameters<typeof decryptShipTo>[2];
+
+const FIELDS = [
+  "shipToNameEnc",
+  "shipToCompanyEnc",
+  "shipToAddress1Enc",
+  "shipToAddress2Enc",
+  "shipToCityEnc",
+  "shipToRegionEnc",
+  "shipToPostalCodeEnc",
+  "shipToEmailEnc",
+  "shipToPhoneEnc",
+] as const;
+
+/**
+ * Whether a wrong key is why an address can't be read, from this one order. Damage hits a
+ * field; a wrong key under the right id hits them all. So: two fields or more, and none of them
+ * decrypts.
+ */
+function noFieldReads(dp: DataProtection, row: StoredShipTo): boolean {
+  const stored = FIELDS.filter((field) => row[field] !== null);
+  const owner = { orgId: row.orgId, orderId: row.id };
+  const alone = Object.fromEntries(FIELDS.map((field) => [field, null])) as Record<
+    (typeof FIELDS)[number],
+    null
+  >;
+  const reads = (field: (typeof FIELDS)[number]) => {
+    try {
+      const { shipToCountry } = row;
+      decryptShipTo(dp, owner, { ...alone, shipToCountry, [field]: row[field] });
+      return true;
+    } catch (error) {
+      if (error instanceof DataProtectionError) return false;
+      throw error;
+    }
+  };
+  return stored.length > 1 && !stored.some(reads);
+}
+
+/** The address, or a marked one and what to tell `UnreadableReports`. */
+export function tryShipTo(dp: DataProtection, row: StoredShipTo, role: Role) {
+  try {
+    return { shipTo: readShipTo(dp, row, role), trouble: null };
+  } catch (error) {
+    if (!(error instanceof DataProtectionError)) throw error;
+    const trouble: Unreadable = { id: row.id, code: error.code, keys: noFieldReads(dp, row) };
+    return {
+      shipTo: { ...UNREADABLE, country: row.shipToCountry, unreadable: true },
+      trouble,
+    };
+  }
+}
+
+export interface Unreadable {
+  id: string;
+  code: ErrorCode;
+  /** The record itself says that the key is wrong. */
+  keys?: boolean;
 }
 
 /**
- * Tells the log and Sentry about what is stored and can't be read: ids and a code, never a
- * part of an address or a note, of a key, or a key id.
+ * Tells the log and Sentry about what is stored and can't be read: ids, a count and codes,
+ * never a part of an address or a note, of a key, or a key id.
  */
 @Injectable()
 export class UnreadableReports {
@@ -72,33 +143,40 @@ export class UnreadableReports {
   readonly #reported = new Set<string>();
 
   /**
-   * Once per request. A key that is gone, or more than one row at once, points to the data
-   * keys, and has a message of its own in Sentry, so it is not lost among damaged rows.
+   * Called once per request, with everything of it that could not be read: one log line and at
+   * most one message to Sentry. A key that is gone or wrong, or more than one record at once,
+   * points to the data keys, and has a message of its own, so it is not lost among damaged
+   * rows (`docs/runbooks/staging-free.md`).
    */
-  addresses(
-    orders: readonly { id: string; code: DataProtectionError["code"] }[],
+  report(
+    { addresses = [], notes = [] }: { addresses?: Unreadable[]; notes?: Unreadable[] },
     /** Off when the request fails: its error goes to Sentry by itself. */
     { sentry = true } = {},
   ): string {
-    const count = orders.length;
-    const code = [...new Set(orders.map((o) => o.code))].join(", ");
-    const keys = count > 1 || orders.some((o) => o.code === "UNKNOWN_KEY_ID");
-    this.#log.error({ event: "order.address_unreadable", count, orders });
-    if (sentry) {
-      reportToSentry(keys ? "order.address_keys" : "order.address_unreadable", { count, code });
+    const all = [...addresses, ...notes];
+    const count = all.length;
+    if (count === 0) return "";
+    const code = [...new Set(all.map((o) => o.code))].join(", ");
+    const plain = (list: Unreadable[]) => list.map(({ id, code }) => ({ id, code }));
+    const what = addresses.length > 0 ? "address" : "note";
+    this.#log.error({
+      event: `order.${what}_unreadable`,
+      count,
+      ...(addresses.length > 0 ? { orders: plain(addresses) } : {}),
+      ...(notes.length > 0 ? { notes: plain(notes) } : {}),
+    });
+    // Every open drawer reads a note again; Sentry has heard of it.
+    const news = addresses.length > 0 || notes.some((note) => !this.#reported.has(note.id));
+    if (this.#reported.size > 10_000) this.#reported.clear();
+    for (const { id } of notes) this.#reported.add(id);
+    if (sentry && news) {
+      const keys = count > 1 || all.some((o) => o.keys || o.code === "UNKNOWN_KEY_ID");
+      reportToSentry(`order.${what}_${keys ? "keys" : "unreadable"}`, {
+        count,
+        code,
+        ...(count === 1 ? { [what === "note" ? "noteId" : "orderId"]: all[0]!.id } : {}),
+      });
     }
     return code;
-  }
-
-  /**
-   * One log line for each read of a note that did not decrypt (AC-10). Sentry hears of a note
-   * once per process: after a lost key every open drawer would send it again.
-   */
-  note(orderId: string, noteId: string): void {
-    this.#log.error({ event: "order.note_unreadable", noteId, orderId });
-    if (this.#reported.has(noteId)) return;
-    if (this.#reported.size >= 10_000) this.#reported.clear();
-    this.#reported.add(noteId);
-    reportToSentry("order.note_unreadable", { noteId, orderId });
   }
 }

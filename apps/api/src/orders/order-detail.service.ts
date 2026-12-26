@@ -3,7 +3,6 @@ import {
   addOrderNote,
   type Database,
   type DataProtection,
-  DataProtectionError,
   NoteInputError,
   NoteRequestKeyConflictError,
   NoteTypeNotAllowedError,
@@ -39,7 +38,7 @@ import type { RequestAuth } from "../auth/request-auth";
 import { decodeCursor, toPage } from "../common/cursor";
 import { ApiError } from "../common/errors";
 import { DATA_PROTECTION, DATABASE } from "../infra.module";
-import { actorsFor, audienceOf, readShipTo, UnreadableReports } from "./order-reader";
+import { actorsFor, audienceOf, tryShipTo, UnreadableReports } from "./order-reader";
 
 const typeNotAllowed = () =>
   new ApiError(422, "NOTE_TYPE_NOT_ALLOWED", "You can't add this type of note");
@@ -58,6 +57,35 @@ function toApiError(error: unknown): unknown {
   }
   return error;
 }
+
+/** What the drawer reads of an order. Not the search hashes of its address, nor its source's id. */
+const orderColumns = {
+  id: s.orders.id,
+  orgId: s.orders.orgId,
+  number: s.orders.number,
+  status: s.orders.status,
+  orderVersion: s.orders.orderVersion,
+  source: s.orders.source,
+  placedAt: s.orders.placedAt,
+  servicePromise: s.orders.servicePromise,
+  tags: s.orders.tags,
+  channelPaid: s.orders.channelPaid,
+  stockState: s.orders.stockState,
+  readinessBlockers: s.orders.readinessBlockers,
+  addressProblems: s.orders.addressProblems,
+  holdReason: s.orders.holdReason,
+  heldAt: s.orders.heldAt,
+  shipToNameEnc: s.orders.shipToNameEnc,
+  shipToCompanyEnc: s.orders.shipToCompanyEnc,
+  shipToAddress1Enc: s.orders.shipToAddress1Enc,
+  shipToAddress2Enc: s.orders.shipToAddress2Enc,
+  shipToCityEnc: s.orders.shipToCityEnc,
+  shipToRegionEnc: s.orders.shipToRegionEnc,
+  shipToPostalCodeEnc: s.orders.shipToPostalCodeEnc,
+  shipToEmailEnc: s.orders.shipToEmailEnc,
+  shipToPhoneEnc: s.orders.shipToPhoneEnc,
+  shipToCountry: s.orders.shipToCountry,
+};
 
 /** The history pages by the order's version, which has no gaps; `common/cursor.ts` pages by time. */
 const versionSchema = z.tuple([z.number().int().min(1).max(2_147_483_647)]);
@@ -103,7 +131,7 @@ export class OrderDetailService {
       .withScope(actor.scope, async (tx) => {
         const [row] = await tx
           .select({
-            order: s.orders,
+            order: orderColumns,
             client: {
               id: s.clients.id,
               code: s.clients.code,
@@ -140,6 +168,8 @@ export class OrderDetailService {
           .orderBy(asc(s.orderLines.lineNo));
         const { order, client, holder } = row;
         const { shippingOnly, ...clientOf } = client;
+        const { shipTo, trouble } = tryShipTo(this.dp, order, actor.role);
+        if (trouble) this.reports.report({ addresses: [trouble] });
         const actorOf = await actorsFor(tx, actor);
         return orderDetailSchema.parse({
           id: order.id,
@@ -165,7 +195,7 @@ export class OrderDetailService {
                   by: actorOf(sideOf(holder?.role), holder?.name ?? null),
                 }
               : null,
-          shipTo: this.#shipTo(order, actor.role),
+          shipTo,
           lines,
         });
       })
@@ -240,29 +270,6 @@ export class OrderDetailService {
       });
   }
 
-  #shipTo(order: typeof s.orders.$inferSelect, role: Role): OrderDetail["shipTo"] {
-    try {
-      return { ...readShipTo(this.dp, order, role), unreadable: false };
-    } catch (error) {
-      if (!(error instanceof DataProtectionError)) throw error;
-      this.reports.addresses([{ id: order.id, code: error.code }]);
-      const field = null;
-      return {
-        name: field,
-        company: field,
-        address1: field,
-        address2: field,
-        city: field,
-        region: field,
-        postalCode: field,
-        country: order.shipToCountry,
-        phone: field,
-        email: field,
-        unreadable: true,
-      };
-    }
-  }
-
   /** `GET /orders/:id/notes` (AC-9): newest first; a client reads visible notes only. */
   async notes(
     actor: RequestAuth,
@@ -285,9 +292,11 @@ export class OrderDetailService {
           limit: query.limit + 1,
         });
         const { page, nextCursor } = toPage(rows, query.limit);
-        for (const { id: noteId } of page.filter((n) => n.unreadable)) {
-          this.reports.note(order.id, noteId);
-        }
+        this.reports.report({
+          notes: page.flatMap(({ id, unreadable }) =>
+            unreadable ? [{ id, code: unreadable }] : [],
+          ),
+        });
         const actorOf = await actorsFor(tx, actor);
         const items = page.map((note) => toView(note, actorOf));
         const schema = audience === "client" ? orderNotesClientPageSchema : orderNotesPageSchema;
@@ -338,7 +347,7 @@ const toView = (note: OrderNote, actorOf: Awaited<ReturnType<typeof actorsFor>>)
   id: note.id,
   type: note.type,
   text: note.text,
-  unreadable: note.unreadable,
+  unreadable: note.unreadable !== null,
   holdReason: note.holdReason,
   visibleToClient: note.visibleToClient,
   author: actorOf(note.authorKind, note.authorName),

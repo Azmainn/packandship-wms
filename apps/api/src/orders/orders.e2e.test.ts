@@ -1079,7 +1079,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("orders API and isolation (spec 001
             [
               // A key id that is gone is about the keys, whatever the row.
               code === "UNKNOWN_KEY_ID" ? "order.address_keys" : "order.address_unreadable",
-              { count: 1, code },
+              { count: 1, code, orderId: id },
             ],
           ],
         });

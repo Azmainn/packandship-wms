@@ -1,6 +1,11 @@
 import { Logger } from "@nestjs/common";
-import { applyOrderCommand, type DataProtection, type TenantScope } from "@pns/db";
-import { createTestOrder, testBaseUrl } from "@pns/db/testing";
+import {
+  applyOrderCommand,
+  createDataProtection,
+  type DataProtection,
+  type TenantScope,
+} from "@pns/db";
+import { createTestOrder, testBaseUrl, testKey } from "@pns/db/testing";
 import { ORDER_NOTE_TYPES, type OrderNoteType, ROLES, type Role } from "@pns/domain";
 import {
   type OrderDetail,
@@ -575,6 +580,14 @@ describe.skipIf(!baseUrl && !process.env.CI)("order notes API and isolation (spe
     expect(res.status, JSON.stringify(res.body)).toBe(200);
     return orderDetailSchema.strict().parse(res.body);
   };
+  const blankAddress = (orderId: string) =>
+    sql1(
+      `update orders set ship_to_name_enc = null, ship_to_company_enc = null,
+              ship_to_address1_enc = null, ship_to_address2_enc = null, ship_to_city_enc = null,
+              ship_to_region_enc = null, ship_to_postal_code_enc = null,
+              ship_to_email_enc = null, ship_to_phone_enc = null where id = $1`,
+      [orderId],
+    );
   const FULL = {
     name: "Jane Quillfeather",
     company: "Quillfeather Works",
@@ -725,15 +738,36 @@ describe.skipIf(!baseUrl && !process.env.CI)("order notes API and isolation (spe
     });
 
     it("an address that can't be read is marked, and the rest of the order opens", async () => {
-      const order = await newOrder(a, a.c1.id, { order: { shipTo: FULL } });
+      const damaged = await newOrder(a, a.c1.id, { order: { shipTo: FULL } });
+      const [stored] = await sql1<{ city: string }>(
+        "select ship_to_city_enc as city from orders where id = $1",
+        [damaged.id],
+      );
+      // An order written whole with another key under the API's own key id.
+      const wrong = createDataProtection({
+        encryptionKeys: `test:${testKey()}`,
+        indexKey: testKey(),
+      });
+      const other = await h.owner.transaction((tx) =>
+        createTestOrder(tx, wrong, { storeId: stores[a.c1.id]!, order: { shipTo: FULL } }),
+      );
       const report = vi.spyOn(sentry, "reportToSentry").mockImplementation(() => undefined);
       const log = vi.spyOn(Logger.prototype, "error").mockImplementation(() => undefined);
       try {
-        for (const [value, code, event] of [
+        for (const [value, code, event, from] of [
           ["TX", "NOT_ENCRYPTED", "order.address_unreadable"],
           [`v1:gone-key:${"A".repeat(60)}`, "UNKNOWN_KEY_ID", "order.address_keys"],
+          // One field that does not decrypt is damage; none that does is the key.
+          [stored!.city, "DECRYPTION_FAILED", "order.address_unreadable"],
+          [null, "DECRYPTION_FAILED", "order.address_keys", other],
         ] as const) {
-          await sql1("update orders set ship_to_region_enc = $2 where id = $1", [order.id, value]);
+          const order = from ?? damaged;
+          if (value !== null) {
+            await sql1("update orders set ship_to_region_enc = $2 where id = $1", [
+              order.id,
+              value,
+            ]);
+          }
           report.mockClear();
           log.mockClear();
           const seen = await detail(cookies.operator, order.id);
@@ -742,7 +776,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("order notes API and isolation (spe
           const { country, unreadable, ...rest } = seen.shipTo;
           expect([country, unreadable]).toEqual(["US", true]);
           expect(new Set(Object.values(rest))).toEqual(new Set([null]));
-          expect(report.mock.calls).toEqual([[event, { count: 1, code }]]);
+          expect(report.mock.calls).toEqual([[event, { count: 1, code, orderId: order.id }]]);
           expect(log.mock.calls).toEqual([
             [{ event: "order.address_unreadable", count: 1, orders: [{ id: order.id, code }] }],
           ]);
@@ -750,7 +784,9 @@ describe.skipIf(!baseUrl && !process.env.CI)("order notes API and isolation (spe
       } finally {
         report.mockRestore();
         log.mockRestore();
-        await sql1("update orders set ship_to_region_enc = null where id = $1", [order.id]);
+        // Out of the lists of the tests after this one.
+        await blankAddress(damaged.id);
+        await blankAddress(other.id);
       }
     });
   });
@@ -790,7 +826,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("order notes API and isolation (spe
           5,
           "NEW",
           "Person admin",
-          "Released from hold. New. Waiting for: Product not matched, Client not active, Waiting for stock check.",
+          "Released from hold. New. Can't ship yet: Product not matched, Client not active, Waiting for stock check.",
         ],
         [4, "ON_HOLD", "Person client_admin", "Cancellation requested."],
         [3, "ON_HOLD", "Person supervisor", "Put on hold: Address problem."],
@@ -798,7 +834,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("order notes API and isolation (spe
           2,
           "NEW",
           null,
-          "Checked again (client status changed). Waiting for: Product not matched, Waiting for stock check.",
+          "Checked again (client status changed). Can't ship yet: Product not matched, Waiting for stock check.",
         ],
         [1, "NEW", null, "Order received (Manual entry)."],
       ]);
@@ -877,6 +913,54 @@ describe.skipIf(!baseUrl && !process.env.CI)("order notes API and isolation (spe
     }
   });
 
+  it("AC-24: the role table of the spec, on all four routes", async () => {
+    const own = await newOrder(a, a.c1.id, { order: { shipTo: FULL } });
+    await made(cookies.operator, own.id, { type: "internal", body: "Only ours" });
+    await made(cookies.operator, own.id, { body: "For both", visibleToClient: true });
+    const table: Record<string, unknown> = {};
+    for (const role of ROLES) {
+      const cookie = cookies[role];
+      const reads = [];
+      for (const path of ["", "/notes", "/history"]) {
+        reads.push((await at(`${own.id}${path}`, cookie)).status);
+      }
+      const write = await post(cookie, own.id, note({ type: "ok_to_dispatch", body: "Go" }));
+      const internal = await post(cookie, own.id, note({ type: "internal", body: "Ours" }));
+      const { items } = (await get(cookie, own.id)).body as { items: { text: string }[] };
+      table[role] = [
+        reads.join(" "),
+        items.some((n) => n.text === "Only ours") ? "all notes" : "visible notes",
+        write.status,
+        internal.status,
+        (await detail(cookie, own.id)).shipTo.address1 === null ? "masked" : "full",
+      ];
+    }
+    const staff = ["200 200 200", "all notes", 201, 201, "full"];
+    expect(table).toEqual({
+      admin: staff,
+      finance: ["200 200 200", "all notes", 201, 201, "masked"],
+      supervisor: staff,
+      operator: staff,
+      client_admin: ["200 200 200", "visible notes", 201, 422, "full"],
+      client_viewer: ["200 200 200", "visible notes", 403, 403, "full"],
+    });
+    // A warehouse user of another warehouse, and one signed out, reach none of the four.
+    const { cookie: elsewhere } = await invitePerson(h, cookies.admin, {
+      role: "operator",
+      warehouseIds: [a.w2.id],
+    });
+    for (const [cookie, status] of [
+      [elsewhere, 404],
+      ["", 401],
+    ] as const) {
+      const answers = [(await post(cookie, own.id, note())).status];
+      for (const path of ["", "/notes", "/history"]) {
+        answers.push((await at(`${own.id}${path}`, cookie)).status);
+      }
+      expect(answers).toEqual([status, status, status, status]);
+    }
+  });
+
   describe("AC-22: the latest note on the list", () => {
     const latest = async (role: Role, orderId: string): Promise<OrderListItem["latestNote"]> => {
       const res = (await api(h, cookies[role]).get(
@@ -927,7 +1011,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("order notes API and isolation (spe
         await get(cookies.operator, order.id);
         // Once for the note, whichever screen reads it.
         expect(report.mock.calls).toEqual([
-          ["order.note_unreadable", { noteId: id, orderId: order.id }],
+          ["order.note_unreadable", { count: 1, code: "NOT_ENCRYPTED", noteId: id }],
         ]);
       } finally {
         report.mockRestore();
@@ -967,12 +1051,12 @@ describe.skipIf(!baseUrl && !process.env.CI)("order notes API and isolation (spe
             { id, text: null, unreadable: true },
           ]);
         });
+        const code = "UNKNOWN_KEY_ID";
         expect(lines).toEqual([
-          ["error", { event: "order.note_unreadable", noteId: id, orderId: order.id }],
+          ["error", { event: "order.note_unreadable", count: 1, notes: [{ id, code }] }],
         ]);
-        expect(report.mock.calls).toEqual([
-          ["order.note_unreadable", { noteId: id, orderId: order.id }],
-        ]);
+        // A key id that is gone is about the keys, whatever the note.
+        expect(report.mock.calls).toEqual([["order.note_keys", { count: 1, code, noteId: id }]]);
         // Read again it is logged again, and not reported again.
         report.mockClear();
         expect(await logged(async () => void (await get(cookies.finance, order.id)))).toEqual(
@@ -989,6 +1073,56 @@ describe.skipIf(!baseUrl && !process.env.CI)("order notes API and isolation (spe
       }
     });
 
+    it("AC-10: many that can't be read are one line and one report, about the keys", async () => {
+      const order = await newOrder(a, a.c1.id);
+      const made3 = [];
+      for (let i = 0; i < 3; i++) made3.push((await made(cookies.admin, order.id)).id);
+      const second = await newOrder(a, a.c1.id, { order: { shipTo: FULL } });
+      const lone = (await made(cookies.admin, second.id)).id;
+      // Another note's text: the right key id, and it does not decrypt.
+      await sql1(
+        `update order_notes set body_enc = (select body_enc from order_notes where id = $1)
+          where order_id = $2`,
+        [lone, order.id],
+      );
+      const report = vi.spyOn(sentry, "reportToSentry").mockImplementation(() => undefined);
+      const code = "DECRYPTION_FAILED";
+      try {
+        const lines = await logged(async () => void (await get(cookies.operator, order.id)));
+        expect(lines).toEqual([
+          [
+            "error",
+            {
+              event: "order.note_unreadable",
+              count: 3,
+              notes: [...made3].reverse().map((id) => ({ id, code })),
+            },
+          ],
+        ]);
+        expect(report.mock.calls).toEqual([["order.note_keys", { count: 3, code }]]);
+        // One damaged note is a note: on its page alone, and on the list.
+        await sql1("update order_notes set body_enc = left(body_enc, -8) where id = $1", [lone]);
+        report.mockClear();
+        await get(cookies.operator, second.id);
+        expect(report.mock.calls).toEqual([
+          ["order.note_unreadable", { count: 1, code, noteId: lone }],
+        ]);
+        // The list: two latest notes and an address of one request are still one of each.
+        await sql1("update orders set ship_to_city_enc = 'x' where id = $1", [second.id]);
+        report.mockClear();
+        const listed = await logged(async () => {
+          await api(h, cookies.operator).get(`/api/v1/orders?tab=all&limit=2&clientId=${a.c1.id}`);
+        });
+        expect(listed).toHaveLength(1);
+        expect(report.mock.calls).toEqual([
+          ["order.address_keys", { count: 3, code: `NOT_ENCRYPTED, ${code}` }],
+        ]);
+      } finally {
+        report.mockRestore();
+        await blankAddress(second.id);
+      }
+    });
+
     it("AC-23: no word of a note reaches a log line, an error answer, the audit log or an event", async () => {
       const order = await newOrder(a, a.c1.id);
       const word = "Zebulonquill";
@@ -997,6 +1131,12 @@ describe.skipIf(!baseUrl && !process.env.CI)("order notes API and isolation (spe
       const lines = await logged(async () => {
         expect((await post(cookies.admin, order.id, note({ body: word }), key)).status).toBe(201);
         await get(cookies.admin, order.id);
+        // The other routes of the drawer, the list, and a refusal of each.
+        for (const path of ["", "/history", "/notes?cursor=junk", "/history?cursor=junk"]) {
+          await at(`${order.id}${path}`, cookies.admin);
+          await at(`${order.id}${path}`, adminB);
+        }
+        await api(h, cookies.admin).get("/api/v1/orders?tab=all");
         for (const [cookie, over, k] of [
           [cookies.admin, { body: `${word} 2` }, key],
           [cookies.admin, { body: word.repeat(500) }],
