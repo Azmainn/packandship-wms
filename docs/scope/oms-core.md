@@ -12,7 +12,7 @@ Store management screens: edit a client (name, return address, shipping only), c
 spec [0015](../specs/0015-client-store-management/index.md) (approved by Ayaz, 25 Dec 2026) · [wave 1 plan](../reviews/2026-12-25-wave-1-plan.md)
 - [x] Design it (spec): `/architect client & store management`
 - [ ] Build it: `/develop client & store management`
-  - [ ] Slice 1: the client (AC-1 to AC-9, AC-12 to AC-19, client parts)
+  - [x] Slice 1: the client (AC-1 to AC-9, AC-12 to AC-19, client parts); [verify ledger](../reviews/2026-12-25-clients-1-verify.md) PASS, [Fable review and independent review](../reviews/2026-12-25-clients-1.md) resolved
   - [ ] Slice 2: the stores (AC-10, AC-11, AC-13 to AC-19, store parts)
 - [ ] Verify it: `/check verify client & store management`
 - [ ] Test it: `/test client & store management`
