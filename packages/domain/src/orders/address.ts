@@ -118,7 +118,16 @@ export const SHIP_TO_REGIONS: readonly { code: string; name: string }[] = Object
 
 const US_NAMES = new Set(["USA", "UNITED STATES", "UNITED STATES OF AMERICA"]);
 
-const clean = (value: string | null | undefined): string | null => value?.trim() || null;
+/**
+ * Marks that show nothing and come along when an address is pasted: soft hyphen, zero width
+ * space, word joiners, the byte order mark, and the marks that set the writing direction.
+ */
+const UNSEEN = /[\u00ad\u061c\u200b\u200e\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/g;
+/** The two joiners shape letters inside a name (Persian, Hindi), so only the ends lose them. */
+const ENDS = /^[\s\u200c\u200d]+|[\s\u200c\u200d]+$/g;
+
+const clean = (value: string | null | undefined): string | null =>
+  value?.replace(UNSEEN, "").replace(ENDS, "") || null;
 
 /** The address as it is stored. Changes how it is written, never what it says. */
 export function normalizeShipTo(raw: RawShipTo): NormalizedShipTo {
@@ -132,7 +141,7 @@ export function normalizeShipTo(raw: RawShipTo): NormalizedShipTo {
     address2: clean(raw.address2),
     city: clean(raw.city),
     region: region && (REGION_CODES.get(region) ?? region),
-    postalCode: postalCode && postalCode.replace(/^(\d{5})(\d{4})$/, "$1-$2"),
+    postalCode: postalCode && postalCode.replace(/^(\d{5})[ \u2013-]?(\d{4})$/, "$1-$2"),
     country: country && (US_NAMES.has(country) ? "US" : country),
     email: clean(raw.email),
     phone: clean(raw.phone),

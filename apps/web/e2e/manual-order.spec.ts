@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { expect, test, type Page, type Route } from "@playwright/test";
 import { seriousAxe } from "./axe";
-import { acceptInvite, signInAs } from "./session";
+import { acceptInvite, account, signInAs } from "./session";
 import { readState } from "./stack";
 import { ADMIN, OPERATOR } from "./users";
 
@@ -29,6 +29,11 @@ const JANE = {
 const PRIVATE = /quillfeather|zebulon/i;
 
 const ORDERS = "**/api/v1/orders";
+interface OrderJson {
+  firstLine: { title: string };
+  shipTo: { name: string };
+  placedAt: string;
+}
 const table = (page: Page) => page.getByRole("table", { name: "Orders" });
 const rows = (page: Page) => table(page).locator("[data-row-id]");
 const form = (page: Page) => page.getByRole("dialog", { name: "New order" });
@@ -60,6 +65,13 @@ async function call(page: Page, method: string, path: string, body?: object) {
   expect(res.status, `${method} ${path}: ${JSON.stringify(res.body)}`).toBeLessThan(300);
   return res.body;
 }
+
+/** Ends the session of this browser, as 12 hours or a sign out in another tab would. */
+const endSession = (page: Page) => page.context().clearCookies();
+/** What signing in again in a new tab does for this one. */
+const signInAgain = (page: Page) => page.context().addCookies(account(ADMIN).cookies);
+/** The person comes back to this tab. */
+const comeBack = (page: Page) => page.evaluate(() => window.dispatchEvent(new Event("focus")));
 
 async function chooseClient(page: Page, name: string) {
   await form(page).getByRole("combobox", { name: "Client" }).click();
@@ -293,6 +305,16 @@ for (const theme of ["light", "dark"] as const) {
         width,
       );
       await save("list");
+      // On a phone the photo and the store are left out, so the rest is there without a scroll.
+      const scroller = table(page).locator("..");
+      expect(await scroller.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+      const store = table(page).getByRole("columnheader", { name: "Store" });
+      const photo = rows(page).first().locator("[data-slot=product-photo]");
+      for (const part of [store, photo]) await expect(part).toBeVisible({ visible: width > 390 });
+      for (const text of [JANE.Name, MUG.name]) {
+        const whole = rows(page).first().getByText(text, { exact: true });
+        expect(await whole.evaluate((el) => el.scrollWidth <= el.clientWidth), text).toBe(true);
+      }
       // On a phone the second part of a cell sits under the first, else beside it.
       const cell = rows(page).first().getByRole("cell").first();
       const number = (await cell.getByText(/^PS-/).boundingBox())!;
@@ -301,18 +323,20 @@ for (const theme of ["light", "dark"] as const) {
       else expect(units.x).toBeGreaterThan(number.x + number.width);
 
       await completeForm(page);
+      await form(page).getByLabel(`Quantity of ${TEE.name}`).scrollIntoViewIfNeeded();
+      await save("form");
       await form(page).getByLabel("ZIP").fill("7870");
       await createButton(page).click();
       await expect(form(page).getByLabel("ZIP")).toBeFocused();
       // Its message too is really on screen, not behind the buttons.
-      const message = (await form(page).getByText("ZIP code is not valid").boundingBox())!;
+      const message = (await form(page)
+        .getByText("Enter a 5 digit ZIP, or ZIP+4", { exact: true })
+        .boundingBox())!;
       const buttons = (await createButton(page).boundingBox())!;
       expect(message.y + message.height).toBeLessThan(buttons.y);
       expect(await seriousAxe(page)).toEqual([]);
       await expect(createButton(page)).toBeInViewport();
       await save("form-error");
-      await form(page).getByLabel(`Quantity of ${TEE.name}`).scrollIntoViewIfNeeded();
-      await save("form");
       await form(page).getByRole("button", { name: "Add product" }).click();
       await expect(page.getByRole("option", { name: MUG.name })).toBeVisible();
       expect(await seriousAxe(page)).toEqual([]);
@@ -344,6 +368,107 @@ test("Enter right after typing never picks a product of the search before", asyn
   await expect(form(page).getByRole("list", { name: "Products on this order" })).toHaveCount(0);
   await search.press("Enter");
   await expect(form(page).getByLabel(`Quantity of ${TEE.name}`)).toBeVisible();
+});
+
+test("a long name is cut on a phone, and the row still fits", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const long = "Long sleeve organic cotton tee ".repeat(5);
+  await page.route("**/api/v1/orders?*", async (route) => {
+    const res = await route.fetch();
+    const body = (await res.json()) as { items: OrderJson[] };
+    for (const item of body.items) {
+      item.firstLine.title = long;
+      item.shipTo.name = long;
+      item.placedAt = "2026-01-01T00:00:00.000Z";
+    }
+    await route.fulfill({ response: res, json: body });
+  });
+  await openOrders(page, ADMIN);
+  await expect(rows(page).first()).toContainText("days");
+  const scroller = table(page).locator("..");
+  expect(await scroller.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+});
+
+test("the client picked in another tab counts here once the person comes back", async ({
+  page,
+}) => {
+  await openOrders(page, ADMIN);
+  await expect(rows(page)).not.toHaveCount(0);
+  const other = await page.context().newPage();
+  await other.goto("/orders");
+  await expect(other.locator("[data-shell-ready]")).toHaveCount(1);
+  await other.locator("[data-slot=sidebar] [data-slot=client-switcher]").click();
+  await other.getByRole("menuitem", { name: B.name }).click();
+  await expect(table(other).getByText("No orders are ready to ship")).toBeVisible();
+  await comeBack(page);
+  await expect(page.locator("[data-slot=sidebar] [data-slot=client-switcher]")).toContainText(
+    B.name,
+  );
+  await expect(table(page).getByText("No orders are ready to ship")).toBeVisible();
+});
+
+test("the client's name on the form is always the one the order is for", async ({ page }) => {
+  await openOrders(page, ADMIN);
+  // The list of clients asked for when the form opens comes late, and holds B alone.
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route("**/api/v1/me/context", async (route) => {
+    const res = await route.fetch();
+    const body = (await res.json()) as { clients: { name: string }[] };
+    await held;
+    await route.fulfill({
+      response: res,
+      json: { ...body, clients: body.clients.filter((c) => c.name === B.name) },
+    });
+  });
+  await page.getByRole("button", { name: "New order" }).click();
+  await chooseClient(page, A.name);
+  await addProduct(page, TEE.code, TEE.name);
+  const answered = page.waitForResponse("**/api/v1/me/context");
+  release();
+  await answered;
+  const client = form(page).getByRole("combobox", { name: "Client" });
+  // The product is A's, so the form must not say B.
+  await expect(client).toHaveText("Choose a client");
+  await expect(form(page).getByText(B.name, { exact: true })).toHaveCount(0);
+  await form(page)
+    .getByRole("button", { name: `Remove ${TEE.name}` })
+    .click();
+  await expect(client).toHaveCount(0);
+  await expect(form(page).getByText(B.name, { exact: true })).toBeVisible();
+  await addProduct(page, LAMP.code, LAMP.name);
+});
+
+test("adding a product on an ended session keeps the form and what was typed", async ({ page }) => {
+  await openOrders(page, ADMIN);
+  await page.locator("[data-slot=sidebar] [data-slot=client-switcher]").click();
+  await page.getByRole("menuitem", { name: A.name }).click();
+  await page.getByRole("button", { name: "New order" }).click();
+  await fillAddress(page);
+  // Signing out in another tab ends the session and forgets the pick, so the list behind the
+  // form asks again when the person comes back.
+  await endSession(page);
+  await comeBack(page);
+  await form(page).getByRole("button", { name: "Add product" }).click();
+  await expect(
+    page.getByRole("status").filter({ hasText: "Sign in again in a new tab" }),
+  ).toBeVisible();
+  await page.waitForTimeout(1_000);
+  await expect(page).toHaveURL(/\/orders$/);
+  await expect(form(page).getByLabel("City")).toHaveValue("Austin");
+  await signInAgain(page);
+  await page.getByRole("combobox", { name: "Search products" }).fill(TEE.code);
+  await page.getByRole("option", { name: TEE.name }).click();
+  await createButton(page).click();
+  await expect(toastOf(page, /is ready to ship\.$/)).toBeVisible();
+});
+
+test("with no form open, an ended session still goes to sign in", async ({ page }) => {
+  await openOrders(page, ADMIN);
+  await page.locator("[data-slot=sidebar] [data-slot=client-switcher]").click();
+  await endSession(page);
+  await page.getByRole("menuitem", { name: B.name }).click();
+  await expect(page).toHaveURL(/\/sign-in$/);
 });
 
 test.describe("a save under trouble (AC-19, AC-20)", () => {
@@ -400,14 +525,10 @@ test.describe("a save under trouble (AC-19, AC-20)", () => {
   }) => {
     await openOrders(page, ADMIN);
     const before = await rows(page).count();
-    const seen = await answers(
-      page,
-      async (route) => {
-        await route.fetch(); // saved on the server
-        await route.abort("connectionreset");
-      },
-      refuse(401, "UNAUTHENTICATED"),
-    );
+    const seen = await answers(page, async (route) => {
+      await route.fetch(); // saved on the server
+      await route.abort("connectionreset");
+    });
     await completeForm(page);
     await createButton(page).click();
     const again = form(page).getByRole("button", { name: "Check again" });
@@ -421,10 +542,23 @@ test.describe("a save under trouble (AC-19, AC-20)", () => {
     await expect(again).toBeFocused();
     expect(seen).toHaveLength(1); // nothing is sent again by itself
 
-    // Signed out since: that says nothing about the first try, so the form stays as it is.
+    // Signed out since, for real: the save and every read answer 401. That says nothing about
+    // the first try, so the form stays as it is, also when the person comes back to the tab.
+    await endSession(page);
+    const listRead = page.waitForResponse(
+      (r) => r.request().method() === "GET" && r.url().includes("/api/v1/orders?"),
+    );
     await again.click();
+    expect((await listRead).status()).toBe(401);
+    await comeBack(page);
     await expect(form(page).getByRole("alert")).toContainText("sign in again in a new tab");
     await expect(form(page).getByRole("alert")).toContainText("The order may not be saved.");
+    await expect(form(page).getByLabel("City")).toHaveValue("Austin");
+    // Give a wrong redirect the time to happen, then look.
+    await page.waitForTimeout(1_000);
+    await expect(page).toHaveURL(/\/orders$/);
+    await expect(again).toBeVisible();
+    await signInAgain(page);
     await again.click();
     await expect(toastOf(page, /^This order was already saved as PS-\d{6}\.$/)).toBeVisible();
     await expect(form(page)).toHaveCount(0);
@@ -460,7 +594,12 @@ test.describe("a save under trouble (AC-19, AC-20)", () => {
     await expect(form(page).getByRole("button", { name: "Check again" })).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(form(page)).toHaveCount(0);
-    await expect(toastOf(page, "The order may not be saved.")).toBeVisible();
+    await expect(
+      toastOf(
+        page,
+        "The order may not be saved. It may also already exist, so entering it again can make a duplicate.",
+      ),
+    ).toBeVisible();
     // A new form is empty and can be used at once.
     await page.getByRole("button", { name: "New order" }).click();
     await expect(form(page).getByLabel("City")).toHaveValue("");

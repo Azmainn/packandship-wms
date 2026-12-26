@@ -73,7 +73,7 @@ const itemColumns = {
   shipToRegionEnc: s.orders.shipToRegionEnc,
   shipToCountry: s.orders.shipToCountry,
   lineCount: overLines<number>(sql`count(*)::int`),
-  unitCount: overLines<number>(sql`sum(l.quantity)::int`),
+  unitCount: overLines<number>(sql`coalesce(sum(l.quantity), 0)::int`),
   // `numeric` comes back as text. One line without a weight leaves the order's unknown.
   weightOz: overLines<string | null>(
     sql`case when count(k.weight_oz) = count(*) then sum(l.quantity * k.weight_oz) end`,
@@ -89,7 +89,8 @@ const items = (tx: Tx) =>
     .from(s.orders)
     .innerJoin(s.clients, eq(s.clients.id, s.orders.clientId))
     .innerJoin(s.stores, eq(s.stores.id, s.orders.storeId))
-    .innerJoin(s.orderLines, and(eq(s.orderLines.orderId, s.orders.id), eq(s.orderLines.lineNo, 1)))
+    // Left, so an order stays in the list even if a later feature removes its first line.
+    .leftJoin(s.orderLines, and(eq(s.orderLines.orderId, s.orders.id), eq(s.orderLines.lineNo, 1)))
     .leftJoin(s.skus, eq(s.skus.id, s.orderLines.skuId))
     .$dynamic();
 type ItemRow = Awaited<ReturnType<typeof items>>[number];
@@ -257,8 +258,8 @@ export class OrdersService {
       lineCount: row.lineCount,
       unitCount: row.unitCount,
       firstLine: {
-        title: row.firstTitle,
-        quantity: row.firstQuantity,
+        title: row.firstTitle ?? "",
+        quantity: row.firstQuantity ?? 0,
         sku: sku && { ...sku, weightOz: toNumber(sku.weightOz) },
       },
       weightOz: toNumber(row.weightOz),

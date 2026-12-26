@@ -15,6 +15,7 @@ import {
 } from "@pns/shared/orders";
 import { z } from "zod";
 import { ApiFailure, messageOf } from "./api";
+import { selectedClientId } from "./context";
 import { pageUrl } from "./paged-list";
 import { outcomeUnknown, type Sku } from "./skus";
 
@@ -83,16 +84,39 @@ export type OrderProduct = Pick<Sku, "id" | "sku" | "name" | "imageUrl">;
 
 /** What the form holds: text as typed, so nothing is lost or changed under the person. */
 export interface OrderDraft {
+  /** What the person chose; null until they do. */
   clientId: string | null;
+  /** The client whose products are on the order; null while there are none. */
+  linesClientId: string | null;
   shipTo: Record<ShipToField, string>;
   lines: readonly { product: OrderProduct; quantity: string }[];
 }
 
 export const EMPTY_ORDER_DRAFT: OrderDraft = {
   clientId: null,
+  linesClientId: null,
   shipTo: Object.fromEntries(SHIP_TO_FIELDS.map((f) => [f, ""])) as Record<ShipToField, string>,
   lines: [],
 };
+
+/**
+ * The client an order is for: the products' own while there are any, else the person's
+ * choice, the one client they have, or the sidebar's pick. `fixed` is that client when it is
+ * the only one there is, so its name needs no field; never any other client's name.
+ */
+export function clientOf(
+  draft: Pick<OrderDraft, "clientId" | "linesClientId">,
+  /** Undefined until they are loaded. */
+  clients: readonly { id: string; name: string }[] | undefined,
+  picked: string | null,
+) {
+  const only = clients?.length === 1 ? clients[0]! : null;
+  // A choice that has left the list since is no choice any more.
+  const chosen = clients ? selectedClientId(clients, draft.clientId) : draft.clientId;
+  const clientId =
+    draft.linesClientId ?? chosen ?? only?.id ?? selectedClientId(clients ?? [], picked);
+  return { clientId, fixed: only?.id === clientId ? only : null };
+}
 
 /**
  * Errors by the API's own field path (`shipTo.city`, `lines.2.quantity`), so a refusal from
@@ -137,11 +161,17 @@ const PROBLEM_FIELD: Record<AddressProblem, ShipToField | null> = {
   not_checked: null,
 };
 
+/** Said while typing, so it says what to type; a list elsewhere says what is wrong. */
+const FORM_LABELS: Record<AddressProblem, string> = {
+  ...ADDRESS_PROBLEM_LABELS,
+  postal_code_invalid: "Enter a 5 digit ZIP, or ZIP+4",
+};
+
 function addressErrors(problems: readonly AddressProblem[]): OrderErrors {
   return Object.fromEntries(
     problems.map((problem) => {
       const field = PROBLEM_FIELD[problem];
-      return [field ? `shipTo.${field}` : "form", ADDRESS_PROBLEM_LABELS[problem]];
+      return [field ? `shipTo.${field}` : "form", FORM_LABELS[problem]];
     }),
   );
 }
@@ -218,6 +248,8 @@ export function orderErrors(error: unknown): OrderErrors {
 }
 
 export const MAY_NOT_BE_SAVED = "The order may not be saved.";
+/** The toast once the form is gone, and with it the one safe way to ask again. */
+export const MAY_EXIST = `${MAY_NOT_BE_SAVED} It may also already exist, so entering it again can make a duplicate.`;
 
 /**
  * True when it is not known whether the order was saved. After one unclear save only an

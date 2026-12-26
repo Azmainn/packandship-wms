@@ -67,11 +67,39 @@ describe("normalizeShipTo (spec 0013 AC-5)", () => {
     expect(zip("78701-0001")).toBe("78701-0001");
     expect(zip(" 78701 ")).toBe("78701");
     expect(zip("7870")).toBe("7870");
+    // With a space or an en dash, as people write it.
+    expect([zip("78701 0001"), zip("78701\u20130001")]).toEqual(["78701-0001", "78701-0001"]);
+    expect(zip("78701  0001")).toBe("78701  0001");
+  });
+
+  it("drops the marks nobody can see, so a pasted address is complete, or truly empty", () => {
+    const marked = (text: string) => `\u202a\u200b ${text}\u200d\u202c\ufeff`;
+    const pasted = Object.fromEntries(
+      Object.entries(good).map(([field, text]) => [field, marked(String(text))]),
+    );
+    expect(normalizeShipTo(pasted)).toEqual(normalizeShipTo(good));
+    expect(normalizeShipTo({ city: "Aus\u200btin", postalCode: "787\u206001" })).toMatchObject({
+      city: "Austin",
+      postalCode: "78701",
+    });
+    for (const nothing of ["\u200b", " \u200e \u2069", "\u200d\u200c", "\u00ad"]) {
+      expect(problems({ city: nothing })).toEqual(["city_missing"]);
+    }
+  });
+
+  it("keeps a joiner between two letters, where it changes how a name is written", () => {
+    const name = "\u0639\u0644\u06cc\u200c\u0631\u0636\u0627";
+    expect(normalizeShipTo({ name }).name).toBe(name);
   });
 
   it("changes nothing the second time", () => {
-    const once = normalizeShipTo({ ...good, region: "texas", postalCode: "787010001" });
-    expect(normalizeShipTo(once)).toEqual(once);
+    for (const raw of [
+      { ...good, region: "texas", postalCode: "787010001" },
+      { ...good, city: "\u200d \u200bAustin \u200c\u200e " },
+    ]) {
+      const once = normalizeShipTo(raw);
+      expect(normalizeShipTo(once)).toEqual(once);
+    }
   });
 });
 

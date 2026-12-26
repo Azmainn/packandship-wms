@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { ApiFailure, ApiTimeout } from "./api";
 import {
   ageText,
+  clientOf,
   EMPTY_ORDER_DRAFT,
   MAY_NOT_BE_SAVED,
   type OrderDraft,
@@ -28,6 +29,7 @@ const TEE = {
 const MUG = { ...TEE, id: "7a1c2a4e-8b3d-4c5e-9f60-7a8b9c0d1e2f", sku: "MUG-1", name: "Mug" };
 
 const good: OrderDraft = {
+  linesClientId: CLIENT,
   clientId: CLIENT,
   shipTo: {
     ...EMPTY_ORDER_DRAFT.shipTo,
@@ -116,7 +118,7 @@ describe("the form's body (AC-4, AC-17)", () => {
   it("a company is enough of a name; a ZIP must look like one", () => {
     expect(errorsOf({ shipTo: { ...good.shipTo, name: "", company: "Acme" } })).toEqual({});
     expect(errorsOf({ shipTo: { ...good.shipTo, postalCode: "7870" } })).toEqual({
-      "shipTo.postalCode": "ZIP code is not valid",
+      "shipTo.postalCode": "Enter a 5 digit ZIP, or ZIP+4",
     });
   });
 
@@ -152,6 +154,34 @@ describe("the form's body (AC-4, AC-17)", () => {
   });
 });
 
+describe("the client an order is for (AC-15, AC-16)", () => {
+  const a = { id: CLIENT, name: "Acme" };
+  const b = { id: TEE.id, name: "Bolt" };
+  const none = { clientId: null, linesClientId: null };
+
+  it("is the choice, else the one client there is, else the sidebar's pick", () => {
+    expect(clientOf({ ...none, clientId: b.id }, [a, b], a.id).clientId).toBe(b.id);
+    expect(clientOf(none, [a], null)).toEqual({ clientId: a.id, fixed: a });
+    expect(clientOf(none, [a, b], a.id)).toEqual({ clientId: a.id, fixed: null });
+    expect(clientOf(none, [a, b], "gone").clientId).toBeNull();
+    expect(clientOf(none, undefined, a.id)).toEqual({ clientId: null, fixed: null });
+  });
+
+  it("is the products' own while there are any, and never shown under another's name", () => {
+    const draft = { clientId: null, linesClientId: a.id };
+    expect(clientOf(draft, [b], b.id)).toEqual({ clientId: a.id, fixed: null });
+    expect(clientOf({ ...draft, linesClientId: null }, [b], null)).toEqual({
+      clientId: b.id,
+      fixed: b,
+    });
+  });
+
+  it("a choice that left the list is dropped, but not while the list is unknown", () => {
+    expect(clientOf({ ...none, clientId: a.id }, [b], null).clientId).toBe(b.id);
+    expect(clientOf({ ...none, clientId: a.id }, undefined, null).clientId).toBe(a.id);
+  });
+});
+
 describe("a refused save (AC-20)", () => {
   it("shows a broken rule under the field it names", () => {
     const issues = [
@@ -166,11 +196,15 @@ describe("a refused save (AC-20)", () => {
     });
   });
 
-  it("shows each address problem at its field, in the shared words, and none is lost", () => {
+  it("shows each address problem at its field, and only a wrong ZIP in the form's own words", () => {
     for (const problem of ADDRESS_PROBLEMS) {
       const details = { addressProblems: [problem], unmatchedLines: [] };
       const errors = orderErrors(refusal(422, "ORDER_INCOMPLETE", details));
-      expect(Object.values(errors), problem).toEqual([ADDRESS_PROBLEM_LABELS[problem]]);
+      expect(Object.values(errors), problem).toEqual([
+        problem === "postal_code_invalid"
+          ? "Enter a 5 digit ZIP, or ZIP+4"
+          : ADDRESS_PROBLEM_LABELS[problem],
+      ]);
     }
   });
 

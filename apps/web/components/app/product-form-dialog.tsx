@@ -193,7 +193,9 @@ function ProductForm({
     queryFn: () => api("/api/v1/me/context", { schema: meContextSchema }),
     enabled: !product,
   });
-  const [stored] = useClientPick();
+  const [picked] = useClientPick();
+  // The pick as it was when the form opened: another tab may change it since.
+  const [stored] = useState(picked);
   const clients = context.data?.clients ?? [];
   const only = clients.length === 1 ? clients[0]! : null;
   // Until the person chooses: the one client they have, or the sidebar's pick.

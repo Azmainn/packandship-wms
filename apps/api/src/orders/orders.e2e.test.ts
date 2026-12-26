@@ -401,6 +401,24 @@ describe.skipIf(!baseUrl && !process.env.CI)("orders API and isolation (spec 001
     expect(unknown.firstLine.sku!.weightOz).toBe(5.25);
   });
 
+  it("an order that lost its first line, or every line, stays in the list", async () => {
+    const mug = await newProduct(a, a.c1.id, { name: "Mug" });
+    const order = await make({
+      lines: [
+        { skuId: products[a.c1.id], quantity: 2 },
+        { skuId: mug, quantity: 3 },
+      ],
+    });
+    // No feature can do this yet, so the owner login does.
+    const read = async () => (await listed(cookies.admin)).find((o) => o.id === order.id);
+    await sql1("delete from order_lines where order_id = $1 and line_no = 1", [order.id]);
+    const gone = { title: "", quantity: 0, sku: null };
+    expect(await read()).toMatchObject({ lineCount: 1, unitCount: 3, firstLine: gone });
+    await sql1("delete from order_lines where order_id = $1", [order.id]);
+    const none = { lineCount: 0, unitCount: 0, weightOz: null, firstLine: gone };
+    expect(await read()).toMatchObject(none);
+  });
+
   it("AC-12: an order with only a company shows it to full roles, and nothing to finance", async () => {
     const order = await make({ shipTo: { ...JANE, name: "  ", company: "Quillfeather Works" } });
     const nameFor = async (role: Role) =>

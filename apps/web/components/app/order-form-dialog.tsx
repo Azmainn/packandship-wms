@@ -30,11 +30,13 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { api, messageOf } from "@/lib/api";
-import { ME_CONTEXT_KEY, meContextSchema, selectedClientId } from "@/lib/context";
+import { ME_CONTEXT_KEY, meContextSchema } from "@/lib/context";
 import { useHydrated } from "@/lib/hydrated";
+import { useOpenForm } from "@/lib/open-form";
 import {
+  clientOf,
   EMPTY_ORDER_DRAFT,
-  MAY_NOT_BE_SAVED,
+  MAY_EXIST,
   orderCreateResultSchema,
   type OrderDraft,
   type OrderErrors,
@@ -95,14 +97,14 @@ function ProductSearch({
   const found = useQuery({
     // The Products page's first page of the same search, so both share one answer.
     queryKey: [...skuKeys.list(filter), null],
-    queryFn: () => api(skusUrl(null, filter), { schema: skuListSchema }),
+    queryFn: () => api(skusUrl(null, filter), { schema: skuListSchema, keepsPage: () => true }),
   });
   // Never the results of an earlier text: Enter right after typing would pick a wrong product.
   const ready = q === typed && !found.isPending;
   const products = ready ? (found.data?.items ?? []).filter((p) => !taken.has(p.id)) : [];
   const note = !ready
     ? "Searching…"
-    : found.isError && !found.data
+    : found.isError
       ? messageOf(found.error)
       : products.length === 0
         ? q
@@ -296,17 +298,17 @@ function OrderForm({
   const submit = useRef<HTMLButtonElement>(null);
   const hydrated = useHydrated();
   const queryClient = useQueryClient();
+  useOpenForm();
 
   const context = useQuery({
     queryKey: ME_CONTEXT_KEY,
-    queryFn: () => api("/api/v1/me/context", { schema: meContextSchema }),
+    queryFn: () => api("/api/v1/me/context", { schema: meContextSchema, keepsPage: () => true }),
   });
   const [picked] = useClientPick();
   // The pick as it was when the form opened: another tab may change it since.
   const [stored] = useState(picked);
   const clients = context.data?.clients ?? [];
-  const only = clients.length === 1 ? clients[0]! : null;
-  const clientId = draft.clientId ?? only?.id ?? selectedClientId(clients, stored);
+  const { clientId, fixed } = clientOf(draft, context.data?.clients, stored);
 
   // A save can outlive its form: Back leaves the page.
   const mounted = useRef(false);
@@ -384,7 +386,7 @@ function OrderForm({
       unsure.current = unclear ? body : undefined;
       if (unclear) void refreshLists();
       if (!mounted.current) {
-        toast.error(unclear ? MAY_NOT_BE_SAVED : `Order not saved. ${messageOf(error)}`);
+        toast.error(unclear ? MAY_EXIST : `Order not saved. ${messageOf(error)}`);
       } else if (unclear) {
         show({ form: unclearText(error) }, "unclear");
       } else {
@@ -415,10 +417,10 @@ function OrderForm({
         inert={phase !== "editing"}
         className="grid min-h-0 flex-1 gap-6 overflow-y-auto px-6 pb-6"
       >
-        {only ? (
+        {fixed ? (
           <div className="grid gap-1">
             <span className="text-xs text-muted-foreground">Client</span>
-            <span>{only.name}</span>
+            <span>{fixed.name}</span>
             {errors.clientId ? (
               <p role="alert" className="text-xs text-destructive-text">
                 {errors.clientId}
@@ -460,8 +462,10 @@ function OrderForm({
             clientId={clientId}
             lines={draft.lines}
             errors={errors}
-            // The products are this client's, so from the first one on the client is fixed.
-            onChange={(lines, path) => change({ clientId, lines }, path)}
+            // The products are this client's, so the client is fixed until the last one is gone.
+            onChange={(lines, path) =>
+              change({ lines, linesClientId: lines.length > 0 ? clientId : null }, path)
+            }
           />
         </Group>
 
@@ -545,7 +549,7 @@ export function NewOrderDialog() {
       onOpenChange={(next) => {
         // A save on its way may still land, so closing must not seem to stop it.
         if (phase === "saving") return;
-        if (!next && phase === "unclear") toast.error(MAY_NOT_BE_SAVED);
+        if (!next && phase === "unclear") toast.error(MAY_EXIST);
         setPhase("editing");
         setOpen(next);
       }}

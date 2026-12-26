@@ -59,12 +59,15 @@ const SIGNED_OUT = new Set(["UNAUTHENTICATED", "SESSION_EXPIRED", "UNAUTHORIZED"
 const ENDED_DURING_WRITE =
   "Your session has ended, so nothing was saved. Sign in again in a new tab, then come back here and send this again.";
 
+const ENDED_DURING_READ =
+  "Your session has ended. Sign in again in a new tab, then come back here and try again.";
+
 /**
  * Browser calls to the API, through the same origin proxy (`/api/*`). The browser
  * sends the session cookie and the `Origin` / `Sec-Fetch-Site` headers the API's
  * CSRF guard checks. Returns the parsed body, or throws `ApiFailure` or `ApiTimeout`.
  * When the session has ended, a read opens the sign in page (no Retry could work); a
- * write stays, so what the user typed is not lost.
+ * write stays, so what the user typed is not lost, and so does a read that `keepsPage`.
  */
 export async function api<T>(
   path: string,
@@ -81,6 +84,11 @@ export async function api<T>(
      * The same key on a retry, so the server runs the command once.
      */
     idempotencyKey?: string;
+    /**
+     * For a read inside or behind an open form. Asked when the session turns out to have
+     * ended: true fails the read in place, because leaving would lose what was typed.
+     */
+    keepsPage?: () => boolean;
   },
 ): Promise<T> {
   const method = init.method ?? (init.body === undefined ? "GET" : "POST");
@@ -108,11 +116,13 @@ export async function api<T>(
   if (!res.ok) {
     const e = errorSchema.safeParse(raw);
     const signedOut = res.status === 401 && e.success && SIGNED_OUT.has(e.data.code ?? "");
-    if (signedOut && !write) window.location.replace("/sign-in");
+    const stays = signedOut && !write && (init.keepsPage?.() ?? false);
+    if (signedOut && !write && !stays) window.location.replace("/sign-in");
     throw new ApiFailure(
       res.status,
       (e.success && e.data.code) || `HTTP_${res.status}`,
       (signedOut && write && ENDED_DURING_WRITE) ||
+        (stays && ENDED_DURING_READ) ||
         (e.success && e.data.message) ||
         "Something went wrong. Try again.",
       e.success ? e.data.details : undefined,

@@ -8,8 +8,16 @@ export function badDataKeys() {
   const encryption = (rule: string) => `DATA_ENCRYPTION_KEYS: ${rule}`;
   const index = (rule: string) => `DATA_INDEX_KEY: ${rule}`;
   const cases: [string, Record<string, string>, string][] = [
-    ["no encryption key", { DATA_ENCRYPTION_KEYS: "" }, encryption("missing")],
-    ["no index key", { DATA_INDEX_KEY: "" }, index("missing")],
+    [
+      "no encryption key",
+      { DATA_ENCRYPTION_KEYS: "" },
+      encryption("missing (for a first setup: k1: followed by the output of `openssl"),
+    ],
+    [
+      "no index key",
+      { DATA_INDEX_KEY: "" },
+      index("missing (for a first setup: the output of `openssl rand -base64 32`)"),
+    ],
     [
       "an encryption key with no id",
       { DATA_ENCRYPTION_KEYS: key },

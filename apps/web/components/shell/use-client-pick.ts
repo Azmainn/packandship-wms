@@ -7,7 +7,14 @@ const EVENT = "pns-client-change";
 
 function subscribe(onChange: () => void) {
   window.addEventListener(EVENT, onChange);
-  return () => window.removeEventListener(EVENT, onChange);
+  // Another tab may have changed the cookie, and that sends no event: look on coming back.
+  window.addEventListener("focus", onChange);
+  document.addEventListener("visibilitychange", onChange);
+  return () => {
+    window.removeEventListener(EVENT, onChange);
+    window.removeEventListener("focus", onChange);
+    document.removeEventListener("visibilitychange", onChange);
+  };
 }
 
 /**

@@ -6,6 +6,7 @@ import { useClientPick } from "@/components/shell/use-client-pick";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
 import { ME_CONTEXT_KEY, meContextSchema, selectedClientId } from "@/lib/context";
+import { formIsOpen } from "@/lib/open-form";
 import { type OrderFilter, orderKeys, orderListSchema, ordersUrl } from "@/lib/orders";
 import { usePagedList } from "@/lib/paged-list";
 import { OrdersTable } from "./orders-table";
@@ -28,7 +29,14 @@ const EMPTY = {
 function OrdersList({ filter, oneClient }: { filter: OrderFilter; oneClient: boolean }) {
   const { list } = usePagedList({
     queryKey: orderKeys.list(filter),
-    load: (cursor) => api(ordersUrl(cursor, filter), { schema: orderListSchema }),
+    load: (cursor) => {
+      // Never away from the New order form, whether it was open when this started or is now.
+      const wasOpen = formIsOpen();
+      return api(ordersUrl(cursor, filter), {
+        schema: orderListSchema,
+        keepsPage: () => wasOpen || formIsOpen(),
+      });
+    },
   });
   return <OrdersTable {...list} oneClient={oneClient} now={useNow()} empty={EMPTY} />;
 }

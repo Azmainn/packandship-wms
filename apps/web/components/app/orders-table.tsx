@@ -11,9 +11,11 @@ function Parts({ first, second }: { first: ReactNode; second?: ReactNode }) {
   return (
     // Blocks, not a grid: the cell must stay as wide as its text on a narrow screen.
     <span className="block md:flex md:items-baseline md:gap-2">
-      <span className="block max-w-60 truncate font-medium">{first}</span>
+      <span className="block max-w-28 truncate font-medium md:max-w-60">{first}</span>
       {second ? (
-        <span className="block max-w-60 truncate text-xs text-muted-foreground">{second}</span>
+        <span className="block max-w-28 truncate text-xs text-muted-foreground md:max-w-60">
+          {second}
+        </span>
       ) : null}
     </span>
   );
@@ -26,9 +28,10 @@ const ITEM: DataTableColumn<OrderListItem> = {
     const more = lineCount > 1 ? `+${lineCount - 1} more` : null;
     return (
       <span className="inline-flex items-center gap-3">
-        <ProductPhoto src={firstLine.sku?.imageUrl ?? null} alt="" />
+        {/* Left out on a phone, so the order, the item and the address fit side by side. */}
+        <ProductPhoto src={firstLine.sku?.imageUrl ?? null} alt="" className="hidden md:flex" />
         <span className="block md:flex md:items-baseline md:gap-2">
-          <span className="flex max-w-80 gap-1 font-medium">
+          <span className="flex max-w-28 gap-1 font-medium md:max-w-80">
             <span className="truncate" title={firstLine.title}>
               {firstLine.title}
             </span>
@@ -72,6 +75,7 @@ const orderColumn = (now: number): DataTableColumn<OrderListItem> => ({
 const storeColumn = (oneClient: boolean): DataTableColumn<OrderListItem> => ({
   id: "store",
   header: "Store",
+  wideOnly: true,
   cell: ({ client, store }) =>
     oneClient ? <Parts first={store.name} /> : <Parts first={client.name} second={store.name} />,
 });

@@ -32,6 +32,16 @@ describe("api", () => {
     },
   );
 
+  it("a read inside an open form stays on the page and says how to go on", async () => {
+    answer(401, { code: "UNAUTHENTICATED", message: "Sign in again." });
+    const read = (keepsPage: () => boolean) =>
+      thrown(api("/api/v1/skus", { schema: z.unknown(), keepsPage }));
+    expect(messageOf(await read(() => true))).toContain("Sign in again in a new tab");
+    expect(replace).not.toHaveBeenCalled();
+    await read(() => false);
+    expect(replace).toHaveBeenCalledExactlyOnceWith("/sign-in");
+  });
+
   it("sends the idempotency key only when it is given one", async () => {
     const sent = vi.fn((_path: string, _init: RequestInit) => Promise.resolve(Response.json({})));
     vi.stubGlobal("fetch", sent);
