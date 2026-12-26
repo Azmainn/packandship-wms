@@ -28,6 +28,7 @@ import {
   quantityError,
   refusedLine,
   retryRefusal,
+  saveFailure,
   setCount,
   type StockItem,
   stockItemSchema,
@@ -325,8 +326,6 @@ export function OpeningStockForm({ canCorrect }: { canCorrect: boolean }) {
         body,
         schema: openingStockResultSchema,
         idempotencyKey,
-        unsure:
-          "No answer came back, so this may or may not have been saved. Try again: the same stock is never saved twice.",
       });
     } catch (failure) {
       const error = maybeEarlier ? retryRefusal(failure) : failure;
@@ -369,7 +368,7 @@ export function OpeningStockForm({ canCorrect }: { canCorrect: boolean }) {
         );
         return;
       }
-      if (!line) throw error; // the dialog shows it
+      if (!line) throw saveFailure(error, "stock"); // the dialog shows it
       const { code, message } = line;
       setRefused({ clientId: body.clientId, code, message, skuIds });
       return;

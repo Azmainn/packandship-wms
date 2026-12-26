@@ -29,6 +29,7 @@ import {
   readCorrection,
   refusedLine,
   retryRefusal,
+  saveFailure,
   setCount,
   signedQuantity,
   stockKeys,
@@ -290,6 +291,22 @@ describe("retryRefusal", () => {
     for (const error of [new ApiFailure(429, "TOO_MANY_REQUESTS", "x"), new ApiTimeout(true)]) {
       expect(retryRefusal(error)).toBe(error);
     }
+  });
+});
+
+describe("saveFailure", () => {
+  it("a timeout, a lost connection and a server fault all say it may be saved", () => {
+    for (const error of [
+      new ApiTimeout(true),
+      new TypeError("Failed to fetch"),
+      new ApiFailure(500, "INTERNAL_ERROR", "Something broke"),
+    ]) {
+      expect(messageOf(saveFailure(error, "correction"))).toBe(
+        "No answer came back, so this may or may not have been saved. Try again: the same correction is never saved twice.",
+      );
+    }
+    const refused = new ApiFailure(409, "SKU_ARCHIVED", "This product is archived");
+    expect(saveFailure(refused, "stock")).toBe(refused);
   });
 });
 

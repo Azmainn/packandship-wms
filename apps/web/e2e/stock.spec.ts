@@ -1001,7 +1001,8 @@ test.describe("corrections and the history", () => {
     await fill(page, "4", { reason: "Lost", quantity: "5" });
     await reviewIt(page);
     await save(page).click();
-    await expect(ask(page).getByRole("alert")).toBeVisible();
+    // A lost connection leaves it as open as a timeout.
+    await expect(ask(page).getByRole("alert")).toContainText("this may or may not have been saved");
     await ask(page).getByRole("button", { name: "Cancel" }).click();
     // The form is gone as well: from there a second try would have a new key.
     await expect(form(page)).toHaveCount(0);

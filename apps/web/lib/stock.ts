@@ -22,6 +22,7 @@ import {
 import { z } from "zod";
 import { ApiFailure, isSignedOut, messageOf } from "./api";
 import { pageUrl } from "./paged-list";
+import { outcomeUnknown } from "./skus";
 
 /**
  * The stock screens' pure parts (spec 0017, Screens): the URLs, the query keys, the counts a
@@ -200,6 +201,17 @@ export function provesUnsaved(error: unknown): boolean {
   if (error.status === 404) return lineSchema.safeParse(error.details).success;
   return error.status === 409 && AFTER_KEY.has(error.code);
 }
+
+/** What a save with no clear answer says. The same key goes with the next press. */
+const unclearText = (what: string): string =>
+  `No answer came back, so this may or may not have been saved. Try again: the same ${what} is never saved twice.`;
+
+/**
+ * What the question shows for a failed save. A lost connection or a fault of the server's own
+ * leaves it as open as a timeout does, so all three say so. A plain refusal stays as it is.
+ */
+export const saveFailure = (error: unknown, what: "stock" | "correction"): unknown =>
+  outcomeUnknown(error) ? new ApiFailure(0, "UNSURE", unclearText(what)) : error;
 
 const ENDED_ON_RETRY =
   "Your session has ended. Sign in again in a new tab, then come back here and save again: nothing is saved twice.";

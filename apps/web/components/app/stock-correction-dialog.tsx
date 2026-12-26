@@ -44,6 +44,7 @@ import {
   provesUnsaved,
   readCorrection,
   retryRefusal,
+  saveFailure,
   stockCorrectionResultSchema,
   type StockItem,
   stockKeys,
@@ -142,8 +143,6 @@ function CorrectionForm({
         body: review.body,
         schema: stockCorrectionResultSchema,
         idempotencyKey,
-        unsure:
-          "No answer came back, so this may or may not have been saved. Try again: the same correction is never saved twice.",
       });
     } catch (failure) {
       const error = retried ? retryRefusal(failure) : failure;
@@ -161,7 +160,7 @@ function CorrectionForm({
         );
         return;
       }
-      throw correctionRefusal(error);
+      throw saveFailure(correctionRefusal(error), "correction");
     }
     unsettled.current = false;
     unsureKey.current = null;
