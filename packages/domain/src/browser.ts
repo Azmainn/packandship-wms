@@ -49,4 +49,11 @@ export {
   type OrderStatus,
 } from "./orders/statuses";
 export { HOLD_REASON_LABELS, HOLD_REASONS } from "./orders/holds";
-export { ADDRESS_PROBLEMS } from "./orders/address";
+export {
+  ADDRESS_PROBLEM_LABELS,
+  ADDRESS_PROBLEMS,
+  type AddressProblem,
+  checkAddress,
+  normalizeShipTo,
+  SHIP_TO_REGIONS,
+} from "./orders/address";

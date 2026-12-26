@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { ADDRESS_PROBLEMS, checkAddress, normalizeShipTo, type RawShipTo } from "./address";
+import {
+  ADDRESS_PROBLEM_LABELS,
+  ADDRESS_PROBLEMS,
+  checkAddress,
+  normalizeShipTo,
+  type RawShipTo,
+  SHIP_TO_REGIONS,
+} from "./address";
 
 const good: RawShipTo = {
   name: "Jane Smith",
@@ -113,5 +120,30 @@ describe("checkAddress (spec 0013 AC-5)", () => {
       .flatMap((a) => letters.map((b) => a + b))
       .filter((region) => problems({ region }).length === 0);
     expect(accepted).toEqual([...CODES].sort());
+  });
+});
+
+describe("what a form and a list show (spec 0016 AC-23)", () => {
+  it("has one label for each address problem, and no other", () => {
+    expect(ADDRESS_PROBLEM_LABELS).toEqual({
+      name_missing: "Name or company is missing",
+      address1_missing: "Street address is missing",
+      city_missing: "City is missing",
+      region_missing: "State is missing",
+      region_invalid: "State is not a US state code",
+      postal_code_missing: "ZIP code is missing",
+      postal_code_invalid: "ZIP code is not valid",
+      country_not_us: "Country is not the United States",
+      not_checked: "Address was never checked",
+    });
+    expect(Object.keys(ADDRESS_PROBLEM_LABELS)).toEqual([...ADDRESS_PROBLEMS]);
+  });
+
+  it("offers the 62 state codes, each with a name that means the same code", () => {
+    expect(SHIP_TO_REGIONS.map((r) => r.code).sort()).toEqual([...CODES].sort());
+    for (const { code, name } of SHIP_TO_REGIONS) {
+      expect(normalizeShipTo({ region: name }).region, name).toBe(code);
+    }
+    expect(SHIP_TO_REGIONS).toContainEqual({ code: "DC", name: "District of Columbia" });
   });
 });
