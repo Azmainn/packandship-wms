@@ -919,10 +919,9 @@ test.describe("pictures of every state, with axe", () => {
     await openOrder(page, CLIENT_ADMIN, orders.full);
     await shots(page, "client-order", top(page));
     await shots(page, "client-notes", at(page, "Notes"));
+    await shots(page, "client-history", at(page, "History"));
     await openForm(page);
     await shots(page, "client-form", at(page, "Notes"));
-    await page.keyboard.press("Escape");
-    await shots(page, "client-history", at(page, "History"));
     await openOrder(page, CLIENT_ADMIN, orders.gaps);
     await expect(drawer(page).getByText("On hold: Stock problem", { exact: true })).toBeVisible();
     await shots(page, "client-on-hold", top(page));
