@@ -200,6 +200,8 @@ export const stockBalances = pgTable(
       foreignColumns: [locations.id, locations.orgId],
     }).onDelete("restrict"),
     unique("stock_balances_sku_id_location_id_key").on(t.skuId, t.locationId),
+    // Stock by place (feature 37), and the check of a location's foreign key.
+    index("stock_balances_location_id_idx").on(t.locationId),
     index("stock_balances_client_on_hand_idx")
       .on(t.clientId)
       .where(sql`on_hand > 0`),
