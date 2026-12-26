@@ -32,7 +32,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { api, messageOf } from "@/lib/api";
 import { ME_CONTEXT_KEY, meContextSchema } from "@/lib/context";
 import { useHydrated } from "@/lib/hydrated";
-import { useOpenForm } from "@/lib/open-form";
+import { formIsOpen, useOpenForm } from "@/lib/open-form";
 import {
   clientOf,
   EMPTY_ORDER_DRAFT,
@@ -97,7 +97,7 @@ function ProductSearch({
   const found = useQuery({
     // The Products page's first page of the same search, so both share one answer.
     queryKey: [...skuKeys.list(filter), null],
-    queryFn: () => api(skusUrl(null, filter), { schema: skuListSchema, keepsPage: () => true }),
+    queryFn: () => api(skusUrl(null, filter), { schema: skuListSchema, keepsPage: formIsOpen }),
   });
   // Never the results of an earlier text: Enter right after typing would pick a wrong product.
   const ready = q === typed && !found.isPending;
@@ -298,11 +298,12 @@ function OrderForm({
   const submit = useRef<HTMLButtonElement>(null);
   const hydrated = useHydrated();
   const queryClient = useQueryClient();
-  useOpenForm();
+  // An order that may exist leaves a warning as its form closes, which must stay on screen.
+  useOpenForm(() => phase === "unclear");
 
   const context = useQuery({
     queryKey: ME_CONTEXT_KEY,
-    queryFn: () => api("/api/v1/me/context", { schema: meContextSchema, keepsPage: () => true }),
+    queryFn: () => api("/api/v1/me/context", { schema: meContextSchema, keepsPage: formIsOpen }),
   });
   const [picked] = useClientPick();
   // The pick as it was when the form opened: another tab may change it since.
@@ -550,7 +551,8 @@ export function NewOrderDialog() {
         // A save on its way may still land, so closing must not seem to stop it.
         if (phase === "saving") return;
         if (!next && phase === "unclear") toast.error(MAY_EXIST);
-        setPhase("editing");
+        // On opening, not on closing: a form on its way out still knows that it was unclear.
+        if (next) setPhase("editing");
         setOpen(next);
       }}
     >

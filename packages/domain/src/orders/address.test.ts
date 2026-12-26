@@ -69,6 +69,7 @@ describe("normalizeShipTo (spec 0013 AC-5)", () => {
     expect(zip("7870")).toBe("7870");
     // With a space or an en dash, as people write it.
     expect([zip("78701 0001"), zip("78701\u20130001")]).toEqual(["78701-0001", "78701-0001"]);
+    expect([zip("78701\u00a00001"), zip("78701\u20110001")]).toEqual(["78701-0001", "78701-0001"]);
     expect(zip("78701  0001")).toBe("78701  0001");
   });
 
@@ -86,6 +87,22 @@ describe("normalizeShipTo (spec 0013 AC-5)", () => {
       expect(problems({ city: nothing })).toEqual(["city_missing"]);
     }
   });
+
+  it.each(["\u3164", "\u2800", "\u180e", "\ufe0f", "\u034f"])(
+    "a field of nothing but %j is empty; beside real text the mark stays",
+    (mark) => {
+      for (const nothing of [mark, ` ${mark}${mark}\u200b `]) {
+        expect(problems({ name: nothing, city: nothing })).toEqual([
+          "name_missing",
+          "city_missing",
+        ]);
+      }
+      // Part of how some names are written, so never taken out of one.
+      for (const name of [`Ana${mark}Li`, `Ana${mark}`]) {
+        expect(normalizeShipTo({ name }).name).toBe(name);
+      }
+    },
+  );
 
   it("keeps a joiner between two letters, where it changes how a name is written", () => {
     const name = "\u0639\u0644\u06cc\u200c\u0631\u0636\u0627";

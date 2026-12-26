@@ -463,6 +463,54 @@ test("adding a product on an ended session keeps the form and what was typed", a
   await expect(toastOf(page, /is ready to ship\.$/)).toBeVisible();
 });
 
+test("a list refused behind the form is read again when the form closes", async ({ page }) => {
+  await openOrders(page, ADMIN);
+  const refusedBehindForm = async () => {
+    await page.locator("[data-slot=sidebar] [data-slot=client-switcher]").click();
+    await page.getByRole("menuitem", { name: A.name }).click();
+    await page.getByRole("button", { name: "New order" }).click();
+    await endSession(page);
+    const refused = page.waitForResponse(
+      (r) => r.request().method() === "GET" && r.url().includes("/api/v1/orders?"),
+    );
+    await comeBack(page);
+    expect((await refused).status()).toBe(401);
+  };
+  await refusedBehindForm();
+  await signInAgain(page);
+  await page.keyboard.press("Escape");
+  await expect(form(page)).toHaveCount(0);
+  await expect(page.getByText("could not be refreshed")).toHaveCount(0);
+  await expect(rows(page).first()).toBeVisible();
+  // Still signed out: nothing is left to lose, so the page goes to sign in.
+  await refusedBehindForm();
+  await page.keyboard.press("Escape");
+  await expect(page).toHaveURL(/\/sign-in$/);
+});
+
+test("closing an unclear order on an ended session leaves the warning on screen", async ({
+  page,
+}) => {
+  await openOrders(page, ADMIN);
+  await page.route(ORDERS, (route) =>
+    route.fulfill({ status: 500, json: { code: "INTERNAL_ERROR", message: "Broken for a test." } }),
+  );
+  await completeForm(page);
+  await endSession(page);
+  const refused = page.waitForResponse(
+    (r) => r.request().method() === "GET" && r.url().includes("/api/v1/orders?"),
+  );
+  await createButton(page).click();
+  expect((await refused).status()).toBe(401);
+  await expect(form(page).getByRole("button", { name: "Check again" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(form(page)).toHaveCount(0);
+  await page.waitForTimeout(1_000);
+  await expect(page).toHaveURL(/\/orders$/);
+  await expect(toastOf(page, "entering it again can make a duplicate")).toBeVisible();
+  await expect(page.getByText("could not be refreshed")).toBeVisible();
+});
+
 test("with no form open, an ended session still goes to sign in", async ({ page }) => {
   await openOrders(page, ADMIN);
   await page.locator("[data-slot=sidebar] [data-slot=client-switcher]").click();

@@ -32,6 +32,7 @@ import { api, messageOf } from "@/lib/api";
 import { ME_CONTEXT_KEY, meContextSchema, selectedClientId } from "@/lib/context";
 import { useDrawerParam } from "@/lib/drawer-param";
 import { useHydrated } from "@/lib/hydrated";
+import { formIsOpen, useOpenForm } from "@/lib/open-form";
 import {
   draftOf,
   EMPTY_SKU_DRAFT,
@@ -187,10 +188,11 @@ function ProductForm({
   const submit = useRef<HTMLButtonElement>(null);
   const flagsId = useId();
   const queryClient = useQueryClient();
+  useOpenForm();
 
   const context = useQuery({
     queryKey: ME_CONTEXT_KEY,
-    queryFn: () => api("/api/v1/me/context", { schema: meContextSchema }),
+    queryFn: () => api("/api/v1/me/context", { schema: meContextSchema, keepsPage: formIsOpen }),
     enabled: !product,
   });
   const [picked] = useClientPick();

@@ -126,8 +126,16 @@ const UNSEEN = /[\u00ad\u061c\u200b\u200e\u200f\u202a-\u202e\u2060-\u2064\u2066-
 /** The two joiners shape letters inside a name (Persian, Hindi), so only the ends lose them. */
 const ENDS = /^[\s\u200c\u200d]+|[\s\u200c\u200d]+$/g;
 
-const clean = (value: string | null | undefined): string | null =>
-  value?.replace(UNSEEN, "").replace(ENDS, "") || null;
+/**
+ * Fillers and marks that also show nothing, but belong to how some names are written. So a
+ * field of nothing else is empty, and beside real text they stay.
+ */
+const NOTHING = /^(?:\s|\u034f|\u180e|\u200c|\u200d|\u2800|\u3164|\ufe0f)*$/;
+
+function clean(value: string | null | undefined): string | null {
+  const text = value?.replace(UNSEEN, "").replace(ENDS, "") ?? "";
+  return NOTHING.test(text) ? null : text;
+}
 
 /** The address as it is stored. Changes how it is written, never what it says. */
 export function normalizeShipTo(raw: RawShipTo): NormalizedShipTo {
@@ -141,7 +149,8 @@ export function normalizeShipTo(raw: RawShipTo): NormalizedShipTo {
     address2: clean(raw.address2),
     city: clean(raw.city),
     region: region && (REGION_CODES.get(region) ?? region),
-    postalCode: postalCode && postalCode.replace(/^(\d{5})[ \u2013-]?(\d{4})$/, "$1-$2"),
+    postalCode:
+      postalCode && postalCode.replace(/^(\d{5})[ \u00a0\u2011\u2013-]?(\d{4})$/, "$1-$2"),
     country: country && (US_NAMES.has(country) ? "US" : country),
     email: clean(raw.email),
     phone: clean(raw.phone),

@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { api } from "@/lib/api";
 import { ME_CONTEXT_KEY, meContextSchema, selectedClientId } from "@/lib/context";
 import { useDrawerParam } from "@/lib/drawer-param";
+import { staysForForm, useFormClosed } from "@/lib/open-form";
 import { usePagedList } from "@/lib/paged-list";
 import {
   SEARCH_MAX,
@@ -90,8 +91,10 @@ function ProductsList({
 }) {
   const { list } = usePagedList({
     queryKey: skuKeys.list(filter),
-    load: (cursor) => api(skusUrl(cursor, filter), { schema: skuListSchema }),
+    load: (cursor) =>
+      api(skusUrl(cursor, filter), { schema: skuListSchema, keepsPage: staysForForm() }),
   });
+  useFormClosed(list);
   const drawer = useDrawerParam(SKU_PARAM);
   return (
     <ProductsTable
