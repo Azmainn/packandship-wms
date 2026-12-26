@@ -6,7 +6,7 @@
 
 The migration is provisional: `0011_stock_ledger`, alone in its own commit. It is generated again as 0012 after spec 0015 slice 1 merges.
 
-"Db test" is `packages/db/src/stock/stock.test.ts` (48 tests on PostgreSQL 16; stock is posted as `pns_app`, under scopes that list clients). "API test" is `apps/api/src/stock/stock.e2e.test.ts` (20 tests on the real API). "Browser test" is `apps/web/e2e/stock.spec.ts` (20 tests). "Live" is a script and SQL run by hand against the kept browser stack (`E2E_KEEP=1`, offset 20).
+"Db test" is `packages/db/src/stock/stock.test.ts` (48 tests on PostgreSQL 16; stock is posted as `pns_app`, under scopes that list clients). "API test" is `apps/api/src/stock/stock.e2e.test.ts` (21 tests on the real API). "Browser test" is `apps/web/e2e/stock.spec.ts` (21 tests). "Live" is a script and SQL run by hand against the kept browser stack (`E2E_KEEP=1`, offset 20).
 
 ## Evidence ledger
 
@@ -35,10 +35,10 @@ The migration is provisional: `0011_stock_ledger`, alone in its own commit. It i
 | 17 | Ledger equals balances | `expectLedgerMatches` after every db and API stock test; db test `AC-17`; live SQL | a balance raised, deleted or invented by hand is found; the relay may run the function, the app login may not; 0 differences after the browser walk. The nightly job is slice 2 |
 | 18 | A post against a change to its client | db tests `the post waits for the command…` | a held archive and a held switch: the post is seen waiting, then fails with `CLIENT_ARCHIVED` or `CLIENT_SHIPPING_ONLY` and leaves nothing. The change is made by hand here, with the lock the client commands take; task 7 repeats it with the real commands |
 | 20 | For feature 18 | db tests `AC-20` | rows by id, and a post waits for the lock; only sellable places of that warehouse count |
-| 21 | Stock tab | browser test; live | [light](evidence/2026-12-26-stock-1/stock-1280-light.webp), [dark](evidence/2026-12-26-stock-1/stock-1280-dark.webp), [390 px](evidence/2026-12-26-stock-1/stock-390-light.webp), [390 px dark](evidence/2026-12-26-stock-1/stock-390-dark.webp); "Not counted" in grey; `?q=`; no Client column for one client; on a phone the code and the number sit under the name and the SKU column is hidden. The name is not a link yet: its drawer is slice 2 |
+| 21 | Stock tab | browser test; live | [light](evidence/2026-12-26-stock-1/stock-1280-light.webp), [dark](evidence/2026-12-26-stock-1/stock-1280-dark.webp), [390 px](evidence/2026-12-26-stock-1/stock-390-light.webp), [390 px dark](evidence/2026-12-26-stock-1/stock-390-dark.webp); "Not counted" in grey; `?q=`; no Client column for one client; on a phone the code and the number sit under the name and both columns are hidden. The name is not a link yet: its drawer is slice 2 |
 | 22 | Opening stock page | browser test; live | [error](evidence/2026-12-26-stock-1/opening-error-1280-light.webp) ([390 px](evidence/2026-12-26-stock-1/opening-error-390-light.webp)), [review](evidence/2026-12-26-stock-1/opening-confirm-1280-light.webp) ([390 px dark](evidence/2026-12-26-stock-1/opening-confirm-390-dark.webp)), [refused](evidence/2026-12-26-stock-1/opening-refused-1280-light.webp) ([390 px](evidence/2026-12-26-stock-1/opening-refused-390-light.webp)); search and Load more keep what was typed; 201 products disable the button and the footer says how many fields to empty ([203](evidence/2026-12-26-stock-1/opening-over-200-1280-light.webp), [390 px](evidence/2026-12-26-stock-1/opening-over-200-390-light.webp)); not found for a client admin |
-| 22 | No answer | browser test (the web's 30 seconds cut to 2) | the dialog stays, nothing is sent by itself, the second try sends the same key and body, and the product has its units once. The same after the dialog was closed in between: the page says these counts may be saved already ([light](evidence/2026-12-26-stock-1/opening-no-answer-1280-light.webp), [390 px dark](evidence/2026-12-26-stock-1/opening-no-answer-390-dark.webp)), and pressing again finds the first save |
-| 22 | Counted by someone else meanwhile | browser tests | the reason shows once, beside each product; one press leaves out all that have a count, read from the server page by page, and says how many ([after](evidence/2026-12-26-stock-1/opening-left-out-1280-light.webp)) |
+| 22 | No answer | browser test (the web's 30 seconds cut to 2) | the dialog stays, nothing is sent by itself, the second try sends the same key and body, and the product has its units once. The same after the dialog was closed in between: the page says these counts may be saved already ([light](evidence/2026-12-26-stock-1/opening-no-answer-1280-light.webp), [390 px dark](evidence/2026-12-26-stock-1/opening-no-answer-390-dark.webp)), and pressing again finds the first save. An answer that proves nothing was saved takes that line away; a `429` does not |
+| 22 | Counted by someone else meanwhile | browser tests | the reason shows once, beside each product; one press leaves out all that have a count, asked from the server for each filled in product, and says how many ([after](evidence/2026-12-26-stock-1/opening-left-out-1280-light.webp)) |
 | 22 | The person left | browser test | they stay on the page they went to, and a toast tells them |
 | 21, 22 | Axe | browser test | no serious or critical issue on both pages and the dialog, light and dark, 1280 and 390 px; no sideways scroll |
 | 19 | A client with stock stays | not built | task 7 |
@@ -93,7 +93,7 @@ Each new test was seen to fail first. Four of the six browser tests failed on th
 
 Full runs after the round: `pnpm run ci` exit 0 (db 220 tests, api 333, web 514, domain 187, worker 39, shared 15, email 5; 2 skipped as before), `pnpm e2e` 150 passed, exit 0.
 
-Seen in the new screenshots, not changed: on a phone the On hand column now shows cut off at the edge, and repeats the number under the name.
+After the re-review (same day): `pnpm run ci` exit 0 (db 220, api 334, web 517, domain 187, worker 39, shared 15, email 5; the same 2 skipped), `pnpm e2e` 151 passed, exit 0.
 
 ## What is left
 
