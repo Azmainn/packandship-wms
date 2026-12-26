@@ -24,7 +24,7 @@ Invite staff and client users, assign a role and its warehouse or client scope, 
 **Done when:** an invited user can accept and sign in with the right role and scope, MFA is enforced for privileged roles, and deactivating a user ends their sessions.
 - [ ] Design it (spec): `/architect user management & invites`
 
-### 13. Product catalog (SKUs) · in-progress · Ayaz · two key
+### 13. Product catalog (SKUs) · done · Ayaz · two key
 SKUs per client: SKU code unique per client, name, barcodes, weight, dimensions, handling flags, reorder level and safety stock. Photos arrive with the sales channel connection (23), package presets with 30, archive after 14.
 **Done when:** admins and supervisors can create and edit SKUs per client, duplicates within a client are rejected, the same SKU code works for two clients, and every other role only reads its own clients' products.
 spec [0014](../specs/0014-product-catalog-skus/index.md) (approved by Ayaz, 25 Dec 2026) · [wave 1 plan](../reviews/2026-12-25-wave-1-plan.md)
@@ -37,11 +37,20 @@ spec [0014](../specs/0014-product-catalog-skus/index.md) (approved by Ayaz, 25 D
 - [x] Test it: `/test product catalog`
 - [x] Review it (fresh model): `/check review product catalog` ([Fable review](../reviews/2026-12-25-sku-catalog.md) approve with nits, resolved)
 - [x] Document it: `/document product catalog` (PR body)
+- [x] Checked on staging (Ayaz, 25 Dec 2026, version 4fb2629)
 
-### 14. Stock ledger core & opening stock · planned · needs a decision · Ayaz · two key
-The append only stock movement ledger and `stock_balances` with locked, ordered updates and no negative stock, enough for an opening stock posting per SKU and location so reservations have something to reserve. Phase 3 adds the full movement types.
-**Done when:** an opening stock posting inserts a movement and updates the balance in one transaction, a repeated `scan_id` never posts twice, and on hand can never go below zero.
-- [ ] Design it (spec): `/architect stock ledger core`
+### 14. Stock ledger core & opening stock · in-progress · Ayaz · two key
+The append only stock movement ledger and the on hand balance the database keeps equal to it, one opening count per product, corrections with a reason, a Stock tab under Inventory, and a nightly check. Phase 3 adds locations, receiving and the other movement types.
+**Done when:** an opening stock post inserts its movements and updates the balances in one transaction, a repeated request never posts twice, on hand can never go below zero, and a client with stock on hand can't be archived or switched to shipping only.
+spec [0017](../specs/0017-stock-ledger-opening-stock/index.md) (approved by Ayaz, 26 Dec 2026) · [wave 2 plan](../reviews/2026-12-25-wave-2-plan.md)
+- [x] Design it (spec): `/architect stock ledger core`
+- [ ] Build it: `/develop stock ledger core`
+  - [ ] Slice 1: migration, `postStock`, opening stock, the Stock tab and the client rule
+  - [ ] Slice 2: corrections, history, the nightly check, role and browser tests
+- [ ] Verify it: `/check verify stock ledger core`
+- [ ] Test it: `/test stock ledger core`
+- [ ] Review it (fresh model): `/check review stock ledger core`
+- [ ] Document it: `/document stock ledger core`
 
 ### 15. Order lifecycle & status machine · in-progress · Ayaz · two key
 The canonical order with versions, the pure `transition(order, command)` function, `order_events` written in the same transaction, the readiness gates, the one import step, and shipping only mode per client.
@@ -57,10 +66,19 @@ spec [0013](../specs/0013-order-lifecycle-status-machine/index.md) (approved by 
 - [x] Review it (fresh model): `/check review order lifecycle & status machine` (one Fable review per slice)
 - [x] Document it: `/document order lifecycle & status machine` (PR bodies, `docs/runbooks/order-recheck.md`)
 
-### 16. Manual order to Ready to Ship · planned · needs a decision · Alif
-The first OMS thread: staff enter a manual order for a client (ship to, SKU lines), it is validated and appears in a thin Ready to ship list.
-**Done when:** a valid manual order reaches Ready to Ship and shows in the list for its client only; an invalid address or unmapped SKU keeps it out with a visible reason.
-- [ ] Design it (spec): `/architect manual order to ready to ship`
+### 16. Manual order to Ready to Ship · in-progress · Alif · two key (slice 1)
+The first OMS thread: staff and client admins enter a manual order for a client (ship to, products or typed lines), it is checked and shows under Ready to ship or, with its reason, under All orders. It may be saved incomplete on purpose.
+**Done when:** a valid manual order reaches Ready to Ship and shows in the list for its client only; an incomplete address or a line with no product keeps it out with a visible reason.
+spec [0016](../specs/0016-manual-order-ready-to-ship/index.md) (approved by Ayaz, 26 Dec 2026) · [wave 2 plan](../reviews/2026-12-25-wave-2-plan.md)
+- [x] Design it (spec): `/architect manual order to ready to ship`
+- [ ] Build it: `/develop manual order to ready to ship`
+  - [ ] Slice 1: the data keys, the API and the first page
+  - [ ] Slice 2: All orders, incomplete orders and typed lines
+  - [ ] Slice 3: the form's rules for lost answers, roles and browser tests
+- [ ] Verify it: `/check verify manual order to ready to ship`
+- [ ] Test it: `/test manual order to ready to ship`
+- [ ] Review it (fresh model): `/check review manual order to ready to ship`
+- [ ] Document it: `/document manual order to ready to ship`
 
 ### 17. Orders queue: tabs, columns, filters, saved views · planned · needs a decision · Alif
 The full Orders queue: tabs Ready to ship, On hold, Shipped, All orders; the 5 default columns; store and time filters visible, SKU and service under More filters; saved presets; server side pagination; bulk bar after a selection.
@@ -72,15 +90,29 @@ Reserve stock atomically when an order is validated; orders without enough avail
 **Done when:** two orders competing for the last unit give one reservation and one Awaiting stock; arriving stock releases waiting orders in order; shipping only clients skip reservation.
 - [ ] Design it (spec): `/architect stock reservation`
 
-### 19. Order detail drawer & order notes · planned · needs a decision · Alif
-The order drawer (items, ship to, history, notes) and append only typed notes (customer issue, cancellation request, hold reason, OK to dispatch, internal) with a per note client visibility choice; the latest note shows on the order row.
-**Done when:** staff can add each note type, notes can never be edited or deleted, a client sees only notes marked visible, and the latest note appears in the queue row.
-- [ ] Design it (spec): `/architect order detail drawer & order notes`
+### 19. Order detail drawer & order notes · in-progress · Alif · two key (slice 1)
+The order drawer (items, ship to, what it waits for, notes, history) and append only, encrypted, typed notes with a per note client visibility choice; the latest note shows on the order row; every hold and cancel writes its note by itself.
+**Done when:** staff can add each note type they may pick, the others are written with a hold or a cancel; notes can never be edited or deleted; a client sees only notes marked visible; and the latest note appears in the queue row.
+spec [0018](../specs/0018-order-drawer-notes/index.md) (approved by Ayaz, 26 Dec 2026) · [wave 2 plan](../reviews/2026-12-25-wave-2-plan.md)
+- [x] Design it (spec): `/architect order detail drawer & order notes`
+- [ ] Build it: `/develop order detail drawer & order notes`
+  - [ ] Slice 1: notes in the database and the writer, and the two notes routes
+  - [ ] Slice 2: the drawer, the note form and the latest note on the row
+  - [ ] Slice 3: history for staff and clients, role and browser tests
+- [ ] Verify it: `/check verify order detail drawer & order notes`
+- [ ] Test it: `/test order detail drawer & order notes`
+- [ ] Review it (fresh model): `/check review order detail drawer & order notes`
+- [ ] Document it: `/document order detail drawer & order notes`
 
 ### 20. Holds, cancellations & exception queue · planned · needs a decision
 Hold and release with reason, owner and time; cancel before a label (release stock, cancel tasks); client cancellation requests that staff confirm; an exception queue with owner, reason and SLA that later phases also feed.
 **Done when:** a held order cannot buy a label and shows in the exception queue; every hold and cancel writes an `order_notes` row; a cancel releases its reservation exactly once.
 - [ ] Design it (spec): `/architect holds, cancellations & exception queue`
+
+### 21a. Complete an incomplete order · planned · needs a decision · first in wave 3
+Split from 21 (Ayaz, 25 Dec 2026), because a manual order may be saved incomplete: fill in a missing address, or match a typed line to a product. Only on an order that is incomplete, both through `writeOrderFact`. No migration expected.
+**Done when:** an order that waits for its address or a product can be completed in the drawer, its checks run again, and it moves on when nothing else fails; an order that is complete can't be changed here.
+- [ ] Design it (spec): `/architect complete an incomplete order`
 
 ### 21. Address & item edits · planned · needs a decision
 Edit the ship to address or items before a label: bump the order version, release and reserve again the affected items, invalidate quotes; blocked while a label is active.
