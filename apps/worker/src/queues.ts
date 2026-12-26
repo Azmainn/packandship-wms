@@ -28,7 +28,14 @@ export const queueDefinitions = [
     options: { ...options, retryLimit: 12, retryDelayMax: 15 * 60 },
   },
   { name: jobs.authCleanup.name, options: { ...options, retryLimit: 2, retryDelay: 60 } },
+  { name: jobs.stockCheckLedger.name, options: { ...options, retryLimit: 2, retryDelay: 60 } },
 ] as const;
 
-/** Cron schedules, in UTC, created by `pnpm db:migrate` (spec 0004: auth cleanup daily). */
-export const scheduleDefinitions = [{ name: jobs.authCleanup.name, cron: "17 8 * * *" }] as const;
+/**
+ * Cron schedules, in UTC, created by `pnpm db:migrate`: the auth cleanup (spec 0004) and the
+ * stock ledger check (spec 0017), both once a day.
+ */
+export const scheduleDefinitions = [
+  { name: jobs.authCleanup.name, cron: "17 8 * * *" },
+  { name: jobs.stockCheckLedger.name, cron: "37 8 * * *" },
+] as const;
