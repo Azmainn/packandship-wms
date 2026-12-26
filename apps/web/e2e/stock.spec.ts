@@ -364,11 +364,16 @@ test("more than 200 products can't be posted at once", async ({ page }) => {
   await fields.nth(200).fill("1");
   await expect(review(page)).toBeDisabled();
   await expect(totals(page)).toContainText(
-    "At most 200 products at a time. Empty 1 field, save, then count the rest.",
+    "You can save 200 products at a time. Clear 1 for now, save, then enter that one.",
   );
   // The totals stay in view at the top of a long list.
   await page.evaluate(() => window.scrollTo(0, 0));
   await expect(totals(page)).toBeInViewport();
+  // On a phone the whole sentence shows: it wraps, and nothing cuts it.
+  await page.setViewportSize({ width: 390, height: 844 });
+  const sentence = totals(page).getByRole("status");
+  await expect(sentence).toBeInViewport({ ratio: 1 });
+  expect(await totals(page).evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
 });
 
 test("the client admin of A sees A's numbers and can't count", async ({ page }) => {

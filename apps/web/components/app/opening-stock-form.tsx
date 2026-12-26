@@ -1,6 +1,5 @@
 "use client";
 
-import { STOCK_LINES_MAX } from "@pns/domain/browser";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState } from "react";
@@ -21,6 +20,7 @@ import {
   type OpeningDraft,
   openingStockResultSchema,
   openingTotals,
+  overText,
   provesUnsaved,
   quantityError,
   refusedLine,
@@ -453,10 +453,7 @@ export function OpeningStockForm() {
               {countOf(totals.products, "product")}, {countOf(totals.units, "unit")}
             </span>
             {totals.over > 0 ? (
-              <span role="status">
-                At most {STOCK_LINES_MAX} products at a time. Empty {countOf(totals.over, "field")},
-                save, then count the rest.
-              </span>
+              <span role="status">{overText(totals.over)}</span>
             ) : (
               <span className="text-muted-foreground">An empty field is skipped.</span>
             )}

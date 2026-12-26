@@ -124,6 +124,10 @@ export function wrongText(wrong: readonly StockItem["sku"][]): string {
   return `Fix ${wrong.length} quantities first: ${named.join(", ")}${more > 0 ? ` and ${more} more` : ""}.`;
 }
 
+/** What to do when `over` more products are filled in than one save may hold. */
+export const overText = (over: number): string =>
+  `You can save ${STOCK_LINES_MAX} products at a time. Clear ${formatCount(over)} for now, save, then enter ${over === 1 ? "that one" : `those ${formatCount(over)}`}.`;
+
 type OpeningBody = z.input<typeof openingStockInputSchema>;
 
 /** The body of the post, its lines in the order they were first filled in. */

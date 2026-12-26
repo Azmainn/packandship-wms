@@ -9,6 +9,7 @@ import {
   openingBody,
   type OpeningDraft,
   openingTotals,
+  overText,
   parseQuantity,
   provesUnsaved,
   QUANTITY_ERROR,
@@ -129,6 +130,13 @@ describe("the counts on the page", () => {
       "Fix 2 quantities first: S-1, S-2.",
       "Fix 3 quantities first: S-1, S-2, S-3.",
       "Fix 5 quantities first: S-1, S-2, S-3 and 2 more.",
+    ]);
+  });
+
+  it("say what to do with more than one save may hold", () => {
+    expect([1, 3].map(overText)).toEqual([
+      "You can save 200 products at a time. Clear 1 for now, save, then enter that one.",
+      "You can save 200 products at a time. Clear 3 for now, save, then enter those 3.",
     ]);
   });
 
