@@ -16,6 +16,7 @@ import {
   type StoreAction,
   storeActions,
   storeActionsLabel,
+  storesInOrder,
 } from "@/lib/client-stores";
 import { type ClientDetail, saveFailure } from "@/lib/clients";
 import { STORE_CHANNEL_LABELS } from "@/lib/status";
@@ -111,7 +112,7 @@ export function ClientStores({
         <p className="text-sm text-muted-foreground">No stores yet.</p>
       ) : (
         <ul className="grid gap-2" aria-labelledby="client-stores-h">
-          {client.stores.map((s) => (
+          {storesInOrder(client.stores).map((s) => (
             <li
               key={s.id}
               className="flex items-center justify-between gap-3 border-b border-border py-2"

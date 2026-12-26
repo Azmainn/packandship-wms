@@ -13,6 +13,7 @@ import {
   storeActionsLabel,
   storeCommandLanded,
   storeErrors,
+  storesInOrder,
   takenHere,
 } from "./client-stores";
 import { saveFailure } from "./clients";
@@ -36,6 +37,21 @@ describe("storeActions: one menu per store (spec 0015 AC-15)", () => {
   });
 });
 
+it("lists the manual store first, archived ones last, and keeps the order in between", () => {
+  const store = (id: string, status: (typeof STORE_STATUSES)[number], channel = "shopify") =>
+    ({ id, status, channel: channel as "shopify" | "manual" }) as const;
+  const given = [
+    store("a", "archived"),
+    store("b", "disconnected"),
+    store("m", "active", "manual"),
+    store("c", "archived"),
+    store("d", "active"),
+    store("e", "paused"),
+  ];
+  expect(storesInOrder(given).map((s) => s.id)).toEqual(["m", "b", "d", "e", "a", "c"]);
+  expect(given[0]!.id).toBe("a");
+});
+
 describe("the store forms", () => {
   it("send what the API takes, with the domain of a pasted address", () => {
     const draft = { ...EMPTY_STORE, name: " Acme ", shopDomain: "https://Acme.myshopify.com/x" };
@@ -47,13 +63,19 @@ describe("the store forms", () => {
   });
 
   it("name every bad field before the call", () => {
-    const { name, shopDomain } = STORE_ERRORS;
-    expect(readNewStore(EMPTY_STORE)).toEqual({ ok: false, errors: { name, shopDomain } });
+    const { name, noName, shopDomain } = STORE_ERRORS;
+    expect(noName).toBe("Enter a name.");
+    const both = { ok: false, errors: { name: noName, shopDomain } };
+    expect(readNewStore(EMPTY_STORE)).toEqual(both);
     expect(readNewStore({ ...EMPTY_STORE, name: "A", shopDomain: "acme.com" })).toEqual({
       ok: false,
       errors: { shopDomain },
     });
-    expect(readStoreName(" ")).toEqual({ ok: false, errors: { name } });
+    expect(readStoreName(" ")).toEqual({ ok: false, errors: { name: noName } });
+    for (const bad of ["x".repeat(121), "two\nlines"]) {
+      expect(readStoreName(bad)).toEqual({ ok: false, errors: { name } });
+      expect(readNewStore({ ...EMPTY_STORE, name: bad })).toMatchObject({ errors: { name } });
+    }
   });
 });
 

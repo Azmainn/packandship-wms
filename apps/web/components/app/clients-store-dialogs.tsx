@@ -281,7 +281,7 @@ function AddStoreDialog({ clientId, onClose }: { clientId: string; onClose: () =
   return (
     <StoreFormDialog
       title="Add store"
-      description="It is added as Not connected. No orders come in until it is connected."
+      description="You can connect it later. No orders come in until then."
       actionLabel="Add store"
       done="Store added"
       errors={errors}

@@ -348,6 +348,9 @@ Order of merges (wave 1 plan check, 25 Dec 2026): slice 1 starts from a `main` t
 Slice 2 (27 Dec 2026). Where this differs from the text above, this wins:
 - The button and the form are "Add store", not "Add Shopify store". The form shows "Sales channel: Shopify" as text, because there is one channel to choose. So a later channel changes the form only.
 - The archive question of a store reads "Stops new orders from this store. You can restore it later, and then it must be connected again." For a store that was never connected it ends "then it must be connected."
+- Archived stores come last in the drawer's list, and "Manual and CSV" first. The rest stay oldest first (Ayaz).
+- An empty store name reads "Enter a name.", when adding and when renaming. A name that is too long or on more than one line keeps the longer text (Ayaz).
+- "Add store" says "You can connect it later. No orders come in until then." (Ayaz).
 - A store's name and shop domain wrap in the drawer instead of being cut.
 - A rename to the name a store already has writes nothing: no audit row, as for a client edit.
 - A store's name is one line of visible characters, 1 to 120, like a client's name.

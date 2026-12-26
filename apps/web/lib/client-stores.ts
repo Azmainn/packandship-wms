@@ -23,6 +23,14 @@ export type Store = ClientDetail["stores"][number];
 
 export type StoreAction = "rename" | StoreCommand;
 
+/** The stores as listed: the manual one first, archived ones last, else as the API gives them. */
+export function storesInOrder<S extends Pick<Store, "channel" | "status">>(
+  stores: readonly S[],
+): S[] {
+  const place = (s: S) => (s.channel === "manual" ? 0 : s.status === "archived" ? 2 : 1);
+  return stores.toSorted((a, b) => place(a) - place(b));
+}
+
 /** One store's menu, from the domain's move table. An archived store is only restored. */
 export function storeActions(store: Pick<Store, "channel" | "status">): readonly StoreAction[] {
   const commands = storeCommandsFrom(store);
@@ -91,6 +99,7 @@ export interface StoreErrors {
 }
 
 export const STORE_ERRORS = {
+  noName: "Enter a name.",
   name: `Enter a name of 1 to ${STORE_NAME_MAX} characters on one line.`,
   shopDomain: "Enter the shop's address, ending in .myshopify.com.",
 } as const;
@@ -102,14 +111,12 @@ function errorsAt(paths: readonly string[]): StoreErrors {
   };
 }
 
-function read<T>(schema: z.ZodType<T>, value: unknown) {
+function read<T>(schema: z.ZodType<T>, value: { name: string }) {
   const parsed = schema.safeParse(value);
-  return parsed.success
-    ? { ok: true as const, body: parsed.data }
-    : {
-        ok: false as const,
-        errors: errorsAt(parsed.error.issues.map((i) => i.path.join("."))),
-      };
+  if (parsed.success) return { ok: true as const, body: parsed.data };
+  const errors = errorsAt(parsed.error.issues.map((i) => i.path.join(".")));
+  if (value.name.trim() === "") errors.name = STORE_ERRORS.noName;
+  return { ok: false as const, errors };
 }
 /** The body of a new store, or what to fix first: the API's own rule. */
 export const readNewStore = (draft: NewStoreDraft) => read(storeCreateInputSchema, draft);

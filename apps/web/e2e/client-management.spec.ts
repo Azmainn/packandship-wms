@@ -773,12 +773,16 @@ test.describe("the stores of a client", () => {
     expect(await items(page, "Manual and CSV")).toEqual(["Rename"]);
     await addButton(page).click();
     const form = addForm(page);
+    await expect(form).toHaveAccessibleDescription(
+      "You can connect it later. No orders come in until then.",
+    );
     await expect(form.getByText("Shopify", { exact: true })).toBeVisible();
     let posts = 0;
     page.on("request", (r) => void (r.method() === "POST" && posts++));
     // An empty form names what is missing, and sends nothing.
     await form.getByRole("button", { name: "Add store" }).click();
     await expect(form.getByLabel("Name")).toBeFocused();
+    await expect(form.getByLabel("Name")).toHaveAccessibleDescription("Enter a name.");
     await form.getByLabel("Name").fill(store.name);
     await form.getByLabel("Shop domain").fill("harbor.example");
     await form.getByRole("button", { name: "Add store" }).click();
@@ -848,7 +852,7 @@ test.describe("the stores of a client", () => {
     await expect(form.getByLabel("Name")).toHaveValue(store.name);
     await form.getByLabel("Name").fill(" ");
     await form.getByRole("button", { name: "Save store" }).click();
-    await expect(form.getByLabel("Name")).toHaveAttribute("aria-invalid", "true");
+    await expect(form.getByLabel("Name")).toHaveAccessibleDescription("Enter a name.");
     store.name = "Harbor online";
     await form.getByLabel("Name").fill(store.name);
     await form.getByRole("button", { name: "Save store" }).click();
@@ -1002,6 +1006,18 @@ test.describe("the stores of a client", () => {
     await expect(form).toHaveCount(0);
     await expect(line(page, "Lost shop")).toHaveCount(1);
     expect(tries).toBe(3);
+  });
+
+  test("an archived store is listed last", async ({ page }) => {
+    await signInAs(page, ADMIN);
+    await openClient(page);
+    const names = [/^Manual and CSV/, new RegExp(`^${store.name}`), /^Lost shop/];
+    await expect(stores(page)).toHaveText(names);
+    await pick(page, "Archive");
+    await page.getByRole("button", { name: "Archive store" }).click();
+    await expect(stores(page)).toHaveText([names[0]!, names[2]!, names[1]!]);
+    await pick(page, "Restore");
+    await expect(stores(page)).toHaveText(names);
   });
 
   test("an ended session after an unclear add makes no claim about it", async ({ page }) => {
@@ -1184,6 +1200,8 @@ test("every step left its audit row, with no name, address or phone (AC-18)", as
     { from: "active", to: "paused" },
     { from: "paused", to: "active" },
     { from: "active", to: "archived" },
+    { from: "archived", to: "disconnected" },
+    { from: "disconnected", to: "archived" },
     { from: "archived", to: "disconnected" },
   ]);
   const raw = JSON.stringify(rows);
