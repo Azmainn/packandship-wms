@@ -30,7 +30,8 @@ const PRODUCT: DataTableColumn<StockItem> = {
         // never gives way to a long code.
         <span className="flex gap-1 text-xs text-muted-foreground md:hidden">
           <span className="truncate">{i.sku.sku}</span>
-          <span className="shrink-0 tabular-nums">
+          {/* Clipped like the code beside it, so the link underlines the name only. */}
+          <span className="shrink-0 overflow-hidden tabular-nums">
             · {i.counted ? `${formatCount(i.onHand)} on hand` : "Not counted"}
           </span>
         </span>
