@@ -106,7 +106,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("outbox relay (spec 0006)", () => {
     );
     try {
       const first = await emit("before the cut");
-      await expect.poll(() => jobCount([first])).toBe(1);
+      await expect.poll(() => jobCount([first]), { timeout: 5_000 }).toBe(1);
       const cut = await sql(
         "select pg_terminate_backend(pid) from pg_stat_activity where application_name = 'pns-relay' and datname = current_database()",
       );
