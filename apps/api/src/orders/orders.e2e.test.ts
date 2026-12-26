@@ -494,6 +494,20 @@ describe.skipIf(!baseUrl && !process.env.CI)("orders API and isolation (spec 001
       expect(await written()).toEqual(before);
     });
 
+    it("the largest order the rules allow is read, not refused for its size", async () => {
+      // 4 bytes a character, in every description and address field.
+      const wide = (length: number) => "\u{1F4E6}".repeat(length / 2);
+      const body = bodyFor(a.c1.id, {
+        shipTo: Object.fromEntries(
+          [...Object.keys(JANE), "address2"].map((field) => [field, wide(1_000)]),
+        ),
+        lines: Array(500).fill({ description: wide(200), quantity: 100_000 }),
+      });
+      expect(Buffer.byteLength(JSON.stringify(body))).toBeGreaterThan(200_000);
+      const res = await post(cookies.admin, body);
+      expect([res.status, res.body.code]).toEqual([422, "ORDER_INCOMPLETE"]);
+    });
+
     it("a product that is not this client's is refused at its line", async () => {
       const before = await written();
       for (const skuId of [products[a.c2.id], products[b.c1.id], crypto.randomUUID()]) {
