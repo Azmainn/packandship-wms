@@ -13,19 +13,24 @@ import {
   StockRequestKeyConflictError,
   type Tx,
 } from "@pns/db";
-import type { OpeningStockInput } from "@pns/domain";
+import type { OpeningStockInput, StockCorrectionInput } from "@pns/domain";
 import {
   type OpeningStockResult,
   openingStockResultSchema,
+  type StockCorrectionResult,
+  stockCorrectionResultSchema,
   type StockItem,
   stockItemSchema,
   type StockList,
   stockListSchema,
+  type StockMovementList,
+  stockMovementListSchema,
 } from "@pns/shared";
-import { and, desc, eq, isNull, ne, type SQL, sql } from "drizzle-orm";
+import { and, desc, eq, isNull, ne, sql } from "drizzle-orm";
 import type { RequestAuth } from "../auth/request-auth";
 import { afterCursor, exactTime, toPage } from "../common/cursor";
 import { ApiError } from "../common/errors";
+import { matchesProduct } from "../common/product-search";
 import { DATABASE } from "../infra.module";
 import type { StockListQuery } from "./stock.controller";
 
@@ -83,17 +88,6 @@ const toItem = (r: Awaited<ReturnType<typeof items>>[number]): StockItem => ({
     !r.shippingOnly,
 });
 
-/** Rows whose code or name contains `q` in any letter case, or that hold it as a barcode (spec 0014 AC-6). */
-function matches(q: string): SQL {
-  const pattern = `%${q.replace(/[\\%_]/g, "\\$&")}%`;
-  return sql`(
-    ${s.skus.sku}::text ilike ${pattern}
-    or ${s.skus.name} ilike ${pattern}
-    or exists (select 1 from ${s.skuBarcodes} b
-                where b.sku_id = ${s.skus.id} and b.removed_at is null and b.barcode = ${q})
-  )`;
-}
-
 /** What the person reads for each refusal; none holds a value from the request. */
 const REFUSED: Record<Exclude<StockRefusal, "LOCATION_NOT_FOUND">, string> = {
   CLIENT_NOT_FOUND: "Client not found",
@@ -101,12 +95,14 @@ const REFUSED: Record<Exclude<StockRefusal, "LOCATION_NOT_FOUND">, string> = {
   CLIENT_ARCHIVED: "This client is archived",
   CLIENT_SHIPPING_ONLY: "This client is shipping only, so its stock is not tracked",
   SKU_ARCHIVED: "This product is archived",
-  // Slice 2 brings corrections; until then there is nothing else to point to.
-  OPENING_ALREADY_POSTED: "This product already has stock on record.",
+  OPENING_ALREADY_POSTED: "This product already has stock on record. Correct it instead.",
 };
 
-/** The answer for a refused post, or the error as it is: a `500`. */
-function toApiError(error: unknown): unknown {
+/**
+ * The answer for a refused post, or the error as it is: a `500`. The place of the refused line
+ * is given only when the request had lines.
+ */
+function toApiError(error: unknown, hasLines: boolean): unknown {
   if (error instanceof StockInputError) {
     return new ApiError(422, "VALIDATION_FAILED", "Some fields are missing or invalid", {
       issues: error.fields.map((path) => ({ path, code: "custom" })),
@@ -123,14 +119,22 @@ function toApiError(error: unknown): unknown {
   }
   // The route passes the client's own default location, so a missing one is our fault.
   if (!(error instanceof StockRefusedError) || error.code === "LOCATION_NOT_FOUND") return error;
-  const { code, line } = error;
+  const { code } = error;
+  const line = hasLines ? error.line : undefined;
   if (code === "CLIENT_NOT_FOUND") return clientNotFound();
   if (code === "SKU_NOT_FOUND") return productNotFound(line && { index: line.index });
   return new ApiError(409, code, REFUSED[code], line && { ...line });
 }
 
+/** One product in the caller's scope, or the same 404 for hidden and missing. */
+async function readItem(tx: Tx, skuId: string): Promise<StockItem> {
+  const [row] = await items(tx).where(eq(s.skus.id, skuId));
+  if (!row) throw productNotFound();
+  return stockItemSchema.parse(toItem(row));
+}
+
 /**
- * Stock (spec 0017): on hand per product, and the first count. Every query runs in the
+ * Stock (spec 0017): on hand per product, the first count, corrections and the history. Every query runs in the
  * caller's scope, so row level security decides which products exist for them. Writes go
  * through `postStock` only. Logs carry ids and counts, never a code, a name or a note.
  */
@@ -155,7 +159,7 @@ export class StockService {
             ne(s.clients.status, "archived"),
             eq(s.clients.shippingOnly, false),
             query.clientId ? eq(s.skus.clientId, query.clientId) : undefined,
-            query.q ? matches(query.q) : undefined,
+            query.q ? matchesProduct(query.q) : undefined,
             query.filter === "uncounted" ? uncounted : undefined,
             afterCursor(s.skus.createdAt, s.skus.id, query.cursor),
           ),
@@ -168,12 +172,50 @@ export class StockService {
   }
 
   /** `GET /stock/:skuId` (AC-14): archived or not. A refused read writes no audit row. */
-  async get(actor: RequestAuth, skuId: string): Promise<StockItem> {
-    const [row] = await this.db.withScope(actor.scope, (tx) =>
-      items(tx).where(eq(s.skus.id, skuId)),
-    );
-    if (!row) throw productNotFound();
-    return stockItemSchema.parse(toItem(row));
+  get(actor: RequestAuth, skuId: string): Promise<StockItem> {
+    return this.db.withScope(actor.scope, (tx) => readItem(tx, skuId));
+  }
+
+  /** `GET /stock/:skuId/movements` (AC-15): the product's history, newest first. */
+  async movements(
+    actor: RequestAuth,
+    skuId: string,
+    query: { cursor?: string | undefined; limit: number },
+  ): Promise<StockMovementList> {
+    const m = s.stockMovements;
+    const rows = await this.db.withScope(actor.scope, async (tx) => {
+      // First, so a hidden product is a 404 and not an empty history.
+      const [product] = await tx.select({ id: s.skus.id }).from(s.skus).where(eq(s.skus.id, skuId));
+      if (!product) throw productNotFound();
+      return tx
+        .select({
+          id: m.id,
+          type: m.type,
+          toLocationId: m.toLocationId,
+          quantity: m.qty,
+          reason: m.reasonCode,
+          note: m.note,
+          actorId: m.actorUserId,
+          actorName: s.users.name,
+          createdAt: m.createdAt,
+          at: exactTime(m.createdAt),
+        })
+        .from(m)
+        .leftJoin(s.users, eq(s.users.id, m.actorUserId))
+        .where(and(eq(m.skuId, skuId), afterCursor(m.createdAt, m.id, query.cursor)))
+        .orderBy(desc(m.createdAt), desc(m.id))
+        .limit(query.limit + 1);
+    });
+    const { page, nextCursor } = toPage(rows, query.limit);
+    return stockMovementListSchema.parse({
+      items: page.map((r) => ({
+        ...r,
+        direction: r.toLocationId === null ? "out" : "in",
+        actor: r.actorId === null ? null : { id: r.actorId, name: r.actorName },
+        createdAt: r.createdAt.toISOString(),
+      })),
+      nextCursor,
+    });
   }
 
   /**
@@ -221,7 +263,7 @@ export class StockService {
         return openingStockResultSchema.parse({ repeated, ...counts });
       })
       .catch((error: unknown) => {
-        throw toApiError(error);
+        throw toApiError(error, true);
       });
     if (!result.repeated) {
       this.#log.log({
@@ -230,6 +272,72 @@ export class StockService {
         clientId,
         lineCount: result.lineCount,
         unitCount: result.unitCount,
+      });
+    }
+    return result;
+  }
+
+  /**
+   * `POST /stock/adjustments` (AC-10): units added to or taken off one product, with a reason,
+   * at the default location of its client's warehouse. The client comes from the product. The
+   * audit row says why and how much; the note stays in the ledger.
+   */
+  async correct(
+    actor: RequestAuth,
+    key: string,
+    input: StockCorrectionInput,
+  ): Promise<StockCorrectionResult> {
+    const orgId = actor.scope.orgId;
+    const { skuId, direction, quantity, reason } = input;
+    const result = await this.db
+      .withScope(actor.scope, async (tx) => {
+        const [product] = await tx
+          .select({ clientId: s.skus.clientId, warehouseId: s.clients.warehouseId })
+          .from(s.skus)
+          .innerJoin(s.clients, eq(s.clients.id, s.skus.clientId))
+          .where(eq(s.skus.id, skuId));
+        if (!product) throw productNotFound();
+        const { clientId } = product;
+        const location = await defaultStockLocation(tx, product.warehouseId);
+        const { repeated } = await postStock(tx, {
+          clientId,
+          scanId: requestScanId(key),
+          lines: [
+            {
+              skuId,
+              type: "adjustment",
+              ...(direction === "add"
+                ? { toLocationId: location.id }
+                : { fromLocationId: location.id }),
+              quantity,
+              reasonCode: reason,
+              note: input.note,
+            },
+          ],
+        });
+        if (!repeated) {
+          await recordAudit(tx, {
+            action: "stock.adjusted",
+            orgId,
+            clientId,
+            targetId: skuId,
+            details: { reason, direction, quantity },
+          });
+        }
+        return stockCorrectionResultSchema.parse({ repeated, item: await readItem(tx, skuId) });
+      })
+      .catch((error: unknown) => {
+        throw toApiError(error, false);
+      });
+    if (!result.repeated) {
+      this.#log.log({
+        event: "stock.adjusted",
+        orgId,
+        clientId: result.item.client.id,
+        skuId,
+        reason,
+        direction,
+        quantity,
       });
     }
     return result;

@@ -7,7 +7,7 @@ import { meCan } from "@/lib/api";
 import { requireNav } from "@/lib/server-api";
 import { InventoryTabs } from "../tabs";
 
-/** The Stock tab (spec 0017 AC-21): on hand per product; warehouse staff enter the first count. */
+/** The Stock tab (spec 0017 AC-21): on hand per product; staff count, see the history and correct. */
 export default async function StockPage() {
   const me = await requireNav("inventory");
   const enter = meCan(me, "stock.work") ? (
@@ -18,7 +18,7 @@ export default async function StockPage() {
   return (
     <AppPage title="Inventory" tabs={<InventoryTabs active="stock" />} action={enter} flush>
       <Suspense>
-        <StockPanel />
+        <StockPanel seesHistory={meCan(me, "stock.work")} canCorrect={meCan(me, "stock.approve")} />
       </Suspense>
     </AppPage>
   );

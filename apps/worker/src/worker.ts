@@ -7,6 +7,7 @@ import { startRelay, type RunningRelay } from "./relay";
 import { allQueueNames } from "./setup";
 import { runAuthCleanup } from "./auth-cleanup";
 import { recheckClientOrders } from "./orders-recheck";
+import { runStockCheck } from "./stock-check";
 
 export interface WorkerLogger {
   info(message: string, meta?: Record<string, unknown>): void;
@@ -177,7 +178,13 @@ export async function startWorker(options: StartWorkerOptions): Promise<RunningW
         await client.end();
       }
     });
-    relay = startRelay(options.relayConnectionString!, boss, logger);
+    const relayUrl = options.relayConnectionString!;
+    await boss.work(jobs.stockCheckLedger.name, async (batch) => {
+      for (const job of batch) {
+        await runStockCheck(relayUrl, logger, reporter, { signal: job.signal });
+      }
+    });
+    relay = startRelay(relayUrl, boss, logger);
     logger.info("worker started", { queues: queueDefinitions.map((q) => q.name) });
   }
 

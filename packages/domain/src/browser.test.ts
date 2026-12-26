@@ -40,8 +40,12 @@ it("lets exactly these reach the browser", () => {
     "STOCK_DIRECTIONS",
     "STOCK_LINES_MAX",
     "STOCK_MOVEMENT_TYPES",
+    "STOCK_MOVEMENT_TYPE_LABELS",
+    "STOCK_NOTE_MAX",
     "STOCK_QUANTITY_MAX",
     "STOCK_REASON_CODES",
+    "STOCK_REASON_DIRECTIONS",
+    "STOCK_REASON_LABELS",
     "STOCK_STATES",
     "US_REGIONS",
     "checkAddress",
@@ -60,6 +64,7 @@ it("lets exactly these reach the browser", () => {
     "roleKind",
     "skuCreateInputSchema",
     "skuEditInputSchema",
+    "stockCorrectionInputSchema",
     "suggestClientCode",
   ]);
 });

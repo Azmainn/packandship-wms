@@ -2,21 +2,23 @@
 
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
-import { useEffect, useId, useRef, useState } from "react";
+import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { toast } from "sonner";
 import { useClientPick } from "@/components/shell/use-client-pick";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { api, messageOf } from "@/lib/api";
+import { api } from "@/lib/api";
 import { ME_CONTEXT_KEY, meContextSchema, selectedClientId } from "@/lib/context";
+import { useDrawerParam } from "@/lib/drawer-param";
 import { listState } from "@/lib/paged-list";
-import { outcomeUnknown } from "@/lib/skus";
+import { outcomeUnknown, SKU_PARAM } from "@/lib/skus";
 import { useOpenForm } from "@/lib/use-open-form";
 import {
   countedNow,
   countOf,
   EMPTY_DRAFT,
+  leftToast,
   openingBody,
   type OpeningDraft,
   openingStockResultSchema,
@@ -26,6 +28,7 @@ import {
   quantityError,
   refusedLine,
   retryRefusal,
+  saveFailure,
   setCount,
   type StockItem,
   stockItemSchema,
@@ -39,7 +42,8 @@ import { AppPage } from "./app-page";
 import { Combobox } from "./combobox";
 import { ConfirmDialog } from "./confirm-dialog";
 import { DataTable, type DataTableColumn } from "./data-table";
-import { StockSearch, useStockSearch } from "./stock-search";
+import { ProductSearch, useProductSearch } from "./product-search";
+import { StockDrawer } from "./stock-drawer";
 import { StockProduct } from "./stock-table";
 import { EmptyState } from "./states";
 
@@ -69,12 +73,15 @@ function QuantityField({
   sku,
   text,
   refused,
+  settle,
   onChange,
 }: {
   sku: StockItem["sku"];
   text: string;
   /** What the server said about this product in the last save. */
   refused: string | null;
+  /** Under that: the way to its stock, when it already has some. */
+  settle: ReactNode;
   onChange: (sku: StockItem["sku"], text: string) => void;
 }) {
   const id = useId();
@@ -96,6 +103,7 @@ function QuantityField({
           {error}
         </span>
       ) : null}
+      {error !== null && error === refused ? settle : null}
     </span>
   );
 }
@@ -109,12 +117,15 @@ function UncountedProducts({
   q,
   draft,
   refusal,
+  settle,
   onChange,
 }: {
   clientId: string;
   q: string;
   draft: OpeningDraft;
   refusal: { skuIds: readonly string[]; message: string } | null;
+  /** The way to a refused product's stock, or nothing for another refusal. */
+  settle: ((skuId: string) => ReactNode) | null;
   onChange: (sku: StockItem["sku"], text: string) => void;
 }) {
   const query = useInfiniteQuery({
@@ -159,6 +170,7 @@ function UncountedProducts({
           sku={i.sku}
           text={draft.get(i.sku.id)?.text ?? ""}
           refused={refusal?.skuIds.includes(i.sku.id) ? refusal.message : null}
+          settle={settle?.(i.sku.id)}
           onChange={onChange}
         />
       ),
@@ -212,10 +224,11 @@ function UncountedProducts({
  * sent again by itself. After a save with no answer the same counts keep their key, also when
  * the dialog was closed in between, so pressing again finds the first save and never doubles it.
  */
-export function OpeningStockForm() {
+export function OpeningStockForm({ canCorrect }: { canCorrect: boolean }) {
+  const drawer = useDrawerParam(SKU_PARAM);
   const router = useRouter();
   const queryClient = useQueryClient();
-  const search = useStockSearch();
+  const search = useProductSearch();
   const context = useQuery({
     queryKey: ME_CONTEXT_KEY,
     queryFn: () => api("/api/v1/me/context", { schema: meContextSchema }),
@@ -251,7 +264,9 @@ export function OpeningStockForm() {
   const refusal = refused && stillIn.length > 0 ? { ...refused, skuIds: stillIn } : null;
 
   /** The key of each body whose save got no answer: the same body is sent with it again. */
-  const [unsure, setUnsure] = useState<ReadonlyMap<string, string>>(new Map());
+  const [unsure, setUnsure] = useState<ReadonlyMap<string, { key: string; clientId: string }>>(
+    new Map(),
+  );
   const maybeSaved = client !== null && unsure.has(JSON.stringify(openingBody(client.id, draft)));
 
   function change(sku: StockItem["sku"], text: string) {
@@ -299,7 +314,9 @@ export function OpeningStockForm() {
     if (!review) return;
     const body = openingBody(review.client.id, review.draft);
     const sent = JSON.stringify(body);
-    const earlierKey = unsure.get(sent);
+    const earlierKey = unsure.get(sent)?.key;
+    // Other counts of this client may have been saved: then no message says that none was.
+    const maybeEarlier = [...unsure.values()].some((u) => u.clientId === review.client.id);
     const idempotencyKey = earlierKey ?? newKey;
     const refreshLists = () =>
       queryClient.invalidateQueries({ queryKey: stockKeys.lists, refetchType: "active" });
@@ -309,16 +326,16 @@ export function OpeningStockForm() {
         body,
         schema: openingStockResultSchema,
         idempotencyKey,
-        unsure:
-          "No answer came back, so this may or may not have been saved. Try again: the same stock is never saved twice.",
       });
     } catch (failure) {
-      const error = earlierKey ? retryRefusal(failure) : failure;
+      const error = maybeEarlier ? retryRefusal(failure) : failure;
       const settled = provesUnsaved(error);
       // A plain no to a second try does not say what became of the first.
       const unknown = outcomeUnknown(error) || (earlierKey !== undefined && !settled);
       if (unknown) {
-        setUnsure((all) => new Map(all).set(sent, idempotencyKey));
+        setUnsure((all) =>
+          new Map(all).set(sent, { key: idempotencyKey, clientId: review.client.id }),
+        );
         void refreshLists();
       } else if (settled) {
         // Settled: "may be saved already" is no longer true of these counts.
@@ -344,11 +361,14 @@ export function OpeningStockForm() {
       if (line) void refreshLists();
       if (!stillHere()) {
         toast.error(
-          `${unknown ? "The opening stock may not be saved." : "Opening stock not saved."} ${messageOf(error)}`,
+          leftToast(error, unknown, {
+            saved: "The opening stock",
+            look: "Look at the Stock tab to see what was saved.",
+          }),
         );
         return;
       }
-      if (!line) throw error; // the dialog shows it
+      if (!line) throw saveFailure(error, "stock"); // the dialog shows it
       const { code, message } = line;
       setRefused({ clientId: body.clientId, code, message, skuIds });
       return;
@@ -437,7 +457,7 @@ export function OpeningStockForm() {
       </div>
       {client ? (
         <>
-          <StockSearch search={search} />
+          <ProductSearch search={search} />
           {here(stillToSave) ? (
             <p role="status" className="px-4 pb-3 text-sm">
               {stillToSave!.saved} is saved. The counts you typed for {client.name} are not saved
@@ -485,6 +505,16 @@ export function OpeningStockForm() {
             q={search.q}
             draft={draft}
             refusal={refusal}
+            settle={
+              refusal?.code === ALREADY_COUNTED
+                ? (skuId) => (
+                    // Over this page, so nothing typed is lost.
+                    <Button size="sm" onClick={() => drawer.open(skuId)}>
+                      {canCorrect ? "Correct it" : "See its stock"}
+                    </Button>
+                  )
+                : null
+            }
             onChange={change}
           />
           {/* In view however long the list is; it counts what a search hides too. */}
@@ -524,6 +554,8 @@ export function OpeningStockForm() {
         actionLabel="Save opening stock"
         onConfirm={save}
       />
+      {/* This page is for `stock.work`, which also sees the history. */}
+      <StockDrawer seesHistory canCorrect={canCorrect} />
     </AppPage>
   );
 }

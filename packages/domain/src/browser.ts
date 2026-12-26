@@ -71,8 +71,14 @@ export {
 export {
   STOCK_DIRECTIONS,
   STOCK_LINES_MAX,
+  STOCK_MOVEMENT_TYPE_LABELS,
   STOCK_MOVEMENT_TYPES,
+  STOCK_NOTE_MAX,
   STOCK_QUANTITY_MAX,
   STOCK_REASON_CODES,
+  STOCK_REASON_DIRECTIONS,
+  STOCK_REASON_LABELS,
+  type StockDirection,
+  type StockReason,
 } from "./stock/movement";
-export { openingStockInputSchema } from "./stock/inputs";
+export { openingStockInputSchema, stockCorrectionInputSchema } from "./stock/inputs";

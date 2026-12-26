@@ -37,32 +37,31 @@ export const openingStockResultSchema = z.object({
 });
 export type OpeningStockResult = z.infer<typeof openingStockResultSchema>;
 
-/**
- * `POST /api/v1/stock/adjustments`.
- * @public Slice 2 of spec 0017 adds the route.
- */
+/** `POST /api/v1/stock/adjustments`: the product as it is now, also for a repeat. */
 export const stockCorrectionResultSchema = z.object({
   repeated: z.boolean(),
   item: stockItemSchema,
 });
 
-/**
- * `GET /api/v1/stock/:skuId/movements`, newest first.
- * @public Slice 2 of spec 0017 adds the route.
- */
+export type StockCorrectionResult = z.infer<typeof stockCorrectionResultSchema>;
+
+/** One row of a product's history. The note is the warehouse's own words. */
+const stockMovementSchema = z.object({
+  id: z.uuid(),
+  type: z.enum(STOCK_MOVEMENT_TYPES),
+  direction: z.enum(["in", "out"]),
+  quantity: z.number().int(),
+  reason: z.enum(STOCK_REASON_CODES).nullable(),
+  note: z.string().nullable(),
+  /** Null when the system did it. */
+  actor: z.object({ id: z.uuid(), name: z.string() }).nullable(),
+  createdAt: z.iso.datetime({ offset: true }),
+});
+export type StockMovement = z.infer<typeof stockMovementSchema>;
+
+/** `GET /api/v1/stock/:skuId/movements`, newest first. */
 export const stockMovementListSchema = z.object({
-  items: z.array(
-    z.object({
-      id: z.uuid(),
-      type: z.enum(STOCK_MOVEMENT_TYPES),
-      direction: z.enum(["in", "out"]),
-      quantity: z.number().int(),
-      reason: z.enum(STOCK_REASON_CODES).nullable(),
-      note: z.string().nullable(),
-      /** Null when the system did it. */
-      actor: z.object({ id: z.uuid(), name: z.string() }).nullable(),
-      createdAt: z.iso.datetime({ offset: true }),
-    }),
-  ),
+  items: z.array(stockMovementSchema),
   nextCursor: z.string().nullable(),
 });
+export type StockMovementList = z.infer<typeof stockMovementListSchema>;

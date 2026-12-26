@@ -16,17 +16,12 @@ import { Can } from "../auth/decorators";
 import { CurrentAuth, type RequestAuth } from "../auth/request-auth";
 import { pageQuerySchema } from "../common/cursor";
 import { parseInput } from "../common/errors";
+import { productSearchText } from "../common/product-search";
 import { SkusService } from "./skus.service";
 
 const listQuerySchema = pageQuerySchema.extend({
   clientId: z.uuid().optional(),
-  // Postgres text cannot hold NUL; an empty search is no search.
-  q: z
-    .string()
-    .trim()
-    .max(100)
-    .refine((q) => !q.includes("\0"))
-    .optional(),
+  q: productSearchText,
 });
 
 /** Products (spec 0014): every role reads those in its scope, admins and supervisors write. */

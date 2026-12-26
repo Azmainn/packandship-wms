@@ -10,11 +10,11 @@ import { FilterBar } from "./filter-bar";
 const SEARCH_DELAY_MS = 250;
 
 /**
- * The search text of a stock page, kept in the URL (`?q=`), so a link or a reload shows the
- * same list. The field follows the person's typing; the URL, and with it the list, follows
- * when they pause. The same rules as the Products list (`products-panel.tsx`).
+ * The search text of a product list (Products, Stock, Opening stock), kept in the URL
+ * (`?q=`), so a link or a reload shows the same list. The field follows the person's typing;
+ * the URL, and with it the list, follows when they pause.
  */
-export function useStockSearch() {
+export function useProductSearch() {
   const pathname = usePathname();
   const params = useSearchParams();
   const q = searchText(params.get(SEARCH_PARAM));
@@ -53,7 +53,7 @@ export function useStockSearch() {
       clearTimeout(timer.current);
       timer.current = setTimeout(() => write(next), SEARCH_DELAY_MS);
     },
-    /** Now, without the pause: on leaving the field. */
+    /** Now, without the pause: on leaving the field, so a row opens over the right list. */
     flush: () => write(text),
     clear: () => {
       setText("");
@@ -62,8 +62,8 @@ export function useStockSearch() {
   };
 }
 
-/** The search field of a stock page, in the filter bar. */
-export function StockSearch({ search }: { search: ReturnType<typeof useStockSearch> }) {
+/** Its field, in the filter bar. */
+export function ProductSearch({ search }: { search: ReturnType<typeof useProductSearch> }) {
   return (
     <FilterBar
       className="px-4 py-3"

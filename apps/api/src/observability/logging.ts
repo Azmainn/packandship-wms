@@ -5,6 +5,7 @@ import type { ConfigService } from "@nestjs/config";
 import { releaseOf } from "@pns/shared";
 import type { Params } from "nestjs-pino";
 import type { ApiEnv } from "../config/env";
+import { chainOf, sqlStateOf, withoutQueryValues } from "./query-error";
 import { redact, redactText } from "./redact";
 import { scrubText } from "./scrub";
 import type { LoggerOptions } from "pino";
@@ -48,6 +49,40 @@ const REDACT_PATHS: string[] = [
 /** Path only: query strings can carry tokens (invite and reset links use the fragment, but be safe). */
 const pathOf = (url: string | undefined): string => (url ?? "").split("?")[0] ?? "";
 
+/** What pino hands our serializer: the error, or its own copy with the error in `raw`. */
+interface LoggedError {
+  type?: string;
+  message?: string;
+  stack?: string;
+  raw?: unknown;
+}
+
+/** The error as it is logged. The values of a failed query are taken out before it is text. */
+function loggedError(err: LoggedError) {
+  const error = withoutQueryValues(err.raw ?? err);
+  const chain = chainOf(error);
+  const message = chain[0]?.message ?? err.message;
+  const stack = chain[0] ? chain.map((e) => e.stack).join("\ncaused by: ") : err.stack;
+  return {
+    type: err.type ?? chain[0]?.constructor.name,
+    /** The SQLSTATE of a failed query, such as 23505. */
+    code: sqlStateOf(error),
+    message: message === undefined ? undefined : scrubText(message),
+    stack: stack === undefined ? undefined : scrubText(stack),
+  };
+}
+
+/**
+ * What was handed to the logger, with its error cleaned. Pino copies the error's message into
+ * `msg` before any serializer runs, so that is too late.
+ */
+function cleanedArgument(arg: unknown): unknown {
+  if (arg instanceof Error) return withoutQueryValues(arg);
+  if (typeof arg !== "object" || arg === null || !("err" in arg)) return arg;
+  const err = withoutQueryValues(arg.err);
+  return err === arg.err ? arg : { ...arg, err };
+}
+
 const REQUEST_ID = /^[A-Za-z0-9-]{8,64}$/;
 
 /** Pino and pino-http settings shared by the API and its tests. */
@@ -60,6 +95,11 @@ export function pinoHttpOptions(
     base: { env: release.deployEnv, commit: release.commit },
     redact: { paths: REDACT_PATHS, censor: "[redacted]" },
     messageKey: "msg",
+    hooks: {
+      logMethod(args, method) {
+        method.apply(this, args.map(cleanedArgument) as typeof args);
+      },
+    },
     genReqId: (req: IncomingMessage, res: ServerResponse) => {
       const given = req.headers["x-request-id"];
       const id = typeof given === "string" && REQUEST_ID.test(given) ? given : randomUUID();
@@ -74,11 +114,7 @@ export function pinoHttpOptions(
       }),
       res: (res: { statusCode?: number }) => ({ status: res.statusCode }),
       // Query parameter values and emails never reach the log (DrizzleQueryError).
-      err: (err: { type?: string; message?: string; stack?: string }) => ({
-        type: err.type,
-        message: err.message === undefined ? undefined : scrubText(err.message),
-        stack: err.stack === undefined ? undefined : scrubText(err.stack),
-      }),
+      err: loggedError,
     },
     customLogLevel: (_req, res, err) =>
       err || res.statusCode >= 500 ? "error" : res.statusCode >= 400 ? "warn" : "info",
