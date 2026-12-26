@@ -31,14 +31,19 @@ function setMessage(error: Error, message: string): void {
 
 type PostgresError = Error & { code?: unknown; detail?: unknown; where?: unknown };
 
+const SQLSTATE = /^[0-9A-Z]{5}$/;
+
 /** Postgres' own error, told by its shape, also when it was logged as a plain object. */
-export const isPostgresError = (value: object): boolean => "severity" in value && "code" in value;
+export const isPostgresError = (value: object): boolean =>
+  "severity" in value &&
+  "code" in value &&
+  typeof value.code === "string" &&
+  SQLSTATE.test(value.code);
 
 /** Postgres' errors in a chain: by their shape, and whatever stands right behind a query error. */
 const postgresErrorsOf = (chain: Error[]): PostgresError[] =>
   chain.filter((e, i) => !isQueryError(e) && (isPostgresError(e) || isQueryError(chain[i - 1])));
 
-const SQLSTATE = /^[0-9A-Z]{5}$/;
 const sqlState = (e: PostgresError): string | undefined =>
   typeof e.code === "string" && SQLSTATE.test(e.code) ? e.code : undefined;
 
@@ -55,17 +60,15 @@ const withoutValue = (e: PostgresError): string | undefined => {
   return code?.startsWith("22") ? `data exception ${code}` : undefined;
 };
 
-/** Whether an error in the chain still has a value that `dropQueryValues` takes out. */
-export function holdsQueryValues(error: unknown): boolean {
+/**
+ * Whether a message in the chain, so a stack too, still quotes a value. Postgres' `detail` and
+ * `where` are fields of their own, in neither.
+ */
+export function quotesQueryValues(error: unknown): boolean {
   const chain = chainOf(error);
   return (
     chain.some((e) => isQueryError(e) && e.params.length > 0) ||
-    postgresErrorsOf(chain).some(
-      (e) =>
-        e.detail !== undefined ||
-        e.where !== undefined ||
-        (withoutValue(e) ?? e.message) !== e.message,
-    )
+    postgresErrorsOf(chain).some((e) => (withoutValue(e) ?? e.message) !== e.message)
   );
 }
 

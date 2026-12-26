@@ -170,6 +170,17 @@ it("names the SQLSTATE in the log line, also where Postgres' message stays", asy
   expect(second).not.toHaveProperty("code");
 });
 
+it("takes only a code shaped like a SQLSTATE for an error of Postgres", () => {
+  const other = { severity: "high", code: "OUT_OF_PAPER", detail: "tray 2" };
+  expect(redact(other)).toEqual(other);
+  const error = Object.assign(new Error("22 left"), other);
+  dropQueryValues(error);
+  expect([error.message, error.detail]).toEqual(["22 left", "tray 2"]);
+  expect(redact({ severity: "ERROR", code: "23505", detail: "HIDE" })).toMatchObject({
+    detail: "[redacted]",
+  });
+});
+
 it("keeps Postgres' message when it can hold no value, and any other error as it is", () => {
   const cause = Object.assign(new Error('null value in column "sku_id" violates a constraint'), {
     code: "23502",
@@ -271,6 +282,23 @@ describe("a query error on its way to Sentry", () => {
       expect(sent[0]).toContain('"type":"Error"');
       expect(sent[0]).not.toContain("HIDE");
     }
+  });
+
+  it("keeps the frames of an error of Postgres whose text quotes no value", async () => {
+    sent.length = 0;
+    const cause = Object.assign(new Error('duplicate key violates "skus_code_key"'), {
+      severity: "ERROR",
+      code: "23505",
+      detail: "Key (code)=(HIDE) already exists.",
+      where: "HIDE",
+    });
+    Sentry.captureException(cause);
+    Sentry.captureException(new Error("between frames"));
+    await Sentry.flush(1000);
+    expect(sent[0]).toContain("skus_code_key");
+    expect(sent[0]).toContain("query-error.test.ts");
+    expect(sent[0]).not.toContain("HIDE");
+    expect(cause).not.toHaveProperty("detail");
   });
 
   it("keeps the frames of any other error", () => {

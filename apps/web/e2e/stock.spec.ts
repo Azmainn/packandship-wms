@@ -937,14 +937,16 @@ test.describe("corrections and the history", () => {
     await signInAs(page, SUPERVISOR);
     await openDrawer(page, "2");
     await fill(page, "2", { reason: "Other", way: "Remove", quantity: "41" });
-    // At once, as an error of the field; the line lower down is empty then.
+    // At once, as an error of the field; the line lower down shows nothing, and is spoken.
     const quantity = form(page).getByLabel("Quantity");
     await expect(quantity).toHaveAttribute("aria-invalid", "true");
     await expect(quantity).toHaveAccessibleDescription("Only 40 on hand");
-    await expect(form(page).getByRole("status")).toHaveText("");
+    const spoken = form(page).getByRole("status");
+    await expect(spoken).toHaveText("Only 40 on hand");
+    expect((await spoken.locator(".sr-only").boundingBox())!.width).toBeLessThanOrEqual(1);
     await reviewIt(page);
     await expect(ask(page)).toHaveCount(0);
-    await expect(form(page).getByText("Only 40 on hand")).toHaveCount(1);
+    await expect(form(page).getByText("Only 40 on hand")).toHaveCount(2);
     await expect(form(page).getByText("Say why in a note")).toBeVisible();
     await expect(form(page).getByLabel("Quantity")).toBeFocused();
     // Right for what this page knows; a colleague was faster.

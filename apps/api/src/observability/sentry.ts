@@ -1,17 +1,18 @@
 import * as Sentry from "@sentry/nestjs";
 import type { ErrorEvent, EventHint, NodeOptions } from "@sentry/nestjs";
 import { releaseOf, type DeployEnv } from "@pns/shared";
-import { chainOf, holdsQueryValues, withoutQueryValues } from "./query-error";
+import { chainOf, quotesQueryValues, withoutQueryValues } from "./query-error";
 import { isSensitiveKey, redactText } from "./redact";
 
 /**
  * A failed query's error that did not pass the error filter first: Sentry has read its text already,
  * and may have taken a line of a value for a frame. The messages are written again from the
- * cleaned errors, and the frames go.
+ * cleaned errors, and the frames go. An error whose text quotes no value keeps both.
  */
 function dropReadValues(event: ErrorEvent, original: unknown): void {
-  if (!holdsQueryValues(original)) return;
+  const quoted = quotesQueryValues(original);
   const chain = chainOf(withoutQueryValues(original));
+  if (!quoted) return;
   const values = event.exception?.values ?? [];
   // Sentry lists the innermost cause first and the error itself last.
   values.forEach((ex, i) => {

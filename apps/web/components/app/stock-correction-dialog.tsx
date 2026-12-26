@@ -184,7 +184,8 @@ function CorrectionForm({
 
   const ways = draft.reason ? STOCK_REASON_DIRECTIONS[draft.reason] : STOCK_DIRECTIONS;
   const line = onHandLine(item.onHand, draft);
-  const quantityError = errors.quantity ?? tooManyError(item.onHand, draft);
+  const tooMany = tooManyError(item.onHand, draft);
+  const quantityError = errors.quantity ?? tooMany;
   return (
     <>
       <form
@@ -278,7 +279,8 @@ function CorrectionForm({
           </Field>
           {/* Always there, so the form does not jump and a screen reader hears it change. */}
           <p role="status" className="min-h-5 text-sm font-medium tabular-nums">
-            {quantityError ? "" : line}
+            {/* Shown at the field; here only so it is spoken as soon as it is true. */}
+            {tooMany ? <span className="sr-only">{tooMany}</span> : quantityError ? "" : line}
           </p>
         </div>
         <DialogFooter className="border-t border-border px-6 py-4">
