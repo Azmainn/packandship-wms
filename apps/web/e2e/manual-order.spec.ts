@@ -370,7 +370,7 @@ test("Enter right after typing never picks a product of the search before", asyn
   await expect(form(page).getByLabel(`Quantity of ${TEE.name}`)).toBeVisible();
 });
 
-test("a long name is cut on a phone, and the row still fits", async ({ page }) => {
+test("on a phone long names take a second line, and the row still fits", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const long = "Long sleeve organic cotton tee ".repeat(5);
   await page.route("**/api/v1/orders?*", async (route) => {

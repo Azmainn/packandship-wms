@@ -2,20 +2,34 @@
 
 import { type ComponentProps, type ReactNode, useMemo } from "react";
 import { ageText, type OrderListItem, placeText, plural } from "@/lib/orders";
+import { cn } from "@/lib/utils";
 import { DataTable, type DataTableColumn } from "./data-table";
 import { Weight } from "./money";
 import { ProductPhoto } from "./product-photo";
 
+/**
+ * On a phone a long text goes on to a second line, so the table fits the screen and little is
+ * cut; from 768 px up it is one line, cut at the end.
+ */
+const TEXT =
+  "line-clamp-2 max-w-28 whitespace-normal wrap-anywhere md:block md:max-w-60 md:truncate";
+
 /** A cell's two parts: side by side, and on a phone the second under the first. */
-function Parts({ first, second }: { first: ReactNode; second?: ReactNode }) {
+function Parts({
+  first,
+  second,
+  className = TEXT,
+}: {
+  first: ReactNode;
+  second?: ReactNode;
+  className?: string;
+}) {
   return (
     // Blocks, not a grid: the cell must stay as wide as its text on a narrow screen.
     <span className="block md:flex md:items-baseline md:gap-2">
-      <span className="block max-w-28 truncate font-medium md:max-w-60">{first}</span>
+      <span className={cn("font-medium", className)}>{first}</span>
       {second ? (
-        <span className="block max-w-28 truncate text-xs text-muted-foreground md:max-w-60">
-          {second}
-        </span>
+        <span className={cn("text-xs text-muted-foreground", className)}>{second}</span>
       ) : null}
     </span>
   );
@@ -33,8 +47,8 @@ const ITEM: DataTableColumn<OrderListItem> = {
           <ProductPhoto src={firstLine.sku?.imageUrl ?? null} alt="" />
         </span>
         <span className="block md:flex md:items-baseline md:gap-2">
-          <span className="flex max-w-28 gap-1 font-medium md:max-w-80">
-            <span className="truncate" title={firstLine.title}>
+          <span className="flex gap-1 font-medium">
+            <span className={TEXT} title={firstLine.title}>
               {firstLine.title}
             </span>
             {firstLine.quantity > 1 ? (
@@ -68,6 +82,8 @@ const orderColumn = (now: number): DataTableColumn<OrderListItem> => ({
   header: "Order",
   cell: (o) => (
     <Parts
+      // Short, and never split: a number that breaks at its hyphen reads as two.
+      className="block"
       first={o.number}
       second={`${ageText(o.placedAt, now)} · ${plural(o.unitCount, "unit")}`}
     />
