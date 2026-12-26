@@ -725,7 +725,7 @@ test("a new client with no clear answer shows in the list, and its code is not c
 });
 
 test.describe("the stores of a client", () => {
-  const SHOP = "harbor-goods.myshopify.com";
+  const SHOP = "made-up-harbor.myshopify.com";
   const store = { id: "", name: "Harbor shop" };
   const stores = (page: Page) =>
     drawerOf(page).getByRole("list", { name: "Stores" }).getByRole("listitem");
@@ -781,7 +781,7 @@ test.describe("the stores of a client", () => {
     await form.getByRole("button", { name: "Add store" }).click();
     await expect(form.getByLabel("Shop domain")).toBeFocused();
     await expect(form.getByLabel("Shop domain")).toHaveAccessibleDescription(
-      "yourshop.myshopify.com Use the shop's own address, such as yourshop.myshopify.com.",
+      "yourshop.myshopify.com Enter the shop's address, ending in .myshopify.com.",
     );
     expect(posts).toBe(0);
 
@@ -815,7 +815,7 @@ test.describe("the stores of a client", () => {
     const taken = await call(page, `/api/v1/clients/${String(other.body.id)}/stores`, {
       channel: "shopify",
       name: "Quay shop",
-      shopDomain: "quay-goods.myshopify.com",
+      shopDomain: "made-up-quay.myshopify.com",
     });
     expect(taken.status).toBe(201);
     await openClient(page);
@@ -824,7 +824,7 @@ test.describe("the stores of a client", () => {
     await form.getByLabel("Name").fill("Again");
     for (const [domain, says] of [
       [SHOP, "This shop is already on this client. Restore it from the list if it is archived."],
-      ["quay-goods.myshopify.com", "This shop is already linked to another client."],
+      ["made-up-quay.myshopify.com", "This shop is already linked to another client."],
     ] as const) {
       await form.getByLabel("Shop domain").fill(domain);
       await form.getByRole("button", { name: "Add store" }).click();
@@ -964,7 +964,7 @@ test.describe("the stores of a client", () => {
     await addButton(page).click();
     const form = addForm(page);
     await form.getByLabel("Name").fill("Lost shop");
-    await form.getByLabel("Shop domain").fill("harbor-lost.myshopify.com");
+    await form.getByLabel("Shop domain").fill("made-up-lost.myshopify.com");
     let tries = 0;
     let release = () => {};
     const held = new Promise<void>((resolve) => (release = resolve));

@@ -53,7 +53,7 @@ export interface StoreErrors {
 
 export const STORE_ERRORS = {
   name: `Enter a name of 1 to ${STORE_NAME_MAX} characters on one line.`,
-  shopDomain: "Use the shop's own address, such as yourshop.myshopify.com.",
+  shopDomain: "Enter the shop's address, ending in .myshopify.com.",
 } as const;
 
 function errorsAt(paths: readonly string[]): StoreErrors {
