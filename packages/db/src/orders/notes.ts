@@ -267,12 +267,12 @@ export async function isSameCommandNote(
 }
 
 /** Which notes a reader gets. The database hides the same ones from client users again. */
-export type NoteAudience = "staff" | "client";
+type NoteAudience = "staff" | "client";
 const readableBy = (audience: NoteAudience) =>
   audience === "client" ? eq(orderNotes.visibleToClient, true) : undefined;
 
 /** Where a page ended: `at` and `id` of its last note. */
-export interface NoteCursor {
+interface NoteCursor {
   at: string;
   id: string;
 }
