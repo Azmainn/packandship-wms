@@ -724,7 +724,7 @@ test.describe("what the reviews of 26 Dec 2026 found", () => {
       await route.fetch();
       await route.abort();
     });
-    await count(page, { "11": "", "02": "2" });
+    await count(page, { "02": "2" });
     await review(page).click();
     await confirm(page).click();
     await expect(dialog(page).getByRole("alert")).toBeVisible();
