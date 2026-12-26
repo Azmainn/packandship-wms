@@ -1,4 +1,4 @@
-import { CLIENT_STATUSES } from "@pns/domain/browser";
+import { CLIENT_STATUSES, STORE_CHANNELS, STORE_STATUSES } from "@pns/domain/browser";
 import { z } from "zod";
 
 /**
@@ -7,10 +7,8 @@ import { z } from "zod";
  * A field not named here never leaves (see `users.ts`). The database's CHECK constraints
  * are built from the same lists.
  */
-export { CLIENT_STATUSES };
-export const STORE_STATUSES = ["active", "paused", "disconnected", "archived"] as const;
-export const STORE_CHANNELS = ["shopify", "manual"] as const;
-/** Stores returned with one client, oldest first. */
+export { CLIENT_STATUSES, STORE_CHANNELS, STORE_STATUSES };
+/** The most stores one client can have, archived ones too. Returned oldest first. */
 export const CLIENT_STORES_MAX = 100;
 
 const clientSummarySchema = z.object({
@@ -65,6 +63,9 @@ export const clientDetailSchema = clientSummarySchema.extend({
 export const clientAddressChangedSchema = z.object({
   returnAddress: returnAddressSchema.nullable(),
 });
+
+/** The `details` of `409 SHOP_DOMAIN_TAKEN`: whether the store that holds it is this client's. */
+export const shopDomainTakenSchema = z.object({ sameClient: z.boolean() });
 
 export const clientListSchema = z.object({
   items: z.array(clientSummarySchema),
