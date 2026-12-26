@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { seriousAxe } from "./axe";
-import { account, signInAs } from "./session";
+import { account, reconnectRefused, signInAs } from "./session";
 import { ADMIN, CLIENT_ADMIN, OPERATOR } from "./users";
 
 // Spec 0014 AC-19, the product catalog in a real browser: the admin creates, finds, edits
@@ -565,6 +565,27 @@ test.describe("a session that ends while the product form is open", () => {
     await expect(table(page).locator("[data-row-id]").first()).toBeVisible();
     await expect(page).toHaveURL(/\/inventory$/);
   });
+
+  for (const what of ["New product", "Edit product"]) {
+    test(`a reconnect keeps the ${what} form and what was typed`, async ({ page }) => {
+      await signInAs(page, ADMIN);
+      await openInventory(page);
+      const reads = ["/api/v1/me/context", "/api/v1/skus"];
+      if (what === "New product") {
+        await page.getByRole("button", { name: what }).click();
+      } else {
+        await table(page).locator("[data-row-id]").first().click();
+        reads.push(`/api/v1/skus/${drawerId(page)}`);
+        await page.getByRole("button", { name: "Edit" }).click();
+      }
+      await form(page, what).getByLabel("Name").fill("Typed with care");
+      await page.context().clearCookies();
+      await reconnectRefused(page, reads);
+      await page.waitForTimeout(1_000);
+      await expect(page).toHaveURL(/\/inventory/);
+      await expect(form(page, what).getByLabel("Name")).toHaveValue("Typed with care");
+    });
+  }
 
   test("still signed out, closing the form goes to sign in", async ({ page }) => {
     await typedThenSignedOut(page);

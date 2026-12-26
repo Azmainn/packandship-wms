@@ -6,6 +6,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useRef, useState } from "react";
 import { toast } from "sonner";
 import { useMounted } from "@/lib/use-mounted";
+import { useOpenForm } from "@/lib/use-open-form";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -56,6 +57,7 @@ export function NewClientDialog() {
   const queryClient = useQueryClient();
   const drawer = useDrawerParam(CLIENT_PARAM);
   const mounted = useMounted();
+  useOpenForm(open);
   // An earlier try of this form had no clear answer: the client may exist.
   const unsure = useRef(false);
   const createButton = useRef<HTMLButtonElement>(null);

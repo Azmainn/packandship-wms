@@ -82,6 +82,28 @@ export const SHIP_TO_MAX = 1_000;
 
 export type OrderProduct = Pick<Sku, "id" | "sku" | "name" | "imageUrl">;
 
+/** What the product picker says under its results, or nothing when they speak for themselves. */
+export function pickerNote({
+  shown,
+  more,
+  searched,
+}: {
+  /** Products offered: those found that are not on the order yet. */
+  shown: number;
+  /** The server has more than the page it answered with. */
+  more: boolean;
+  searched: boolean;
+}): string | null {
+  if (more) {
+    // A full page can be on the order already, and then the rest is a search away.
+    return shown > 0
+      ? "Type to find more."
+      : "There are more products. Search for the one you need.";
+  }
+  if (shown > 0) return null;
+  return searched ? "No product matches." : "No products to add.";
+}
+
 /** What the form holds: text as typed, so nothing is lost or changed under the person. */
 export interface OrderDraft {
   /** What the person chose; null until they do. */

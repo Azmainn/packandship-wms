@@ -92,6 +92,21 @@ export async function dropSession(page: Page) {
   await page.context().clearCookies();
 }
 
+/**
+ * The network goes and comes back, as this page notices it: every query on screen is read
+ * again. Resolves once the reads of `paths` were refused, for a session that has ended.
+ */
+export async function reconnectRefused(page: Page, paths: readonly string[]) {
+  const refused = paths.map((path) =>
+    page.waitForResponse((r) => new URL(r.url()).pathname === path && r.status() === 401),
+  );
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event("offline"));
+    window.dispatchEvent(new Event("online"));
+  });
+  await Promise.all(refused);
+}
+
 export async function setPassword(page: Page, password: string) {
   await page.getByLabel("New password (at least 12 characters)").fill(password);
   await page.getByLabel("Type it again").fill(password);

@@ -43,6 +43,7 @@ import {
 } from "@/lib/clients";
 import { useClientWrites } from "@/lib/clients-query";
 import { useMounted } from "@/lib/use-mounted";
+import { useOpenForm } from "@/lib/use-open-form";
 
 const LABELS: Record<AddressField, string> = {
   name: "Contact or business name",
@@ -90,6 +91,7 @@ function EditForm({
   const saveButton = useRef<HTMLButtonElement>(null);
   const mounted = useMounted();
   const writes = useClientWrites(client.id);
+  useOpenForm();
   // What a save without a clear answer sent, in this form or an earlier one: the server may
   // hold it. A later read does not clear it here, for `opened` stays what it was.
   const [unsure, setUnsure] = useState<ReadonlySet<ClientEditKey>>(writes.unsureFields);

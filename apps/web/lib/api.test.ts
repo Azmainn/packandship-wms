@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { api, ApiFailure, ApiTimeout, messageOf } from "./api";
+import { api, ApiFailure, ApiTimeout, isSignedOut, messageOf } from "./api";
+import { openForm } from "./open-form";
 
 const replace = vi.fn();
 const answer = (status: number, body: unknown) =>
@@ -32,13 +33,23 @@ describe("api", () => {
     },
   );
 
-  it("a read inside an open form stays on the page and says how to go on", async () => {
+  it("no read leaves the page while a form is open, whoever started it", async () => {
     answer(401, { code: "UNAUTHENTICATED", message: "Sign in again." });
-    const read = (keepsPage: () => boolean) =>
-      thrown(api("/api/v1/skus", { schema: z.unknown(), keepsPage }));
-    expect(messageOf(await read(() => true))).toContain("Sign in again in a new tab");
+    const read = () => thrown(api("/api/v1/skus", { schema: z.unknown() }));
+    const close = openForm();
+    const closeSecond = openForm();
+    closeSecond();
+    expect(messageOf(await read())).toContain("Sign in again in a new tab");
+    // Open when it started, or open when the answer comes: either is enough.
+    const startedBehind = read();
+    close();
+    expect(isSignedOut(await startedBehind)).toBe(true);
+    const startedBefore = read();
+    const closeThird = openForm();
+    await startedBefore;
+    closeThird();
     expect(replace).not.toHaveBeenCalled();
-    await read(() => false);
+    await read();
     expect(replace).toHaveBeenCalledExactlyOnceWith("/sign-in");
   });
 

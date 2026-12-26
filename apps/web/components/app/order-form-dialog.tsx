@@ -32,7 +32,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { api, messageOf } from "@/lib/api";
 import { ME_CONTEXT_KEY, meContextSchema } from "@/lib/context";
 import { useHydrated } from "@/lib/hydrated";
-import { formIsOpen, useOpenForm } from "@/lib/open-form";
+import { useOpenForm } from "@/lib/use-open-form";
 import {
   clientOf,
   EMPTY_ORDER_DRAFT,
@@ -43,6 +43,7 @@ import {
   orderErrors,
   orderKeys,
   type OrderProduct,
+  pickerNote,
   readOrder,
   savedText,
   saveUnclear,
@@ -97,22 +98,17 @@ function ProductSearch({
   const found = useQuery({
     // The Products page's first page of the same search, so both share one answer.
     queryKey: [...skuKeys.list(filter), null],
-    queryFn: () => api(skusUrl(null, filter), { schema: skuListSchema, keepsPage: formIsOpen }),
+    queryFn: () => api(skusUrl(null, filter), { schema: skuListSchema }),
   });
   // Never the results of an earlier text: Enter right after typing would pick a wrong product.
   const ready = q === typed && !found.isPending;
   const products = ready ? (found.data?.items ?? []).filter((p) => !taken.has(p.id)) : [];
+  const more = Boolean(found.data?.nextCursor);
   const note = !ready
     ? "Searching…"
     : found.isError
       ? messageOf(found.error)
-      : products.length === 0
-        ? q
-          ? "No product matches."
-          : "No products to add."
-        : found.data?.nextCursor
-          ? "Type to find more."
-          : null;
+      : pickerNote({ shown: products.length, more, searched: q !== "" });
   return (
     <Command shouldFilter={false}>
       <CommandInput
@@ -298,12 +294,14 @@ function OrderForm({
   const submit = useRef<HTMLButtonElement>(null);
   const hydrated = useHydrated();
   const queryClient = useQueryClient();
+  /** True from the start of a save until a clear answer. */
+  const unsettled = useRef(false);
   // An order that may exist leaves a warning as its form closes, which must stay on screen.
-  useOpenForm(() => phase === "unclear");
+  useOpenForm(true, () => unsettled.current);
 
   const context = useQuery({
     queryKey: ME_CONTEXT_KEY,
-    queryFn: () => api("/api/v1/me/context", { schema: meContextSchema, keepsPage: formIsOpen }),
+    queryFn: () => api("/api/v1/me/context", { schema: meContextSchema }),
   });
   const [picked] = useClientPick();
   // The pick as it was when the form opened: another tab may change it since.
@@ -371,6 +369,7 @@ function OrderForm({
     // The fields go inert while the save runs, so focus waits on the button.
     submit.current?.focus();
     setPhase("saving");
+    unsettled.current = true;
     setErrors({});
     const refreshLists = () =>
       queryClient.invalidateQueries({ queryKey: orderKeys.lists, refetchType: "active" });
@@ -385,6 +384,7 @@ function OrderForm({
     } catch (error) {
       const unclear = saveUnclear(error, again);
       unsure.current = unclear ? body : undefined;
+      unsettled.current = unclear;
       if (unclear) void refreshLists();
       if (!mounted.current) {
         toast.error(unclear ? MAY_EXIST : `Order not saved. ${messageOf(error)}`);
@@ -395,6 +395,7 @@ function OrderForm({
       }
       return;
     }
+    unsettled.current = false;
     // A list still on its way may be from before this save: its answer is dropped.
     await queryClient.cancelQueries({ queryKey: orderKeys.lists });
     void refreshLists();
@@ -551,8 +552,7 @@ export function NewOrderDialog() {
         // A save on its way may still land, so closing must not seem to stop it.
         if (phase === "saving") return;
         if (!next && phase === "unclear") toast.error(MAY_EXIST);
-        // On opening, not on closing: a form on its way out still knows that it was unclear.
-        if (next) setPhase("editing");
+        setPhase("editing");
         setOpen(next);
       }}
     >

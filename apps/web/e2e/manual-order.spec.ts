@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { expect, test, type Page, type Route } from "@playwright/test";
 import { seriousAxe } from "./axe";
-import { acceptInvite, account, signInAs } from "./session";
+import { acceptInvite, account, reconnectRefused, signInAs } from "./session";
 import { readState } from "./stack";
 import { ADMIN, OPERATOR } from "./users";
 
@@ -509,6 +509,55 @@ test("closing an unclear order on an ended session leaves the warning on screen"
   await expect(page).toHaveURL(/\/orders$/);
   await expect(toastOf(page, "entering it again can make a duplicate")).toBeVisible();
   await expect(page.getByText("could not be refreshed")).toBeVisible();
+});
+
+test("a reconnect on an ended session keeps the open form and what was typed", async ({ page }) => {
+  await openOrders(page, ADMIN);
+  await completeForm(page);
+  await endSession(page);
+  await reconnectRefused(page, ["/api/v1/me/context", "/api/v1/orders"]);
+  // Give a wrong redirect the time to happen, then look.
+  await page.waitForTimeout(1_000);
+  await expect(page).toHaveURL(/\/orders$/);
+  await expect(form(page).getByLabel("City")).toHaveValue("Austin");
+  await signInAgain(page);
+  await createButton(page).click();
+  await expect(toastOf(page, /is ready to ship\.$/)).toBeVisible();
+});
+
+test("a reconnect keeps an unclear order too, and Check again finds it", async ({ page }) => {
+  await openOrders(page, ADMIN);
+  const before = await rows(page).count();
+  let lose = true;
+  await page.route(ORDERS, async (route) => {
+    if (route.request().method() !== "POST" || !lose) return route.fallback();
+    lose = false;
+    await route.fetch(); // saved on the server
+    await route.abort("connectionreset");
+  });
+  await completeForm(page);
+  await createButton(page).click();
+  const again = form(page).getByRole("button", { name: "Check again" });
+  await expect(again).toBeVisible();
+  await endSession(page);
+  await reconnectRefused(page, ["/api/v1/me/context", "/api/v1/orders"]);
+  await page.waitForTimeout(1_000);
+  await expect(page).toHaveURL(/\/orders$/);
+  await expect(form(page).getByRole("alert")).toContainText("The order may not be saved.");
+  await signInAgain(page);
+  await again.click();
+  await expect(toastOf(page, /^This order was already saved as PS-\d{6}\.$/)).toBeVisible();
+  await expect(rows(page)).toHaveCount(before + 1);
+});
+
+test("with no form open, a reconnect on an ended session goes to sign in", async ({ page }) => {
+  await openOrders(page, ADMIN);
+  await endSession(page);
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event("offline"));
+    window.dispatchEvent(new Event("online"));
+  });
+  await expect(page).toHaveURL(/\/sign-in$/);
 });
 
 test("with no form open, an ended session still goes to sign in", async ({ page }) => {

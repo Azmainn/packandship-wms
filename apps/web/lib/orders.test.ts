@@ -10,6 +10,7 @@ import {
   orderErrors,
   type OrderListItem,
   ordersUrl,
+  pickerNote,
   placeText,
   plural,
   readOrder,
@@ -80,6 +81,17 @@ describe("the list's texts", () => {
       "",
     ]);
   });
+});
+
+it.each([
+  [0, true, false, "There are more products. Search for the one you need."],
+  [0, true, true, "There are more products. Search for the one you need."],
+  [3, true, false, "Type to find more."],
+  [3, false, true, null],
+  [0, false, true, "No product matches."],
+  [0, false, false, "No products to add."],
+])("the picker with %i to show, more: %s, searched: %s", (shown, more, searched, text) => {
+  expect(pickerNote({ shown, more, searched })).toBe(text);
 });
 
 describe("the form's body (AC-4, AC-17)", () => {
