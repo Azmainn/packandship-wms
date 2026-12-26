@@ -29,7 +29,9 @@ const ITEM: DataTableColumn<OrderListItem> = {
     return (
       <span className="inline-flex items-center gap-3">
         {/* Left out on a phone, so the order, the item and the address fit side by side. */}
-        <ProductPhoto src={firstLine.sku?.imageUrl ?? null} alt="" className="hidden md:flex" />
+        <span className="hidden md:block">
+          <ProductPhoto src={firstLine.sku?.imageUrl ?? null} alt="" />
+        </span>
         <span className="block md:flex md:items-baseline md:gap-2">
           <span className="flex max-w-28 gap-1 font-medium md:max-w-80">
             <span className="truncate" title={firstLine.title}>
