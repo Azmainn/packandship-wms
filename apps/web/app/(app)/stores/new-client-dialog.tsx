@@ -1,9 +1,11 @@
 "use client";
 
+import { CLIENT_NAME_MAX } from "@pns/domain/browser";
 import { PlusIcon } from "@phosphor-icons/react";
 import { useQueryClient } from "@tanstack/react-query";
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useRef, useState } from "react";
 import { toast } from "sonner";
+import { useMounted } from "@/lib/use-mounted";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -26,8 +28,10 @@ import {
   draftAfter,
   draftErrors,
   EMPTY_DRAFT,
+  isUnsure,
   type NewClientDraft,
   type NewClientErrors,
+  saveFailure,
 } from "@/lib/clients";
 import { ME_CONTEXT_KEY } from "@/lib/context";
 import { useDrawerParam } from "@/lib/drawer-param";
@@ -51,6 +55,10 @@ export function NewClientDialog() {
   const hydrated = useHydrated();
   const queryClient = useQueryClient();
   const drawer = useDrawerParam(CLIENT_PARAM);
+  const mounted = useMounted();
+  // An earlier try of this form had no clear answer: the client may exist.
+  const unsure = useRef(false);
+  const createButton = useRef<HTMLButtonElement>(null);
 
   function change(field: "name" | "code", value: string) {
     setDraft((d) => draftAfter(d, { field, value }));
@@ -72,6 +80,8 @@ export function NewClientDialog() {
       setErrors(local);
       return;
     }
+    // The fields are inert from here, so the keyboard waits on the button.
+    createButton.current?.focus();
     setBusy(true);
     setErrors({});
     try {
@@ -80,15 +90,25 @@ export function NewClientDialog() {
         schema: clientDetailSchema,
       });
       queryClient.setQueryData(clientKeys.detail(created.id), created);
-      void queryClient.invalidateQueries({ queryKey: clientKeys.all, refetchType: "active" });
+      void queryClient.invalidateQueries({ queryKey: clientKeys.lists });
       // The client switcher lists clients too.
       void queryClient.invalidateQueries({ queryKey: ME_CONTEXT_KEY });
       toast.success("Client created");
+      // The person left this page: its drawer must not open, nor the address change.
+      if (!mounted.current) return;
+      unsure.current = false;
       setOpen(false);
       setDraft(EMPTY_DRAFT);
       drawer.open(created.id);
     } catch (err) {
-      setErrors(createErrors(err));
+      if (mounted.current) setErrors(createErrors(err, unsure.current));
+      else toast.error(saveFailure(err));
+      if (isUnsure(err)) {
+        unsure.current = true;
+        // Show it in the list, if it is there, before a second try.
+        void queryClient.invalidateQueries({ queryKey: clientKeys.lists });
+        void queryClient.invalidateQueries({ queryKey: ME_CONTEXT_KEY });
+      }
     } finally {
       setBusy(false);
     }
@@ -121,37 +141,45 @@ export function NewClientDialog() {
             </DialogDescription>
           </DialogHeader>
           <FormError>{errors.form}</FormError>
-          <Field label="Name" error={errors.name}>
-            {(control) => (
-              <Input
-                {...control}
-                name="name"
-                autoComplete="off"
-                maxLength={120}
-                value={draft.name}
-                onChange={(ev) => change("name", ev.target.value)}
-              />
-            )}
-          </Field>
-          <Field label="Code" hint={CODE_HINT} error={errors.code}>
-            {(control) => (
-              <Input
-                {...control}
-                name="code"
-                autoComplete="off"
-                autoCapitalize="characters"
-                spellCheck={false}
-                maxLength={12}
-                value={draft.code}
-                onChange={(ev) => change("code", ev.target.value)}
-              />
-            )}
-          </Field>
+          <div inert={busy} className="grid gap-4">
+            <Field label="Name" error={errors.name}>
+              {(control) => (
+                <Input
+                  {...control}
+                  name="name"
+                  autoComplete="off"
+                  maxLength={CLIENT_NAME_MAX}
+                  value={draft.name}
+                  onChange={(ev) => change("name", ev.target.value)}
+                />
+              )}
+            </Field>
+            <Field label="Code" hint={CODE_HINT} error={errors.code}>
+              {(control) => (
+                <Input
+                  {...control}
+                  name="code"
+                  autoComplete="off"
+                  autoCapitalize="characters"
+                  spellCheck={false}
+                  maxLength={12}
+                  value={draft.code}
+                  onChange={(ev) => change("code", ev.target.value)}
+                />
+              )}
+            </Field>
+          </div>
           <DialogFooter>
             <DialogClose asChild>
               <Button disabled={busy}>Cancel</Button>
             </DialogClose>
-            <Button variant="primary" type="submit" loading={busy} disabled={!hydrated}>
+            <Button
+              ref={createButton}
+              variant="primary"
+              type="submit"
+              loading={busy}
+              disabled={!hydrated}
+            >
               Create client
             </Button>
           </DialogFooter>

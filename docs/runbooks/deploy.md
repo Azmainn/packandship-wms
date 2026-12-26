@@ -37,6 +37,35 @@ select id, code from clients
     or code::text ~ '[^ -~]';   -- any row here must be fixed by hand before the deploy
 ```
 
+### Before the client and store rules migration (feature 11 slice 1, `client_store_rules`)
+
+This migration gives every client its "Manual and CSV" store, puts Shopify shop domains in lower case, and then holds rules on both tables. A manual store that has a shop domain, or a Shopify store whose domain is not a `myshopify.com` name, stops it: nothing is applied and the old version keeps serving. Check first, as the owner:
+
+```sql
+select id, channel, shop_domain from stores
+ where (channel = 'manual' and shop_domain is not null)
+    or (channel = 'shopify'
+        and lower(shop_domain::text) !~ '^[a-z0-9][a-z0-9-]*\.myshopify\.com$');
+   -- any row here must be fixed by hand before the deploy
+```
+
+A client or a store with only one of its two archive marks becomes archived by both, with no audit row. No screen can make such a row, so none is expected; to see them first:
+
+```sql
+select 'client' as kind, id, status, archived_at from clients
+ where (status = 'archived') <> (archived_at is not null)
+union all
+select 'store', id, status, archived_at from stores
+ where (status = 'archived') <> (archived_at is not null);
+```
+
+After the deploy this returns 0:
+
+```sql
+select count(*) from clients c
+ where not exists (select 1 from stores s where s.client_id = c.id and s.channel = 'manual');
+```
+
 ## 2. Invite the first admin on staging
 
 Mail goes to the log on staging (no domain yet).

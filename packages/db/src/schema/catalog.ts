@@ -51,6 +51,17 @@ export const stores = pgTable(
     check("stores_channel_check", inList("channel", STORE_CHANNELS)),
     check("stores_status_check", inList("status", STORE_STATUSES)),
     check("stores_shopify_needs_domain", sql`channel <> 'shopify' OR shop_domain IS NOT NULL`),
+    // Spec 0015 AC-12. The cast matters: on citext `~` ignores letter case. The format is
+    // Shopify's; a store of another channel is not held to it.
+    check(
+      "stores_shop_domain_format",
+      sql`channel <> 'shopify' OR shop_domain::text ~ '^[a-z0-9][a-z0-9-]*\\.myshopify\\.com$'`,
+    ),
+    check(
+      "stores_manual_fixed",
+      sql`channel <> 'manual' OR (status = 'active' AND shop_domain IS NULL)`,
+    ),
+    check("stores_archived_agree", sql`(status = 'archived') = (archived_at IS NOT NULL)`),
   ],
 );
 

@@ -1,13 +1,13 @@
 import { Suspense } from "react";
 import { AppPage } from "@/components/app/app-page";
-import { ClientsPanel } from "@/components/app/clients-panel";
+import { ManagedClientsPanel } from "@/components/app/clients-panel";
 import { meCan } from "@/lib/api";
 import { requireNav } from "@/lib/server-api";
 import { NewClientDialog } from "./new-client-dialog";
 
 /**
- * Store management (spec 0009 AC-8): the clients in the caller's scope with the one
- * main action "New client". The nav row needs `clients.manage` (spec 0008), so any
+ * Store management (specs 0009 and 0015): the clients in the caller's scope with a search
+ * and a status filter, and the one main action "New client". The nav row needs `clients.manage` (spec 0008), so any
  * other role gets the not found page.
  */
 export default async function StoresPage() {
@@ -24,12 +24,13 @@ export default async function StoresPage() {
       flush
     >
       <Suspense>
-        <ClientsPanel
+        <ManagedClientsPanel
           canInvite={meCan(me, "invites.manage")}
+          canManage={meCan(me, "clients.manage")}
           empty={{
             title: "No clients yet",
-            description: "A client is a brand you ship for. Each gets its own orders and stock.",
-            action: <NewClientDialog />,
+            description:
+              "A client is a brand you ship for. Add the first one with New client, at the top of the page.",
           }}
         />
       </Suspense>

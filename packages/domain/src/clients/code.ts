@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { line } from "./text";
 
 /**
  * Client codes (spec 0009 AC-2): 2 to 12 characters from `A` to `Z`, `0` to `9` and
@@ -7,7 +8,7 @@ import { z } from "zod";
  */
 const CLIENT_CODE_PATTERN = /^[A-Z0-9][A-Z0-9-]{0,10}[A-Z0-9]$/;
 const CLIENT_CODE_MIN = 2;
-const CLIENT_NAME_MAX = 120;
+export const CLIENT_NAME_MAX = 120;
 /** How many characters a suggested code keeps. */
 const SUGGESTED_CODE_LENGTH = 6;
 
@@ -44,15 +45,7 @@ export function suggestClientCode(name: string): string | null {
  * a warehouse, a status) is refused, so tenant ids never come from the request.
  */
 export const clientCreateInputSchema = z.strictObject({
-  // One line of visible text: no control, format (zero width) or private use
-  // characters (\p{C}), which Postgres may refuse (NUL) or a screen cannot show,
-  // and no line or paragraph separator (U+2028, U+2029: \p{Zl}, \p{Zp}).
-  name: z
-    .string()
-    .trim()
-    .min(1)
-    .max(CLIENT_NAME_MAX)
-    .regex(/^[^\p{C}\p{Zl}\p{Zp}]*$/u, "Use visible characters on one line"),
+  name: line(CLIENT_NAME_MAX),
   code: z
     .string()
     .max(200)

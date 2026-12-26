@@ -144,6 +144,11 @@ describe.skipIf(!baseUrl && !process.env.CI)("clients API and isolation (spec 00
         status: "onboarding",
         warehouse: { id: a.w1.id, code: "W1", name: "W1" },
         createdAt: expect.any(String) as string,
+        updatedAt: expect.any(String) as string,
+        shippingOnly: false,
+        returnAddress: null,
+        userCount: null,
+        invitedCount: null,
         stores: [],
         storesTruncated: false,
       });
@@ -478,8 +483,8 @@ describe.skipIf(!baseUrl && !process.env.CI)("clients API and isolation (spec 00
 
   describe("AC-5: list", () => {
     it("pages newest first with no repeat and leaves archived clients out", async () => {
-      // Archived by either mark: absent from the list, still readable by id.
-      const [gone, half] = await h.owner.transaction(async (tx) =>
+      // Archived: absent from the list, still readable by id.
+      const [gone] = await h.owner.transaction(async (tx) =>
         tx
           .insert(s.clients)
           .values([
@@ -491,20 +496,12 @@ describe.skipIf(!baseUrl && !process.env.CI)("clients API and isolation (spec 00
               status: "archived",
               archivedAt: new Date(),
             },
-            {
-              orgId: a.org.id,
-              warehouseId: a.w1.id,
-              code: "HALF",
-              name: "Half",
-              status: "archived",
-            },
           ])
           .returning({ id: s.clients.id }),
       );
       const all = await listedIds(cookies.admin);
       expect(all.length).toBeGreaterThanOrEqual(3);
       expect(all).not.toContain(gone!.id);
-      expect(all).not.toContain(half!.id);
       expect(clientDetailSchema.parse((await getOne(cookies.admin, gone!.id)).body).status).toBe(
         "archived",
       );

@@ -53,7 +53,8 @@ const GRANTS: Record<string, { app: Priv[]; relay: Priv[] }> = {
   clients: { app: ["SELECT", "INSERT"], relay: [] },
   users: { app: SIU, relay: [] },
   user_scopes: { app: SIU, relay: [] },
-  stores: { app: SIU, relay: [] },
+  // UPDATE on named columns only (migration of spec 0015): pinned below.
+  stores: { app: ["SELECT", "INSERT"], relay: [] },
   // UPDATE on named columns only (migration of spec 0014): pinned below.
   skus: { app: ["SELECT", "INSERT"], relay: [] },
   sku_barcodes: { app: ["SELECT", "INSERT"], relay: [] },
@@ -293,6 +294,10 @@ describe.skipIf(!baseUrl && !process.env.CI)("tenancy and row level security", (
         ].sort(),
       );
       expect(await updatable("sku_barcodes")).toEqual(["removed_at"]);
+      // A store never changes client, channel or shop domain (spec 0015 AC-12).
+      expect(await updatable("stores")).toEqual(
+        ["name", "status", "last_synced_at", "archived_at"].sort(),
+      );
     });
   });
 
@@ -606,6 +611,131 @@ describe.skipIf(!baseUrl && !process.env.CI)("tenancy and row level security", (
     const scope = await resolve(u.supervisor.id);
     const orders = await app.withScope(scope, (tx) => tx.select().from(s.orders));
     expect(new Set(orders.map((o) => o.clientId))).toEqual(new Set([f.a1.client.id]));
+  });
+
+  it("spec 0015 AC-7: an archived client leaves the scope of its own users only", async () => {
+    const resolve = (userId: string) =>
+      withBootstrapScope(app, f.orgA.id, (tx) => resolveScope(tx, userId));
+    const setStatus = (status: "active" | "paused" | "archived") =>
+      owner.transaction((tx) =>
+        tx
+          .update(s.clients)
+          .set({ status, archivedAt: status === "archived" ? new Date() : null })
+          .where(eq(s.clients.id, f.a1.client.id)),
+      );
+    const u = f.users;
+    const [a1, a2] = [f.a1.client.id, f.a2.client.id];
+    const both = [a1, a2].sort();
+    try {
+      await setStatus("archived");
+      const own = await resolve(u.clientAdmin.id);
+      expect(own.clientIds).toEqual([]);
+      expect((await resolve(u.clientViewer.id)).clientIds).toEqual([a2]);
+      // Row level security hides every row of the client from its users.
+      await app.withScope(own, async (tx) => {
+        for (const table of [s.clients, s.stores, s.skus, s.skuBarcodes, s.orders, s.orderLines]) {
+          expect(await tx.select().from(table)).toEqual([]);
+        }
+      });
+      // Staff keep it, to read the history.
+      expect((await resolve(u.admin.id)).clientIds).toBe("all");
+      expect((await resolve(u.finance.id)).clientIds).toBe("all");
+      expect((await resolve(u.supervisor.id)).clientIds).toEqual([a1]);
+      expect((await resolve(u.operator.id)).clientIds).toEqual(both);
+      // Back after a restore, which lands in paused; a paused client is in scope.
+      await setStatus("paused");
+      expect((await resolve(u.clientAdmin.id)).clientIds).toEqual([a1]);
+      expect((await resolve(u.clientViewer.id)).clientIds).toEqual(both);
+    } finally {
+      await setStatus("active");
+    }
+  });
+
+  it("spec 0015: an invite that also names an archived client stays readable and revocable", async () => {
+    const [a1, a2] = [f.a1.client.id, f.a2.client.id];
+    const caller = f.users.clientViewer.id; // holds A1 and A2
+    const insert = (tx: Tx, userId: string, clientIds: string[]) =>
+      tx
+        .insert(s.invites)
+        .values({
+          orgId: f.orgA.id,
+          userId,
+          clientIds,
+          tokenHash: randomUUID(),
+          expiresAt: new Date(Date.now() + 60_000),
+        })
+        .returning({ id: s.invites.id });
+    const made = await owner.transaction(async (tx) => {
+      const ids: string[] = [];
+      for (const clientIds of [[a1, a2], [a1], [a2], []]) {
+        const [u] = await tx
+          .insert(s.users)
+          .values({
+            orgId: f.orgA.id,
+            email: `${randomUUID()}@example.com`,
+            name: "i",
+            role: "client_viewer",
+            status: "invited",
+          })
+          .returning();
+        ids.push((await insert(tx, u!.id, clientIds))[0]!.id);
+      }
+      return ids;
+    });
+    const [both, one, archivedOnly] = made as [string, string, string, string];
+    // The scope once A2 is archived: A1 only.
+    const scope = (userId: string | null): TenantScope => ({
+      orgId: f.orgA.id,
+      clientIds: [a1],
+      userId,
+    });
+    const seen = async (sc: TenantScope) =>
+      (await app.withScope(sc, (tx) => tx.select({ id: s.invites.id }).from(s.invites)))
+        .map((r) => r.id)
+        .sort();
+    try {
+      expect(await seen(scope(caller))).toEqual([both, one].sort());
+      // Someone who never held A2, and a job with no user, see what they saw before.
+      expect(await seen(scope(f.users.clientAdmin.id))).toEqual([one]);
+      expect(await seen(scope(null))).toEqual([one]);
+      expect(await seen({ ...scope(caller), clientIds: [] })).toEqual([]);
+      const revoke = (sc: TenantScope, id: string) =>
+        app.withScope(sc, (tx) =>
+          tx.update(s.invites).set({ revokedAt: new Date() }).where(eq(s.invites.id, id)),
+        );
+      expect((await revoke(scope(caller), archivedOnly)).rowCount).toBe(0);
+      expect((await revoke(scope(f.users.clientAdmin.id), both)).rowCount).toBe(0);
+      expect((await revoke(scope(caller), both)).rowCount).toBe(1);
+      // A new invite needs every client in the scope.
+      const err = await failure(app.withScope(scope(caller), (tx) => insert(tx, caller, [a1, a2])));
+      expect(err.message).toMatch(RLS_VIOLATION);
+    } finally {
+      await owner.transaction(async (tx) => {
+        for (const id of made) await tx.delete(s.invites).where(eq(s.invites.id, id));
+      });
+    }
+  });
+
+  it("spec 0015 AC-12: a store keeps its client, channel and domain in every scope", async () => {
+    const all: TenantScope = { orgId: f.orgA.id, clientIds: "all", userId: null };
+    for (const scope of [all, scopeA1()]) {
+      for (const set of [
+        { shopDomain: "x.myshopify.com" },
+        { channel: "shopify" as const },
+        { clientId: f.a2.client.id },
+        { orgId: f.orgB.id },
+      ]) {
+        const err = await failure(app.withScope(scope, (tx) => tx.update(s.stores).set(set)));
+        expect(err.message, JSON.stringify(set)).toMatch(PERMISSION_DENIED);
+      }
+    }
+    // The columns slice 2 and the channels write are open, in an all clients scope only.
+    const rename = (scope: TenantScope) =>
+      app.withScope(scope, (tx) =>
+        tx.update(s.stores).set({ name: "Manual" }).where(eq(s.stores.id, f.a1.store.id)),
+      );
+    expect((await rename(all)).rowCount).toBe(1);
+    expect((await rename(scopeA1())).rowCount).toBe(0);
   });
 
   it("AC-7: the app login deletes nothing but expired idempotency keys", async () => {

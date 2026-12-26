@@ -19,6 +19,8 @@ export type DataTableColumn<T extends RowData> = {
   cell: (row: T) => ReactNode;
   /** Money and counts are right aligned ("end"). */
   align?: "start" | "end";
+  /** Left out below 768 px, so what matters more fits. Its value belongs elsewhere there. */
+  wideOnly?: boolean;
 };
 
 export type DataTableState = "loading" | "ready" | "empty" | "error";
@@ -201,6 +203,7 @@ function DataTable<T extends RowData>({
                     className={cn(
                       CELL,
                       "text-xs font-normal whitespace-nowrap text-muted-foreground",
+                      byId.get(h.column.id)?.wideOnly && "hidden md:table-cell",
                       byId.get(h.column.id)?.align === "end" ? "text-right" : "text-left",
                     )}
                   >
@@ -215,7 +218,13 @@ function DataTable<T extends RowData>({
               ? Array.from({ length: loadingRows }, (_, i) => (
                   <tr key={i} className="h-(--row-h) border-b border-border">
                     {Array.from({ length: colCount }, (_, j) => (
-                      <td key={j} className={CELL}>
+                      <td
+                        key={j}
+                        className={cn(
+                          CELL,
+                          columns[j - (selection ? 1 : 0)]?.wideOnly && "hidden md:table-cell",
+                        )}
+                      >
                         <Skeleton className="h-4 w-full" />
                       </td>
                     ))}
@@ -287,6 +296,7 @@ function DataTable<T extends RowData>({
                       className={cn(
                         CELL,
                         "align-middle whitespace-nowrap",
+                        byId.get(cell.column.id)?.wideOnly && "hidden md:table-cell",
                         byId.get(cell.column.id)?.align === "end"
                           ? "text-right tabular-nums"
                           : "text-left",

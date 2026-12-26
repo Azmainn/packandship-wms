@@ -4,7 +4,20 @@
  * web's bundle.spec.ts check it). Name each export, and never pricing, markup or cost
  * (CLAUDE.md rule 8).
  */
-export { clientCreateInputSchema, suggestClientCode } from "./clients/code";
+export { CLIENT_NAME_MAX, clientCreateInputSchema, suggestClientCode } from "./clients/code";
+export {
+  clientEditInputSchema,
+  RETURN_ADDRESS_MAX,
+  type ReturnAddress,
+  US_REGIONS,
+} from "./clients/edit";
+export {
+  CLIENT_STATUSES,
+  type ClientCommand,
+  clientCommandsFrom,
+  type ClientStatus,
+  nextClientStatus,
+} from "./clients/status";
 export {
   HANDLING_FLAG_LABELS,
   HANDLING_FLAGS,

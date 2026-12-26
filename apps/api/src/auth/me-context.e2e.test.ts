@@ -29,8 +29,8 @@ describe.skipIf(!baseUrl && !process.env.CI)("GET /api/v1/me/context (spec 0008)
   let w4: Row; // archived_at set
   let w5: Row; // status archived
   let c5: Row; // live, at W1, sorts first by name
-  let c3: Row; // archived_at set
-  let c4: Row; // status archived
+  let c3: Row; // archived
+  let c4: Row; // archived
   let cookies: Record<Role, string>;
   let unenrolledAdmin: string;
   let bAdmin: string;
@@ -46,6 +46,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("GET /api/v1/me/context (spec 0008)
     b = await makeOrg(h, "ctxb");
     const extra = await h.owner.transaction(async (tx) => {
       const orgId = a.org.id;
+      const archived = { status: "archived" as const, archivedAt: new Date() };
       const [w3, w4, w5] = await tx
         .insert(s.warehouses)
         .values([
@@ -58,10 +59,9 @@ describe.skipIf(!baseUrl && !process.env.CI)("GET /api/v1/me/context (spec 0008)
         .insert(s.clients)
         .values([
           { orgId, warehouseId: a.w1.id, code: "C5", name: "Aardvark", status: "active" },
-          // archived_at set but status left active: still archived.
-          { orgId, warehouseId: a.w1.id, code: "C3", name: "Archived at", archivedAt: new Date() },
-          // status archived but no archived_at: still archived.
-          { orgId, warehouseId: a.w1.id, code: "C4", name: "Archived status", status: "archived" },
+          // The database keeps a client's two archive marks together (spec 0015 AC-12).
+          { orgId, warehouseId: a.w1.id, code: "C3", name: "Gone one", ...archived },
+          { orgId, warehouseId: a.w1.id, code: "C4", name: "Gone two", ...archived },
         ])
         .returning();
       return { w3: w3!, w4: w4!, w5: w5!, c5: c5!, c3: c3!, c4: c4! };
