@@ -63,6 +63,15 @@ async function sql(text: string, params: string[] = []) {
   }
 }
 const createButton = (page: Page) => form(page).getByRole("button", { name: "Create order" });
+/** "View" has opened the order itself, over All orders (spec 0018). Closes it again. */
+async function drawerOf(page: Page, number: RegExp | string) {
+  await expect(page).toHaveURL(/\/orders\?tab=all&order=[0-9a-f-]{36}$/);
+  const drawer = page.locator("[data-slot=detail-drawer]");
+  await expect(drawer.getByRole("heading", { level: 2 })).toHaveText(number);
+  await page.keyboard.press("Escape");
+  await expect(drawer).toHaveCount(0);
+  await expect(page).toHaveURL(/\/orders\?tab=all$/);
+}
 /** The toast that names an order, as text. */
 const toastOf = (page: Page, text: RegExp | string) =>
   page.locator("[data-sonner-toast]").filter({ hasText: text });
@@ -269,8 +278,8 @@ test("the admin enters a complete order for A and sees it under Ready to ship", 
     "Ship to",
     "Store",
   ]);
-  // A row is not a link in this feature, and has no checkbox.
-  await expect(row.getByRole("link")).toHaveCount(0);
+  // The order's cell is the one link, to its drawer (spec 0018), and there is no checkbox.
+  await expect(row.getByRole("link")).toHaveText(/^PS-\d{6}/);
   await expect(table(page).getByRole("checkbox")).toHaveCount(0);
 });
 
@@ -350,8 +359,9 @@ test("an order with gaps is saved after a warning, and waits under All orders", 
   // The page does not change by itself; the toast leads there.
   await expect(page).toHaveURL(/\/orders$/);
   await expect(rows(page)).toHaveCount(1);
+  const saved = /PS-\d{6}/.exec((await toast.textContent()) ?? "")![0];
   await toast.getByRole("button", { name: "View" }).click();
-  await expect(page).toHaveURL(/\/orders\?tab=all$/);
+  await drawerOf(page, saved);
   await expect(page.getByRole("link", { name: "All orders" })).toHaveAttribute(
     "aria-current",
     "page",
@@ -1103,8 +1113,8 @@ test("View goes to the saved order, also when the sidebar is on another client",
   const number = /PS-\d{6}/.exec((await ready.textContent()) ?? "")![0];
   await expect(switcher(page)).toContainText(B.name); // nothing changes by itself
   await ready.getByRole("button", { name: "View" }).click();
+  await drawerOf(page, number);
   await expect(switcher(page)).toContainText(A.name);
-  await expect(page).toHaveURL(/\/orders\?tab=all$/);
   await expect(rows(page).first()).toContainText(number);
   // On its own client a Ready order is on the list, and the toast needs no View.
   await completeForm(page);
@@ -1131,12 +1141,13 @@ test("View goes by the sidebar as it is when pressed, not as it was at the save"
   let view = await saveFor(B.name);
   await pickClient(page, "All clients");
   await view.click();
-  await expect(page).toHaveURL(/\/orders\?tab=all$/);
+  await drawerOf(page, /^PS-/);
   await expect(switcher(page)).toContainText("All clients");
   // Another client chosen in the meantime: it is.
   view = await saveFor(A.name);
   await pickClient(page, B.name);
   await view.click();
+  await drawerOf(page, /^PS-/);
   await expect(switcher(page)).toContainText(A.name);
   await expect(rows(page).first()).toContainText("Address incomplete");
 });

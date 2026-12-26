@@ -638,7 +638,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("order notes (spec 0018)", () => {
       expect(note).toMatchObject({
         type: "customer_issue",
         text: "Two\nlines",
-        unreadable: false,
+        unreadable: null,
         visibleToClient: false,
         authorKind: "staff",
         authorName: "The admin",
@@ -826,8 +826,8 @@ describe.skipIf(!baseUrl && !process.env.CI)("order notes (spec 0018)", () => {
       // Moved to another note by hand, it stays unreadable.
       await damage(next.id, enc);
       expect((await read(t.all, order.id)).map((n) => [n.text, n.unreadable])).toEqual([
-        [null, true],
-        ["Zebulon called", false],
+        [null, "DECRYPTION_FAILED"],
+        ["Zebulon called", null],
       ]);
     });
 
@@ -845,8 +845,8 @@ describe.skipIf(!baseUrl && !process.env.CI)("order notes (spec 0018)", () => {
       expect(texts).toEqual(["New key", "Old key"]);
       // The key that is gone takes only its own notes with it.
       expect((await read(t.all, order.id)).map((n) => [n.text, n.unreadable])).toEqual([
-        [null, true],
-        ["Old key", false],
+        [null, "UNKNOWN_KEY_ID"],
+        ["Old key", null],
       ]);
     });
 
@@ -860,9 +860,9 @@ describe.skipIf(!baseUrl && !process.env.CI)("order notes (spec 0018)", () => {
           (await read(t.all, order.id)).map((n) => [n.type, n.text, n.unreadable]),
           bad,
         ).toEqual([
-          ["customer_issue", "Whole", false],
-          ["customer_issue", null, true],
-          ["hold_reason", null, false], // never had a text: nothing is wrong with it
+          ["customer_issue", "Whole", null],
+          ["customer_issue", null, bad.includes("k9") ? "UNKNOWN_KEY_ID" : "NOT_ENCRYPTED"],
+          ["hold_reason", null, null], // never had a text: nothing is wrong with it
         ]);
       }
     });
@@ -927,7 +927,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("order notes (spec 0018)", () => {
         type: "hold_reason",
         holdReason: "customer_request",
         text: null,
-        unreadable: false,
+        unreadable: null,
       });
       const client = await latest(await scopeOf("client_admin"), "client");
       expect([...client.keys()]).toEqual([a.id]);
@@ -948,7 +948,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("order notes (spec 0018)", () => {
       expect((await latest(t.all, "staff")).get(a.id)).toMatchObject({
         type: "customer_issue",
         text: null,
-        unreadable: true,
+        unreadable: "NOT_ENCRYPTED",
       });
     });
   });

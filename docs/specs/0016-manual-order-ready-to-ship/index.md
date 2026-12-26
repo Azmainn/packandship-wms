@@ -403,6 +403,10 @@ Slices 2 and 3 (26 Dec 2026):
 - AC-18: "View" switches the sidebar to the order's client when another one is picked; only then the Ready toast has "View" too. An empty list narrowed to one client names that client.
 - The invite form counts as an open form from the first text, role or client until the invite is sent.
 
+With spec 0018 (27 Dec 2026):
+- AC-11: `DataProtectionError` has a `code`, and nobody reads its text any more. Sentry gets `order.address_unreadable` for one damaged address and `order.address_keys` when it points to the data keys: a key id that is gone, two or more at once, or an address of which no field decrypts. Both were `orders.address_unreadable`.
+- AC-13, AC-18: the order number is the link to the order's drawer, which has the full address on a phone too, and "View" opens the order itself.
+
 ## Follow-up
 
 - [ ] Phase 2: batches and labels stop at an order whose address can't be read, also when it is Ready to ship.

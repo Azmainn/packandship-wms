@@ -95,13 +95,13 @@ The order drawer (items, ship to, what it waits for, notes, history) and append 
 **Done when:** staff can add each note type they may pick, the others are written with a hold or a cancel; notes can never be edited or deleted; a client sees only notes marked visible; and the latest note appears in the queue row.
 spec [0018](../specs/0018-order-drawer-notes/index.md) (approved by Ayaz, 26 Dec 2026) · [wave 2 plan](../reviews/2026-12-25-wave-2-plan.md)
 - [x] Design it (spec): `/architect order detail drawer & order notes`
-- [ ] Build it: `/develop order detail drawer & order notes`
+- [x] Build it: `/develop order detail drawer & order notes`
   - [x] Slice 1: notes in the database and the writer, and the two notes routes; [verify ledger](../reviews/2026-12-26-order-notes-1-verify.md) PASS, [Fable review](../reviews/2026-12-26-order-notes-1.md) approve with nits, resolved
-  - [ ] Slice 2: the drawer, the note form and the latest note on the row
-  - [ ] Slice 3: history for staff and clients, role and browser tests
-- [ ] Verify it: `/check verify order detail drawer & order notes`
-- [ ] Test it: `/test order detail drawer & order notes`
-- [ ] Review it (fresh model): `/check review order detail drawer & order notes`
+  - [x] Slice 2: the drawer, the note form and the latest note on the row; [verify ledger](../reviews/2026-12-26-order-drawer-2-verify.md) PASS, [Fable review](../reviews/2026-12-26-order-drawer-2.md) approve with nits, resolved
+  - [x] Slice 3: history for staff and clients, role and browser tests (same PR and files)
+- [x] Verify it: `/check verify order detail drawer & order notes`
+- [x] Test it: `/test order detail drawer & order notes`
+- [x] Review it (fresh model): `/check review order detail drawer & order notes`
 - [ ] Document it: `/document order detail drawer & order notes`
 
 ### 20. Holds, cancellations & exception queue · planned · needs a decision
