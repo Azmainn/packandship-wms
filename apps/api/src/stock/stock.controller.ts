@@ -17,6 +17,7 @@ import { Can } from "../auth/decorators";
 import { CurrentAuth, type RequestAuth } from "../auth/request-auth";
 import { pageQuerySchema } from "../common/cursor";
 import { parseInput } from "../common/errors";
+import { IDEMPOTENCY_KEY_HEADER, idempotencyKey } from "../common/idempotency-key";
 import { StockService } from "./stock.service";
 
 const listQuerySchema = pageQuerySchema.extend({
@@ -31,14 +32,6 @@ const listQuerySchema = pageQuerySchema.extend({
   filter: z.literal("uncounted").optional(),
 });
 export type StockListQuery = z.output<typeof listQuerySchema>;
-
-/**
- * The `idempotency-key` header, a UUID. An inline copy of the rule of spec 0016 AC-8 until
- * `common/idempotency-key.ts` is on `main`; the PR that merges second removes it.
- */
-const keyHeaderSchema = z.object({ "idempotency-key": z.uuid() });
-const requestKey = (header: string | undefined) =>
-  parseInput(keyHeaderSchema, { "idempotency-key": header })["idempotency-key"];
 
 /** Stock (spec 0017): every role reads what is in its scope, warehouse staff count. */
 @Controller("v1/stock")
@@ -62,13 +55,13 @@ export class StockController {
   @Can("stock.work")
   async open(
     @CurrentAuth() auth: RequestAuth,
-    @Headers("idempotency-key") key: string | undefined,
+    @Headers(IDEMPOTENCY_KEY_HEADER) key: unknown,
     @Body() body: unknown,
     @Res({ passthrough: true }) res: Response,
   ) {
     const result = await this.stock.open(
       auth,
-      requestKey(key),
+      idempotencyKey(key),
       parseInput(openingStockInputSchema, body),
     );
     res.status(result.repeated ? 200 : 201);
