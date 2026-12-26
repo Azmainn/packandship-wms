@@ -232,7 +232,7 @@ describe("a refused save (AC-20)", () => {
     const error = refusal(422, "ORDER_INCOMPLETE", details);
     expect(orderErrors(error, lines)).toEqual({
       "lines.1.skuId": "This product is no longer active, so the order can't ship with it.",
-      "lines.2.description": "Not in the catalog, so the order can't ship with it yet.",
+      "lines.2.description": "Can't ship until it is matched to a product.",
     });
     expect(inactiveProducts(error, lines)).toEqual([MUG.id]);
     expect(inactiveProducts(refusal(409, "CLIENT_ARCHIVED"), lines)).toEqual([]);
@@ -304,7 +304,7 @@ describe("an order that can't ship yet (AC-5, AC-17)", () => {
       reasons: "Address incomplete, Product not matched",
       errors: {
         "shipTo.postalCode": "ZIP code is missing",
-        "lines.1.description": "Not in the catalog, so the order can't ship with it yet.",
+        "lines.1.description": "Can't ship until it is matched to a product.",
       },
       body: {
         lines: [

@@ -29,19 +29,18 @@ const TEXT =
 function Parts({
   first,
   second,
-  className = TEXT,
+  stacked = false,
 }: {
   first: ReactNode;
   second?: ReactNode;
-  className?: string;
+  /** The second under the first at every width. */
+  stacked?: boolean;
 }) {
   return (
     // Blocks, not a grid: the cell must stay as wide as its text on a narrow screen.
-    <span className="block md:flex md:items-baseline md:gap-2">
-      <span className={cn("font-medium", className)}>{first}</span>
-      {second ? (
-        <span className={cn("text-xs text-muted-foreground", className)}>{second}</span>
-      ) : null}
+    <span className={cn("block", !stacked && "md:flex md:items-baseline md:gap-2")}>
+      <span className={cn("font-medium", TEXT)}>{first}</span>
+      {second ? <span className={cn("text-xs text-muted-foreground", TEXT)}>{second}</span> : null}
     </span>
   );
 }
@@ -100,13 +99,10 @@ const STATUS: DataTableColumn<OrderListItem> = {
   cell: ({ status, blockers }) => {
     const reasons = reasonsOf(blockers);
     return (
-      <span className="grid justify-items-start">
+      <span className="block">
         <OrderStatusPill status={status} />
         {reasons ? (
-          <span
-            className="line-clamp-2 max-w-36 text-xs whitespace-normal text-muted-foreground md:block md:max-w-60 md:truncate"
-            title={reasons.all}
-          >
+          <span className="block text-xs text-muted-foreground" title={reasons.all}>
             {reasons.short}
           </span>
         ) : null}
@@ -120,26 +116,30 @@ const orderColumn = (now: number): DataTableColumn<OrderListItem> => ({
   header: "Order",
   cell: (o) => (
     <Parts
-      // Short, and never split: a number that breaks at its hyphen reads as two.
-      className="block"
-      first={o.number}
+      // A number that breaks at its hyphen reads as two, so it never does.
+      first={<span className="whitespace-nowrap">{o.number}</span>}
       second={`${ageText(o.placedAt, now)} · ${plural(o.unitCount, "unit")}`}
     />
   ),
 });
 
-const storeColumn = (oneClient: boolean): DataTableColumn<OrderListItem> => ({
+const storeColumn = (oneClient: boolean, stacked = false): DataTableColumn<OrderListItem> => ({
   id: "store",
   header: "Store",
   wideOnly: true,
   cell: ({ client, store }) =>
-    oneClient ? <Parts first={store.name} /> : <Parts first={client.name} second={store.name} />,
+    oneClient ? (
+      <Parts first={store.name} />
+    ) : (
+      <Parts first={client.name} second={store.name} stacked={stacked} />
+    ),
 });
 
 /**
  * The orders table (spec 0016 AC-13, AC-14), newest first, paged by the server. For a caller
  * with one client the client's name would say the same on every row, so it is left out. All
- * orders adds the status; on a phone it takes the place of the address, which would be cut off.
+ * orders adds the status, and there the store takes two lines too, so that all five columns
+ * fit beside the sidebar; on a phone it takes the place of the address, which would be cut off.
  */
 export function OrdersTable({
   tab,
@@ -155,7 +155,13 @@ export function OrdersTable({
   const columns = useMemo(
     () =>
       tab === "all"
-        ? [orderColumn(now), STATUS, ITEM, { ...SHIP_TO, wideOnly: true }, storeColumn(oneClient)]
+        ? [
+            orderColumn(now),
+            STATUS,
+            ITEM,
+            { ...SHIP_TO, wideOnly: true },
+            storeColumn(oneClient, true),
+          ]
         : [orderColumn(now), ITEM, SHIP_TO, storeColumn(oneClient)],
     [tab, now, oneClient],
   );

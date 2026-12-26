@@ -463,10 +463,19 @@ function OrderForm({
     await queryClient.cancelQueries({ queryKey: orderKeys.lists });
     void refreshLists();
     const { text: saved, view } = savedToast(result);
-    toast.success(
-      saved,
-      view ? { action: { label: "View", onClick: () => router.push(view) } } : {},
-    );
+    const id = toast.success(saved, {
+      action: view ? (
+        <Button
+          size="sm"
+          onClick={() => {
+            toast.dismiss(id);
+            router.push(view);
+          }}
+        >
+          View
+        </Button>
+      ) : undefined,
+    });
     if (!mounted.current) return;
     setPhase("editing");
     onSaved();

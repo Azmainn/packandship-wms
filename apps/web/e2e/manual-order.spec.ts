@@ -5,9 +5,10 @@ import { acceptInvite, account, reconnectRefused, signInAs } from "./session";
 import { readState } from "./stack";
 import { ADMIN, OPERATOR } from "./users";
 
-// Spec 0016 AC-22, slice 1: the admin enters a complete order for client A and sees it under
-// Ready to ship; the operator reads it, finance reads it masked, A's client admin sees only
-// A's orders and enters one. Then a save under trouble (AC-19, AC-20). It makes its own two
+// Spec 0016 AC-22: the admin enters a complete order for client A and sees it under Ready to
+// ship; one for B waits for its stock check, and one with gaps is saved after a warning, both
+// under All orders with their reasons. The operator reads them, finance reads them masked, A's
+// client admin sees only A's orders and enters one. Then a save under trouble (AC-19, AC-20). It makes its own two
 // clients through the API and leaves the seeded ones alone. Made up people only.
 test.describe.configure({ mode: "serial" });
 
@@ -41,6 +42,19 @@ const createButton = (page: Page) => form(page).getByRole("button", { name: "Cre
 /** The toast that names an order, as text. */
 const toastOf = (page: Page, text: RegExp | string) =>
   page.locator("[data-sonner-toast]").filter({ hasText: text });
+
+/** Texts that stick out of their own cell, and so into the next one. */
+const overflowing = (page: Page) =>
+  table(page).evaluate((el) =>
+    [...el.querySelectorAll("tbody td")].flatMap((cell) => {
+      if (cell.clientWidth === 0) return []; // a column left out at this width
+      const edge =
+        cell.getBoundingClientRect().right - parseFloat(getComputedStyle(cell).paddingRight);
+      return [...cell.querySelectorAll("*")]
+        .filter((part) => part.getBoundingClientRect().right > edge + 1)
+        .map((part) => part.textContent);
+    }),
+  );
 
 async function openOrders(page: Page, email: string) {
   await signInAs(page, email);
@@ -83,6 +97,13 @@ async function addProduct(page: Page, search: string, name: string) {
   await page.getByRole("combobox", { name: "Search products" }).fill(search);
   await page.getByRole("option", { name }).click();
   await expect(form(page).getByLabel(`Quantity of ${name}`)).toHaveValue("1");
+}
+/** Adds a line for something the catalog does not hold. */
+async function describeProduct(page: Page, text: string) {
+  await form(page).getByRole("button", { name: "Add product" }).click();
+  await page.getByRole("combobox", { name: "Search products" }).fill(text);
+  await page.getByRole("option", { name: `Use “${text}” as a description` }).click();
+  await expect(form(page).getByLabel(`Quantity of ${text}`)).toHaveValue("1");
 }
 async function fillAddress(page: Page) {
   for (const [label, text] of Object.entries(JANE)) {
@@ -179,7 +200,7 @@ test("the admin enters a complete order for A and sees it under Ready to ship", 
 
   // The client is fixed while a product of its catalog is on the order.
   await expect(dialog.getByRole("combobox", { name: "Client" })).toBeDisabled();
-  await expect(dialog.getByText(/remove the products from this order first/)).toBeVisible();
+  await expect(dialog.getByText(/remove its products from this order first/)).toBeVisible();
   await dialog.getByRole("button", { name: `Remove ${TEE.name}` }).click();
   await expect(dialog.getByRole("button", { name: "Add product" })).toBeFocused();
   await expect(dialog.getByRole("combobox", { name: "Client" })).toBeEnabled();
@@ -201,6 +222,7 @@ test("the admin enters a complete order for A and sees it under Ready to ship", 
   const request = await sent;
   expect(request.headers()["idempotency-key"]).toMatch(/^[0-9a-f-]{36}$/);
   expect(Object.keys(request.postDataJSON() as object).sort()).toEqual([
+    "allowIncomplete",
     "clientId",
     "lines",
     "shipTo",
@@ -238,9 +260,128 @@ test("an order for B waits for a stock check: the toast says so, and it is not R
   await fillAddress(page);
   await createButton(page).click();
   await expect(
-    toastOf(page, /^Order PS-\d{6} saved\. It waits in New: Waiting for stock check\.$/),
+    toastOf(page, /^Order PS-\d{6} saved\. It waits in New: Waiting for stock check\.View$/),
   ).toBeVisible();
   await expect(rows(page)).toHaveCount(1);
+});
+
+test("an order with gaps is saved after a warning, and waits under All orders", async ({
+  page,
+}) => {
+  await openOrders(page, ADMIN);
+  const bodies: Record<string, unknown>[] = [];
+  page.on("request", (r) => {
+    if (r.method() === "POST") bodies.push(r.postDataJSON() as Record<string, unknown>);
+  });
+  await page.getByRole("button", { name: "New order" }).click();
+  const dialog = form(page);
+  await chooseClient(page, B.name);
+  await describeProduct(page, "Hand painted sign");
+  // A described line belongs to no catalog, so the client can still change.
+  await chooseClient(page, A.name);
+  await expect(dialog.getByText("Not in catalog", { exact: true })).toBeVisible();
+  await fillAddress(page);
+  await dialog.getByLabel("ZIP").fill("");
+  const anyway = dialog.getByRole("button", { name: "Save anyway" });
+  await expect(anyway).toHaveCount(0);
+
+  // A rule no order may break: shown at its field, and nothing to save.
+  await dialog.getByLabel("Quantity of Hand painted sign").fill("0");
+  await createButton(page).click();
+  await expect(dialog.getByText("Enter a whole number from 1 to 100,000.")).toBeVisible();
+  await expect(anyway).toHaveCount(0);
+
+  await dialog.getByLabel("Quantity of Hand painted sign").fill("2");
+  await createButton(page).click();
+  const warning = dialog.getByRole("alert");
+  await expect(warning).toContainText(
+    "This order can't ship yet: Address incomplete, Product not matched",
+  );
+  await expect(warning).toContainText("Once saved it can't be changed or cancelled yet.");
+  await expect(dialog.getByText("ZIP code is missing")).toBeVisible();
+  await expect(dialog.getByText(/Can't ship until it is matched/)).toBeVisible();
+  await expect(dialog.getByLabel("ZIP")).toBeFocused();
+  // It follows what is typed: one gap closed is one reason less.
+  await dialog.getByLabel("ZIP").fill("78701");
+  await expect(warning).toContainText("This order can't ship yet: Product not matched");
+  await dialog.getByLabel("ZIP").fill("");
+  expect(bodies).toHaveLength(0);
+
+  await anyway.click();
+  const toast = toastOf(page, /saved as incomplete/);
+  await expect(toast).toHaveText(
+    /^Order PS-\d{6} saved as incomplete\. It waits in New: Address incomplete, Product not matched\.View$/,
+  );
+  await expect(dialog).toHaveCount(0);
+  expect(bodies).toHaveLength(1);
+  expect(bodies[0]).toMatchObject({
+    allowIncomplete: true,
+    lines: [{ description: "Hand painted sign", quantity: 2 }],
+  });
+  // The page does not change by itself; the toast leads there.
+  await expect(page).toHaveURL(/\/orders$/);
+  await expect(rows(page)).toHaveCount(1);
+  await toast.getByRole("button", { name: "View" }).click();
+  await expect(page).toHaveURL(/\/orders\?tab=all$/);
+  await expect(page.getByRole("link", { name: "All orders" })).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+  await expect(table(page).getByRole("columnheader")).toHaveText([
+    "Order",
+    "Status",
+    "Item",
+    "Ship to",
+    "Store",
+  ]);
+  await expect(rows(page)).toHaveCount(3);
+  await expect(rows(page).nth(0).getByRole("cell")).toHaveText([
+    /^PS-\d{6}.* · 2 units$/,
+    /^NewAddress incomplete \+1$/,
+    /^Hand painted sign× 2Not in catalog$/,
+    /^Jane QuillfeatherAustin, TX$/,
+    /^Maple OrdersManual and CSV$/,
+  ]);
+  await expect(
+    rows(page)
+      .nth(0)
+      .getByTitle(/^Address incomplete, Product not matched$/),
+  ).toBeVisible();
+  await expect(rows(page).nth(1).getByRole("cell").nth(1)).toHaveText("NewWaiting for stock check");
+  await expect(rows(page).nth(2).getByRole("cell").nth(1)).toHaveText("Ready to ship");
+});
+
+test("Save anyway goes away once the order can ship, and a new gap warns again", async ({
+  page,
+}) => {
+  await openOrders(page, ADMIN);
+  await completeForm(page);
+  const dialog = form(page);
+  const anyway = dialog.getByRole("button", { name: "Save anyway" });
+  await dialog.getByLabel("City").fill("");
+  await createButton(page).click();
+  await expect(anyway).toBeVisible();
+  await dialog.getByLabel("City").fill("Austin");
+  await expect(anyway).toHaveCount(0);
+  await dialog.getByLabel("City").fill("");
+  await expect(anyway).toHaveCount(0);
+  await createButton(page).click();
+  await expect(anyway).toBeVisible();
+  // Without a client's product or a line it can't be saved at all, so there is no such offer.
+  await dialog.getByRole("button", { name: `Remove ${TEE.name}` }).click();
+  await expect(anyway).toHaveCount(0);
+});
+
+test("an order with no address and no product is kept, and says so", async ({ page }) => {
+  await openOrders(page, ADMIN);
+  await page.getByRole("button", { name: "New order" }).click();
+  await chooseClient(page, A.name);
+  await describeProduct(page, "Something blue");
+  await createButton(page).click();
+  await form(page).getByRole("button", { name: "Save anyway" }).click();
+  await expect(toastOf(page, /saved as incomplete/)).toBeVisible();
+  await page.getByRole("link", { name: "All orders" }).click();
+  await expect(rows(page).first().getByRole("cell").nth(3)).toHaveText("No address");
 });
 
 test("the sidebar's client narrows the list, and a new order starts on it", async ({ page }) => {
@@ -250,6 +391,12 @@ test("the sidebar's client narrows the list, and a new order starts on it", asyn
   await expect(table(page).getByText("No orders are ready to ship")).toBeVisible();
   await page.getByRole("button", { name: "New order" }).click();
   await expect(form(page).getByRole("combobox", { name: "Client" })).toContainText(B.name);
+  await page.keyboard.press("Escape");
+  // The empty list leads to where B's order waits, still narrowed to B.
+  await table(page).getByRole("link", { name: "Open All orders" }).click();
+  await expect(page).toHaveURL(/\/orders\?tab=all$/);
+  await expect(rows(page)).toHaveCount(1);
+  await expect(rows(page).first()).toContainText("Waiting for stock check");
 });
 
 test("the operator sees the order and no New order; finance sees a masked name", async ({
@@ -260,10 +407,16 @@ test("the operator sees the order and no New order; finance sees a masked name",
   await expect(rows(page)).toHaveCount(1);
   await expect(rows(page).first()).toContainText("Jane Quillfeather");
   await expect(page.getByRole("button", { name: "New order" })).toHaveCount(0);
+  await page.goto("/orders?tab=all");
+  await expect(rows(page)).toHaveCount(4);
+  await expect(page.getByRole("button", { name: "New order" })).toHaveCount(0);
   const context = await browser.newContext();
   const finance = await context.newPage();
   await openOrders(finance, FINANCE);
   await expect(rows(finance).first()).toContainText("J. Q***");
+  await finance.getByRole("link", { name: "All orders" }).click();
+  await expect(rows(finance)).toHaveCount(4);
+  await expect(rows(finance).filter({ hasText: "J. Q***" })).toHaveCount(3);
   await expect(finance.getByText("Quillfeather")).toHaveCount(0);
   await expect(finance.getByRole("button", { name: "New order" })).toHaveCount(0);
   await context.close();
@@ -283,6 +436,10 @@ test("A's client admin sees A's orders only, and enters one", async ({ page }) =
   await expect(toastOf(page, /is ready to ship\.$/)).toBeVisible();
   await expect(rows(page)).toHaveCount(2);
   await expect(rows(page).first()).toContainText(MUG.name);
+  // All orders is A's only too: B's waiting one is not there.
+  await page.getByRole("link", { name: "All orders" }).click();
+  await expect(rows(page)).toHaveCount(4);
+  await expect(table(page).getByText("Waiting for stock check")).toHaveCount(0);
 });
 
 for (const theme of ["light", "dark"] as const) {
@@ -345,6 +502,73 @@ for (const theme of ["light", "dark"] as const) {
   }
 }
 
+for (const theme of ["light", "dark"] as const) {
+  for (const width of [1280, 390]) {
+    test(`waiting orders, ${theme} at ${width} px: no serious axe issue`, async ({
+      page,
+    }, testInfo) => {
+      const dir = process.env.E2E_SCREENSHOT_DIR ?? testInfo.outputPath();
+      const save = async (name: string) => {
+        expect(await seriousAxe(page), name).toEqual([]);
+        await page.screenshot({
+          path: `${dir}/orders2-${name}-${width}-${theme}.png`,
+          animations: "disabled",
+        });
+      };
+      await page.setViewportSize({ width, height: 844 });
+      await page.addInitScript((t) => window.localStorage.setItem("theme", t), theme);
+      await openOrders(page, ADMIN);
+      await page.getByRole("link", { name: "All orders" }).click();
+      await expect(rows(page)).not.toHaveCount(0);
+      const scroller = table(page).locator("..");
+      expect(await scroller.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+      expect(await overflowing(page)).toEqual([]);
+      // On a phone the address and the store make room for the status and its reason.
+      for (const name of ["Ship to", "Store"]) {
+        await expect(table(page).getByRole("columnheader", { name })).toBeVisible({
+          visible: width > 390,
+        });
+      }
+      await expect(table(page).getByText("Address incomplete +1").first()).toBeInViewport();
+      await save("all");
+
+      await page.getByRole("button", { name: "New order" }).click();
+      await chooseClient(page, A.name);
+      await form(page).getByRole("button", { name: "Add product" }).click();
+      await page.getByRole("combobox", { name: "Search products" }).fill("maple tote");
+      await expect(page.getByRole("option", { name: /as a description/ })).toBeVisible();
+      await save("picker");
+      await page.getByRole("option", { name: /as a description/ }).click();
+      await addProduct(page, TEE.code, TEE.name);
+      await fillAddress(page);
+      await form(page).getByLabel("ZIP").fill("");
+      await createButton(page).click();
+      const buttons = ["Create order", "Save anyway", "Cancel"].map((name) =>
+        form(page).getByRole("button", { name }),
+      );
+      for (const button of buttons) await expect(button).toBeInViewport({ ratio: 1 });
+      await expect(form(page).getByText("ZIP code is missing")).toBeInViewport({ ratio: 1 });
+      await save("warning");
+      await form(page).getByText("Not in catalog", { exact: true }).scrollIntoViewIfNeeded();
+      await save("warning-lines");
+      await form(page).getByRole("button", { name: "Save anyway" }).click();
+      const toast = toastOf(page, /saved as incomplete/);
+      await expect(toast).toHaveCSS("opacity", "1"); // faded in
+      await save("toast");
+
+      await page.route("**/api/v1/orders?*", (route) =>
+        route.fulfill({ json: { items: [], nextCursor: null } }),
+      );
+      await page.goto("/orders");
+      await expect(table(page).getByText("No orders are ready to ship")).toBeVisible();
+      await save("ready-empty");
+      await page.goto("/orders?tab=all");
+      await expect(table(page).getByText("No orders yet")).toBeVisible();
+      await save("all-empty");
+    });
+  }
+}
+
 test("the list of states scrolls with the mouse wheel", async ({ page }) => {
   await openOrders(page, ADMIN);
   await page.getByRole("button", { name: "New order" }).click();
@@ -364,7 +588,8 @@ test("Enter right after typing never picks a product of the search before", asyn
   const search = page.getByRole("combobox", { name: "Search products" });
   await search.pressSequentially(TEE.code, { delay: 0 });
   await search.press("Enter");
-  await expect(page.getByRole("option")).toHaveText([new RegExp(TEE.name)]);
+  // The product first, and last the typed text itself.
+  await expect(page.getByRole("option")).toHaveText([new RegExp(TEE.name), /as a description/]);
   await expect(form(page).getByRole("list", { name: "Products on this order" })).toHaveCount(0);
   await search.press("Enter");
   await expect(form(page).getByLabel(`Quantity of ${TEE.name}`)).toBeVisible();
@@ -384,9 +609,13 @@ test("on a phone long names take a second line, and the row still fits", async (
     await route.fulfill({ response: res, json: body });
   });
   await openOrders(page, ADMIN);
-  await expect(rows(page).first()).toContainText("days");
-  const scroller = table(page).locator("..");
-  expect(await scroller.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  for (const tab of ["Ready to ship", "All orders"]) {
+    await page.getByRole("link", { name: tab }).click();
+    await expect(rows(page).first()).toContainText("days");
+    const scroller = table(page).locator("..");
+    expect(await scroller.evaluate((el) => el.scrollWidth <= el.clientWidth), tab).toBe(true);
+    expect(await overflowing(page), tab).toEqual([]);
+  }
 });
 
 test("the client picked in another tab counts here once the person comes back", async ({
@@ -546,7 +775,7 @@ test("a reconnect keeps an unclear order too, and Check again finds it", async (
   await expect(form(page).getByRole("alert")).toContainText("The order may not be saved.");
   await signInAgain(page);
   await again.click();
-  await expect(toastOf(page, /^This order was already saved as PS-\d{6}\.$/)).toBeVisible();
+  await expect(toastOf(page, /^This order was already saved as PS-\d{6}\.View$/)).toBeVisible();
   await expect(rows(page)).toHaveCount(before + 1);
 });
 
@@ -657,7 +886,7 @@ test.describe("a save under trouble (AC-19, AC-20)", () => {
     await expect(again).toBeVisible();
     await signInAgain(page);
     await again.click();
-    await expect(toastOf(page, /^This order was already saved as PS-\d{6}\.$/)).toBeVisible();
+    await expect(toastOf(page, /^This order was already saved as PS-\d{6}\.View$/)).toBeVisible();
     await expect(form(page)).toHaveCount(0);
     expect(seen).toHaveLength(3);
     expect(seen[1]).toEqual(seen[0]);
@@ -669,6 +898,27 @@ test.describe("a save under trouble (AC-19, AC-20)", () => {
     await createButton(page).click();
     await expect(toastOf(page, /is ready to ship\.$/)).toBeVisible();
     expect(seen[3]!.key).not.toBe(seen[0]!.key);
+  });
+
+  test("an unclear Save anyway is asked again as it was, flag and all", async ({ page }) => {
+    await openOrders(page, ADMIN);
+    const seen = await answers(page, async (route) => {
+      await route.fetch(); // saved on the server
+      await route.abort("connectionreset");
+    });
+    await completeForm(page);
+    await form(page).getByLabel("City").fill("");
+    await createButton(page).click();
+    await form(page).getByRole("button", { name: "Save anyway" }).click();
+    const again = form(page).getByRole("button", { name: "Check again" });
+    await expect(again).toBeFocused();
+    await expect(form(page).getByRole("button", { name: "Save anyway" })).toHaveCount(0);
+    await expect(form(page).getByRole("alert")).toContainText("The order may not be saved.");
+    await again.click();
+    await expect(toastOf(page, /^This order was already saved as PS-\d{6}\.View$/)).toBeVisible();
+    expect(seen).toHaveLength(2);
+    expect(seen[0]!.body).toMatchObject({ allowIncomplete: true });
+    expect(seen[1]).toEqual(seen[0]);
   });
 
   test("an unclear save that was not done: Check again makes the order", async ({ page }) => {
@@ -716,9 +966,16 @@ test.describe("a save under trouble (AC-19, AC-20)", () => {
     const client = form(page).getByRole("combobox", { name: "Client" });
     await expect(client).toHaveAccessibleDescription(/Refused for a test\./);
     await createButton(page).click();
-    await expect(form(page).getByText(/This product can't be ordered any more/)).toBeVisible();
+    await expect(form(page).getByText(/This product is no longer active/)).toBeVisible();
+    // What only the server knew leads to the same warning; Create order sends no more.
     await createButton(page).click();
-    await expect(form(page).getByRole("alert")).toHaveText("Refused for a test.");
+    await expect(form(page).getByRole("alert")).toContainText(
+      "This order can't ship yet: Product not matched",
+    );
+    expect(seen).toHaveLength(2);
+    await form(page).getByRole("button", { name: "Save anyway" }).click();
+    await expect(form(page).getByText("Refused for a test.", { exact: true })).toBeVisible();
+    expect(seen[2]!.body).toMatchObject({ allowIncomplete: true });
     // A plain no keeps the key: it was never used.
     expect(new Set(seen.map((s) => s.key)).size).toBe(1);
   });

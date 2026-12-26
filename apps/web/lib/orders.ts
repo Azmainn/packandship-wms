@@ -206,7 +206,7 @@ const PRODUCT_GONE = "This product can't be ordered any more. Remove it to go on
 /** A line that keeps the order from shipping, but not from being saved. */
 const UNMATCHED = {
   product: "This product is no longer active, so the order can't ship with it.",
-  described: "Not in the catalog, so the order can't ship with it yet.",
+  described: "Can't ship until it is matched to a product.",
 };
 
 /** The text for a broken rule at `path`, or none when no field shows it. */
