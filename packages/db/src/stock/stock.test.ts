@@ -1121,6 +1121,30 @@ describe.skipIf(!baseUrl && !process.env.CI)("stock ledger", () => {
       }
     });
 
+    it("both functions belong to the migrator, with a pinned search_path and no public grant", async () => {
+      const { rows } = await owner.transaction((tx) =>
+        tx.execute(sql`
+          select p.proname as name, p.prosecdef as definer, p.proconfig as config,
+                 pg_get_userbyid(p.proowner) = current_user as own,
+                 exists (select 1 from aclexplode(p.proacl) a where a.grantee = 0) as public,
+                 has_function_privilege('pns_app', p.oid, 'EXECUTE') as app,
+                 has_function_privilege('pns_relay', p.oid, 'EXECUTE') as relay
+            from pg_proc p
+           where p.proname in ('apply_stock_movement', 'stock_ledger_differences') order by 1`),
+      );
+      const both = {
+        definer: true,
+        config: ["search_path=pg_catalog, pg_temp"],
+        own: true,
+        public: false,
+        app: false,
+      };
+      expect(rows).toEqual([
+        { name: "apply_stock_movement", ...both, relay: false },
+        { name: "stock_ledger_differences", ...both, relay: true },
+      ]);
+    });
+
     it("the app login may run neither the check nor the trigger's function", async () => {
       const t = await makeTenant();
       for (const statement of [

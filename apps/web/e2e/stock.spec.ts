@@ -27,6 +27,12 @@ const dialog = (page: Page) => page.getByRole("alertdialog", { name: "Post openi
 const confirm = (page: Page) => dialog(page).getByRole("button", { name: "Post opening stock" });
 const posted = (page: Page) => page.getByText("Opening stock posted", { exact: true });
 
+/** The toast, then the Stock tab: both pages have a search field, so the address decides. */
+async function postedAndBack(page: Page) {
+  await expect(posted(page)).toBeVisible();
+  await expect(page).toHaveURL(/\/inventory\/stock$/);
+}
+
 async function go(page: Page, path: string) {
   await page.goto(path);
   await expect(page.locator("[data-shell-ready]")).toHaveCount(1);
@@ -168,8 +174,7 @@ test("the operator counts two products of client A and sees both numbers", async
     ],
   });
   expect(request.headers()["idempotency-key"]).toMatch(/^[0-9a-f-]{36}$/);
-  await expect(posted(page)).toBeVisible();
-  await expect(page).toHaveURL(/\/inventory\/stock$/);
+  await postedAndBack(page);
   await search(page, PREFIX);
   await expect(row(page, `${PREFIX}-A2`).locator("td").last()).toHaveText("1,200");
   await expect(row(page, `${PREFIX}-A1`).locator("td").last()).toHaveText("40");
@@ -202,7 +207,7 @@ test("a product counted in the meantime is refused at its row, and can be left o
   await expect(totals(page)).toContainText("1 product, 3 units");
   await review(page).click();
   await confirm(page).click();
-  await expect(posted(page)).toBeVisible();
+  await postedAndBack(page);
   await search(page, PREFIX);
   await expect(row(page, `${PREFIX}-A3`).locator("td").last()).toHaveText("3");
   await expect(row(page, `${PREFIX}-A4`).locator("td").last()).toHaveText("44");
@@ -238,7 +243,7 @@ test("a post with no answer keeps the dialog; trying again sends the same key an
   await page.waitForTimeout(500);
   expect(requests).toHaveLength(1);
   await confirm(page).click();
-  await expect(posted(page)).toBeVisible();
+  await postedAndBack(page);
   expect(requests).toHaveLength(2);
   const [first, second] = requests.map((r) => [
     r.headers()["idempotency-key"],
