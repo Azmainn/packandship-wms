@@ -25,6 +25,7 @@ import {
   orderCreateResultSchema,
   type OrderList,
   orderListSchema,
+  type OrderTab,
 } from "@pns/shared";
 import { and, desc, eq, inArray, type SQL, sql } from "drizzle-orm";
 import type { RequestAuth } from "../auth/request-auth";
@@ -170,7 +171,7 @@ export class OrdersService {
         );
       const addressProblems = checkAddress(normalizeShipTo({ ...shipTo, country: COUNTRY }));
       const unmatchedLines = unmatched(products);
-      if (addressProblems.length + unmatchedLines.length > 0) {
+      if (!input.allowIncomplete && addressProblems.length + unmatchedLines.length > 0) {
         throw incomplete(addressProblems, unmatchedLines);
       }
 
@@ -189,7 +190,8 @@ export class OrdersService {
         throw importAnswer(error);
       });
       // A product can stop being active between the check above and the save.
-      if (created && order.readinessBlockers.some((b) => INCOMPLETE.includes(b))) {
+      const checked = created && !input.allowIncomplete;
+      if (checked && order.readinessBlockers.some((b) => INCOMPLETE.includes(b))) {
         throw incomplete(order.addressProblems, unmatched(await this.#products(tx, input)));
       }
       return this.#result(tx, actor.role, order.id, created);
@@ -200,16 +202,21 @@ export class OrdersService {
     return result;
   }
 
-  /** `GET /orders` (AC-10 to AC-12): one tab, newest placed first. */
+  /** `GET /orders` (AC-10 to AC-12): one tab, newest placed first, archived clients' too. */
   async list(
     actor: RequestAuth,
-    query: { cursor?: string | undefined; limit: number; clientId?: string | undefined },
+    query: {
+      tab: OrderTab;
+      cursor?: string | undefined;
+      limit: number;
+      clientId?: string | undefined;
+    },
   ): Promise<OrderList> {
     const rows = await this.db.withScope(actor.scope, (tx) =>
       items(tx)
         .where(
           and(
-            eq(s.orders.status, "READY_TO_SHIP"),
+            query.tab === "ready" ? eq(s.orders.status, "READY_TO_SHIP") : undefined,
             query.clientId ? eq(s.orders.clientId, query.clientId) : undefined,
             afterCursor(s.orders.placedAt, s.orders.id, query.cursor),
           ),

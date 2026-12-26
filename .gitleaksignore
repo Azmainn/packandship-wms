@@ -1,3 +1,0 @@
-# One made up UUID in a unit test of the idempotency-key header, not a secret. The constant was
-# called KEY then; it has another name now, and only this commit in the history still has it.
-9863888fab2fdc81c5c67144960d91b3705224ac:apps/api/src/common/idempotency-key.test.ts:generic-api-key:5

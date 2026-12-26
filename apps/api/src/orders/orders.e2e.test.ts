@@ -16,7 +16,7 @@ import {
   startHarness,
 } from "../testing/harness";
 
-// Integration (spec 0016, slice 1: AC-3, AC-4, AC-7 to AC-12, AC-21): entering an order by
+// Integration (spec 0016 AC-3 to AC-12, AC-21): entering an order by
 // hand, the Ready to ship list, and the wall between clients for all six roles. Every made up
 // customer detail below holds one of these words, so a leak is easy to find.
 const baseUrl = testBaseUrl();
@@ -166,6 +166,11 @@ describe.skipIf(!baseUrl && !process.env.CI)("orders API and isolation (spec 001
     let o1: OrderListItem;
     let o2: OrderListItem;
     let oB: OrderListItem;
+    /** One order of each client that cannot ship: on All orders only. */
+    let w1: OrderListItem;
+    let w2: OrderListItem;
+    let wB: OrderListItem;
+    const waiting = { shipTo: { ...JANE, postalCode: "" }, allowIncomplete: true };
     const visible = (): Record<Role, string[]> => ({
       admin: [o2.id, o1.id],
       finance: [o2.id, o1.id],
@@ -180,6 +185,11 @@ describe.skipIf(!baseUrl && !process.env.CI)("orders API and isolation (spec 001
       o2 = await make({}, a.c2.id);
       const res = await post(adminB, bodyFor(b.c1.id));
       oB = orderCreateResultSchema.parse(res.body).order;
+      w1 = await make(waiting);
+      w2 = await make(waiting, a.c2.id);
+      wB = orderCreateResultSchema.parse(
+        (await post(adminB, bodyFor(b.c1.id, waiting))).body,
+      ).order;
     });
 
     it("GET /orders lists exactly the orders in each role's scope, newest first (AC-10)", async () => {
@@ -206,6 +216,28 @@ describe.skipIf(!baseUrl && !process.env.CI)("orders API and isolation (spec 001
       expect((await listed(adminB)).map((o) => o.id)).toEqual([oB.id]);
     });
 
+    it("tab=all adds the waiting orders of the same clients, and of no other (AC-10)", async () => {
+      const waits: Record<string, string> = { [o1.id]: w1.id, [o2.id]: w2.id };
+      for (const role of ROLES) {
+        // Newest first: both waiting orders came after both Ready ones.
+        const ready = visible()[role];
+        const all = [...ready.map((id) => waits[id]!), ...ready];
+        const items = await listed(cookies[role], "&tab=all");
+        expect(
+          items.map((o) => o.id),
+          role,
+        ).toEqual(all);
+        for (const { shipTo } of items) {
+          expect(shipTo.name, role).toBe(role === "finance" ? "J. Q***" : "Jane Quillfeather");
+        }
+        const foreign = await listed(cookies[role], `&tab=all&clientId=${b.c1.id}`);
+        expect(foreign, role).toEqual([]);
+      }
+      expect((await listed(adminB, "&tab=all")).map((o) => o.id)).toEqual([wB.id, oB.id]);
+      const narrowed = await listed(cookies.admin, `&tab=all&clientId=${a.c2.id}`);
+      expect(narrowed.map((o) => o.id)).toEqual([w2.id, o2.id]);
+    });
+
     it("customer details: five roles read three in full, finance reads them masked (AC-12)", async () => {
       for (const role of ROLES) {
         const [first] = await listed(cookies[role]);
@@ -228,6 +260,8 @@ describe.skipIf(!baseUrl && !process.env.CI)("orders API and isolation (spec 001
         const clientId = role === "client_viewer" ? a.c2.id : a.c1.id;
         const res = await post(cookies[role], bodyFor(clientId));
         expect([res.status, res.body.code], role).toEqual([403, "FORBIDDEN"]);
+        // Nor with the flag; the second refusal in a row adds no second audit row.
+        expect((await post(cookies[role], bodyFor(clientId, waiting))).status, role).toBe(403);
         expect(await written(), role).toEqual({ ...before, audit: before.audit + 1 });
         const rows = await sql1(
           "select details from audit_log where action = 'authz.denied' and actor_user_id = $1",
@@ -247,8 +281,10 @@ describe.skipIf(!baseUrl && !process.env.CI)("orders API and isolation (spec 001
         ["client_admin", [a.c2.id, b.c1.id]],
       ] as const) {
         for (const clientId of [...hidden, crypto.randomUUID()]) {
-          const res = await post(cookies[role], { ...bodyFor(a.c1.id), clientId });
-          expect([res.status, res.body], role).toEqual([404, NOT_FOUND]);
+          for (const over of [{}, waiting]) {
+            const res = await post(cookies[role], { ...bodyFor(a.c1.id, over), clientId });
+            expect([res.status, res.body], role).toEqual([404, NOT_FOUND]);
+          }
         }
       }
       expect(await written()).toEqual(before);
@@ -476,8 +512,9 @@ describe.skipIf(!baseUrl && !process.env.CI)("orders API and isolation (spec 001
         (ok) => ({ ...ok, shipTo: { ...JANE, city: "Aus\u0000tin" } }),
         ["shipTo.city"],
       ],
+      ["a flag that is no flag", (ok) => ({ ...ok, allowIncomplete: "yes" }), ["allowIncomplete"]],
       ["a country", (ok) => ({ ...ok, shipTo: { ...JANE, country: "CA" } }), ["shipTo"]],
-      ...["orgId", "storeId", "status", "number", "source", "placedAt", "allowIncomplete"].map(
+      ...["orgId", "storeId", "status", "number", "source", "placedAt"].map(
         (forged) =>
           [
             `a forged ${forged}`,
@@ -495,15 +532,15 @@ describe.skipIf(!baseUrl && !process.env.CI)("orders API and isolation (spec 001
     });
 
     it("the largest order the rules allow is read, not refused for its size", async () => {
-      // 4 bytes a character, in every description and address field.
-      const wide = (length: number) => "\u{1F4E6}".repeat(length / 2);
+      // A length counts UTF-16 units, so 3 byte characters make the most bytes.
+      const wide = (length: number) => "\u5305".repeat(length);
       const body = bodyFor(a.c1.id, {
         shipTo: Object.fromEntries(
           [...Object.keys(JANE), "address2"].map((field) => [field, wide(1_000)]),
         ),
         lines: Array(500).fill({ description: wide(200), quantity: 100_000 }),
       });
-      expect(Buffer.byteLength(JSON.stringify(body))).toBeGreaterThan(200_000);
+      expect(Buffer.byteLength(JSON.stringify(body))).toBeGreaterThan(340_000);
       const res = await post(cookies.admin, body);
       expect([res.status, res.body.code]).toEqual([422, "ORDER_INCOMPLETE"]);
     });
@@ -527,7 +564,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("orders API and isolation (spec 001
     });
   });
 
-  it("an order that cannot ship is refused with its problems, and nothing is stored (slice 1 of AC-5)", async () => {
+  it("an order that cannot ship is refused with its problems, and nothing is stored (AC-5)", async () => {
     const archived = await newProduct(a, a.c1.id, { status: "archived" });
     const before = await written();
     const refused = async (over: object) => {
@@ -559,6 +596,136 @@ describe.skipIf(!baseUrl && !process.env.CI)("orders API and isolation (spec 001
       unmatchedLines: [0],
     });
     expect(await written()).toEqual(before);
+  });
+
+  describe("AC-5, AC-6: an incomplete order saved on purpose", () => {
+    const save = async (over: object, clientId = a.c1.id) =>
+      make({ ...over, allowIncomplete: true }, clientId);
+    const onTab = async (tab: string, id: string) =>
+      (await listed(cookies.admin, `&tab=${tab}`)).some((o) => o.id === id);
+
+    it("waits in New with what is missing, on All orders and not on Ready", async () => {
+      const archived = await newProduct(a, a.c1.id, { status: "archived" });
+      for (const [over, blockers] of [
+        [{ shipTo: { ...JANE, postalCode: "7870" } }, ["address_incomplete"]],
+        [{ lines: [{ description: "A mug", quantity: 1 }] }, ["sku_unmapped"]],
+        [{ lines: [{ skuId: archived, quantity: 1 }] }, ["sku_unmapped"]],
+        [
+          { shipTo: {}, lines: [{ description: "A mug", quantity: 1 }] },
+          ["address_incomplete", "sku_unmapped"],
+        ],
+      ] as const) {
+        const order = await save(over);
+        expect(order).toMatchObject({ status: "NEW", blockers });
+        expect([await onTab("ready", order.id), await onTab("all", order.id)]).toEqual([
+          false,
+          true,
+        ]);
+        expect(
+          await sql1("select command, to_status from order_events where order_id = $1", [order.id]),
+        ).toEqual([{ command: "import", to_status: "NEW" }]);
+      }
+    });
+
+    it("with an empty address: no ship to detail, and every problem on record", async () => {
+      const order = await save({ shipTo: { name: " ", city: "\u200b" } });
+      expect(order.shipTo).toEqual({ name: null, city: null, region: null });
+      const [row] = await sql1("select address_problems from orders where id = $1", [order.id]);
+      expect(row).toEqual({
+        address_problems: [
+          "name_missing",
+          "address1_missing",
+          "city_missing",
+          "region_missing",
+          "postal_code_missing",
+        ],
+      });
+    });
+
+    it("the other gates add their own reasons, and need no flag", async () => {
+      const paused = await newClient("paused", false);
+      expect((await save({ shipTo: {} }, paused)).blockers).toEqual([
+        "address_incomplete",
+        "client_inactive",
+        "stock_pending",
+      ]);
+      expect((await make({}, paused)).blockers).toEqual(["client_inactive", "stock_pending"]);
+    });
+
+    it("a complete order is Ready at once, with the flag as without it", async () => {
+      expect(await save({})).toMatchObject({ status: "READY_TO_SHIP", blockers: [] });
+    });
+
+    it("keeps each line as sent: catalog and described ones mixed, in their order (AC-6)", async () => {
+      const order = await save({
+        lines: [
+          { description: "  Blue mug, large ", quantity: 4 },
+          { skuId: products[a.c1.id], quantity: 1 },
+          { description: "Blue mug, large", quantity: 2 },
+        ],
+      });
+      const line = (line_no: number, title: string, quantity: number, sku_id: string | null) => ({
+        line_no,
+        title,
+        quantity,
+        sku_id,
+        external_sku: null,
+        source_line_id: null,
+      });
+      expect(
+        await sql1(
+          `select line_no, title, quantity, sku_id, external_sku, source_line_id
+             from order_lines where order_id = $1 order by line_no`,
+          [order.id],
+        ),
+      ).toEqual([
+        line(1, "Blue mug, large", 4, null),
+        line(2, "Black tee", 1, products[a.c1.id]!),
+        line(3, "Blue mug, large", 2, null),
+      ]);
+      expect(order).toMatchObject({
+        lineCount: 3,
+        unitCount: 7,
+        weightOz: null,
+        firstLine: { title: "Blue mug, large", quantity: 4, sku: null },
+      });
+    });
+
+    it("the flag lifts none of the rules that can never be broken", async () => {
+      const before = await written();
+      for (const [over, path] of [
+        [{ lines: [] }, "lines"],
+        [{ lines: [{ skuId: products[a.c2.id], quantity: 1 }] }, "lines.0.skuId"],
+        [{ lines: [{ description: "Mug", quantity: 0 }] }, "lines.0.quantity"],
+      ] as const) {
+        const res = await post(cookies.admin, bodyFor(a.c1.id, { ...over, allowIncomplete: true }));
+        expect([res.status, res.body.code, paths(res)]).toEqual([422, "VALIDATION_FAILED", [path]]);
+      }
+      const archived = await newClient("archived");
+      const afterClient = await written();
+      const res = await post(cookies.admin, bodyFor(archived, { allowIncomplete: true }));
+      expect([res.status, res.body.code]).toEqual([409, "CLIENT_ARCHIVED"]);
+      expect(await written()).toEqual(afterClient);
+      expect(afterClient).toEqual(before);
+    });
+
+    it("refused first, then saved with the flag under the same key: one order (AC-8)", async () => {
+      const key = crypto.randomUUID();
+      const body = bodyFor(a.c1.id, { shipTo: {} });
+      expect((await post(cookies.admin, body, key)).status).toBe(422);
+      const send = () => post(cookies.admin, { ...body, allowIncomplete: true }, key);
+      const answers = await Promise.all(Array.from({ length: 5 }, () => send().then((r) => r)));
+      expect(answers.map((r) => r.status).sort()).toEqual([200, 200, 200, 200, 201]);
+      expect(new Set(answers.map((r) => (r.body.order as OrderListItem).id)).size).toBe(1);
+    });
+
+    it("a supervisor and a client admin may save one too", async () => {
+      for (const role of ["supervisor", "client_admin"] as const) {
+        const body = bodyFor(a.c1.id, { shipTo: {}, allowIncomplete: true });
+        const res = await post(cookies[role], body);
+        expect([res.status, (res.body.order as OrderListItem).status], role).toEqual([201, "NEW"]);
+      }
+    });
   });
 
   describe("AC-7: which clients take orders", () => {
@@ -748,6 +915,32 @@ describe.skipIf(!baseUrl && !process.env.CI)("orders API and isolation (spec 001
         expect(paths(res)).toEqual([query.split("=")[0]]);
       },
     );
+
+    it("tab=all holds every status, and pages in the same order", async () => {
+      const clientId = await newClient("active", false);
+      const made: string[] = [];
+      for (const status of ["NEW", "READY_TO_SHIP", "AWAITING_STOCK", "ON_HOLD"] as const) {
+        await h.owner.transaction(async (tx) => {
+          made.push((await createTestOrder(tx, dp, { storeId: stores[clientId]!, status })).id);
+        });
+      }
+      const query = `&tab=all&clientId=${clientId}`;
+      const all = await listed(cookies.admin, query);
+      expect(all.map((o) => o.status)).toEqual([
+        "ON_HOLD",
+        "AWAITING_STOCK",
+        "READY_TO_SHIP",
+        "NEW",
+      ]);
+      expect(all.map((o) => o.id)).toEqual(made.reverse());
+      const first = orderListSchema.parse((await list(cookies.admin, `?limit=3${query}`)).body);
+      const rest = await list(cookies.admin, `?limit=3${query}&cursor=${first.nextCursor}`);
+      const last = orderListSchema.parse(rest.body);
+      expect([...first.items, ...last.items].map((o) => o.id)).toEqual(made);
+      expect(last.nextCursor).toBeNull();
+      const ready = await listed(cookies.admin, `&clientId=${clientId}`);
+      expect(ready.map((o) => o.status)).toEqual(["READY_TO_SHIP"]);
+    });
 
     it("holds Ready orders only, those of an archived client too", async () => {
       const clientId = await newClient("active");

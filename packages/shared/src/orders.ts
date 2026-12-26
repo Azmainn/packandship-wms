@@ -136,8 +136,14 @@ export const manualOrderInputSchema = z.strictObject({
         seen.add(skuId);
       });
     }),
+  /** Save it also when it cannot ship yet; without it such an order is refused (AC-5). */
+  allowIncomplete: z.boolean().default(false),
 });
 export type ManualOrderInput = z.output<typeof manualOrderInputSchema>;
+
+/** The lists of `GET /api/v1/orders`: only what can ship, or every status (AC-10). */
+export const ORDER_TABS = ["ready", "all"] as const;
+export type OrderTab = (typeof ORDER_TABS)[number];
 
 /**
  * One order in the list, also the `order` of the create answer (spec 0016 AC-11). One shape
