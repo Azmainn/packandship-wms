@@ -71,3 +71,29 @@ What I did not run: `pnpm run ci` as a whole, `pnpm e2e`, knip, `db:check`, the 
 Covered well: every check and key of the table by name, append only grants, forged rows, the hidden note rule for all six roles and for a system scope, encryption context and key rotation, the unreadable note, the repeat in a row and at once, the conflict cases, the wait behind a command in flight, each hold reason, hold over hold, release with and without words, cancel, the repeated command with and without words, the rules of AC-12, the system author, the role table over HTTP, the same `404` for another client, another org and an unknown order, `401`, the two factor `403`, paging for both sides, names for a client reader, and the marker word.
 
 Not covered: the definer properties of `app.viewer_is_client()` (minor 1); a hold or cancel event with a note of the wrong type (minor 2); a command on an order that was held before the migration (a release or a cancel of an old hold works by reading, and no route can have made one on staging).
+
+## Outcome (builder, 26 Dec 2026)
+
+"Notes test" is `packages/db/src/orders/notes.test.ts`, "API test" is `apps/api/src/orders/order-detail.e2e.test.ts`.
+
+| Finding | Outcome |
+| --- | --- |
+| Minor 1, the definer function is not pinned and fails open | Fixed. `viewer_is_client` is in the `it.each` of `auth-schema.test.ts`. The function now lists the four staff and warehouse roles: a user it cannot find, one of another org, or a role added later and not listed reads as a client. A transaction with no user (jobs, the migrator) stays "not a client". Notes test `a user it cannot find counts as a client…`. The verify file's last line is corrected; the `AGENTS.md` line comes with `/sync`. |
+| Minor 2, `PO002` accepts any note | Fixed. The guard asks for the type `noteTypeForCommand` gives, so a cancellation request must also be stored as one. Five wrong pairs fail with `PO002` (notes test, `AC-13`). |
+| Nit, the audit row is the caller's job | Fixed: written inside `addOrderNote`, and not on a repeat. This differs from the spec's write steps, which put it in the route. |
+| Nit, the redaction list | Fixed: `body`, `body_enc` and `text` are censored at any depth. No log line of ours uses those names. `note` is not on the list, because the `noop` job logs one; an object under it is still searched. |
+| Nit, an unreadable note reported on every read | Fixed: Sentry hears of a note once per process; the log line stays on every read (API test `AC-10`). |
+| Nit, `PARALLEL SAFE` | Added, and run in a parallel worker by a test. It speeds up nothing by itself today: PostgreSQL 16 does not run a query whose policy holds a sub select in parallel at the top. |
+| Nit, `latestNotesFor` | Fixed: more than 100 ids is an error, and a lateral read with `LIMIT 1` takes one note per order. |
+| Nit, no limit on notes per user | Open, as a follow-up. It must land before client admins get the form outside staging; the main session records that in the spec. |
+| Nit, evidence not saved | The output of the second round is saved, see the verify file. The first round's was not. |
+
+## Second review (independent Opus, fresh context, 26 Dec 2026)
+
+Verdict: sound to merge, one minor and two nits. Its report is not in the repository; the findings are repeated here.
+
+| Finding | Outcome |
+| --- | --- |
+| Minor, migration 0013 locks `order_events` before `orders`, and a write in flight can deadlock with it (`40P01`) | Fixed: the first statement locks `orders`. The lock is `EXCLUSIVE`, one step stronger than the `SHARE ROW EXCLUSIVE` the review asked for. With that one the migration no longer deadlocks with a writer that changed its order, but does with one that locked its order (`FOR UPDATE`) and read its history, as a repeated request key does. Both cases are in `migrations.test.ts`; the first failed with `40P01` before the lock and the second with the weaker lock. Reads of orders go on meanwhile. |
+| Nit, a text of invisible characters only | Fixed for notes by hand and with a command: one visible character is needed, else the text counts as empty. The list of `address.ts` was not reused, because it names single marks; this rule uses the Unicode classes. Real text is never changed: Persian, Hindi, joined emoji and marks beside text have tests. |
+| Nit, the guard does not look at the type | Fixed, minor 2 above. |

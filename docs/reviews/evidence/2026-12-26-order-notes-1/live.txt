@@ -1,0 +1,53 @@
+order 201 PS-000011 NEW 
+operator internal       {"status":201,"body":{"id":"20e2..","type":"internal","text":"Zebulonquill counted\ntwice","unreadable":false,"holdReason":null,"author":{"kind":"staff","name":"Op E2E"},"createdAt":"2026-12-26T19:12:50.094Z","visibleToClient":false}}
+same key again          200
+same key, other words   {"status":409,"body":{"code":"NOTE_REQUEST_KEY_CONFLICT","message":"This request was already used for another note"}}
+internal, shown         {"status":422,"body":{"code":"VALIDATION_FAILED","message":"Some fields are missing or invalid","details":{"issues":[{"path":"visibleToClient","code":"custom"}]}}}
+cancellation by hand    {"status":422,"body":{"code":"NOTE_TYPE_NOT_ALLOWED","message":"You can't add this type of note"}}
+no key                  {"status":422,"body":{"code":"VALIDATION_FAILED","message":"Some fields are missing or invalid","details":{"issues":[{"path":"idempotency-key","code":"invalid_type"}]}}}
+operator shared         201
+client admin            {"status":201,"body":{"id":"e1fd..","type":"ok_to_dispatch","text":"Zebulonquill ship it","unreadable":false,"holdReason":null,"author":{"kind":"client","name":"Client Admin E2E"},"createdAt":"2026-12-26T19:12:50.158Z"}}
+client admin, internal  {"status":422,"body":{"code":"NOTE_TYPE_NOT_ALLOWED","message":"You can't add this type of note"}}
+client admin reads      {"status":200,"body":{"items":[{"id":"e1fd..","type":"ok_to_dispatch","text":"Zebulonquill ship it","unreadable":false,"holdReason":null,"author":{"kind":"client","name":"Client Admin E2E"},"createdAt":"2026-12-26T19:12:50.158Z"},{"id":"1c23..","type":"customer_issue","text":"Zebulonquill called","unreadable":false,"holdReason":null,"author":{"kind":"organization","name":"Pack and Ship"},"createdAt":"2026-12-26T19:12:50.147Z"}],"nextCursor":null}}
+admin reads             {"status":200,"body":{"items":[{"id":"e1fd..","type":"ok_to_dispatch","text":"Zebulonquill ship it","unreadable":false,"holdReason":null,"author":{"kind":"client","name":"Client Admin E2E"},"createdAt":"2026-12-26T19:12:50.158Z","visibleToClient":true},{"id":"1c23..","type":"customer_issue","text":"Zebulonquill called","unreadable":false,"holdReason":null,"author":{"kind":"staff","name":"Op E2E"},"createdAt":"2026-12-26T19:12:50.147Z","visibleToClient":true},{"id":"20e2..","type":"internal","text":"Zebulonquill counted\ntwice","unreadable":false,"holdReason":null,"author":{"kind":"staff","name":"Op E2E"},"createdAt":"2026-12-26T19:12:50.094Z","visibleToClient":false}],"nextCursor":null}}
+order untouched         true
+rows                    [
+  {
+    type: 'internal',
+    shown: false,
+    author_kind: 'staff',
+    stored: 'v1:e2e:'
+  },
+  {
+    type: 'customer_issue',
+    shown: true,
+    author_kind: 'staff',
+    stored: 'v1:e2e:'
+  },
+  {
+    type: 'ok_to_dispatch',
+    shown: true,
+    author_kind: 'client',
+    stored: 'v1:e2e:'
+  }
+]
+audit                   [
+  {
+    action: 'order.note_added',
+    details: { type: 'internal', visibleToClient: false }
+  },
+  {
+    action: 'order.note_added',
+    details: { type: 'customer_issue', visibleToClient: true }
+  },
+  {
+    action: 'order.note_added',
+    details: { type: 'ok_to_dispatch', visibleToClient: true }
+  }
+]
+API log: note lines 3 word in log false
+hold without a note     PO002 a hold or a cancel needs its order_notes row in the same transaction | status NEW
+hold with its note      committed | status ON_HOLD
+client reads the hold   [{"id":"1cca..","type":"hold_reason","text":null,"unreadable":false,"holdReason":"stock_problem","author":{"kind":"system","name":null},"createdAt":"2026-12-26T19:12:50.219Z"}]
+update order_notes set visible_to_client = true -> 42501 permission denied for table order_notes
+delete from order_notes -> 42501 permission denied for table order_notes
