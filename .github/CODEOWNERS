@@ -37,6 +37,7 @@
 
 # Stock ledger
 /apps/api/src/wms/             @Azmainn @ameerul-muminin
+/apps/api/src/stock/           @Azmainn @ameerul-muminin
 /packages/domain/src/stock/    @Azmainn @ameerul-muminin
 
 # CI and repository rules

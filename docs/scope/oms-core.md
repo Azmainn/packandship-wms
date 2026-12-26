@@ -45,7 +45,7 @@ The append only stock movement ledger and the on hand balance the database keeps
 spec [0017](../specs/0017-stock-ledger-opening-stock/index.md) (approved by Ayaz, 26 Dec 2026) · [wave 2 plan](../reviews/2026-12-25-wave-2-plan.md)
 - [x] Design it (spec): `/architect stock ledger core`
 - [ ] Build it: `/develop stock ledger core`
-  - [ ] Slice 1: migration, `postStock`, opening stock, the Stock tab and the client rule
+  - [x] Slice 1: migration 0012, `postStock`, opening stock, the Stock tab and the client rule; [verify ledger](../reviews/2026-12-26-stock-1-verify.md) PASS, [Fable review](../reviews/2026-12-26-stock-1.md) approved
   - [ ] Slice 2: corrections, history, the nightly check, role and browser tests
 - [ ] Verify it: `/check verify stock ledger core`
 - [ ] Test it: `/test stock ledger core`

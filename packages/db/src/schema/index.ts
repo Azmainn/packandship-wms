@@ -3,6 +3,7 @@
 export * from "./tenancy";
 export * from "./catalog";
 export * from "./orders";
+export * from "./stock";
 export * from "./platform";
 export { citext } from "./columns";
 export * from "./auth";

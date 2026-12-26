@@ -367,12 +367,14 @@ export function readClientEdit(
 }
 
 /**
- * A refused edit under the field it names: `422` by its issue paths, open orders under
- * Shipping only with their count (AC-3). Anything else shows on the form.
+ * A refused edit under the field it names: `422` by its issue paths, open orders (AC-3) and
+ * stock on hand (spec 0017 AC-19) under Shipping only. Anything else shows on the form.
  */
 export function clientEditErrors(error: unknown): ClientEditErrors {
   if (error instanceof ApiFailure) {
-    if (error.code === "CLIENT_HAS_OPEN_ORDERS") return { shippingOnly: error.message };
+    if (error.code === "CLIENT_HAS_OPEN_ORDERS" || error.code === "CLIENT_HAS_STOCK") {
+      return { shippingOnly: error.message };
+    }
     if (error.code === "VALIDATION_FAILED") {
       const parsed = issuesSchema.safeParse(error.details);
       const errors = editErrorsAt(parsed.success ? parsed.data.issues.map((i) => i.path) : []);

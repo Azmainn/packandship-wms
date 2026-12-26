@@ -213,11 +213,13 @@ describe.skipIf(!baseUrl && !process.env.CI)("auth schema and invites", () => {
           where p.prosecdef and n.nspname in ('app', 'public', 'auth') order by 1`,
         );
         expect(all.map((r) => r.name)).toEqual([
+          "app.apply_stock_movement", // spec 0017: the trigger that writes a balance
           "app.auth_create_invited_user",
           "app.auth_reset_credentials",
           "app.auth_set_credential",
           "app.auth_set_invited_name",
           "app.open_invite",
+          "app.stock_ledger_differences", // spec 0017: the nightly check, pns_relay only
           "app.user_in_scope",
         ]);
       });

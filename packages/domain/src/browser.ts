@@ -57,3 +57,11 @@ export {
   normalizeShipTo,
   SHIP_TO_REGIONS,
 } from "./orders/address";
+export {
+  STOCK_DIRECTIONS,
+  STOCK_LINES_MAX,
+  STOCK_MOVEMENT_TYPES,
+  STOCK_QUANTITY_MAX,
+  STOCK_REASON_CODES,
+} from "./stock/movement";
+export { openingStockInputSchema } from "./stock/inputs";

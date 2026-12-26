@@ -3,10 +3,18 @@ import {
   Database,
   importOrder,
   manualSourceId,
+  postStock,
+  requestScanId,
   schema as s,
   type TenantScope,
 } from "@pns/db";
-import { createTestOrder, testBaseUrl, testKey } from "@pns/db/testing";
+import {
+  createTestOrder,
+  ensureTestStockLocation,
+  expectLedgerMatches,
+  testBaseUrl,
+  testKey,
+} from "@pns/db/testing";
 import {
   CLIENT_COMMANDS,
   CLIENT_STATUSES,
@@ -23,7 +31,7 @@ import { type ClientDetail, clientDetailSchema, clientListSchema, jobs } from "@
 import { eq } from "drizzle-orm";
 import { Client } from "pg";
 import request from "supertest";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   acceptLink,
   api,
@@ -1007,6 +1015,234 @@ describe.skipIf(!baseUrl && !process.env.CI)("client management API (spec 0015)"
       }
       expect(seen["order kept"] + seen.archived).toBe(60);
     }, 60_000);
+  });
+
+  // Spec 0017 AC-19, and AC-18 with the real commands.
+  describe("spec 0017 AC-19: a client with stock on hand stays", () => {
+    const HAS_STOCK = "This client still has stock on hand. Send it back and remove it first.";
+    const hasStock = (count: number) => [
+      409,
+      { code: "CLIENT_HAS_STOCK", message: HAS_STOCK, details: { count } },
+    ];
+    let shelf: string;
+    beforeAll(async () => {
+      shelf = await h.owner.transaction((tx) => ensureTestStockLocation(tx, a.w1));
+    });
+    afterEach(() => expectLedgerMatches(h.owner));
+
+    const product = async (clientId: string) =>
+      (
+        await rows<{ id: string }>(
+          "insert into skus (org_id, client_id, sku, name) values ($1, $2, $3, 'P') returning id",
+          [a.org.id, clientId, `P-${++n}`],
+        )
+      )[0]!.id;
+    /** The real route, as an operator. */
+    const count1 = (clientId: string, skuId: string, quantity = 5) =>
+      api(h, cookies.operator)
+        .post("/api/v1/stock/opening", { clientId, lines: [{ skuId, quantity }] })
+        .set("idempotency-key", crypto.randomUUID()) as unknown as Promise<Res>;
+    /** Slice 2 brings the route for this. */
+    const correct = (clientId: string, skuId: string, quantity: number, place = shelf) =>
+      app.withScope(allScope(), (tx) =>
+        postStock(tx, {
+          clientId,
+          scanId: requestScanId(crypto.randomUUID()),
+          lines: [
+            {
+              skuId,
+              type: "adjustment",
+              ...(quantity > 0 ? { toLocationId: place } : { fromLocationId: place }),
+              quantity: Math.abs(quantity),
+              reasonCode: "count_correction",
+            },
+          ],
+        }),
+      );
+    const commands = {
+      archive: (id: string) => command(cookies.admin, id, "archive"),
+      "switch to shipping only": (id: string) => edit(cookies.admin, id, { shippingOnly: true }),
+    };
+    const REFUSES_POST = {
+      archive: "CLIENT_ARCHIVED",
+      "switch to shipping only": "CLIENT_SHIPPING_ONLY",
+    };
+    const NAMES = ["archive", "switch to shipping only"] as const;
+
+    it("both are refused with the number of products, and write nothing; an empty shelf lets them", async () => {
+      const client = await make("active");
+      const [p1, p2, empty] = [
+        await product(client.id),
+        await product(client.id),
+        await product(client.id),
+      ];
+      for (const id of [p1, p2, empty]) expect((await count1(client.id, id)).status).toBe(201);
+      await correct(client.id, empty, -5);
+      // In two places, one of them not for sale: one product all the same.
+      const [quarantine] = await rows<{ id: string }>(
+        `insert into locations (org_id, warehouse_id, code, name, type)
+         values ($1, $2, 'QC', 'QC', 'quarantine') returning id`,
+        [a.org.id, a.w1.id],
+      );
+      await correct(client.id, p1, 2, quarantine!.id);
+      // Another client's stock is not this one's.
+      const other = await make("active");
+      await count1(other.id, await product(other.id));
+
+      const before = await written(client.id);
+      const archive = await commands.archive(client.id);
+      expect([archive.status, archive.body]).toEqual(hasStock(2));
+      // Nothing else of the same edit is saved either.
+      const change = await edit(cookies.admin, client.id, { name: "New name", shippingOnly: true });
+      expect([change.status, change.body]).toEqual(hasStock(2));
+      expect(await written(client.id)).toEqual(before);
+
+      await correct(client.id, p2, -5);
+      await correct(client.id, p1, -5);
+      // What is left is in quarantine, and it counts.
+      expect((await commands.archive(client.id)).body).toMatchObject({ details: { count: 1 } });
+      await correct(client.id, p1, -2, quarantine!.id);
+      expect(ok(await commands["switch to shipping only"](client.id)).shippingOnly).toBe(true);
+      expect(ok(await commands.archive(client.id)).status).toBe("archived");
+    });
+
+    it("open orders are named first", async () => {
+      const client = await make("active");
+      await count1(client.id, await product(client.id));
+      await addOrder(client, "NEW");
+      for (const name of NAMES) {
+        expect(await commands[name](client.id), name).toMatchObject(openOrders(1));
+      }
+    });
+
+    it("no other change looks at stock", async () => {
+      const client = await make("onboarding");
+      await count1(client.id, await product(client.id));
+      expect(ok(await edit(cookies.admin, client.id, { name: "Renamed" })).name).toBe("Renamed");
+      ok(await edit(cookies.admin, client.id, { name: "Again", shippingOnly: false }));
+      for (const c of ["activate", "pause", "resume"] as const) {
+        ok(await command(cookies.admin, client.id, c));
+      }
+      // States the app no longer makes, set by hand: the way back stays open.
+      await rows("update clients set shipping_only = true where id = $1", [client.id]);
+      ok(await edit(cookies.admin, client.id, { shippingOnly: false }));
+      await rows("update clients set status = 'archived', archived_at = now() where id = $1", [
+        client.id,
+      ]);
+      ok(await command(cookies.admin, client.id, "restore"));
+    });
+
+    it("only an admin of the org hears about the stock", async () => {
+      const client = await make("active");
+      await count1(client.id, await product(client.id));
+      const otherAdmin = (await makeAdmin(h, b.org.id, "admin@mng-b.test")).cookie;
+      const before = await written(client.id);
+      const both = (cookie: string) => [
+        command(cookie, client.id, "archive"),
+        edit(cookie, client.id, { shippingOnly: true }),
+      ];
+      for (const role of ROLES) {
+        if (role === "admin") continue;
+        for (const res of await Promise.all(both(cookies[role]))) {
+          expect([res.status, res.body.code], role).toEqual([403, "FORBIDDEN"]);
+          expect(res.body.details, role).toBeUndefined();
+        }
+      }
+      for (const res of await Promise.all(both(otherAdmin))) {
+        expect([res.status, res.body]).toEqual([404, CLIENT_NOT_FOUND]);
+      }
+      expect(await written(client.id)).toEqual(before);
+    });
+
+    /**
+     * Runs `first`, stopped at its audit row with its locks held, then `second`, and lets go
+     * once `second` waits as well. Both are real requests.
+     */
+    async function inOrder(first: () => Promise<Res>, second: () => Promise<Res>) {
+      const gate = new Client({ connectionString: h.tdb.url });
+      await gate.connect();
+      const waiting = async (want: number) => {
+        for (let i = 0; i < 200; i++) {
+          const [row] = await rows<{ n: number }>(
+            `select count(*)::int as n from pg_stat_activity
+              where datname = current_database() and wait_event_type = 'Lock'`,
+          );
+          if (row!.n >= want) return;
+          await new Promise((r) => setTimeout(r, 25));
+        }
+        throw new Error(`expected ${want} to wait for a lock`);
+      };
+      try {
+        await gate.query("begin; lock table audit_log in share mode");
+        // supertest sends on `then`, so each is started here.
+        const one = first().then((r) => r);
+        await waiting(1);
+        const two = second().then((r) => r);
+        await waiting(2);
+        await gate.query("rollback");
+        return await Promise.all([one, two]);
+      } finally {
+        await gate.end();
+      }
+    }
+    const movements = (clientId: string) =>
+      count("stock_movements where client_id = $1", [clientId]);
+
+    it.each(NAMES)("a post in flight: the %s waits for it, then finds its stock", async (name) => {
+      const client = await make("active");
+      const skuId = await product(client.id);
+      const [posted, changed] = await inOrder(
+        () => count1(client.id, skuId),
+        () => commands[name](client.id),
+      );
+      expect(posted.status).toBe(201);
+      expect([changed.status, changed.body]).toEqual(hasStock(1));
+      expect(await movements(client.id)).toBe(1);
+    });
+
+    it.each(NAMES)("the %s in flight: a post waits for it, then is refused", async (name) => {
+      const client = await make("active");
+      const skuId = await product(client.id);
+      const [changed, posted] = await inOrder(
+        () => commands[name](client.id),
+        () => count1(client.id, skuId),
+      );
+      expect(changed.status).toBe(200);
+      expect([posted.status, posted.body.code]).toEqual([409, REFUSES_POST[name]]);
+      expect(await movements(client.id)).toBe(0);
+    });
+
+    it.each(NAMES)(
+      "the %s and a post, 60 times at the same moment: always one of the two",
+      async (name) => {
+        const seen = { "stock kept": 0, changed: 0 };
+        const after = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+        for (let i = 0; i < 60; i++) {
+          const client = await make("active");
+          const skuId = await product(client.id);
+          // The head start moves from one side to the other.
+          const lead = (i % 12) - 6;
+          const [posted, changed] = await Promise.all([
+            after(Math.max(0, lead)).then(() => count1(client.id, skuId)),
+            after(Math.max(0, -lead)).then(() => commands[name](client.id)),
+          ]);
+          // A changed client has a `code` of its own, so only a refusal's is read.
+          const refusal = (res: Res) => (res.status < 300 ? undefined : res.body.code);
+          const got = [posted.status, refusal(posted), changed.status, refusal(changed)];
+          if (posted.status === 201) {
+            expect(got).toEqual([201, undefined, 409, "CLIENT_HAS_STOCK"]);
+            expect(await movements(client.id)).toBe(1);
+            seen["stock kept"]++;
+          } else {
+            expect(got).toEqual([409, REFUSES_POST[name], 200, undefined]);
+            expect(await movements(client.id)).toBe(0);
+            seen.changed++;
+          }
+        }
+        expect(seen["stock kept"] + seen.changed).toBe(60);
+      },
+      60_000,
+    );
   });
 
   describe("AC-12: the database rules, as pns_app", () => {

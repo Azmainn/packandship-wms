@@ -1,7 +1,7 @@
 # 0017. Stock ledger core and opening stock
 
 **Date**: 2026-12-25
-**Status**: Proposed
+**Status**: In Progress
 
 ## Summary
 
@@ -428,8 +428,22 @@ Slice 2, thicken (no migration):
 - A new warehouse needs its default location; today only the seed creates warehouses.
 - Two PRs, each two key. `.github/CODEOWNERS` gains one line.
 
+## Changed while building
+
+Slice 1 (26 Dec 2026). Where this differs from the text above, this wins:
+- People read "Save", never "Post": "Review and save", "Save opening stock", "Nothing was saved" (Ayaz). Code, API and database names keep `post`.
+- Above 200 products the page says "You can save 200 products at a time. Clear 3 for now, save, then enter those 3." with the real number (Ayaz).
+- `OPENING_ALREADY_POSTED` reads "This product already has stock on record." until slice 2 brings the correction screen; then "Correct it instead." comes back (Ayaz).
+- A refusal shows in full beside the product only. One action leaves out every filled in product that already has a count.
+- On a phone the Stock tab leaves out the SKU and On hand columns; both are under the product's name (Ayaz).
+- The hint under Shipping only ends "no open orders and no stock on hand" (Ayaz).
+- After a save with no answer the page keeps the request key for the same client and counts, and says the counts may be saved already.
+- Saving one client keeps the counts typed for another, and moves to that client.
+- A transaction that posts more than once first calls `lockSkusForStock` once with every product of all its posts.
+
 ## Follow-up
 
+- [ ] Slice 2: a wrong first count and leftover stock can be removed only then, so until it ships a client with any stock can't be archived or switched to shipping only. Also two small wordings on the opening page (last section of `docs/reviews/2026-12-26-stock-1.md`), and one shared product search for the Products and Stock tabs.
 - [ ] Owner: AC-19 adds a refusal to two commands of the approved spec 0015 (`archive`, and `PATCH` when it turns shipping only on). It is written here as this feature's own task, the last of slice 1, built after spec 0015's client slice merges. `/sync` then adds a note to spec 0015 (AC-3, AC-5).
 - [x] Owner: the one way reasons ("Stock received" and "Found" only add; "Damaged", "Lost" and "Returned to client" only remove) were shown to the owner, who raised no objection (25 Dec 2026). The other calls are in [rationale.md](rationale.md), "Added while writing".
 - [ ] Moderator: the migration order is set (0011 of spec 0015, then 0012 here, then 0013 of spec 0018, with the swap rule). Moving the client rule into slice 1 changes three rows of the wave 2 plan: seat B has no "0017 slice 3"; the file table's "slice 3 only" paths become "task 7 of slice 1 only"; the rule "0015 slice 2 is never open with 0017 slice 3" becomes "never open with 0017 slice 1". Confirm, or fall back to a separate slice 3 with a one time query at its deploy that lists archived or shipping only clients with a balance above zero.

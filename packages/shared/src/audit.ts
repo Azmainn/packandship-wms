@@ -6,6 +6,10 @@ import {
   ORDER_SOURCES,
   ORDER_STATUSES,
   ROLES,
+  STOCK_DIRECTIONS,
+  STOCK_LINES_MAX,
+  STOCK_QUANTITY_MAX,
+  STOCK_REASON_CODES,
   type Action,
 } from "@pns/domain";
 
@@ -68,6 +72,26 @@ export const auditActions = {
   "sku.updated": {
     targetType: "sku",
     details: z.strictObject({ barcodesAdded: count, barcodesRemoved: count }),
+  },
+  // Spec 0017 AC-16: one row per post. Never a product code, a name or the note.
+  "stock.opening_posted": {
+    targetType: "client",
+    details: z.strictObject({
+      lineCount: z.number().int().min(1).max(STOCK_LINES_MAX),
+      unitCount: z
+        .number()
+        .int()
+        .min(1)
+        .max(STOCK_LINES_MAX * STOCK_QUANTITY_MAX),
+    }),
+  },
+  "stock.adjusted": {
+    targetType: "sku",
+    details: z.strictObject({
+      reason: z.enum(STOCK_REASON_CODES),
+      direction: z.enum(STOCK_DIRECTIONS),
+      quantity: z.number().int().min(1).max(STOCK_QUANTITY_MAX),
+    }),
   },
   "invite.resent": { targetType: "invite", details: none },
   "invite.revoked": { targetType: "invite", details: none },
