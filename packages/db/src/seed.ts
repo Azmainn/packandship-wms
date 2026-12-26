@@ -1,8 +1,9 @@
-import { sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import { orgSettingDefaults } from "@pns/shared";
-import { organizations, orgCounters, orgSettings, warehouses } from "./schema";
+import { locations, organizations, orgCounters, orgSettings, warehouses } from "./schema";
+import { DEFAULT_STOCK_LOCATION } from "./stock/reads";
 
 interface SeedOptions {
   orgSlug?: string;
@@ -16,9 +17,9 @@ export const SEED_DEFAULTS = {
 } as const;
 
 /**
- * Create the operator org, its default warehouse, its settings rows and its order
- * counter (AC-8). Idempotent: the org upserts on `slug`, the warehouse on
- * `(org_id, code)`, settings and the counter are insert-if-missing, so a re-run never
+ * Create the operator org, its default warehouse with its stock location (spec 0017), its
+ * settings rows and its order counter (AC-8). Idempotent: the org upserts on `slug`, the
+ * warehouse on `(org_id, code)`, the location on `(warehouse_id, code)`, settings and the counter are insert-if-missing, so a re-run never
  * resets a changed setting or a used counter.
  */
 export async function runSeed(
@@ -43,6 +44,18 @@ export async function runSeed(
         .insert(warehouses)
         .values({ orgId: org.id, ...SEED_DEFAULTS.warehouse, isDefault: true })
         .onConflictDoNothing({ target: [warehouses.orgId, warehouses.code] });
+      // The seeded warehouse only: one that exists got its location from the migration.
+      const [warehouse] = await tx
+        .select({ id: warehouses.id })
+        .from(warehouses)
+        .where(
+          and(eq(warehouses.orgId, org.id), eq(warehouses.code, SEED_DEFAULTS.warehouse.code)),
+        );
+      if (!warehouse) throw new Error("seed: the default warehouse is missing");
+      await tx
+        .insert(locations)
+        .values({ orgId: org.id, warehouseId: warehouse.id, ...DEFAULT_STOCK_LOCATION })
+        .onConflictDoNothing({ target: [locations.warehouseId, locations.code] });
 
       await tx
         .insert(orgSettings)

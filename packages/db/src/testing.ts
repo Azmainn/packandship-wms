@@ -1,13 +1,14 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import type { ImportOrderInput } from "@pns/shared";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { Client } from "pg";
-import { APP_ROLE, AUTH_ROLE, RELAY_ROLE, type Tx } from "./database";
+import { APP_ROLE, AUTH_ROLE, type MigratorDatabase, RELAY_ROLE, type Tx } from "./database";
 import { runMigrations } from "./migrate";
 import { applyOrderCommand, importOrder, manualSourceId, type OrderRow } from "./orders/index";
 import type { DataProtection } from "./protection";
 import { setupRoles, urlForRole, type RolePasswords } from "./roles";
-import { skus, stores } from "./schema";
+import { locations, skus, stores } from "./schema";
+import { DEFAULT_STOCK_LOCATION } from "./stock/index";
 
 /**
  * The passwords `db:roles` uses (`DATABASE_APP_PASSWORD`, `DATABASE_RELAY_PASSWORD`,
@@ -172,4 +173,38 @@ export async function createTestOrder(
     );
   }
   return order;
+}
+
+/**
+ * The default stock location of a warehouse a test made (spec 0017 AC-24): a test database is
+ * migrated while it is still empty, so the migration made none. Give it the migrator's
+ * transaction; the app login cannot write a location.
+ */
+export async function ensureTestStockLocation(
+  tx: Tx,
+  warehouse: { id: string; orgId: string },
+): Promise<string> {
+  await tx
+    .insert(locations)
+    .values({ orgId: warehouse.orgId, warehouseId: warehouse.id, ...DEFAULT_STOCK_LOCATION })
+    .onConflictDoNothing({ target: [locations.warehouseId, locations.code] });
+  const [row] = await tx
+    .select({ id: locations.id })
+    .from(locations)
+    .where(and(eq(locations.warehouseId, warehouse.id), eq(locations.isDefault, true)));
+  if (!row) throw new Error("ensureTestStockLocation: the warehouse has no default location");
+  return row.id;
+}
+
+/**
+ * Fails when any balance of the database differs from the sum of its movements (spec 0017
+ * AC-17). Every stock test calls it when it ends.
+ */
+export async function expectLedgerMatches(owner: MigratorDatabase): Promise<void> {
+  const { rows } = await owner.transaction((tx) =>
+    tx.execute(sql`select * from app.stock_ledger_differences()`),
+  );
+  if (rows.length > 0) {
+    throw new Error(`Stock balances differ from the ledger: ${JSON.stringify(rows)}`);
+  }
 }

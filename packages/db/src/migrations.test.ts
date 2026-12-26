@@ -170,6 +170,32 @@ describe.skipIf(!baseUrl && !process.env.CI)("migrations on a database that hold
     expect(rows).toEqual([{ t: null }]);
   });
 
+  // Spec 0017 AC-1.
+  it("gives every existing warehouse one default stock location, in its own org", async () => {
+    const { url, pg } = await stoppedAt(indexOf("stock_ledger") - 1);
+    await pg.query(
+      `with b as (insert into organizations (name, slug) values ('B', 'b') returning id)
+       insert into warehouses (org_id, code, name) select id, 'W', 'Second org' from b`,
+    );
+    await pg.query(
+      "insert into warehouses (org_id, code, name) select id, 'W2', 'W2' from organizations where slug = 'o'",
+    );
+    await migrateTo(url, MIGRATIONS_FOLDER);
+    const { rows } = await pg.query(
+      `select l.code::text as code, l.name, l.type, l.is_default, l.org_id = w.org_id as same_org
+         from warehouses w left join locations l on l.warehouse_id = w.id`,
+    );
+    expect(rows).toEqual(
+      Array(3).fill({
+        code: "GENERAL",
+        name: "General stock",
+        type: "sellable",
+        is_default: true,
+        same_org: true,
+      }),
+    );
+  });
+
   it("0008 applies after pg_restore --no-owner, and forgets trusted devices", async () => {
     const { url, pg } = await stoppedAt(7);
     for (const fn of ["set_credential(uuid, text)", "reset_credentials(uuid)"])

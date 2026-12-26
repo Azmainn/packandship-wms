@@ -1,0 +1,83 @@
+import { and, asc, countDistinct, eq, gt, inArray, sql } from "drizzle-orm";
+import type { Tx } from "../database";
+import { locations, skus, stockBalances } from "../schema";
+
+/** The one location of a warehouse until feature 37 (the migration and the seed make it). */
+export const DEFAULT_STOCK_LOCATION = {
+  code: "GENERAL",
+  name: "General stock",
+  type: "sellable",
+  isDefault: true,
+} as const;
+
+/** The warehouse's default location. None is a broken setup, not a mistake of the caller. */
+export async function defaultStockLocation(tx: Tx, warehouseId: string) {
+  const [row] = await tx
+    .select({ id: locations.id, code: locations.code, name: locations.name })
+    .from(locations)
+    .where(and(eq(locations.warehouseId, warehouseId), eq(locations.isDefault, true)));
+  if (!row) throw new Error("the warehouse has no default stock location");
+  return row;
+}
+
+/**
+ * Locks the products every stock write is about, in ascending id, so two writers never wait
+ * for each other in a circle. The lock order for all code that touches stock (spec 0017): the
+ * order row, then these, then anything else. A balance read after this stays true until the
+ * commit. Returns the visible rows by id; a product that is missing or hidden is left out.
+ */
+export function lockSkusForStock(tx: Tx, skuIds: readonly string[]) {
+  return tx
+    .select({
+      id: skus.id,
+      orgId: skus.orgId,
+      clientId: skus.clientId,
+      status: skus.status,
+      archivedAt: skus.archivedAt,
+      safetyStock: skus.safetyStock,
+    })
+    .from(skus)
+    .where(inArray(skus.id, [...skuIds]))
+    .orderBy(asc(skus.id))
+    .for("no key update");
+}
+
+/**
+ * Units on hand in the warehouse's sellable locations, per product; 0 when there are none.
+ * Call it after `lockSkusForStock`. Feature 18 takes its reservations and the safety stock off.
+ * @public Feature 18 (reservations) reads it.
+ */
+export async function readSellableOnHand(
+  tx: Tx,
+  { warehouseId, skuIds }: { warehouseId: string; skuIds: readonly string[] },
+): Promise<Map<string, number>> {
+  const rows = await tx
+    .select({
+      skuId: stockBalances.skuId,
+      units: sql`sum(${stockBalances.onHand})`.mapWith(Number),
+    })
+    .from(stockBalances)
+    .innerJoin(locations, eq(locations.id, stockBalances.locationId))
+    .where(
+      and(
+        inArray(stockBalances.skuId, [...skuIds]),
+        eq(locations.warehouseId, warehouseId),
+        eq(locations.type, "sellable"),
+      ),
+    )
+    .groupBy(stockBalances.skuId);
+  const units = new Map(rows.map((r) => [r.skuId, r.units]));
+  return new Map(skuIds.map((id) => [id, units.get(id.toLowerCase()) ?? 0]));
+}
+
+/**
+ * How many of the client's products have stock on hand, in any location.
+ * @public Task 7 of spec 0017: a client with stock can't be archived or go shipping only.
+ */
+export async function countClientStockOnHand(tx: Tx, clientId: string): Promise<number> {
+  const [row] = await tx
+    .select({ n: countDistinct(stockBalances.skuId) })
+    .from(stockBalances)
+    .where(and(eq(stockBalances.clientId, clientId), gt(stockBalances.onHand, 0)));
+  return row?.n ?? 0;
+}
