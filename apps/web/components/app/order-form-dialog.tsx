@@ -347,7 +347,8 @@ function OrderForm({
       const field = form.current?.querySelector<HTMLElement>(wrong);
       field?.focus({ preventScroll: true });
       // The whole field, so its message under it is in view too, not only the box.
-      (field?.closest("[data-slot=field], li") ?? field)?.scrollIntoView({ block: "center" });
+      const whole = field?.closest("[data-slot=field], li"); // token-exempt: selector, not a class
+      (whole ?? field)?.scrollIntoView({ block: "center" });
     }
   }
 
