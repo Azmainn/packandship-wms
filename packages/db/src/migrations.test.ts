@@ -332,65 +332,122 @@ describe.skipIf(!baseUrl && !process.env.CI)("migrations on a database that hold
 
   // Every writer locks its order first and its history after it. The migration must take them
   // in the same order, or it and a write in flight wait for each other (40P01).
-  it.each([
-    ["changed its order", "update orders set tags = '{x}'"],
-    [
-      "locked its order and read its history",
-      "select 1 from orders o where exists (select 1 from order_events where order_id = o.id) for update",
-    ],
-  ])("the order notes migration waits for a write that has %s", async (_, first) => {
-    const { url, pg } = await stoppedAt(indexOf("_order_notes") - 1, ["ACME"]);
-    await pg.query(
-      `with st as (insert into stores (org_id, client_id, channel, name)
-                   select org_id, id, 'manual', 'Manual' from clients returning *),
-            o as (insert into orders (org_id, client_id, store_id, warehouse_id, source, source_id,
-                                      number, placed_at)
-                  select st.org_id, st.client_id, st.id, c.warehouse_id, 'manual', 'A', 'A', now()
-                    from st join clients c on c.id = st.client_id returning *)
-       insert into order_events (org_id, client_id, order_id, order_version, command, to_status)
-       select org_id, client_id, id, 1, 'import', 'NEW' from o`,
-    );
-    await pg.query("begin");
-    await pg.query(first);
-    const migrating = migrateTo(url, MIGRATIONS_FOLDER).then(
-      () => "applied",
-      (e: Error & { cause?: { code?: string } }) => e.cause?.code ?? e.message,
-    );
-    await expect
-      .poll(
-        async () =>
-          // Asked on another connection: this one must stay as the writer left it.
-          {
-            const other = new Client({ connectionString: url });
-            await other.connect();
-            const { rowCount } = await other.query(
-              `select 1 from pg_stat_activity
-                where datname = current_database() and wait_event_type = 'Lock'`,
-            );
-            await other.end();
-            return rowCount;
-          },
-        { timeout: 10_000 },
-      )
-      .toBe(1);
-    const write = pg
-      .query("update orders set order_version = 2")
-      .then(() =>
-        pg.query(
-          `insert into order_events (org_id, client_id, order_id, order_version, command, cause,
-                                     from_status, to_status)
-           select org_id, client_id, id, 2, 'recheck', 'edited', 'NEW', 'NEW' from orders`,
-        ),
-      )
-      .then(() => pg.query("commit"))
-      .then(
-        () => "written",
-        async (e: Error & { code?: string }) => {
-          await pg.query("rollback");
-          return e.code ?? e.message;
-        },
+  describe("the order notes migration and a write in flight", () => {
+    const SHIPPED_TIMEOUT = "SET LOCAL lock_timeout = '10s';";
+
+    /** Stopped just before it, with one order and its import event. */
+    async function withOrder() {
+      const db = await stoppedAt(indexOf("_order_notes") - 1, ["ACME"]);
+      await db.pg.query(
+        `with st as (insert into stores (org_id, client_id, channel, name)
+                     select org_id, id, 'manual', 'Manual' from clients returning *),
+              o as (insert into orders (org_id, client_id, store_id, warehouse_id, source,
+                                        source_id, number, placed_at)
+                    select st.org_id, st.client_id, st.id, c.warehouse_id, 'manual', 'A', 'A', now()
+                      from st join clients c on c.id = st.client_id returning *)
+         insert into order_events (org_id, client_id, order_id, order_version, command, to_status)
+         select org_id, client_id, id, 1, 'import', 'NEW' from o`,
       );
-    expect(await Promise.all([write, migrating])).toEqual(["written", "applied"]);
+      return db;
+    }
+    /** Applies the rest; the answer is "applied" or the code of what stopped it. */
+    const apply = (url: string, folder: string) =>
+      migrateTo(url, folder).then(
+        () => "applied",
+        (e: Error & { cause?: { code?: string } }) => e.cause?.code ?? e.message,
+      );
+    /** Rows waiting for a lock, asked on a connection of its own. */
+    async function waiting(url: string): Promise<number | null> {
+      const c = new Client({ connectionString: url });
+      await c.connect();
+      try {
+        const { rowCount } = await c.query(
+          `select 1 from pg_stat_activity
+            where datname = current_database() and wait_event_type = 'Lock'`,
+        );
+        return rowCount;
+      } finally {
+        await c.end();
+      }
+    }
+    /** The migrations, changed, in a folder of their own. */
+    function changed(change: (dir: string, file: string) => void): string {
+      const last = indexOf("_order_notes");
+      const dir = foldersUpTo(last);
+      cleanup.push(() => rmSync(dir, { recursive: true, force: true }));
+      const journal = JSON.parse(
+        readFileSync(path.join(dir, "meta", "_journal.json"), "utf8"),
+      ) as Journal;
+      change(dir, path.join(dir, `${journal.entries.at(-1)!.tag}.sql`));
+      return dir;
+    }
+
+    it.each([
+      ["changed its order", "update orders set tags = '{x}'"],
+      [
+        "locked its order and read its history",
+        "select 1 from orders o where exists (select 1 from order_events where order_id = o.id) for update",
+      ],
+    ])("waits for a write that has %s, and both go through", async (_, first) => {
+      const { url, pg } = await withOrder();
+      await pg.query("begin");
+      await pg.query(first);
+      const migrating = apply(url, MIGRATIONS_FOLDER);
+      await expect.poll(() => waiting(url), { timeout: 9_000 }).toBe(1);
+      const write = (async () => {
+        try {
+          await pg.query("update orders set order_version = 2");
+          await pg.query(
+            `insert into order_events (org_id, client_id, order_id, order_version, command, cause,
+                                       from_status, to_status)
+             select org_id, client_id, id, 2, 'recheck', 'edited', 'NEW', 'NEW' from orders`,
+          );
+          await pg.query("commit");
+          return "written";
+        } catch (e) {
+          await pg.query("rollback");
+          return (e as { code?: string }).code;
+        }
+      })();
+      expect(await Promise.all([write, migrating])).toEqual(["written", "applied"]);
+    });
+
+    it("gives up on a stuck session, applies nothing, and goes through the next time", async () => {
+      const { url, pg } = await withOrder();
+      // The same file with a shorter wait, so the test does not take the real ten seconds.
+      const quick = changed((_, file) => {
+        const text = readFileSync(file, "utf8");
+        expect(text).toContain(SHIPPED_TIMEOUT);
+        writeFileSync(file, text.replace(SHIPPED_TIMEOUT, "SET LOCAL lock_timeout = '200ms';"));
+      });
+      await pg.query("begin");
+      await pg.query("select 1 from orders for update");
+      expect(await apply(url, quick)).toBe("55P03");
+      const notes = "select to_regclass('public.order_notes')::text as t";
+      expect((await pg.query(notes)).rows).toEqual([{ t: null }]);
+      await pg.query("rollback");
+      expect(await apply(url, MIGRATIONS_FOLDER)).toBe("applied");
+      expect((await pg.query(notes)).rows).toEqual([{ t: "order_notes" }]);
+    });
+
+    it("leaves later migrations of the same batch without its limit", async () => {
+      const { url, pg } = await withOrder();
+      const folder = changed((dir) => {
+        const file = path.join(dir, "meta", "_journal.json");
+        const journal = JSON.parse(readFileSync(file, "utf8")) as {
+          entries: { idx: number; when: number; tag: string }[];
+        };
+        const last = journal.entries.at(-1)!;
+        journal.entries.push({ ...last, idx: last.idx + 1, when: last.when + 1, tag: "next" });
+        writeFileSync(file, JSON.stringify(journal));
+        writeFileSync(
+          path.join(dir, "next.sql"),
+          "create table seen as select current_setting('lock_timeout') as wait",
+        );
+      });
+      expect(await apply(url, folder)).toBe("applied");
+      expect((await pg.query("select wait from seen")).rows).toEqual([{ wait: "0" }]);
+    });
   });
 
   // Spec 0015 AC-12: rows made before the client and store rules.

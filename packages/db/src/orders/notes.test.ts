@@ -198,21 +198,21 @@ describe.skipIf(!baseUrl && !process.env.CI)("order notes (spec 0018)", () => {
       tx.update(s.orderNotes).set({ bodyEnc }).where(eq(s.orderNotes.id, noteId)),
     );
 
-  describe("the table", () => {
-    /** A row that breaks no rule, by a staff user. */
-    const good = (order: { id: string }, over: Partial<NoteRow> = {}): NoteRow => ({
-      id: randomUUID(),
-      orgId: t.orgId,
-      clientId: t.c1.clientId,
-      orderId: order.id,
-      type: "customer_issue",
-      bodyEnc: "x",
-      visibleToClient: false,
-      authorKind: "staff",
-      authorUserId: t.users.admin,
-      ...over,
-    });
+  /** A row that breaks no rule, by a staff user. */
+  const good = (order: { id: string }, over: Partial<NoteRow> = {}): NoteRow => ({
+    id: randomUUID(),
+    orgId: t.orgId,
+    clientId: t.c1.clientId,
+    orderId: order.id,
+    type: "customer_issue",
+    bodyEnc: "x",
+    visibleToClient: false,
+    authorKind: "staff",
+    authorUserId: t.users.admin,
+    ...over,
+  });
 
+  describe("the table", () => {
     it("AC-2: is append only for the app", async () => {
       const order = await newOrder();
       await add(t.all, order.id);
@@ -331,6 +331,23 @@ describe.skipIf(!baseUrl && !process.env.CI)("order notes (spec 0018)", () => {
       expect((await stored(order.id)).notes).toHaveLength(2);
     });
 
+    it("AC-3: the side of an author is known for every role, and for a job", async () => {
+      const side = async (scope: TenantScope) => {
+        const { rows } = await app.withScope(scope, (tx) =>
+          tx.execute<{ side: string | null }>(sql`select app.author_side() as side`),
+        );
+        return rows[0]!.side;
+      };
+      for (const role of ROLES) {
+        expect(await side(await scopeOf(role)), role).toBe(
+          roleKind(role) === "client" ? "client" : "staff",
+        );
+      }
+      expect(await side(t.system)).toBe("system");
+      expect(await side({ ...t.all, userId: randomUUID() })).toBeNull();
+      expect(await side({ ...t.all, userId: other.users.admin })).toBeNull();
+    });
+
     it("AC-3: the function calls a client exactly who roleKind calls a client", async () => {
       const isClient = async (scope: TenantScope) => {
         const { rows } = await app.withScope(scope, (tx) =>
@@ -344,7 +361,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("order notes (spec 0018)", () => {
       expect(await isClient(t.system)).toBe(false);
     });
 
-    it("AC-3: a user it cannot find counts as a client, and reads and writes nothing hidden", async () => {
+    it("AC-3: a user it cannot find counts as a client, and reads nothing hidden", async () => {
       const order = await newOrder();
       await add(t.all, order.id, { body: "hidden" });
       const { note: shown } = await add(t.all, order.id, { visibleToClient: true });
@@ -355,9 +372,80 @@ describe.skipIf(!baseUrl && !process.env.CI)("order notes (spec 0018)", () => {
         );
         expect(rows).toEqual([{ is: true }]);
         expect((await read(scope, order.id)).map((n) => n.id)).toEqual([shown.id]);
-        // Nor can they write: the author must be a user of this org.
-        expect((await pgFailure(add(scope, order.id))).code).toBe("23503");
       }
+    });
+
+    describe("an author whose side is unknown writes no note", () => {
+      const asOwner = (text: string) => owner.transaction((tx) => tx.execute(sql.raw(text)));
+      /** By hand, with a hold, and by a raw insert as either side: all refused, nothing kept. */
+      async function writesNothing(userId: string, first?: () => Promise<unknown>) {
+        const order = await newOrder();
+        const { note: shown } = await add(t.all, order.id, { visibleToClient: true });
+        await add(t.all, order.id, { body: "hidden" });
+        const before = await stored(order.id);
+        await first?.();
+        const scope = { ...t.all, userId };
+        await expect(add(scope, order.id)).rejects.toThrow("author is unknown");
+        await app.withScope(scope, async (tx) => {
+          await expect(
+            applyOrderCommand(tx, { orderId: order.id, command: hold("stock_problem") }),
+          ).rejects.toThrow("author is unknown");
+        }); // and the caller commits
+        for (const authorKind of ["staff", "client", "system"] as const) {
+          const values = good(order, { authorKind, authorUserId: userId, visibleToClient: true });
+          const err = await pgFailure(
+            app.withScope(scope, (tx) => tx.insert(s.orderNotes).values(values)),
+          );
+          expect(err.code, authorKind).toBe("42501");
+        }
+        expect(await stored(order.id)).toEqual(before);
+        // Reading fails closed.
+        expect((await read(scope, order.id)).map((n) => n.id)).toEqual([shown.id]);
+      }
+
+      it("a user it cannot find, or of another org", async () => {
+        await writesNothing(randomUUID());
+        await writesNothing(other.users.admin);
+      });
+
+      it("a role that is not listed", async () => {
+        const id = t.users.operator;
+        await asOwner("alter table users drop constraint users_role_check");
+        try {
+          await asOwner(`update users set role = 'packer' where id = '${id}'`);
+          await writesNothing(id);
+        } finally {
+          await asOwner(`update users set role = 'operator' where id = '${id}'`);
+          await asOwner(
+            `alter table users add constraint users_role_check
+               check (role in (${ROLES.map((role) => `'${role}'`).join(", ")}))`,
+          );
+        }
+        expect((await add(await scopeOf("operator"), (await newOrder()).id)).created).toBe(true);
+      });
+
+      it("a function that finds nobody", async () => {
+        const { rows } = await owner.transaction((tx) =>
+          tx.execute<{ def: string }>(
+            sql`select pg_get_functiondef('app.author_side()'::regprocedure) as def`,
+          ),
+        );
+        const findNobody = () =>
+          asOwner(
+            `create or replace function app.author_side() returns text
+               language sql stable parallel safe security definer
+               set search_path = pg_catalog, pg_temp as 'select null::text'`,
+          );
+        try {
+          await writesNothing(t.users.operator, findNobody);
+        } finally {
+          await asOwner(rows[0]!.def);
+        }
+        expect((await add(await scopeOf("operator"), (await newOrder()).id)).note).toMatchObject({
+          authorKind: "staff",
+          visibleToClient: false,
+        });
+      });
     });
 
     it("AC-3: the function answers the same from a parallel worker", async () => {
@@ -419,14 +507,18 @@ describe.skipIf(!baseUrl && !process.env.CI)("order notes (spec 0018)", () => {
   describe("AC-13: the guard on a hold and a cancel", () => {
     /** The order update and its event, as a writer that forgot the note would leave them. */
     const forgetful =
-      (order: { id: string; orderVersion: number }, command: "hold" | "cancel") =>
+      (
+        order: { id: string; orderVersion: number },
+        command: "hold" | "cancel",
+        holdReason: (typeof HOLD_REASONS)[number] = "stock_problem",
+      ) =>
       async (tx: Tx) => {
         const held = command === "hold";
         await tx
           .update(s.orders)
           .set({
             status: held ? "ON_HOLD" : "CANCELLED",
-            ...(held && { holdReason: "stock_problem", heldAt: new Date() }),
+            ...(held && { holdReason, heldAt: new Date() }),
             orderVersion: order.orderVersion + 1,
           })
           .where(eq(s.orders.id, order.id));
@@ -440,7 +532,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("order notes (spec 0018)", () => {
             command,
             fromStatus: "NEW",
             toStatus: held ? "ON_HOLD" : "CANCELLED",
-            reasonCode: held ? "stock_problem" : null,
+            reasonCode: held ? holdReason : null,
           })
           .returning();
         return event!;
@@ -513,6 +605,21 @@ describe.skipIf(!baseUrl && !process.env.CI)("order notes (spec 0018)", () => {
       expect((await pgFailure(commit(type))).code).toBe("PO002");
       expect((await stored(order.id)).order.status).toBe("NEW");
       await commit(command === "hold" ? "hold_reason" : "cancellation");
+    });
+
+    it("a hold with reason other needs words too; another reason does not", async () => {
+      const commit = async (reason: (typeof HOLD_REASONS)[number], bodyEnc: string | null) => {
+        const order = await newOrder();
+        await app.withScope(t.all, async (tx) => {
+          const event = await forgetful(order, "hold", reason)(tx);
+          await tx
+            .insert(s.orderNotes)
+            .values(good(order, { type: "hold_reason", bodyEnc, orderEventId: event.id }));
+        });
+      };
+      expect((await pgFailure(commit("other", null))).code).toBe("PO002");
+      await commit("other", "x");
+      await commit("stock_problem", null);
     });
 
     it("the migrator is exempt, as it is from the status guard", async () => {

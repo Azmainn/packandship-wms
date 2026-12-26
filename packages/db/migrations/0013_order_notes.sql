@@ -4,9 +4,15 @@
 -- existing row is changed: an old hold or cancel has no note and needs none.
 
 -- 0. Every writer locks its order first and its history after it. Take them in the same order,
--- or this migration and a write in flight would wait for each other. EXCLUSIVE, because the
--- next weaker mode does not wait for a writer that has only locked its order (FOR UPDATE) so
--- far, and that one can deadlock too. Plain reads of orders go on.
+-- or this migration and a write in flight would wait for each other. That holds when 0013 runs
+-- alone, or when no earlier migration of the same batch holds locks on the order tables: a
+-- batch is one transaction and keeps every lock to its end. EXCLUSIVE, because the next weaker
+-- mode does not wait for a writer that has only locked its order (FOR UPDATE) so far, and that
+-- one can deadlock too. Plain reads of orders go on.
+-- While this waits, every new order write waits behind it. So it gives up after 10 seconds: an
+-- order write takes well under one, and the browser waits 30 before it calls a save unanswered.
+-- Then nothing is applied, the old version keeps serving, and the deploy can run again.
+SET LOCAL lock_timeout = '10s';--> statement-breakpoint
 LOCK TABLE orders IN EXCLUSIVE MODE;--> statement-breakpoint
 -- 1. The target of a note's foreign key to its event. `id` is already unique, so this can
 -- refuse no existing row.
@@ -44,21 +50,29 @@ CREATE UNIQUE INDEX "order_notes_order_event_id_key" ON "order_notes" USING btre
 CREATE UNIQUE INDEX "order_notes_order_id_request_key_key" ON "order_notes" USING btree ("order_id","request_key") WHERE request_key IS NOT NULL;--> statement-breakpoint
 CREATE INDEX "order_notes_order_idx" ON "order_notes" USING btree ("order_id","created_at" DESC NULLS FIRST,"id" DESC NULLS FIRST);--> statement-breakpoint
 CREATE INDEX "order_notes_order_visible_idx" ON "order_notes" USING btree ("order_id","created_at" DESC NULLS FIRST,"id" DESC NULLS FIRST) WHERE visible_to_client;--> statement-breakpoint
--- 3. False for a transaction with no user (a system job) and for a known staff or warehouse
--- user of its org; true for everyone else. It fails closed: a user it cannot find, or a role
--- added later and not listed here, reads as a client and sees less, never more. Runs as the
--- owner, like app.user_in_scope, so it relies on `users` NOT using FORCE ROW LEVEL SECURITY
--- (rls.test.ts checks it). The roles are the ones `roleKind` does not call client;
--- notes.test.ts compares the two for every role.
-CREATE FUNCTION app.viewer_is_client() RETURNS boolean
+-- 3. Whose side the transaction's user is on, for a note it writes: 'system' with no user (a
+-- job), 'staff' or 'client' for a user of this org with a role listed here, and NULL for a user
+-- it cannot find or a role added later and not listed. Nobody writes a note as NULL. Runs as
+-- the owner, like app.user_in_scope, so it relies on `users` NOT using FORCE ROW LEVEL SECURITY
+-- (rls.test.ts checks it). The one list of roles in the database; notes.test.ts compares it
+-- with `roleKind` for every role.
+CREATE FUNCTION app.author_side() RETURNS text
   LANGUAGE sql STABLE PARALLEL SAFE SECURITY DEFINER
   SET search_path = pg_catalog, pg_temp
   AS $$
-    SELECT app.user_id() IS NOT NULL AND NOT EXISTS (
-      SELECT 1 FROM public.users u
-       WHERE u.id = app.user_id() AND u.org_id = app.org_id()
-         AND u.role IN ('admin', 'finance', 'supervisor', 'operator'))
+    SELECT CASE WHEN app.user_id() IS NULL THEN 'system' ELSE (
+      SELECT CASE WHEN u.role IN ('admin', 'finance', 'supervisor', 'operator') THEN 'staff'
+                  WHEN u.role IN ('client_admin', 'client_viewer') THEN 'client' END
+        FROM public.users u
+       WHERE u.id = app.user_id() AND u.org_id = app.org_id()) END
   $$;--> statement-breakpoint
+REVOKE ALL ON FUNCTION app.author_side() FROM PUBLIC;--> statement-breakpoint
+GRANT EXECUTE ON FUNCTION app.author_side() TO pns_app;--> statement-breakpoint
+-- For reads, an unknown side counts as a client: it sees less, never more.
+CREATE FUNCTION app.viewer_is_client() RETURNS boolean
+  LANGUAGE sql STABLE PARALLEL SAFE SECURITY DEFINER
+  SET search_path = pg_catalog, pg_temp
+  AS $$ SELECT coalesce(app.author_side(), 'client') = 'client' $$;--> statement-breakpoint
 REVOKE ALL ON FUNCTION app.viewer_is_client() FROM PUBLIC;--> statement-breakpoint
 GRANT EXECUTE ON FUNCTION app.viewer_is_client() TO pns_app;--> statement-breakpoint
 -- 4. Append only for the app: no UPDATE, DELETE or TRUNCATE; nothing for the relay.
@@ -69,15 +83,15 @@ ALTER TABLE order_notes ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
 CREATE POLICY order_notes_app_select ON order_notes FOR SELECT TO pns_app
   USING (org_id = app.org_id() AND app.client_visible(client_id)
          AND (visible_to_client OR NOT (SELECT app.viewer_is_client())));--> statement-breakpoint
--- The author and the author's side are the transaction's own: a caller can't forge them.
+-- The author and the author's side are the transaction's own: a caller can't forge them, and
+-- an unknown side (NULL) equals nothing, so its note is refused.
 CREATE POLICY order_notes_app_insert ON order_notes FOR INSERT TO pns_app
   WITH CHECK (org_id = app.org_id() AND app.client_visible(client_id)
               AND author_user_id IS NOT DISTINCT FROM app.user_id()
-              AND author_kind = CASE WHEN app.user_id() IS NULL THEN 'system'
-                                     WHEN (SELECT app.viewer_is_client()) THEN 'client'
-                                     ELSE 'staff' END);--> statement-breakpoint
+              AND author_kind = (SELECT app.author_side()));--> statement-breakpoint
 -- 5. The guard: the app login cannot commit a hold or a cancel without its note, of the type
--- that `noteTypeForCommand` gives it, so a cancel always has its reason in words. The note's
+-- that `noteTypeForCommand` gives it, and with words where the reason needs them: a cancel
+-- (the table's own check) and a hold with reason `other`. The note's
 -- foreign key needs the event, so the note is always of the same transaction. It runs when the
 -- transaction commits. SECURITY INVOKER on purpose, like app.order_status_guard: as a definer
 -- function current_user would be the owner and it would never fire. The caller can always read
@@ -94,9 +108,10 @@ BEGIN
        AND n.type = CASE WHEN NEW.command = 'cancel' THEN 'cancellation'
                          WHEN NEW.reason_code = 'cancellation_requested' THEN 'cancellation_request'
                          ELSE 'hold_reason' END
+       AND (NEW.reason_code IS DISTINCT FROM 'other' OR n.body_enc IS NOT NULL)
   ) THEN
     RAISE EXCEPTION USING ERRCODE = 'PO002',
-      MESSAGE = 'a hold or a cancel needs its order_notes row in the same transaction';
+      MESSAGE = 'a hold or a cancel needs its own order_notes row, with its reason, in the same transaction';
   END IF;
   RETURN NULL;
 END
@@ -105,4 +120,6 @@ REVOKE ALL ON FUNCTION app.order_note_guard() FROM PUBLIC;--> statement-breakpoi
 CREATE CONSTRAINT TRIGGER order_events_note_guard
   AFTER INSERT ON order_events DEFERRABLE INITIALLY DEFERRED
   FOR EACH ROW WHEN (NEW.command IN ('hold', 'cancel'))
-  EXECUTE FUNCTION app.order_note_guard();
+  EXECUTE FUNCTION app.order_note_guard();--> statement-breakpoint
+-- 6. Later migrations of the same batch wait for their locks as long as they did before.
+SET LOCAL lock_timeout TO DEFAULT;

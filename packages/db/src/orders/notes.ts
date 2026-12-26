@@ -50,18 +50,23 @@ interface NoteAuthor {
   kind: NoteAuthorKind;
 }
 
-export const noteAuthor = (userId: string | null, isClient: boolean): NoteAuthor => ({
-  userId,
-  kind: userId === null ? "system" : isClient ? "client" : "staff",
-});
+/**
+ * `side` is what `app.author_side()` says: null for a user or a role it does not know. A note
+ * can't be taken back, so nobody writes one until their side is known. A mistake of ours, not
+ * of the caller, so a plain error.
+ */
+export function noteAuthor(userId: string | null, side: NoteAuthorKind | null): NoteAuthor {
+  if (side === null) throw new Error("the side of the note's author is unknown");
+  return { userId, kind: side };
+}
 
 async function readNoteAuthor(tx: Tx): Promise<NoteAuthor> {
-  const { rows } = await tx.execute<{ user_id: string | null; is_client: boolean }>(
-    sql`select app.user_id() as user_id, app.viewer_is_client() as is_client`,
+  const { rows } = await tx.execute<{ user_id: string | null; side: NoteAuthorKind | null }>(
+    sql`select app.user_id() as user_id, app.author_side() as side`,
   );
   const row = rows[0];
   if (!row) throw new Error("the transaction's user could not be read");
-  return noteAuthor(row.user_id, row.is_client);
+  return noteAuthor(row.user_id, row.side);
 }
 
 const noteColumns = {
@@ -264,8 +269,11 @@ export async function isSameCommandNote(
   if (!stored) {
     if (body !== undefined || visibleToClient !== undefined) return false;
     // Either there is none, or it is hidden from this client user. Their own note never is.
-    const viewer = await readNoteAuthor(tx);
-    return viewer.kind !== "client" || viewer.userId === event.actorUserId;
+    const { rows } = await tx.execute<{ visible: boolean }>(
+      sql`select not app.viewer_is_client()
+                 or app.user_id() is not distinct from ${event.actorUserId}::uuid as visible`,
+    );
+    return rows[0]?.visible === true;
   }
   if (visibleToClient !== undefined && visibleToClient !== stored.visibleToClient) return false;
   if (body === undefined || stored.bodyEnc === null) {

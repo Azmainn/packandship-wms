@@ -176,7 +176,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("auth schema and invites", () => {
     });
   });
 
-  it.each(["open_invite", "user_in_scope", "viewer_is_client"])(
+  it.each(["open_invite", "user_in_scope", "author_side", "viewer_is_client"])(
     "app.%s is owned by the migrator, SECURITY DEFINER, pinned search_path, pns_app only",
     async (fn) => {
       await asOwner(async (c) => {
@@ -218,6 +218,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("auth schema and invites", () => {
           "app.auth_reset_credentials",
           "app.auth_set_credential",
           "app.auth_set_invited_name",
+          "app.author_side", // spec 0018: whose side a note's author is on
           "app.open_invite",
           "app.stock_ledger_differences", // spec 0017: the nightly check, pns_relay only
           "app.user_in_scope",

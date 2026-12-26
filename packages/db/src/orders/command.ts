@@ -1,5 +1,6 @@
 import {
   HOLD_REASONS,
+  type NoteAuthorKind,
   noteTextSchema,
   noteTypeForCommand,
   RECHECK_CAUSES,
@@ -125,14 +126,18 @@ function parseInput(raw: OrderCommandInput): ParsedInput {
  * an earlier time. The time is text, because a `Date` drops the microseconds.
  */
 async function readActorAndTime(tx: Tx) {
-  const { rows } = await tx.execute<{ user_id: string | null; is_client: boolean; at: string }>(
-    sql`select app.user_id() as user_id, app.viewer_is_client() as is_client,
+  const { rows } = await tx.execute<{
+    user_id: string | null;
+    side: NoteAuthorKind | null;
+    at: string;
+  }>(
+    sql`select app.user_id() as user_id, app.author_side() as side,
                clock_timestamp()::text as at`,
   );
   const row = rows[0];
   if (!row) throw new Error("the transaction's user could not be read");
   const at: SQL = sql`${row.at}::timestamptz`;
-  return { userId: row.user_id, author: noteAuthor(row.user_id, row.is_client), at };
+  return { userId: row.user_id, side: row.side, at };
 }
 
 /**
@@ -183,9 +188,12 @@ export async function applyOrderCommand(
     throw new OrderVersionConflictError(order.orderVersion);
   }
 
-  const { userId, author, at } = await readActorAndTime(tx);
+  const { userId, side, at } = await readActorAndTime(tx);
+  // Refused here when the side is unknown, before the first write.
+  const author = noteType === null ? null : noteAuthor(userId, side);
   const noteVisible =
     noteType !== null &&
+    author !== null &&
     resolveNoteVisibility({
       type: noteType,
       authorKind: author.kind,
@@ -258,7 +266,11 @@ export async function applyOrderCommand(
     })
     .returning();
   if (!event) throw new Error("order event insert returned no row");
-  if (noteType !== null && (command.type !== "release" || note?.body !== undefined)) {
+  if (
+    noteType !== null &&
+    author !== null &&
+    (command.type !== "release" || note?.body !== undefined)
+  ) {
     await insertCommandNote(tx, dp, {
       event,
       at,
