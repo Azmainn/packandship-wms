@@ -61,6 +61,7 @@ const GRANTS: Record<string, { app: Priv[]; relay: Priv[] }> = {
   orders: { app: SIU, relay: [] },
   order_lines: { app: SIU, relay: [] },
   order_events: { app: ["SELECT", "INSERT"], relay: [] },
+  order_notes: { app: ["SELECT", "INSERT"], relay: [] },
   // Spec 0017: the ledger is append only, and only its trigger writes a balance.
   locations: { app: ["SELECT"], relay: [] },
   stock_movements: { app: ["SELECT", "INSERT"], relay: [] },

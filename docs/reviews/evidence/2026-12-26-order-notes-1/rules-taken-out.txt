@@ -1,0 +1,46 @@
+CAUGHT 6 | client policy: hidden notes | AC-3: a user it cannot find counts as a client, and reads nothing hidd; a user it cannot find, or of another org; a role that is not listed; a function that finds nobody
+CAUGHT 1 | insert policy: author | AC-2: the app can forge no author, side, client or org
+CAUGHT 4 | insert policy: side | AC-2: the app can forge no author, side, client or org; a user it cannot find, or of another org; a role that is not listed; a function that finds nobody
+CAUGHT 3 | insert policy: unknown side | a user it cannot find, or of another org; a role that is not listed; a function that finds nobody
+CAUGHT 3 | app: unknown side writes nothing | a user it cannot find, or of another org; a role that is not listed; a function that finds nobody
+CAUGHT 1 | author_side: unlisted role is staff | a role that is not listed
+CAUGHT 3 | author_side: org | AC-3: the side of an author is known for every role, and for a job; AC-3: a user it cannot find counts as a client, and reads nothing hidd; a user it cannot find, or of another org
+CAUGHT 8 | author_side: a staff role missing | AC-2: the app can forge no author, side, client or org; AC-3: the side of an author is known for every role, and for a job; AC-3: the function calls a client exactly who roleKind calls a client; a role that is not listed
+CAUGHT 5 | author_side: system job | AC-3: the side of an author is known for every role, and for a job; AC-3: the function calls a client exactly who roleKind calls a client; AC-3: the function answers the same from a parallel worker; AC-3: a plain select shows a client visible notes of its own clients o
+CAUGHT 4 | viewer_is_client: fails closed | AC-3: a user it cannot find counts as a client, and reads nothing hidd; a user it cannot find, or of another org; a role that is not listed; a function that finds nobody
+CAUGHT 1 | viewer_is_client: parallel safe | AC-3: the function answers the same from a parallel worker
+CAUGHT 1 | guard: other needs words | a hold with reason other needs words too; another reason does not
+CAUGHT 1 | migration: lock timeout reset | leaves later migrations of the same batch without its limit
+CAUGHT 2 | guard: type of a cancel | a cancel event with a note of type ok_to_dispatch fails at commit; a cancel event with a note of type hold_reason fails at commit
+CAUGHT 3 | guard: type of a hold | a hold event with a note of type ok_to_dispatch fails at commit; a hold event with a note of type cancellation fails at commit; a hold event with a note of type cancellation_request fails at commit
+CAUGHT 2 | migration: lock orders first | waits for a write that has changed its order, and both go through; gives up on a stuck session, applies nothing, and goes through the nex
+CAUGHT 2 | migration: lock strong enough | waits for a write that has locked its order and read its history, and ; gives up on a stuck session, applies nothing, and goes through the nex
+CAUGHT 3 | audit row with the note | AC-5: writes one note and touches nothing on the order; AC-8: the same note 5 times in a row is one note; AC-8: the same note 5 times at once is one note
+CAUGHT 1 | latest note: 100 orders | AC-22: the latest readable note per order, on one line of 140 characte
+CAUGHT 1 | one visible character | needs one visible character
+CAUGHT 1 | one report per note | AC-10: a note that can't be decrypted is marked, logged once and repor
+CAUGHT 9 | guard PO002 | a hold event without its note fails at commit and keeps nothing; a cancel event without its note fails at commit and keeps nothing; a note on the order that names no event does not count; its own note d; a hold event with a note of type ok_to_dispatch fails at commit
+CAUGHT 1 | guard: migrator exempt | the migrator is exempt, as it is from the status guard
+CAUGHT 1 | text bound to the note | AC-4: is ciphertext bound to its org and its note, in no other column
+CAUGHT 1 | text bound to the org | AC-4: is ciphertext bound to its org and its note, in no other column
+CAUGHT 1 | command types refused by hand | AC-26: the types of a command are refused whoever calls
+CAUGHT 1 | repeat by hand: text | AC-8: a key used for any other note is a conflict
+CAUGHT 1 | repeat by hand: type | AC-8: a key used for any other note is a conflict
+CAUGHT 1 | repeat by hand: visibility | AC-8: a key used for any other note is a conflict
+CAUGHT 1 | repeat by hand: author | AC-8: a key used for any other note is a conflict
+CAUGHT 6 | unreadable note does not fail the page | AC-8: a key used for any other note is a conflict; AC-4: is ciphertext bound to its org and its note, in no other column; AC-4: an old note is read after a new key is made active; AC-10: a damaged note is marked and the others are read
+CAUGHT 1 | client reader: query filter | AC-9: a client reader gets visible notes only, by the query and by the
+CAUGHT 1 | cursor id | AC-9: newest first, paged without a gap, also for notes of one moment
+CAUGHT 3 | command repeat: compared at all | with words: the same ones are a repeat, anything else is refused; without words: none is none, and words are different; a release: with a note, without one, and one the client cannot see
+CAUGHT 2 | command repeat: visibility | with words: the same ones are a repeat, anything else is refused; without words: none is none, and words are different
+CAUGHT 2 | command repeat: hidden from the client | with words: the same ones are a repeat, anything else is refused; a release: with a note, without one, and one the client cannot see
+CAUGHT 7 | command note: event time | a hold with reason address_problem writes one linked note; a hold with reason customer_request writes one linked note; a hold with reason cancellation_requested writes one linked note; a hold with reason payment_or_fraud_check writes one linked note
+CAUGHT 1 | cancel needs words | is refused before the order is read, by field, writing nothing
+CAUGHT 1 | hold other needs words | is refused before the order is read, by field, writing nothing
+CAUGHT 1 | release note needs words | is refused before the order is read, by field, writing nothing
+CAUGHT 1 | note on another command | is refused before the order is read, by field, writing nothing
+CAUGHT 1 | client can't hide, before the first write | a client user cannot hide their note, refused before the first write
+CAUGHT 1 | words without keys | words without the keys are a mistake of the code, found before any rea
+CAUGHT 1 | route: type by role | every role against every type
+CAUGHT 2 | route: staff name kept from clients | a hold's note carries its reason and its words, for both sides; AC-18: a client reads the organization's name for every staff member, 
+CAUGHT 1 | route: client shape | who reads what: staff, warehouse and finance all of it, a client what 

@@ -58,6 +58,17 @@ export {
   SHIP_TO_REGIONS,
 } from "./orders/address";
 export {
+  COMMAND_NOTE_TYPES,
+  NOTE_BODY_MAX,
+  noteBodySchema,
+  noteHeading,
+  noteTypeForCommand,
+  noteTypesFor,
+  ORDER_NOTE_TYPE_LABELS,
+  ORDER_NOTE_TYPES,
+  resolveNoteVisibility,
+} from "./orders/notes";
+export {
   STOCK_DIRECTIONS,
   STOCK_LINES_MAX,
   STOCK_MOVEMENT_TYPES,

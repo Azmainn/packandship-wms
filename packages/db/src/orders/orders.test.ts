@@ -30,6 +30,12 @@ import { createTestDatabase, createTestOrder, testBaseUrl, testKey } from "../te
 const baseUrl = testBaseUrl();
 const dp = createDataProtection({ encryptionKeys: `k1:${testKey()}`, indexKey: testKey() });
 const recheck = { type: "recheck", cause: "client_change" } as const;
+type Input = Parameters<typeof applyOrderCommand>[1];
+/** The words a command cannot go without (spec 0018 AC-12). */
+const words = (command: Input["command"]) =>
+  command.type === "cancel" || (command.type === "hold" && command.reason === "other")
+    ? { note: { body: "Test reason" } }
+    : {};
 
 const shipTo = {
   name: "Jane Smith",
@@ -166,6 +172,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("order lifecycle", () => {
         .from(s.orderEvents)
         .where(eq(s.orderEvents.orgId, t.orgId))
         .orderBy(asc(s.orderEvents.orderId), asc(s.orderEvents.orderVersion)),
+      notes: await tx.select().from(s.orderNotes).where(eq(s.orderNotes.orgId, t.orgId)),
       audit: await tx.select().from(s.auditLog).where(eq(s.auditLog.orgId, t.orgId)),
       outbox: await tx.select().from(s.outbox).where(eq(s.outbox.orgId, t.orgId)),
       counter: (
@@ -175,18 +182,15 @@ describe.skipIf(!baseUrl && !process.env.CI)("order lifecycle", () => {
           .where(eq(s.orgCounters.orgId, t.orgId))
       )[0]?.value,
     }));
-  const nothing = { orders: [], events: [], audit: [], outbox: [], counter: undefined };
+  const nothing = { orders: [], events: [], notes: [], audit: [], outbox: [], counter: undefined };
 
   /** `archived_at` goes with the status `archived`, as the app will write it (spec 0015). */
   const archivedAt = (status: string | undefined) => ({
     archivedAt: status === "archived" ? new Date() : null,
   });
   /** The input a person sends: a release names the version they see now. */
-  async function withVersion(
-    orderId: string,
-    command: Parameters<typeof applyOrderCommand>[1]["command"],
-  ): Promise<Parameters<typeof applyOrderCommand>[1]> {
-    if (command.type !== "release") return { orderId, command };
+  async function withVersion(orderId: string, command: Input["command"]): Promise<Input> {
+    if (command.type !== "release") return { orderId, command, ...words(command) };
     const [row] = await owner.transaction((tx) =>
       tx.select({ version: s.orders.orderVersion }).from(s.orders).where(eq(s.orders.id, orderId)),
     );
@@ -839,7 +843,6 @@ describe.skipIf(!baseUrl && !process.env.CI)("order lifecycle", () => {
 
   // Slice 2: hold, release, cancel, versions and request keys.
   describe("hold, release and cancel", () => {
-    type Input = Parameters<typeof applyOrderCommand>[1];
     type Command = Input["command"];
     const hold = (reason: Extract<Command, { type: "hold" }>["reason"]) =>
       ({ type: "hold", reason }) as const;
@@ -850,11 +853,11 @@ describe.skipIf(!baseUrl && !process.env.CI)("order lifecycle", () => {
       t: Tenant,
       orderId: string,
       command: Command,
-      rest: { expectedVersion?: number; requestKey?: string } = {},
+      rest: Pick<Input, "expectedVersion" | "requestKey" | "note"> = {},
       scope = t.scope,
     ) => {
-      const input = await withVersion(orderId, command);
-      return app.withScope(scope, (tx) => applyOrderCommand(tx, { ...input, ...rest }));
+      const input = { ...(await withVersion(orderId, command)), ...rest } as Input;
+      return app.withScope(scope, (tx) => applyOrderCommand(tx, input, dp));
     };
     const make = (
       t: Tenant,
@@ -867,9 +870,16 @@ describe.skipIf(!baseUrl && !process.env.CI)("order lifecycle", () => {
         order: w.orders[0]!,
         versions: w.events.map((e) => e.orderVersion),
         events: w.events,
+        notes: w.notes,
         audit: w.audit.filter((row) => row.action !== "order.imported"),
         outbox: w.outbox.filter((row) => row.type !== "order.imported"),
       };
+    };
+
+    /** Spec 0018 AC-11: each hold and cancel in the history has its one note, and no more. */
+    const expectOneNotePerCommand = ({ events, notes }: Awaited<ReturnType<typeof later>>) => {
+      const commands = events.filter((e) => e.command === "hold" || e.command === "cancel");
+      expect(notes.map((n) => n.orderEventId).sort()).toEqual(commands.map((e) => e.id).sort());
     };
 
     it("AC-6, AC-20: a hold, a release and a cancel each write one event and one audit row", async () => {
@@ -964,6 +974,11 @@ describe.skipIf(!baseUrl && !process.env.CI)("order lifecycle", () => {
         "cancellation_requested",
       ]);
       expect(after.order.holdReason).toBe("cancellation_requested");
+      expectOneNotePerCommand(after);
+      expect(after.notes.map((n) => n.type).sort()).toEqual([
+        "cancellation_request",
+        "hold_reason",
+      ]);
     });
 
     it("AC-6: a recheck of a held order keeps the hold; a release asks the gates of today", async () => {
@@ -1053,6 +1068,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("order lifecycle", () => {
         expect(after.versions).toEqual([1, 2]);
         expect(after.audit).toHaveLength(1);
         expect(after.outbox).toHaveLength(1);
+        expect(after.notes).toHaveLength(1);
       },
     );
 
@@ -1158,10 +1174,10 @@ describe.skipIf(!baseUrl && !process.env.CI)("order lifecycle", () => {
       const t = await makeTenant();
       const { id } = await make(t, "NEW");
       const cases: [unknown, string[]][] = [
-        [{ command: cancel, requestKey: "" }, ["requestKey"]],
-        [{ command: cancel, requestKey: "k".repeat(201) }, ["requestKey"]],
-        [{ command: cancel, requestKey: "a\u0000" }, ["requestKey"]],
-        [{ command: cancel, expectedVersion: 0 }, ["expectedVersion"]],
+        [{ command: cancel, ...words(cancel), requestKey: "" }, ["requestKey"]],
+        [{ command: cancel, ...words(cancel), requestKey: "k".repeat(201) }, ["requestKey"]],
+        [{ command: cancel, ...words(cancel), requestKey: "a\u0000" }, ["requestKey"]],
+        [{ command: cancel, ...words(cancel), expectedVersion: 0 }, ["expectedVersion"]],
         [{ command: release }, ["expectedVersion"]],
         [{ command: { type: "hold", reason: "because" } }, ["command.reason"]],
         [{ command: { type: "hold" } }, ["command.reason"]],
@@ -1208,7 +1224,10 @@ describe.skipIf(!baseUrl && !process.env.CI)("order lifecycle", () => {
         r.status === "rejected" ? [(r.reason as { code?: string }).code] : [],
       );
       expect(refused).toEqual(Array(19).fill("ILLEGAL_TRANSITION"));
-      expect((await later(t)).versions).toEqual([1, 2, 3]);
+      const after = await later(t);
+      expect(after.versions).toEqual([1, 2, 3]);
+      expectOneNotePerCommand(after);
+      expect(after.notes).toHaveLength(1);
     });
 
     it("AC-21: a hold and a cancel at once end Cancelled with a history without gaps", async () => {
@@ -1226,13 +1245,14 @@ describe.skipIf(!baseUrl && !process.env.CI)("order lifecycle", () => {
         const after = await later(t);
         expect(after.versions).toEqual(held.status === "fulfilled" ? [1, 2, 3] : [1, 2]);
         expect(after.order).toMatchObject({ status: "CANCELLED", holdReason: null });
+        expectOneNotePerCommand(after);
       }
     });
   });
 
   // Slice 3. Feature 18 does not exist yet, so a test plays its part.
   describe("the stock port and the facts", () => {
-    type Command = Parameters<typeof applyOrderCommand>[1]["command"];
+    type Command = Input["command"];
     const RESERVED = { type: "stock_reserved" } as const;
     const SHORT = { type: "stock_short" } as const;
     const HOLD = { type: "hold", reason: "stock_problem" } as const;
@@ -1240,7 +1260,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("order lifecycle", () => {
     const stocked = () => makeTenant({ shippingOnly: false });
     const apply = async (t: Tenant, orderId: string, command: Command) => {
       const input = await withVersion(orderId, command);
-      return app.withScope(t.scope, (tx) => applyOrderCommand(tx, input));
+      return app.withScope(t.scope, (tx) => applyOrderCommand(tx, input, dp));
     };
     const read = (t: Tenant, orderId: string, scope = t.scope) =>
       app.withScope(scope, (tx) => readOrderForStock(tx, orderId));

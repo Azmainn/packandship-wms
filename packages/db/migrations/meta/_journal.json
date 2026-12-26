@@ -92,6 +92,13 @@
       "when": 1798282674217,
       "tag": "0012_stock_ledger",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1798288796860,
+      "tag": "0013_order_notes",
+      "breakpoints": true
     }
   ]
 }
