@@ -1,5 +1,5 @@
 import { Body, Controller, Get, Headers, Inject, Post, Query, Res } from "@nestjs/common";
-import { manualOrderInputSchema } from "@pns/shared";
+import { manualOrderInputSchema, ORDER_TABS } from "@pns/shared";
 import type { Response } from "express";
 import { z } from "zod";
 import { Can } from "../auth/decorators";
@@ -10,7 +10,7 @@ import { IDEMPOTENCY_KEY_HEADER, idempotencyKey } from "../common/idempotency-ke
 import { OrdersService } from "./orders.service";
 
 const listQuerySchema = pageQuerySchema.extend({
-  tab: z.enum(["ready"]).default("ready"),
+  tab: z.enum(ORDER_TABS).default("ready"),
   clientId: z.uuid().optional(),
 });
 

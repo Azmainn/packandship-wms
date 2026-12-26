@@ -36,7 +36,7 @@ export class OrderVersionConflictError extends Error {
   }
 }
 
-/** The request key was already used on this order for a different command. */
+/** The request key was already used on this order for a different command, or with another note. */
 export class OrderRequestKeyConflictError extends Error {
   readonly code = "ORDER_REQUEST_KEY_CONFLICT";
   constructor() {
@@ -51,5 +51,32 @@ export class OrderNotFoundError extends Error {
   constructor() {
     super("Order not found");
     this.name = "OrderNotFoundError";
+  }
+}
+
+/** Bad input to `addOrderNote`. Names field paths, never values. */
+export class NoteInputError extends Error {
+  readonly code = "NOTE_INPUT_INVALID";
+  constructor(readonly fields: readonly string[]) {
+    super(`Order note refused: ${fields.join(", ")}`);
+    this.name = "NoteInputError";
+  }
+}
+
+/** A type that only a hold or a cancel writes, asked for by hand. */
+export class NoteTypeNotAllowedError extends Error {
+  readonly code = "NOTE_TYPE_NOT_ALLOWED";
+  constructor() {
+    super("This type of note can't be written by hand");
+    this.name = "NoteTypeNotAllowedError";
+  }
+}
+
+/** The request key was already used on this order for a different note. Nothing was written. */
+export class NoteRequestKeyConflictError extends Error {
+  readonly code = "NOTE_REQUEST_KEY_CONFLICT";
+  constructor() {
+    super("This request key was used for another note");
+    this.name = "NoteRequestKeyConflictError";
   }
 }

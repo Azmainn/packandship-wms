@@ -2,8 +2,11 @@ import {
   ADDRESS_PROBLEM_LABELS,
   type AddressProblem,
   checkAddress,
+  EARLY_ORDER_STATUSES,
   normalizeShipTo,
+  ORDER_STATUS_LABELS,
   READINESS_BLOCKER_LABELS,
+  SKU_NAME_MAX,
 } from "@pns/domain/browser";
 import {
   manualOrderInputSchema,
@@ -12,6 +15,7 @@ import {
   orderCreateResultSchema,
   type OrderListItem,
   orderListSchema,
+  type OrderTab,
 } from "@pns/shared/orders";
 import { z } from "zod";
 import { ApiFailure, messageOf } from "./api";
@@ -24,9 +28,29 @@ import { outcomeUnknown, type Sku } from "./skus";
  * say, the form's values and errors, and the texts after a save. The API shapes are the
  * shared Zod schemas the API itself answers with.
  */
-export { orderCreateResultSchema, type OrderListItem, orderListSchema };
+export { orderCreateResultSchema, type OrderListItem, orderListSchema, type OrderTab };
+
+/** The page's one search param: `/orders?tab=all`. Without it, Ready to ship. */
+const TAB_PARAM = "tab";
+/** The tab a URL names; anything but "all" is the default. */
+export const tabOf = (raw: string | string[] | undefined): OrderTab =>
+  raw === "all" ? "all" : "ready";
+export const tabHref = (tab: OrderTab): string =>
+  tab === "all" ? `/orders?${TAB_PARAM}=all` : "/orders";
+/**
+ * Where "View" in a toast leads: to the list that holds every order.
+ *
+ * @public Spec 0018 makes it open the order's drawer there.
+ */
+export const viewHref = (): string => tabHref("all");
+
+/** Said for a line with no product, and for an order with nothing of its address to show. */
+export const NOT_IN_CATALOG = "Not in catalog";
+export const NO_ADDRESS = "No address";
+export const ADDRESS_UNREADABLE = "Address can't be read";
 
 export interface OrderFilter {
+  tab: OrderTab;
   /** The sidebar's client pick; null is every client the caller has. */
   clientId: string | null;
 }
@@ -34,12 +58,12 @@ export interface OrderFilter {
 /** Query keys, all under the per user cache (`UserQueryScope`). */
 export const orderKeys = {
   lists: ["orders", "list"] as const,
-  list: (f: OrderFilter) => ["orders", "list", "ready", f.clientId] as const,
+  list: (f: OrderFilter) => ["orders", "list", f.tab, f.clientId] as const,
 };
 
-/** The URL of one page of the Ready to ship list. */
-export const ordersUrl = (cursor: string | null, { clientId }: OrderFilter): string => {
-  const extra = new URLSearchParams({ tab: "ready", ...(clientId ? { clientId } : {}) });
+/** The URL of one page of a tab. */
+export const ordersUrl = (cursor: string | null, { tab, clientId }: OrderFilter): string => {
+  const extra = new URLSearchParams({ tab, ...(clientId ? { clientId } : {}) });
   return `${pageUrl("/api/v1/orders", cursor)}&${extra.toString()}`;
 };
 
@@ -65,6 +89,19 @@ export const plural = (count: number, noun: string): string =>
 export const placeText = ({ city, region }: OrderListItem["shipTo"]): string =>
   [city, region].filter(Boolean).join(", ");
 
+/**
+ * Why an order waits, in few words: the first reason, how many more, and all of them. Only
+ * while it can still wait: a cancelled or shipped order keeps its last reasons in the
+ * database, and showing them would say that something is still to be done (Ayaz, 26 Dec 2026).
+ */
+export function reasonsOf({ status, blockers }: Pick<OrderListItem, "status" | "blockers">) {
+  if (!(EARLY_ORDER_STATUSES as readonly string[]).includes(status)) return null;
+  const labels = blockers.map((b) => READINESS_BLOCKER_LABELS[b]);
+  if (labels.length === 0) return null;
+  const more = labels.length > 1 ? ` +${labels.length - 1}` : "";
+  return { short: `${labels[0]}${more}`, all: labels.join(", ") };
+}
+
 const SHIP_TO_FIELDS = [
   "name",
   "company",
@@ -82,26 +119,86 @@ export const SHIP_TO_MAX = 1_000;
 
 export type OrderProduct = Pick<Sku, "id" | "sku" | "name" | "imageUrl">;
 
-/** What the product picker says under its results, or nothing when they speak for themselves. */
-export function pickerNote({
-  shown,
+/**
+ * What the product picker offers for an answered search: the products not on the order yet,
+ * whether the typed text may become a description, and what to say under them.
+ */
+export function pickerChoices({
+  found,
+  onOrder,
   more,
-  searched,
+  text,
 }: {
-  /** Products offered: those found that are not on the order yet. */
-  shown: number;
+  /** The products of the answer, those on the order too. */
+  found: readonly Pick<Sku, "id" | "sku" | "name" | "imageUrl" | "barcodes">[];
+  /** The ids of the products on the order. */
+  onOrder: ReadonlySet<string>;
   /** The server has more than the page it answered with. */
   more: boolean;
-  searched: boolean;
-}): string | null {
-  if (more) {
+  text: string;
+}) {
+  const typed = text.trim();
+  const products = found.filter((p) => !onOrder.has(p.id));
+  const named = found.filter((p) => onOrder.has(p.id));
+  // The code, the name or a scanned barcode of a product on the order: more of it is a
+  // quantity there. Described here it would be in the order twice, once without its product.
+  const same = (a: string) => a.toLowerCase() === typed.toLowerCase();
+  const already = named.some((p) => same(p.sku) || same(p.name) || p.barcodes.includes(typed));
+  return {
+    products,
+    describe: typed !== "" && !already,
+    note: pickerNote({
+      shown: products.length,
+      already: already || (typed !== "" && named.length > 0),
+      more,
+      searched: typed !== "",
+    }),
+  };
+}
+
+function pickerNote(at: { shown: number; already: boolean; more: boolean; searched: boolean }) {
+  if (at.shown > 0) return at.more ? "Type to find more." : null;
+  if (at.more) {
     // A full page can be on the order already, and then the rest is a search away.
-    return shown > 0
-      ? "Type to find more."
+    return at.searched
+      ? "Type more to narrow it."
       : "There are more products. Search for the one you need.";
   }
-  if (shown > 0) return null;
-  return searched ? "No product matches." : "No products to add.";
+  if (at.already) return "Already on this order.";
+  return at.searched ? "No product matches." : "No products to add.";
+}
+
+/** The longest description of a line (a product's name has the same limit). */
+export const DESCRIPTION_MAX = SKU_NAME_MAX;
+
+/** One line of the form: a product of the catalog, or a described one with no product. */
+export interface OrderLine {
+  /** The product's id, or one made here: two described lines may read the same. */
+  id: string;
+  product: OrderProduct | null;
+  /** The product's name, or the description. */
+  title: string;
+  quantity: string;
+}
+export const productLine = (product: OrderProduct): OrderLine => ({
+  id: product.id,
+  product,
+  title: product.name,
+  quantity: "1",
+});
+export const describedLine = (id: string, text: string): OrderLine => ({
+  id,
+  product: null,
+  title: text.trim(),
+  quantity: "1",
+});
+
+/** Names a line for its controls. Two lines may read the same, and then the place tells them apart. */
+export function lineName(lines: readonly OrderLine[], i: number): string {
+  const { title } = lines[i]!;
+  return lines.filter((line) => line.title === title).length > 1
+    ? `${title}, line ${i + 1}`
+    : title;
 }
 
 /** What the form holds: text as typed, so nothing is lost or changed under the person. */
@@ -111,7 +208,7 @@ export interface OrderDraft {
   /** The client whose products are on the order; null while there are none. */
   linesClientId: string | null;
   shipTo: Record<ShipToField, string>;
-  lines: readonly { product: OrderProduct; quantity: string }[];
+  lines: readonly OrderLine[];
 }
 
 export const EMPTY_ORDER_DRAFT: OrderDraft = {
@@ -147,6 +244,11 @@ export function clientOf(
 export type OrderErrors = Partial<Record<string, string>>;
 
 const PRODUCT_GONE = "This product can't be ordered any more. Remove it to go on.";
+/** A line that keeps the order from shipping, but not from being saved. */
+const UNMATCHED = {
+  product: "This product is no longer active, so the order can't ship with it.",
+  described: "Can't ship until it is matched to a product.",
+};
 
 /** The text for a broken rule at `path`, or none when no field shows it. */
 function textAt(path: string): string | undefined {
@@ -154,6 +256,9 @@ function textAt(path: string): string | undefined {
   if (path === "lines") return "Add 1 to 500 products.";
   if (/^lines\.\d+\.quantity$/.test(path)) return "Enter a whole number from 1 to 100,000.";
   if (/^lines\.\d+\.skuId$/.test(path)) return PRODUCT_GONE;
+  if (/^lines\.\d+\.description$/.test(path)) {
+    return `Use 1 to ${DESCRIPTION_MAX} visible characters. Remove it and describe it again.`;
+  }
   const field = /^shipTo\.(\w+)$/.exec(path)?.[1];
   if ((SHIP_TO_FIELDS as readonly string[]).includes(field ?? "")) {
     return `Use up to ${SHIP_TO_MAX.toLocaleString("en-US")} characters.`;
@@ -212,29 +317,64 @@ export function withoutErrors(errors: OrderErrors, path: string): OrderErrors {
 /** A typed quantity: digits only, else NaN, which the rule refuses. */
 const typedQuantity = (text: string): number => (/^\d+$/.test(text.trim()) ? Number(text) : NaN);
 
+/** The lines that have no active product, as errors at those lines. */
+const unmatchedErrors = (lines: readonly OrderLine[], unmatched: readonly number[]): OrderErrors =>
+  Object.fromEntries(
+    unmatched.flatMap((i) => {
+      const line = lines[i];
+      if (!line) return [];
+      return [
+        line.product
+          ? [`lines.${i}.skuId`, UNMATCHED.product]
+          : [`lines.${i}.description`, UNMATCHED.described],
+      ];
+    }),
+  );
+
+export type OrderReading =
+  /** Can ship as far as the form knows. */
+  | { kind: "complete"; body: ManualOrderInput }
+  /** Can be saved, but would wait in New: the errors say where, `reasons` in one line. */
+  | { kind: "incomplete"; body: ManualOrderInput; errors: OrderErrors; reasons: string }
+  /** Breaks a rule that no order may break. */
+  | { kind: "refused"; errors: OrderErrors };
+
 /**
- * The body of a new order, checked with the API's own rules before the call: what can never
- * be saved, and what keeps an order from shipping. Every problem is named at once.
+ * The form read with the API's own rules before the call (AC-4, AC-5). Every problem is named
+ * at once. `inactive` holds the products the server has said are no longer active: only it
+ * can know.
  */
-export function readOrder(
-  d: OrderDraft,
-): { ok: true; body: ManualOrderInput } | { ok: false; errors: OrderErrors } {
+export function readOrder(d: OrderDraft, inactive: ReadonlySet<string> = new Set()): OrderReading {
   const parsed = manualOrderInputSchema.safeParse({
     clientId: d.clientId,
     shipTo: Object.fromEntries(Object.entries(d.shipTo).filter(([, text]) => text.trim() !== "")),
-    lines: d.lines.map(({ product, quantity }) => ({
-      skuId: product.id,
+    lines: d.lines.map(({ product, title, quantity }) => ({
+      ...(product ? { skuId: product.id } : { description: title }),
       quantity: typedQuantity(quantity),
     })),
   });
-  const errors = {
-    ...addressErrors(checkAddress(normalizeShipTo({ ...d.shipTo, country: "US" }))),
-    ...errorsAt(parsed.error?.issues.map((i) => i.path.join(".")) ?? []),
-  };
-  return parsed.success && Object.keys(errors).length === 0
-    ? { ok: true, body: parsed.data }
-    : { ok: false, errors };
+  const addressProblems = checkAddress(normalizeShipTo({ ...d.shipTo, country: "US" }));
+  const unmatched = d.lines.flatMap(({ product }, i) =>
+    product && !inactive.has(product.id) ? [] : [i],
+  );
+  const errors = { ...addressErrors(addressProblems), ...unmatchedErrors(d.lines, unmatched) };
+  if (!parsed.success) {
+    const broken = errorsAt(parsed.error.issues.map((i) => i.path.join(".")));
+    return { kind: "refused", errors: { ...errors, ...broken } };
+  }
+  if (addressProblems.length + unmatched.length === 0) {
+    return { kind: "complete", body: parsed.data };
+  }
+  const reasons = [
+    ...(addressProblems.length > 0 ? [READINESS_BLOCKER_LABELS.address_incomplete] : []),
+    ...(unmatched.length > 0 ? [READINESS_BLOCKER_LABELS.sku_unmapped] : []),
+  ].join(", ");
+  return { kind: "incomplete", body: parsed.data, errors, reasons };
 }
+
+/** Shown with "Save anyway". The last sentence goes when an order can be completed or cancelled. */
+export const INCOMPLETE_WARNING =
+  "Fix it and choose Create order, or save it as it is. A saved order waits in New and can't ship. Once saved it can't be changed or cancelled yet.";
 
 const issuesSchema = z.object({ issues: z.array(z.object({ path: z.string() })) });
 const incompleteSchema = z.object({
@@ -242,8 +382,17 @@ const incompleteSchema = z.object({
   unmatchedLines: z.array(z.number().int().min(0)),
 });
 
+/** The products of these lines that the server says are no longer active. */
+export function inactiveProducts(error: unknown, lines: readonly OrderLine[]): string[] {
+  if (!(error instanceof ApiFailure) || error.code !== "ORDER_INCOMPLETE") return [];
+  const parsed = incompleteSchema.safeParse(error.details);
+  return parsed.success
+    ? parsed.data.unmatchedLines.flatMap((i) => lines[i]?.product?.id ?? [])
+    : [];
+}
+
 /** A refused save under the field it names (AC-20); anything else is on the form. */
-export function orderErrors(error: unknown): OrderErrors {
+export function orderErrors(error: unknown, lines: readonly OrderLine[]): OrderErrors {
   const form = { form: messageOf(error) };
   if (!(error instanceof ApiFailure)) return form;
   if (error.code === "CLIENT_ARCHIVED" || error.code === "NOT_FOUND") {
@@ -262,7 +411,7 @@ export function orderErrors(error: unknown): OrderErrors {
       );
       errors = {
         ...addressErrors(known),
-        ...errorsAt(parsed.data.unmatchedLines.map((i) => `lines.${i}.skuId`)),
+        ...unmatchedErrors(lines, parsed.data.unmatchedLines),
       };
     }
   }
@@ -291,10 +440,33 @@ export function unclearText(error: unknown): string {
     : `${MAY_NOT_BE_SAVED} ${next}`;
 }
 
-/** The toast after a save, from the answer alone (AC-18). */
-export function savedText({ order, created }: OrderCreateResult): string {
-  if (!created) return `This order was already saved as ${order.number}.`;
-  if (order.status === "READY_TO_SHIP") return `Order ${order.number} is ready to ship.`;
-  const reasons = order.blockers.map((b) => READINESS_BLOCKER_LABELS[b]).join(", ");
-  return `Order ${order.number} saved. It waits in New: ${reasons}.`;
+/** True when the sidebar is on another client, so its lists leave this client's orders out. */
+export const leavesOut = (picked: string | null, clientId: string): boolean =>
+  picked !== null && picked !== clientId;
+
+/**
+ * The toast after a save, from the answer alone (AC-18). "View" leads to the order: every
+ * order that is not on the list the person sees has one, so a Ready one has it only when the
+ * sidebar is on another client.
+ */
+export function savedToast(
+  { order, created }: OrderCreateResult,
+  /** The sidebar's pick; null is every client. */
+  picked: string | null,
+): { text: string; view: string | null } {
+  const { number, status, client } = order;
+  const view = viewHref();
+  if (!created) return { text: `This order was already saved as ${number}.`, view };
+  if (status === "READY_TO_SHIP") {
+    return {
+      text: `Order ${number} is ready to ship.`,
+      view: leavesOut(picked, client.id) ? view : null,
+    };
+  }
+  const label = ORDER_STATUS_LABELS[status];
+  const reasons = reasonsOf(order);
+  if (!reasons) return { text: `Order ${number} saved. Its status is ${label}.`, view };
+  const incomplete = order.blockers.some((b) => b === "address_incomplete" || b === "sku_unmapped");
+  const saved = incomplete ? "saved as incomplete" : "saved";
+  return { text: `Order ${number} ${saved}. It waits in ${label}: ${reasons.all}.`, view };
 }

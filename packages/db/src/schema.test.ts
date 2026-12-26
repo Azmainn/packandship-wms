@@ -42,6 +42,7 @@ const TABLE_CLASSES: Record<string, "global" | "org" | "client"> = {
   orders: "client",
   order_lines: "client",
   order_events: "client",
+  order_notes: "client",
   stock_movements: "client",
   stock_balances: "client",
 };

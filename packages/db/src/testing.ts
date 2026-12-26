@@ -1,4 +1,5 @@
 import { randomBytes, randomUUID } from "node:crypto";
+import type { HoldReason } from "@pns/domain";
 import type { ImportOrderInput } from "@pns/shared";
 import { and, eq, sql } from "drizzle-orm";
 import { Client } from "pg";
@@ -125,8 +126,8 @@ const TEST_SHIP_TO = {
  * `NEW` (the default) has one line no product matches. `READY_TO_SHIP` and `AWAITING_STOCK`
  * need an active client with an active SKU; the stock answer is made up here, and
  * `AWAITING_STOCK` needs a client that is not shipping only. `ON_HOLD` and `CANCELLED` go
- * through the real commands, and a cancel needs a scope with a user. `order` overrides any
- * input field.
+ * through the real commands with their note (spec 0018), and a cancel needs a scope with a
+ * user. `order` overrides any input field.
  */
 export async function createTestOrder(
   tx: Tx,
@@ -135,9 +136,13 @@ export async function createTestOrder(
     storeId: string;
     status?: "NEW" | "READY_TO_SHIP" | "AWAITING_STOCK" | "ON_HOLD" | "CANCELLED";
     order?: Partial<ImportOrderInput>;
+    /** For `ON_HOLD`; `other` needs a `noteBody` too. */
+    holdReason?: HoldReason;
+    /** The text of its hold or cancel. A cancel says "Test cancel" without one. */
+    noteBody?: string;
   },
 ): Promise<OrderRow> {
-  const { storeId, status = "NEW" } = options;
+  const { storeId, status = "NEW", holdReason = "customer_request", noteBody } = options;
   let skuId: string | undefined;
   if (status === "READY_TO_SHIP" || status === "AWAITING_STOCK") {
     const [sku] = await tx
@@ -158,15 +163,15 @@ export async function createTestOrder(
     ...options.order,
   });
   if (order.status !== status) {
-    const command = {
-      READY_TO_SHIP: { type: "stock_reserved" },
-      AWAITING_STOCK: { type: "stock_short" },
-      ON_HOLD: { type: "hold", reason: "other" },
-      CANCELLED: { type: "cancel" },
+    const next = {
+      READY_TO_SHIP: { command: { type: "stock_reserved" } },
+      AWAITING_STOCK: { command: { type: "stock_short" } },
+      ON_HOLD: { command: { type: "hold", reason: holdReason }, note: { body: noteBody } },
+      CANCELLED: { command: { type: "cancel" }, note: { body: noteBody ?? "Test cancel" } },
       NEW: undefined,
     } as const;
-    const next = command[status];
-    if (next) ({ order } = await applyOrderCommand(tx, { orderId: order.id, command: next }));
+    const step = next[status];
+    if (step) ({ order } = await applyOrderCommand(tx, { orderId: order.id, ...step }, dp));
   }
   if (order.status !== status) {
     throw new Error(

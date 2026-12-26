@@ -395,10 +395,19 @@ Slice 1 (26 Dec 2026):
 - AC-19 and AC-20, the isolation, role, repeat and race tests came with slice 1 instead of slice 3.
 - No read leaves the page while a form in a dialog is open, when the session has ended: `api()` asks `formIsOpen()` for every read (`apps/web/lib/api.ts`, `apps/web/lib/open-form.ts`), and each such form calls `useOpenForm` (`apps/web/lib/use-open-form.ts`), those of specs 0014 and 0015 too. Once the form closes, the reads that failed are asked again. Closing a form after an unclear save warns that the order may exist and does not ask again.
 
+Slices 2 and 3 (26 Dec 2026):
+- AC-11: a list item has `shipTo.unreadable`. An order whose address can't be decrypted shows "Address can't be read" on its own row, with all its address details left out, and the list still loads (Ayaz). When two or more orders on the page have an address and none can be read, the list fails, because that points to the data key. Either way it is reported once per request. Creating an order still fails loudly.
+- AC-13, on a phone: All orders shows Order, Status and Item. Ship to and Store are hidden there until the order drawer (spec 0018) shows the address (Ayaz). The quantity comes after the full product name (Ayaz). Status is the second column at every width.
+- AC-14: only New, Ready to ship, On hold and Awaiting stock show a waiting reason; end states such as Cancelled show none (Ayaz).
+- AC-16: "Use ... as a description" is offered only once the search has answered, never after a failed search, and never for the code, name or barcode of a product already on the order ("Already on this order"). A described line does not fix the client. The hint about customer details is in the picker.
+- AC-18: "View" switches the sidebar to the order's client when another one is picked; only then the Ready toast has "View" too. An empty list narrowed to one client names that client.
+- The invite form counts as an open form from the first text, role or client until the invite is sent.
+
 ## Follow-up
 
+- [ ] Phase 2: batches and labels stop at an order whose address can't be read, also when it is Ready to ship.
 - [x] The reads behind an open Edit client, New client or product drawer form stay on the page too (26 Dec 2026, in `api()` for all of them).
-- [ ] Slice 2: the Orders phase mark in `apps/web/lib/nav.ts`.
+- [x] Slice 2: the Orders phase mark in `apps/web/lib/nav.ts`.
 - [ ] Later: the pre deploy step tries to decrypt one stored order, so a changed key stops a deploy.
 - [ ] Feature 17: a search term gets the same clean up as a stored value. Line edits: decide what the list shows for an order without a first line.
 - [ ] Feature "Complete an incomplete order" (start of wave 3, split from scope row 21; the main session splits the row and amends ADR 0006): replace the ship to address and give a product to a line that has none, both through `writeOrderFact` with cause `edited`, only on an order that is incomplete, with the version the person saw; decide whether `orders.create` is enough or a new action is needed; edit the warning text and the "saved as incomplete" toast of this spec.
