@@ -1,23 +1,42 @@
 import {
   type openingStockInputSchema,
   STOCK_LINES_MAX,
+  STOCK_MOVEMENT_TYPE_LABELS,
+  STOCK_NOTE_MAX,
   STOCK_QUANTITY_MAX,
+  STOCK_REASON_DIRECTIONS,
+  STOCK_REASON_LABELS,
+  stockCorrectionInputSchema,
+  type StockDirection,
+  type StockReason,
 } from "@pns/domain/browser";
 import {
   openingStockResultSchema,
+  stockCorrectionResultSchema,
   type StockItem,
   stockItemSchema,
   stockListSchema,
+  type StockMovement,
+  stockMovementListSchema,
 } from "@pns/shared/stock";
 import { z } from "zod";
-import { ApiFailure, isSignedOut } from "./api";
+import { ApiFailure, isSignedOut, messageOf } from "./api";
+import { pageUrl } from "./paged-list";
 
 /**
- * The stock screens' pure parts (spec 0017, Screens): the URLs, the query keys, and the
- * counts a person types on the opening stock page. The API shapes are the shared Zod schemas
+ * The stock screens' pure parts (spec 0017, Screens): the URLs, the query keys, the counts a
+ * person types on the opening stock page, a correction and the history's words. The API shapes are the shared Zod schemas
  * the API itself answers with.
  */
-export { openingStockResultSchema, type StockItem, stockItemSchema, stockListSchema };
+export {
+  openingStockResultSchema,
+  stockCorrectionResultSchema,
+  type StockItem,
+  stockItemSchema,
+  stockListSchema,
+  type StockMovement,
+  stockMovementListSchema,
+};
 
 export interface StockFilter {
   q: string;
@@ -31,6 +50,8 @@ export const stockKeys = {
   lists: ["stock", "list"] as const,
   list: (f: StockFilter) => ["stock", "list", "all", f.clientId, f.q] as const,
   uncounted: (clientId: string, q: string) => ["stock", "list", "uncounted", clientId, q] as const,
+  detail: (skuId: string) => ["stock", "detail", skuId] as const,
+  history: (skuId: string) => ["stock", "history", skuId] as const,
 };
 
 /** The URL of one page of the stock list. A filter that is not set is left out. */
@@ -53,6 +74,10 @@ export function stockUrl(
   if (uncounted) params.set("filter", "uncounted");
   return `/api/v1/stock?${params.toString()}`;
 }
+
+export const stockItemUrl = (skuId: string): string => `/api/v1/stock/${skuId}`;
+export const historyUrl = (skuId: string, cursor: string | null): string =>
+  pageUrl(`/api/v1/stock/${skuId}/movements`, cursor);
 
 const number = new Intl.NumberFormat("en-US");
 
@@ -158,6 +183,7 @@ const AFTER_KEY = new Set([
   "CLIENT_SHIPPING_ONLY",
   "SKU_ARCHIVED",
   "OPENING_ALREADY_POSTED",
+  "INSUFFICIENT_STOCK",
 ]);
 
 /**
@@ -216,4 +242,115 @@ export async function countedNow(
   };
   await Promise.all(Array.from({ length: ASK_AT_ONCE }, ask));
   return ids.filter((id) => counted.has(id));
+}
+
+/**
+ * The toast for someone who left while a save was on its way. What they typed is gone, so it
+ * says where to look and never to try again.
+ */
+export function leftToast(
+  error: unknown,
+  unknown: boolean,
+  what: { saved: string; look: string },
+): string {
+  if (unknown) return `${what.saved} may not be saved. ${what.look}`;
+  const why = isSignedOut(error) ? "Your session has ended." : messageOf(error);
+  return `${what.saved} was not saved. ${why}`;
+}
+
+/** `+40` for units that came in, `-3` for units that went out. */
+export const signedQuantity = (m: Pick<StockMovement, "direction" | "quantity">): string =>
+  `${m.direction === "in" ? "+" : "-"}${formatCount(m.quantity)}`;
+
+/** `Opening stock`, or `Correction: Damaged`. */
+export const movementLabel = (m: Pick<StockMovement, "type" | "reason">): string =>
+  STOCK_MOVEMENT_TYPE_LABELS[m.type] + (m.reason ? `: ${STOCK_REASON_LABELS[m.reason]}` : "");
+
+/** What the correction form holds: the choices, and text as typed. */
+export interface CorrectionDraft {
+  reason: StockReason | null;
+  direction: StockDirection | null;
+  quantity: string;
+  note: string;
+}
+export const EMPTY_CORRECTION: CorrectionDraft = {
+  reason: null,
+  direction: null,
+  quantity: "",
+  note: "",
+};
+export type CorrectionErrors = Partial<Record<keyof CorrectionDraft, string>>;
+
+/** The draft with another reason. One that goes a single way sets the direction. */
+export function withReason(draft: CorrectionDraft, reason: StockReason): CorrectionDraft {
+  const ways = STOCK_REASON_DIRECTIONS[reason];
+  return { ...draft, reason, direction: ways.length === 1 ? ways[0]! : draft.direction };
+}
+
+/** On hand after the correction, once there is enough to tell. */
+function after(onHand: number, draft: Pick<CorrectionDraft, "direction" | "quantity">) {
+  const n = parseQuantity(draft.quantity);
+  if (n === null || Number.isNaN(n) || draft.direction === null) return null;
+  return draft.direction === "add" ? onHand + n : onHand - n;
+}
+
+const onlyOnHand = (n: number): string => `Only ${formatCount(n)} on hand`;
+
+/** The line under the form: `On hand 40 to 37`. The server decides again. */
+export function onHandLine(onHand: number, draft: CorrectionDraft): string | null {
+  const next = after(onHand, draft);
+  if (next === null) return null;
+  return next < 0 ? onlyOnHand(onHand) : `On hand ${formatCount(onHand)} to ${formatCount(next)}`;
+}
+
+type CorrectionBody = z.output<typeof stockCorrectionInputSchema>;
+
+/** The body of a correction and the sentence that asks for it, or what to fix first. */
+export function readCorrection(
+  item: Pick<StockItem, "sku" | "onHand">,
+  draft: CorrectionDraft,
+): { ok: true; body: CorrectionBody; sentence: string } | { ok: false; errors: CorrectionErrors } {
+  const errors: CorrectionErrors = {};
+  if (!draft.reason) errors.reason = "Choose a reason";
+  if (!draft.direction) errors.direction = "Choose Add or Remove";
+  const quantity = parseQuantity(draft.quantity);
+  if (quantity === null) errors.quantity = "Enter a quantity";
+  else if (Number.isNaN(quantity)) errors.quantity = QUANTITY_ERROR;
+  const next = after(item.onHand, draft);
+  if (next !== null && next < 0) errors.quantity = onlyOnHand(item.onHand);
+  // Checked on its own, so it is named together with the rest.
+  if (draft.note.trim().length > STOCK_NOTE_MAX) {
+    errors.note = `Use at most ${STOCK_NOTE_MAX} characters`;
+  } else if (!stockCorrectionInputSchema.shape.note.safeParse(draft.note).success) {
+    errors.note = "Use plain text";
+  } else if (draft.reason === "other" && draft.note.trim() === "") {
+    errors.note = "Say why in a note";
+  }
+  const parsed = stockCorrectionInputSchema.safeParse({
+    skuId: item.sku.id,
+    direction: draft.direction,
+    quantity,
+    reason: draft.reason,
+    note: draft.note,
+  });
+  if (!parsed.success || next === null || Object.keys(errors).length > 0) {
+    return { ok: false, errors };
+  }
+  const { data: body } = parsed;
+  const verb = body.direction === "add" ? "adds" : "removes";
+  return {
+    ok: true,
+    body,
+    sentence: `This ${verb} ${countOf(body.quantity, "unit")} as ${STOCK_REASON_LABELS[body.reason]}, so on hand goes from ${formatCount(item.onHand)} to ${formatCount(next)}.`,
+  };
+}
+
+const onHandSchema = z.object({ onHand: z.number().int().min(0) });
+
+/** A refused correction in the words the dialog shows: how many there really are. */
+export function correctionRefusal(error: unknown): unknown {
+  if (!(error instanceof ApiFailure) || error.code !== "INSUFFICIENT_STOCK") return error;
+  const details = onHandSchema.safeParse(error.details);
+  if (!details.success) return error;
+  return new ApiFailure(error.status, error.code, onlyOnHand(details.data.onHand), error.details);
 }

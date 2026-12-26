@@ -1,6 +1,6 @@
 import { expect, test, type Page, type Request } from "@playwright/test";
 import { seriousAxe } from "./axe";
-import { reconnectRefused, signInAs } from "./session";
+import { acceptInvite, invite, reconnectRefused, signInAs } from "./session";
 import { ADMIN, CLIENT_ADMIN, OPERATOR } from "./users";
 
 // Spec 0017 AC-21 and AC-22, stock in a real browser: the operator counts products of client A
@@ -14,7 +14,7 @@ const B = "Bolt Goods";
 const PREFIX = "STK";
 const ids: Record<string, string> = {};
 
-const ON_RECORD = "This product already has stock on record.";
+const ON_RECORD = "This product already has stock on record. Correct it instead.";
 const POST = "**/api/v1/stock/opening";
 const UNCOUNTED = /\/api\/v1\/stock\?.*filter=uncounted/;
 
@@ -736,12 +736,25 @@ test.describe("what the reviews of 26 Dec 2026 found", () => {
     await expect(alert).toContainText("Your session has ended.");
     await expect(alert).not.toContainText("nothing was saved");
     await dialog(page).getByRole("button", { name: "Cancel" }).click();
-    // Other counts have no earlier try, so there the shared words are true.
+    // Nor with other counts of this client: some of them may have been saved by the first.
     await count(page, { "12": "12" });
     await review(page).click();
     await confirm(page).click();
-    await expect(alert).toContainText("Your session has ended, so nothing was saved.");
+    await expect(alert).toContainText("Your session has ended.");
+    await expect(alert).not.toContainText("nothing was saved");
     expect(tries).toBe(3);
+  });
+
+  test("a first try that meets an ended session does say so", async ({ page }) => {
+    await signInAs(page, OPERATOR);
+    await openCount(page, `?q=${F}`);
+    await count(page, { "12": "12" });
+    await page.context().clearCookies();
+    await review(page).click();
+    await confirm(page).click();
+    await expect(dialog(page).getByRole("alert")).toContainText(
+      "Your session has ended, so nothing was saved.",
+    );
   });
 
   test("saving one client keeps what was typed for another", async ({ page }) => {
@@ -774,4 +787,429 @@ test.describe("what the reviews of 26 Dec 2026 found", () => {
     await search(page, `${PREFIX}-B1`);
     await expect(row(page, `${PREFIX}-B1`).locator("td").last()).toHaveText("4");
   });
+});
+
+// Spec 0017 slice 2: AC-15, AC-23 and the rest of AC-25.
+test.describe("corrections and the history", () => {
+  const C = "COR";
+  const SUPERVISOR = "supervisor.stock.e2e@example.com";
+  const ADJUST = "**/api/v1/stock/adjustments";
+  const code = (n: string) => `${C}-${n}`;
+  const drawer = (page: Page, n: string) =>
+    page.getByRole("dialog", { name: `Mug ${code(n)}`, exact: true });
+  const onHand = (page: Page, n: string) =>
+    drawer(page, n).locator("dl > div").filter({ hasText: "On hand" }).locator("dd");
+  const history = (page: Page) => page.getByRole("list", { name: "History" }).getByRole("listitem");
+  const correctButton = (page: Page, n: string) =>
+    drawer(page, n).getByRole("button", { name: "Correct stock" });
+  const form = (page: Page) => page.getByRole("dialog", { name: "Correct stock" });
+  const ask = (page: Page) => page.getByRole("alertdialog", { name: "Save this correction?" });
+  const save = (page: Page) => ask(page).getByRole("button", { name: "Save correction" });
+  const corrected = (page: Page) => page.getByText("Stock corrected", { exact: true });
+
+  async function openDrawer(page: Page, n: string) {
+    await go(page, `/inventory/stock?q=${C}&sku=${ids[code(n)]}`);
+    await expect(drawer(page, n)).toBeVisible();
+  }
+  async function choose(page: Page, field: string, option: string) {
+    await form(page).getByRole("combobox", { name: field }).click();
+    await page.getByRole("option", { name: option, exact: true }).click();
+  }
+  /** Fills in the form; the direction only for a reason that leaves it open. */
+  async function fill(
+    page: Page,
+    n: string,
+    what: { reason: string; way?: "Add" | "Remove"; quantity: string; note?: string },
+  ) {
+    await correctButton(page, n).click();
+    await choose(page, "Reason", what.reason);
+    if (what.way) await choose(page, "Add or remove", what.way);
+    await form(page).getByLabel("Quantity").fill(what.quantity);
+    if (what.note !== undefined) await form(page).getByLabel(/^Note/).fill(what.note);
+  }
+  const reviewIt = (page: Page) => form(page).getByRole("button", { name: "Review" }).click();
+  /** A correction outside the page, as a colleague's would be. */
+  const correctAside = (page: Page, n: string, direction: "add" | "remove", quantity: number) =>
+    page.evaluate(
+      async ([skuId, way, units]) => {
+        const res = await fetch("/api/v1/stock/adjustments", {
+          method: "POST",
+          headers: { "content-type": "application/json", "idempotency-key": crypto.randomUUID() },
+          body: JSON.stringify({
+            skuId,
+            direction: way,
+            quantity: units,
+            reason: "count_correction",
+          }),
+        });
+        return res.status;
+      },
+      [ids[code(n)]!, direction, quantity] as const,
+    );
+  const shortTimeout = (page: Page) =>
+    page.addInitScript(() => {
+      const real = AbortSignal.timeout.bind(AbortSignal);
+      AbortSignal.timeout = (ms) => real(ms === 30_000 ? 2_000 : ms);
+    });
+
+  test("setup: products with a count, and a supervisor", async ({ page, browser }) => {
+    await signInAs(page, ADMIN);
+    const all = Array.from({ length: 9 }, (_, i) => code(String(i + 1)));
+    await makeProducts(page, A, all);
+    for (const sku of all.slice(0, 7)) expect(await postAside(page, sku, 40)).toBe(201);
+    await invite(page, { email: SUPERVISOR, name: "Sue Pervisor", role: "supervisor" });
+    const context = await browser.newContext();
+    await acceptInvite(await context.newPage(), SUPERVISOR, "supervisor long passphrase 5");
+    await context.close();
+  });
+
+  test("the operator opens a product, reads its history and can't correct", async ({ page }) => {
+    await signInAs(page, OPERATOR);
+    await go(page, `/inventory/stock?q=${C}`);
+    await row(page, code("1")).click();
+    await expect(page).toHaveURL(new RegExp(`sku=${ids[code("1")]}`));
+    await expect(onHand(page, "1")).toHaveText("40");
+    // The name is the title and shows nowhere else in the drawer.
+    await expect(drawer(page, "1").getByText(`Mug ${code("1")}`)).toHaveCount(1);
+    await expect(history(page)).toHaveCount(1);
+    await expect(history(page).first()).toContainText("Opening stock+40");
+    await expect(history(page).first()).toContainText("Owner");
+    await expect(correctButton(page, "1")).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(drawer(page, "1")).toHaveCount(0);
+    await expect(page).toHaveURL(new RegExp(`\\?q=${C}$`));
+    // One that nobody counted.
+    await row(page, code("9")).click();
+    await expect(onHand(page, "9")).toHaveText("Not counted");
+    await expect(drawer(page, "9").getByText("Nothing yet")).toBeVisible();
+  });
+
+  test("the supervisor removes 3 damaged units, and every number follows", async ({ page }) => {
+    await signInAs(page, SUPERVISOR);
+    await go(page, `/inventory/stock?q=${C}`);
+    await row(page, code("1")).click();
+    await correctButton(page, "1").click();
+    // An empty form names what is missing, and sends nothing.
+    await reviewIt(page);
+    for (const text of ["Choose a reason", "Choose Add or Remove", "Enter a quantity"]) {
+      await expect(form(page).getByText(text, { exact: true }).last()).toBeVisible();
+    }
+    await expect(form(page).getByRole("combobox", { name: "Reason" })).toBeFocused();
+    await choose(page, "Reason", "Damaged");
+    // A broken unit can only leave: text, not a choice.
+    await expect(form(page).getByRole("combobox")).toHaveCount(1);
+    await expect(form(page).getByText("Remove", { exact: true })).toBeVisible();
+    await form(page).getByLabel("Quantity").fill("3");
+    await expect(form(page).getByRole("status")).toHaveText("On hand 40 to 37");
+    await form(page).getByLabel("Note (optional)").fill("Crushed box");
+    await reviewIt(page);
+    await expect(ask(page)).toContainText(
+      "This removes 3 units as Damaged, so on hand goes from 40 to 37.",
+    );
+    // Cancel goes back to the form, with everything still there.
+    await ask(page).getByRole("button", { name: "Cancel" }).click();
+    await expect(form(page).getByLabel("Quantity")).toHaveValue("3");
+    await reviewIt(page);
+    const sent = page.waitForRequest(ADJUST);
+    await save(page).click();
+    const request = await sent;
+    expect(request.postDataJSON()).toEqual({
+      skuId: ids[code("1")],
+      direction: "remove",
+      quantity: 3,
+      reason: "damaged",
+      note: "Crushed box",
+    });
+    expect(request.headers()["idempotency-key"]).toMatch(/^[0-9a-f-]{36}$/);
+    await expect(corrected(page)).toBeVisible();
+    await expect(form(page)).toHaveCount(0);
+    await expect(onHand(page, "1")).toHaveText("37");
+    await expect(history(page)).toHaveCount(2);
+    await expect(history(page).first()).toContainText("Correction: Damaged-3");
+    await expect(history(page).first()).toContainText("Crushed box");
+    await page.keyboard.press("Escape");
+    await expect(row(page, code("1")).locator("td").last()).toHaveText("37");
+  });
+
+  test("removing too many is told how many there are, by the form and by the server", async ({
+    page,
+  }) => {
+    await signInAs(page, SUPERVISOR);
+    await openDrawer(page, "2");
+    await fill(page, "2", { reason: "Other", way: "Remove", quantity: "41" });
+    await expect(form(page).getByRole("status")).toHaveText("Only 40 on hand");
+    await reviewIt(page);
+    await expect(ask(page)).toHaveCount(0);
+    await expect(form(page).getByText("Only 40 on hand")).toHaveCount(1);
+    await expect(form(page).getByText("Say why in a note")).toBeVisible();
+    await expect(form(page).getByLabel("Quantity")).toBeFocused();
+    // Right for what this page knows; a colleague was faster.
+    await form(page).getByLabel("Quantity").fill("40");
+    await form(page).getByLabel("Note", { exact: true }).fill("Shelf cleared");
+    await reviewIt(page);
+    expect(await correctAside(page, "2", "remove", 30)).toBe(201);
+    await save(page).click();
+    await expect(ask(page).getByRole("alert")).toHaveText("Only 10 on hand");
+    await ask(page).getByRole("button", { name: "Cancel" }).click();
+    // The form knows the new number now.
+    await form(page).getByLabel("Quantity").fill("4");
+    await expect(form(page).getByRole("status")).toHaveText("On hand 10 to 6");
+    await reviewIt(page);
+    await save(page).click();
+    await expect(corrected(page)).toBeVisible();
+    await expect(onHand(page, "2")).toHaveText("6");
+  });
+
+  test("no answer: trying again sends the same key and saves once", async ({ page }) => {
+    await shortTimeout(page);
+    await signInAs(page, SUPERVISOR);
+    await openDrawer(page, "3");
+    const requests: Request[] = [];
+    await page.route(ADJUST, async (route) => {
+      requests.push(route.request());
+      if (requests.length === 1) await route.fetch();
+      else await route.continue();
+    });
+    await fill(page, "3", { reason: "Lost", quantity: "5" });
+    await reviewIt(page);
+    await save(page).click();
+    await expect(ask(page).getByRole("alert")).toContainText(
+      "Try again: the same correction is never saved twice.",
+    );
+    await page.waitForTimeout(500);
+    expect(requests).toHaveLength(1); // nothing by itself
+    await save(page).click();
+    await expect(corrected(page)).toBeVisible();
+    const [first, second] = requests.map((r) => [
+      r.headers()["idempotency-key"],
+      r.postDataJSON() as unknown,
+    ]);
+    expect(second).toEqual(first);
+    await expect(onHand(page, "3")).toHaveText("35");
+    await expect(history(page)).toHaveCount(2);
+  });
+
+  test("closed after no answer, the drawer reads again and says to check the history", async ({
+    page,
+  }) => {
+    await signInAs(page, SUPERVISOR);
+    await openDrawer(page, "4");
+    await page.route(ADJUST, async (route) => {
+      await route.fetch(); // it lands, and its answer is lost
+      await route.abort();
+    });
+    await fill(page, "4", { reason: "Lost", quantity: "5" });
+    await reviewIt(page);
+    await save(page).click();
+    await expect(ask(page).getByRole("alert")).toBeVisible();
+    await ask(page).getByRole("button", { name: "Cancel" }).click();
+    // The form is gone as well: from there a second try would have a new key.
+    await expect(form(page)).toHaveCount(0);
+    const warning = drawer(page, "4").getByText(
+      "The last correction may or may not have been saved. Check the history before you correct again.",
+    );
+    await expect(warning).toBeVisible();
+    await expect(onHand(page, "4")).toHaveText("35");
+    await expect(history(page).first()).toContainText("Correction: Lost-5");
+    // A correction that does go through takes the line away.
+    await page.unroute(ADJUST);
+    await fill(page, "4", { reason: "Found", quantity: "1" });
+    await reviewIt(page);
+    await save(page).click();
+    await expect(corrected(page)).toBeVisible();
+    await expect(warning).toHaveCount(0);
+  });
+
+  test("someone who left is told in a toast, and stays where they went", async ({ page }) => {
+    await signInAs(page, SUPERVISOR);
+    // Links only: a full page load would end the request with the page.
+    await go(page, "/settings");
+    await page.locator("[data-slot=sidebar]").getByRole("link", { name: "Inventory" }).click();
+    await page.getByRole("link", { name: "Stock", exact: true }).click();
+    // Products has a search field too, so the address decides.
+    await expect(page).toHaveURL(/\/inventory\/stock$/);
+    await search(page, code("5"));
+    await row(page, code("5")).click();
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    await page.route(ADJUST, async (route) => {
+      await held;
+      await route.abort();
+    });
+    await fill(page, "5", { reason: "Lost", quantity: "5" });
+    await reviewIt(page);
+    const sent = page.waitForRequest(ADJUST);
+    await save(page).click();
+    await sent;
+    await page.evaluate(() => window.history.go(-3));
+    await expect(page).toHaveURL(/\/settings$/);
+    release();
+    await expect(
+      page.getByText(
+        "The correction may not be saved. Look at the product's history before you correct it again.",
+      ),
+    ).toBeVisible();
+    await page.waitForTimeout(500);
+    await expect(page).toHaveURL(/\/settings$/);
+  });
+
+  test("a session that ends keeps the form; closing it goes to sign in", async ({ page }) => {
+    await signInAs(page, SUPERVISOR);
+    await openDrawer(page, "5");
+    await fill(page, "5", { reason: "Lost", quantity: "5", note: "Typed with care" });
+    await page.context().clearCookies();
+    const item = `/api/v1/stock/${ids[code("5")]}`;
+    await reconnectRefused(page, [item, `${item}/movements`, "/api/v1/stock"]);
+    await page.waitForTimeout(1_000);
+    await expect(page).toHaveURL(/\/inventory\/stock/);
+    await expect(form(page).getByLabel(/^Note/)).toHaveValue("Typed with care");
+    await form(page).getByRole("button", { name: "Cancel" }).click();
+    await expect(page).toHaveURL(/\/sign-in$/);
+  });
+
+  test("Load more reaches the first entry, and a page that fails says so", async ({ page }) => {
+    await signInAs(page, SUPERVISOR);
+    for (let i = 1; i <= 2; i++) expect(await correctAside(page, "6", "add", i)).toBe(201);
+    // The real server's pages, one entry long.
+    const MOVES = /\/movements\?/;
+    await page.route(MOVES, (route) =>
+      route.continue({ url: route.request().url().replace("limit=50", "limit=1") }),
+    );
+    await openDrawer(page, "6");
+    const more = page.getByRole("button", { name: "Load more" });
+    await expect(history(page)).toHaveCount(1);
+    await more.click();
+    await expect(history(page)).toHaveCount(2);
+    await page.unroute(MOVES);
+    await page.route(MOVES, (route) =>
+      route.fulfill({ status: 500, json: { code: "INTERNAL_ERROR", message: "Something broke" } }),
+    );
+    await more.click();
+    await expect(page.getByText("The older entries could not be loaded.")).toBeVisible();
+    await expect(history(page)).toHaveCount(2);
+    await page.unroute(MOVES);
+    await more.click();
+    await expect(history(page)).toHaveText([/\+2/, /\+1/, /Opening stock\+40/]);
+    await expect(more).toHaveCount(0);
+  });
+
+  test("the client admin sees the number, no history and no action; B's product is not available", async ({
+    page,
+  }) => {
+    await signInAs(page, CLIENT_ADMIN);
+    const asked: string[] = [];
+    page.on("request", (r) => {
+      if (r.url().includes("/movements")) asked.push(r.url());
+    });
+    await openDrawer(page, "1");
+    await expect(onHand(page, "1")).toHaveText("37");
+    await expect(drawer(page, "1").getByText("History")).toHaveCount(0);
+    await expect(correctButton(page, "1")).toHaveCount(0);
+    for (const id of [ids[`${PREFIX}-B1`]!, crypto.randomUUID(), "junk"]) {
+      await go(page, `/inventory/stock?sku=${id}`);
+      await expect(
+        page.getByRole("dialog", { name: "Stock" }).getByText("Not available"),
+      ).toBeVisible();
+    }
+    expect(asked).toEqual([]);
+  });
+
+  test("from Opening stock, a counted product is corrected without losing what is typed", async ({
+    page,
+  }) => {
+    await signInAs(page, SUPERVISOR);
+    await openCount(page, `?q=${C}`);
+    await quantity(page, code("8")).fill("8");
+    await quantity(page, code("9")).fill("9");
+    expect(await postAside(page, code("8"), 6)).toBe(201);
+    await review(page).click();
+    await confirm(page).click();
+    await expect(row(page, code("8"))).toContainText(ON_RECORD);
+    await row(page, code("8")).getByRole("button", { name: "Correct it" }).click();
+    await expect(onHand(page, "8")).toHaveText("6");
+    await correctButton(page, "8").click();
+    await choose(page, "Reason", "Entry mistake");
+    await choose(page, "Add or remove", "Add");
+    await form(page).getByLabel("Quantity").fill("2");
+    await reviewIt(page);
+    await save(page).click();
+    await expect(corrected(page)).toBeVisible();
+    await expect(onHand(page, "8")).toHaveText("8");
+    await page.keyboard.press("Escape");
+    // Back on the page, as it was.
+    await expect(page).toHaveURL(new RegExp(`/inventory/stock/opening\\?q=${C}$`));
+    await expect(quantity(page, code("9"))).toHaveValue("9");
+    await page.getByRole("button", { name: "Leave it out" }).click();
+    await expect(totals(page)).toContainText("1 product, 9 units");
+  });
+
+  test("the operator, who can't correct, is shown the stock instead", async ({ page }) => {
+    await signInAs(page, OPERATOR);
+    await openCount(page, `?q=${C}`);
+    await quantity(page, code("9")).fill("9");
+    expect(await postAside(page, code("9"), 9)).toBe(201);
+    await review(page).click();
+    await confirm(page).click();
+    await row(page, code("9")).getByRole("button", { name: "See its stock" }).click();
+    await expect(onHand(page, "9")).toHaveText("9");
+    await expect(correctButton(page, "9")).toHaveCount(0);
+  });
+
+  test("someone who left Opening stock is told where to look", async ({ page }) => {
+    await signInAs(page, OPERATOR);
+    await go(page, "/settings");
+    await page.locator("[data-slot=sidebar]").getByRole("link", { name: "Inventory" }).click();
+    await page.getByRole("link", { name: "Stock", exact: true }).click();
+    await page.getByRole("link", { name: "Enter opening stock" }).click();
+    await chooseA(page);
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    await page.route(POST, async (route) => {
+      await held;
+      await route.abort();
+    });
+    await quantity(page, "FIX-12").fill("12");
+    await review(page).click();
+    const sent = page.waitForRequest(POST);
+    await confirm(page).click();
+    await sent;
+    await page.evaluate(() => window.history.go(-3));
+    await expect(page).toHaveURL(/\/settings$/);
+    release();
+    await expect(
+      page.getByText(
+        "The opening stock may not be saved. Look at the Stock tab to see what was saved.",
+      ),
+    ).toBeVisible();
+  });
+
+  for (const theme of ["light", "dark"] as const) {
+    for (const width of [1280, 390]) {
+      test(`no serious axe issue in the drawer, form and question, ${theme} at ${width} px`, async ({
+        page,
+      }) => {
+        await page.setViewportSize({ width, height: 844 });
+        await page.addInitScript((t) => window.localStorage.setItem("theme", t), theme);
+        await signInAs(page, SUPERVISOR);
+        await openDrawer(page, "2");
+        await expect(history(page).first()).toBeVisible();
+        const fits = async () => {
+          expect(
+            await page.evaluate(() => document.documentElement.scrollWidth),
+          ).toBeLessThanOrEqual(width);
+          expect(await seriousAxe(page)).toEqual([]);
+        };
+        await fits();
+        await correctButton(page, "2").click();
+        await reviewIt(page);
+        await expect(form(page).getByRole("button", { name: "Review" })).toBeInViewport();
+        await fits();
+        await choose(page, "Reason", "Damaged");
+        await form(page).getByLabel("Quantity").fill("1");
+        await reviewIt(page);
+        await expect(save(page)).toBeInViewport();
+        await fits();
+      });
+    }
+  }
 });
