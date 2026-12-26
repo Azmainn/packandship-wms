@@ -90,3 +90,60 @@ Not findings, as agreed: the browser test fails on this branch alone at its setu
 - The phone list has no photo and no Store column, so Order, Item and Ship to fit at 390 px. A long name takes a second line.
 - The form says "Enter a 5 digit ZIP, or ZIP+4"; `ADDRESS_PROBLEM_LABELS` is unchanged.
 - The Item cell's weight is the whole order's: confirmed.
+
+## Re-review, 2026-12-26 (fix round `c461e03..29fd834`)
+
+**Reviewed by**: Fable 5.2 (`claude-fable-5-2`), the same reviewer, reading only (fixes by Opus 5.6)
+**Scope**: 34 files, 4 commits, `git diff c461e03..29fd834`. No two key path changed in this round (`apps/api/src/deploy`, `infra.module.ts`, `packages/db`, `deploy/`, `.github/` are as reviewed).
+**Verdict**: Approve with nits
+
+The major is closed and so is the first minor. The fixes bring one new minor, on the Products page, and four nits. Nothing blocks the PR from this review; the image checks still wait for their first run in CI.
+
+What I ran: `packages/domain` `orders/address.test.ts` (33 pass) and a probe of the built `normalizeShipTo` with odd inputs; `apps/web` `lib/api.test.ts`, `lib/orders.test.ts`, `checks/tokens.test.ts` (334 pass); `apps/api` `orders/orders.e2e.test.ts`, `config/env.test.ts`, `deploy/predeploy.test.ts`, `deploy/free-start.test.ts` with the database (136 pass, the orders file 54 of 54). What I did not run: the browser tests, the full `pnpm run ci`, typecheck (it waited behind another builder's run and I stopped it), lint and knip. The builder's "ci green" and "177 of 177" stay claims; the closures below rest on reading the code and on the tests I ran.
+
+### My findings
+
+| Finding | Now |
+| --- | --- |
+| Major: "Check again" on an ended session loses the form | **Closed.** `api()` asks `keepsPage` only when a read turns out signed out; the Orders list answers "a form was open when I started, or is open now" (`orders-panel.tsx:32`). The list read after the `401` now fails in place. The browser test ends the session for real and asserts the list's own `401`. Without a form the list still goes to sign in, with its own test |
+| Minor: the product picker on an ended session | **Closed.** The picker's read and the form's read of the clients stay on the page, and the picker shows the "sign in again in a new tab" text also over cached results |
+| Minor: the image checks have never run | **Still open, by nature.** The new "missing (for a first setup: ...)" text still matches `ci-check.sh:223`, which compares the start of the line |
+| Nit: inner join on line 1 | **Closed**, see the nit on its placeholder below |
+| Nit: missing key message | **Closed.** The words "for a first setup" are a good guard against making a new key over stored data |
+| Nit: equal pictures | **Closed.** No two pictures are equal now |
+| Nits left as they are (overlay close, root path `""`, spec status line) | Accepted as recorded |
+
+### New minor
+
+#### Coming back to the tab can now send an open product form to sign in, `apps/web/components/shell/use-client-pick.ts:11` with `apps/web/components/app/products-panel.tsx:93`
+**Problem**: The client pick now updates on `focus` and `visibilitychange`. On the Orders page that is safe: the form keeps the pick it opened with, and the list behind it has `keepsPage`. The Products page got only the first half. `ProductForm` keeps its pick (`product-form-dialog.tsx:196`), but it does not call `useOpenForm`, and the Products list reads without `keepsPage`. So when the pick changed elsewhere (a sign out in another tab clears it, `lib/sign-out.ts:22`; so does picking a client in another tab) and the person comes back, the list behind the open product form reads again under its new key. If the session has ended, that read answers `401` and the page goes to sign in, with the typed product gone. Before this round nothing was read on coming back, and the product form's own save kept the form.
+**Why it matters**: It is the same loss the major was about, in the form of spec 0014, and this round's focus listener is what opens it. It needs an ended session and a changed pick together, so it is narrow; no order or product is doubled or half saved.
+**Suggested fix**: Give the product form the same two lines (`useOpenForm()` in `ProductForm`, `keepsPage` on the Products list), or better, make it the rule in one place so the next form cannot miss it: let `usePagedList` (or `api()` itself for reads) ask `formIsOpen()` by default. Add the browser case: product form open with text typed, session ended and the pick cleared, come back, the form is still there.
+
+### New nits
+
+- `apps/web/components/app/order-form-dialog.tsx:100` and `:305`, both reads pass `keepsPage: () => true` under query keys other screens share (`ME_CONTEXT_KEY`, the Products page's first page). TanStack Query keeps the options of whoever set them last on the query, so a refetch by key after the form closed (today only `stores/new-client-dialog.tsx:85`, after a save that worked) could run the form's function and stay on a dead session. Not reachable in a way that matters today; pass `formIsOpen` instead of `() => true` and it cannot outlive the form.
+- `apps/web/components/app/orders-panel.tsx:32`, a list read that failed behind the form is not asked again when the form closes without a save. With rows already loaded the page then shows them as if nothing happened, on a session that has ended, until the next read sends it to sign in. Refreshing the list when the form unmounts would settle it at once.
+- `packages/domain/src/orders/address.ts:125` and `:144`, the clean up does what its tests say and is stable on a second pass (probed). What it does not catch: a ZIP+4 joined by a no-break space (U+00A0) or a non-breaking hyphen (U+2011) is still "not valid", and a field holding only U+3164, U+2800, U+180E, U+FE0F or U+034F still counts as filled. Both fail safe (the form says what to type; the address waits). Note for feature 17: stored values are now cleaned by `clean`, a search term only by `normalizeText`, so a pasted search term with a hidden mark will not match until search uses the same clean up.
+- `apps/api/src/orders/orders.service.ts:261`, an order without a line 1 now stays in the list with `firstLine` as `{ title: "", quantity: 0, sku: null }`. That is a placeholder inside a shape that says "the line with `line_no` 1": with lines 2 and 3 left, the page shows an empty name and "+1 more" for two lines. No feature can make such an order yet, and the counts and the null weight are right (tested). When line edits arrive, decide between the lowest `line_no` and a nullable `firstLine`, and say so in spec 0018's contract.
+
+### On the points the coordinator asked about
+
+- **`keepsPage` and `open-form.ts`**: an ordinary page still goes to sign in. The option is off unless a call passes it, the counter goes up in a layout effect and down on unmount (also under strict mode's double run), and a write is untouched. The two loose ends are the nits above.
+- **`use-client-pick.ts` on focus**: it cannot change the client under an open order or product form, because both now keep the pick from their opening, and `clientOf` puts the products' client first. The list and the sidebar label change together, which is right. The one wrong reload is the new minor.
+- **`product-form-dialog.tsx`**: the change is needed and correct (the form mounts per opening, so the kept pick is the one at opening), but it is half of what that page needs.
+- **`address.ts`**: correct for what it names; see the nit for what it leaves.
+- **The left join**: correct and tested; see the nit on the placeholder.
+
+### Outcome of the re-review (builder, Opus 5.6, 26 Dec 2026)
+
+| Finding | Outcome |
+| --- | --- |
+| Minor: coming back to the tab can send an open product form to sign in | **Fixed**, at `ac2b1af`. `ProductForm` calls `useOpenForm`, and the Products list and the form's read of the clients stay on the page while it is open. Two browser tests in `product-catalog.spec.ts`, seen failing first (the page went to sign in) |
+| Nit: `() => true` under shared query keys | **Fixed.** Both pass `formIsOpen` |
+| Nit: a list refused behind the form is not read again | **Fixed**, for Orders and Products (`useFormClosed`). One exception: closing an order form whose save is unclear does not read again, because a trip to sign in would wipe the warning about a duplicate. The list then says it could not be refreshed, with Retry. Browser tests for both |
+| Nit: ZIP+4 and marks that show nothing | **Fixed.** U+00A0 and U+2011 are accepted in a ZIP+4. A field of nothing but U+3164, U+2800, U+180E, U+FE0F or U+034F is empty; beside real text they stay, because some belong to how a name is written |
+| Nit: the placeholder first line | **Recorded, not changed.** Decide between the lowest `line_no` and a nullable `firstLine` with the feature that edits lines, in spec 0018's contract |
+| Note for feature 17 | **Recorded.** Its search must clean a term the way `normalizeShipTo` cleans what is stored, or a pasted term with a hidden mark finds nothing |
+
+Seen while fixing, not changed: the product drawer's own read (`product-drawer.tsx`) still goes to sign in. It runs behind an open Edit form only after a save with no clear answer, so it needs the session to end in that same moment. It was so before this branch. Same one line fix.

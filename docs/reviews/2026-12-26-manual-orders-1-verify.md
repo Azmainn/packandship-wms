@@ -63,8 +63,8 @@ The API test was checked by breaking the code: without the masking, the check af
 
 | Where | `pnpm run ci` | `pnpm e2e` (`E2E_PORT_OFFSET=10`) |
 | --- | --- | --- |
-| This branch, at `556e38b` (only docs came after) | green: web 529, api 417, db 175, domain 168, worker 39, shared 15, email 5; script tests, knip, lint and format clean | not repeated: it stops at this feature's setup step, on `POST /clients/:id/activate` (`404`, spec 0015), as it did at `16eef6e` (130 passed, 1 failed, 19 did not run) |
-| A throwaway merge of `556e38b` and `phase-1/0015-clients-1` at `66a5f23` | green: web 557, api 450, db 181, domain 179, worker 39, shared 17, email 5 | 177 of 177 |
+| This branch, at `ac2b1af` (only docs came after) | green: web 529, api 417, db 175, domain 173, worker 39, shared 15, email 5; script tests, knip, lint and format clean | not repeated: it stops at this feature's setup step, on `POST /clients/:id/activate` (`404`, spec 0015), as it did at `16eef6e` (130 passed, 1 failed, 19 did not run) |
+| A throwaway merge of `ac2b1af` and `phase-1/0015-clients-1` at `66a5f23` | last run at `556e38b`: green | 181 of 181 |
 
 The review round's browser tests were run first against the code before the fixes: 10 of the 32 failed, among them the redirect to sign in.
 
