@@ -14,9 +14,10 @@ import {
   stockListSchema,
   stockMovementListSchema,
 } from "@pns/shared";
+import { Logger } from "@nestjs/common";
 import { eq } from "drizzle-orm";
 import { Client } from "pg";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   api,
   type Harness,
@@ -786,6 +787,42 @@ describe.skipIf(!baseUrl && !process.env.CI)("stock API and isolation (spec 0017
           [skuId],
         ),
       ).toEqual(Array(2).fill({ client_id: a.c1.id, payload: { skuId } }));
+    });
+
+    it("AC-16: the log line of a correction and of an opening holds ids, list values and counts only", async () => {
+      const lines: unknown[] = [];
+      const spies = (["log", "warn", "error"] as const).map((level) =>
+        vi.spyOn(Logger.prototype, level).mockImplementation((...args: unknown[]) => {
+          lines.push(...args);
+        }),
+      );
+      try {
+        const skuId = await counted(5);
+        const note = "Ring Jane Smith\n    at 12 Main St (back door)";
+        const res = await correct(cookies.admin, {
+          skuId,
+          direction: "remove",
+          quantity: 1,
+          reason: "other",
+          note,
+        });
+        expect(res.status).toBe(201);
+        const base = { orgId: a.org.id, clientId: a.c1.id };
+        // The whole line, so a field added later has to be looked at here.
+        expect(lines).toEqual([
+          { event: "stock.opening_posted", ...base, lineCount: 1, unitCount: 5 },
+          {
+            event: "stock.adjusted",
+            ...base,
+            skuId,
+            reason: "other",
+            direction: "remove",
+            quantity: 1,
+          },
+        ]);
+      } finally {
+        for (const spy of spies) spy.mockRestore();
+      }
     });
 
     it("each reason goes exactly the ways it allows", async () => {
