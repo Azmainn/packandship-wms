@@ -40,7 +40,8 @@ One import pipeline serves all three sources. It ends by emitting `order.importe
 
 ## Owed
 
-- The first feature that reads `DATA_ENCRYPTION_KEYS` and `DATA_INDEX_KEY` checks their shape when the app starts, so a wrong key stops the deploy and not a later save.
+- Done with spec 0016 slice 1: the first feature that reads `DATA_ENCRYPTION_KEYS` and `DATA_INDEX_KEY` checks their shape when the app starts, so a wrong key stops the deploy and not a later save.
+- Tell Alif when Phase 1 is documented: PR 125 (clients, spec 0015 part 1) is a two key PR that merged on Ayaz's approval alone (Ayaz, 26 Dec 2026). Changes Alif wants are made afterwards.
 
 ## Answers for wave 2 (Ayaz, 25 and 26 Dec 2026)
 
