@@ -6,7 +6,7 @@
 
 The migration is provisional: `0011_stock_ledger`, alone in its own commit. It is generated again as 0012 after spec 0015 slice 1 merges.
 
-"Db test" is `packages/db/src/stock/stock.test.ts` (46 tests on PostgreSQL 16; stock is posted as `pns_app`, under scopes that list clients). "API test" is `apps/api/src/stock/stock.e2e.test.ts` (20 tests on the real API). "Browser test" is `apps/web/e2e/stock.spec.ts` (13 tests). "Live" is a script and SQL run by hand against the kept browser stack (`E2E_KEEP=1`, offset 20).
+"Db test" is `packages/db/src/stock/stock.test.ts` (48 tests on PostgreSQL 16; stock is posted as `pns_app`, under scopes that list clients). "API test" is `apps/api/src/stock/stock.e2e.test.ts` (20 tests on the real API). "Browser test" is `apps/web/e2e/stock.spec.ts` (20 tests). "Live" is a script and SQL run by hand against the kept browser stack (`E2E_KEEP=1`, offset 20).
 
 ## Evidence ledger
 
@@ -21,7 +21,7 @@ The migration is provisional: `0011_stock_ledger`, alone in its own commit. It i
 | 4 | All or nothing | db tests `a caller that catches…` | a refusal after the inserts is caught, an audit row is committed, and there is no movement, balance or event |
 | 4 | One writer | db test `nothing outside packages/db/src/stock…` | only `post.ts` inserts; the pattern is checked against five ways to write it |
 | 5 | Repeats | db and API tests `AC-5` | same key and content `200` with the first result and nothing written, in capitals and after the client was archived; 9 other contents `409`; missing or malformed header `422` at `idempotency-key`; 20 at once give one `201`, nineteen `200`, one movement, one audit row, one event |
-| 6 | Lock order | db test, 50 pairs of posts in opposite order | no deadlock |
+| 6 | Lock order | db tests, 50 pairs of posts in opposite order; 50 pairs of transactions that post twice | no deadlock; the second kind locks all its products first, and deadlocks without that |
 | 6, 11 | Never below zero | db tests | two removals for the last units, 20 times: one passes, the other is told 3 are left; two lines that add up to too much are refused; 120 mixed posts at once end at exactly the sum of those that passed |
 | 7 | Refusals | db and API tests `AC-7` | client missing, hidden, of another org `404`; archived by either mark, shipping only `409`; product missing, hidden, another client's `404`, archived `409`, each with its line; onboarding, active and paused accepted; ids in capitals find their rows |
 | 8 | Opening stock | API tests `AC-8`; live SQL | `201 { repeated: false, lineCount: 3, unitCount: 6000 }`; three movements at the warehouse's default location, one audit row, three events; 200 products in one post; seven broken bodies `422` naming the field |
@@ -35,9 +35,10 @@ The migration is provisional: `0011_stock_ledger`, alone in its own commit. It i
 | 17 | Ledger equals balances | `expectLedgerMatches` after every db and API stock test; db test `AC-17`; live SQL | a balance raised, deleted or invented by hand is found; the relay may run the function, the app login may not; 0 differences after the browser walk. The nightly job is slice 2 |
 | 18 | A post against a change to its client | db tests `the post waits for the command…` | a held archive and a held switch: the post is seen waiting, then fails with `CLIENT_ARCHIVED` or `CLIENT_SHIPPING_ONLY` and leaves nothing. The change is made by hand here, with the lock the client commands take; task 7 repeats it with the real commands |
 | 20 | For feature 18 | db tests `AC-20` | rows by id, and a post waits for the lock; only sellable places of that warehouse count |
-| 21 | Stock tab | browser test; live | [light](evidence/2026-12-26-stock-1/stock-1280-light.webp), [dark](evidence/2026-12-26-stock-1/stock-1280-dark.webp), [390 px](evidence/2026-12-26-stock-1/stock-390-light.webp), [390 px dark](evidence/2026-12-26-stock-1/stock-390-dark.webp); "Not counted" in grey; `?q=`; no Client column for one client; on a phone the code and the number sit under the name. The name is not a link yet: its drawer is slice 2 |
-| 22 | Opening stock page | browser test; live | [error](evidence/2026-12-26-stock-1/opening-error-1280-light.webp) ([390 px](evidence/2026-12-26-stock-1/opening-error-390-light.webp)), [review](evidence/2026-12-26-stock-1/opening-confirm-1280-light.webp) ([390 px dark](evidence/2026-12-26-stock-1/opening-confirm-390-dark.webp)), [refused](evidence/2026-12-26-stock-1/opening-refused-1280-light.webp) ([390 px](evidence/2026-12-26-stock-1/opening-refused-390-light.webp)); search and Load more keep what was typed; 201 products disable the button; not found for a client admin |
-| 22 | No answer | browser test (the web's 30 seconds cut to 2) | the dialog stays, nothing is sent by itself, the second try sends the same key and body, and the product has its units once |
+| 21 | Stock tab | browser test; live | [light](evidence/2026-12-26-stock-1/stock-1280-light.webp), [dark](evidence/2026-12-26-stock-1/stock-1280-dark.webp), [390 px](evidence/2026-12-26-stock-1/stock-390-light.webp), [390 px dark](evidence/2026-12-26-stock-1/stock-390-dark.webp); "Not counted" in grey; `?q=`; no Client column for one client; on a phone the code and the number sit under the name and the SKU column is hidden. The name is not a link yet: its drawer is slice 2 |
+| 22 | Opening stock page | browser test; live | [error](evidence/2026-12-26-stock-1/opening-error-1280-light.webp) ([390 px](evidence/2026-12-26-stock-1/opening-error-390-light.webp)), [review](evidence/2026-12-26-stock-1/opening-confirm-1280-light.webp) ([390 px dark](evidence/2026-12-26-stock-1/opening-confirm-390-dark.webp)), [refused](evidence/2026-12-26-stock-1/opening-refused-1280-light.webp) ([390 px](evidence/2026-12-26-stock-1/opening-refused-390-light.webp)); search and Load more keep what was typed; 201 products disable the button and the footer says how many fields to empty ([203](evidence/2026-12-26-stock-1/opening-over-200-1280-light.webp), [390 px](evidence/2026-12-26-stock-1/opening-over-200-390-light.webp)); not found for a client admin |
+| 22 | No answer | browser test (the web's 30 seconds cut to 2) | the dialog stays, nothing is sent by itself, the second try sends the same key and body, and the product has its units once. The same after the dialog was closed in between: the page says these counts may be saved already ([light](evidence/2026-12-26-stock-1/opening-no-answer-1280-light.webp), [390 px dark](evidence/2026-12-26-stock-1/opening-no-answer-390-dark.webp)), and pressing again finds the first save |
+| 22 | Counted by someone else meanwhile | browser tests | the reason shows once, beside each product; one press leaves out all that have a count, read from the server page by page, and says how many ([after](evidence/2026-12-26-stock-1/opening-left-out-1280-light.webp)) |
 | 22 | The person left | browser test | they stay on the page they went to, and a toast tells them |
 | 21, 22 | Axe | browser test | no serious or critical issue on both pages and the dialog, light and dark, 1280 and 390 px; no sideways scroll |
 | 19 | A client with stock stays | not built | task 7 |
@@ -74,18 +75,30 @@ No lock or race test failed with the rules in place, and none was retried or loo
 ## Found during verify
 
 - Fixed: with 50,000 products and 40,000 movements, one page of the list read the whole ledger to say which products are counted. It now looks each listed product up in the index. One client's page went from 32 ms to 0.5 ms, uncounted from 33 ms to 1.9 ms, all clients from 82 ms to 47 ms (the last still sorts every product, as the Products list does).
-- Added beside the spec: a refused product's notice has a "Leave it out" button. Its row can be gone from the list by then, and its quantity could not be emptied any other way, so every later try would be refused too.
+- Added beside the spec: the notice of a refused product, or of a wrong quantity, has a "Leave it out" button. Its row can be gone from the list by then, and its quantity could not be emptied any other way, so every later try would be refused too.
 - Added beside the spec: "Review and post" with a wrong quantity names the codes, because the field may be hidden by a search.
 - A product refused with `404` shows "Product not found" in the dialog without naming it. The spec sends only a `409` to the row.
 
-## Full runs
+## Full runs (first round, `da7e689`)
 
 - `pnpm run ci`: exit 0. Integration tests ran on PostgreSQL 16; only `launch.test.ts` (2 tests) skips on a Mac.
 - `pnpm e2e` (offset 20): 143 passed, exit 0.
 - Two earlier runs failed, and both causes are known. The first CI run missed the two new functions in the pinned list of `auth-schema.test.ts`, now added. In the same run three files (`auth-schema`, `rls`, `schema`) passed the 30 seconds they have to drop their database: PostgreSQL's log shows two checkpoints of 21 and 23 seconds back to back on this Mac's disk, and similar ones the evening before. Those time limits were not changed. One browser run searched before the Stock tab had opened; the test now waits for its address. The product of that run was posted once, with its 5 units.
 
+## Fix round after the reviews (26 Dec 2026)
+
+The findings and their outcomes are in [the review](2026-12-26-stock-1.md). Ayaz approved four screen changes the same day: no SKU column on phones, no "Correct it instead." until corrections exist, the full refusal only beside the product, and "Save" where the page said "Post".
+
+Each new test was seen to fail first. Four of the six browser tests failed on the reviewed page (with only its words changed) for the defect itself. The lost answer and the two client tests stopped there at new wording, so they, and the hidden phone column, were checked again on the new page with each fix taken out: no save found again, client A's notice under client B, the SKU column visible. The two db tests failed with a deadlock and with `23505`.
+
+Full runs after the round: `pnpm run ci` exit 0 (db 220 tests, api 333, web 514, domain 187, worker 39, shared 15, email 5; 2 skipped as before), `pnpm e2e` 150 passed, exit 0.
+
+Seen in the new screenshots, not changed: on a phone the On hand column now shows cut off at the edge, and repeats the number under the name.
+
 ## What is left
 
 - After spec 0015 slice 1 merges: rebase, make the migration again as 0012, task 7 (AC-19) with its two 50 run races, and AC-18 against the real commands.
+- With that migration: an index on `stock_balances (location_id)`. With task 7: the note at `lockClient` that stock posts rely on its `FOR UPDATE`.
+- One shared helper each for the search field and the product search, with the Products list (files of spec 0014).
 - When `apps/api/src/common/idempotency-key.ts` (spec 0016) is on `main`: remove the inline copy in `stock.controller.ts`.
-- Slice 2: the correction and history routes, the drawer, the nightly job and its runbook, the rest of AC-24 and AC-25. Until then a wrong first count can't be corrected on screen, though the refusal says "Correct it instead."
+- Slice 2: the correction and history routes, the drawer, the nightly job and its runbook, the rest of AC-24 and AC-25. Until then a wrong first count can't be corrected on screen.
