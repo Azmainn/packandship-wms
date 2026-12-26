@@ -32,7 +32,7 @@ export function PartList<T extends { id: string }>({
   empty: string;
   children: (item: T) => ReactNode;
 }) {
-  const { items, error, hasMore, loadingMore, showMore, retry } = part;
+  const { items, error, hasMore, moreFailed, loadingMore, showMore, retry } = part;
   if (!items) {
     return error ? (
       <ErrorState
@@ -63,9 +63,12 @@ export function PartList<T extends { id: string }>({
         </ul>
       )}
       {hasMore ? (
-        <Button size="sm" className="justify-self-start" loading={loadingMore} onClick={showMore}>
-          Show more {what}
-        </Button>
+        <div className="flex flex-wrap items-center gap-3 text-sm">
+          {moreFailed ? <span role="alert">The older ones could not be loaded.</span> : null}
+          <Button size="sm" loading={loadingMore} onClick={showMore}>
+            Show more {what}
+          </Button>
+        </div>
       ) : null}
     </div>
   );

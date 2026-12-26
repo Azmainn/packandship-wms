@@ -420,18 +420,36 @@ test.describe("a note under trouble (AC-21)", () => {
     await expect(drawer(page)).toHaveCount(0);
   });
 
-  test("closing on an unclear note warns; one that lands after Back says so", async ({ page }) => {
+  test("an unclear note comes back with its order; one that lands after Back says so", async ({
+    page,
+  }) => {
     await openList(page, OPERATOR);
     await row(page, orders.gaps).getByRole("link").click();
-    await answers(page, (route) => route.abort("connectionreset"));
+    const seen = await answers(page, lost, (route) => route.continue());
     await noteText(page).fill("Lost snickerdoodle");
     await addNote(page).click();
     await expect(checkAgain(page)).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(drawer(page)).toHaveCount(0);
     await expect(
-      toastOf(page, "The note may not be saved. Open the order again to see if it is there"),
+      toastOf(page, "The note may not be saved. Open the order again and choose Check again."),
     ).toBeVisible();
+    // Another order has a form of its own; this one still has the note, and the same key.
+    await row(page, orders.full).getByRole("link").click();
+    await expect(addNote(page)).toBeVisible();
+    await expect(noteText(page)).toHaveValue("");
+    await page.keyboard.press("Escape");
+    await row(page, orders.gaps).getByRole("link").click();
+    await expect(noteText(page)).toHaveValue("Lost snickerdoodle");
+    await expect(form(page).getByRole("alert")).toContainText("The note may not be saved.");
+    await checkAgain(page).click();
+    await expect(toastOf(page, "Note added")).toBeVisible();
+    expect(seen).toHaveLength(2);
+    expect(seen[1]).toEqual(seen[0]);
+    await expect(notes(page).filter({ hasText: "Lost snickerdoodle" })).toHaveCount(1);
+    await expect(addNote(page)).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(drawer(page)).toHaveCount(0);
     await page.unroute(NOTES);
 
     let release = () => {};
@@ -446,8 +464,11 @@ test.describe("a note under trouble (AC-21)", () => {
     await page.goBack();
     await expect(drawer(page)).toHaveCount(0);
     release();
-    await expect(toastOf(page, "Note added")).toBeVisible();
     await expect(row(page, orders.gaps)).toContainText("Internal · Late snickerdoodle");
+    // It is settled: the order opens with an empty form.
+    await row(page, orders.gaps).getByRole("link").click();
+    await expect(addNote(page)).toBeVisible();
+    await expect(noteText(page)).toHaveValue("");
   });
 
   test("a refusal shows under its field, keeps the text and can be sent again", async ({
@@ -592,6 +613,10 @@ async function shots(page: Page, name: string, prepare?: () => Promise<unknown>)
       }, theme);
       await prepare?.();
       expect(await seriousAxe(page), `${name} ${width} ${theme}`).toEqual([]);
+      // Only the drawer's body scrolls: its title never leaves the screen.
+      for (const el of await drawer(page).all()) {
+        expect(await el.evaluate((d) => d.scrollHeight - d.clientHeight), name).toBe(0);
+      }
       const wide = await drawer(page).evaluateAll((els) =>
         els.some((el) =>
           [el, ...el.querySelectorAll("*")].some(
@@ -623,7 +648,13 @@ test.describe("pictures of every state, with axe", () => {
 
   test("staff", async ({ page }) => {
     await openList(page, OPERATOR);
-    await shots(page, "staff-row");
+    const fits = async () => {
+      const box = page.locator("table[aria-label=Orders]").locator("..");
+      expect(await box.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+      const note = row(page, orders.full).getByText(/^OK to dispatch/);
+      expect((await note.boundingBox())!.height, "the note is one line").toBeLessThan(20);
+    };
+    await shots(page, "staff-row", fits);
     await openOrder(page, OPERATOR, orders.full);
     await shots(page, "staff-order", top(page));
     await shots(page, "staff-notes", at(page, "Notes"));

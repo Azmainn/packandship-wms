@@ -135,7 +135,12 @@ const orderColumn = (now: number): DataTableColumn<OrderListItem> => ({
           second={`${ageText(o.placedAt, now)} · ${plural(o.unitCount, "unit")}`}
         />
         {note ? (
-          <span className={cn("text-xs text-muted-foreground", TEXT)} title={note}>
+          // One line at every width. On a phone it takes the width the number has, so no column
+          // is cut off; the whole note is in the drawer.
+          <span
+            className="block w-0 min-w-full truncate text-xs text-muted-foreground md:w-auto md:max-w-44 md:min-w-0"
+            title={note}
+          >
             {note}
           </span>
         ) : null}

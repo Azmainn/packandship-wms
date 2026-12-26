@@ -37,6 +37,7 @@ import {
   orderUrl,
   readNote,
 } from "@/lib/order-detail";
+import { useUnsureNote } from "@/lib/order-detail-query";
 import { orderKeys, saveUnclear } from "@/lib/orders";
 import { useOpenForm } from "@/lib/use-open-form";
 
@@ -60,16 +61,21 @@ export function NoteForm({
   role: Role;
   onSaving: (saving: boolean) => void;
 }) {
-  const [draft, setDraft] = useState<NoteDraft>(() => emptyNote(role));
-  const [errors, setErrors] = useState<NoteErrors>({});
-  const [phase, setPhase] = useState<Phase>("editing");
+  const unsureNote = useUnsureNote(orderId);
+  // A note of this order with no clear answer comes back as it was, to be asked for again.
+  const [left] = useState(unsureNote.read);
+  const [draft, setDraft] = useState<NoteDraft>(() => left?.draft ?? emptyNote(role));
+  const [errors, setErrors] = useState<NoteErrors>(() =>
+    left ? { form: noteUnclearText(null) } : {},
+  );
+  const [phase, setPhase] = useState<Phase>(left ? "unclear" : "editing");
   /** The running save is a "Check again". */
   const [again, setAgain] = useState(false);
-  const [key, setKey] = useState(() => crypto.randomUUID());
+  const [key, setKey] = useState(() => left?.key ?? crypto.randomUUID());
   /** The body of the save whose outcome is not known; only this one is sent again. */
-  const unsure = useRef<object>(undefined);
+  const unsure = useRef(left?.body);
   /** True from the start of a save until a clear answer. */
-  const unsettled = useRef(false);
+  const unsettled = useRef(left !== null);
   const form = useRef<HTMLFormElement>(null);
   const submit = useRef<HTMLButtonElement>(null);
   const hydrated = useHydrated();
@@ -126,6 +132,8 @@ export function NoteForm({
     setErrors({});
     unsettled.current = true;
     inFlight.current = true;
+    // From here on, not from a missing answer: Back may take this form away while it runs.
+    unsureNote.open({ key, body, draft });
     onSaving(true);
     const readAgain = () => {
       void queryClient.invalidateQueries({ queryKey: orderDetailKeys.notes(orderId) });
@@ -142,6 +150,7 @@ export function NoteForm({
       const unclear = saveUnclear(error, repeat);
       unsure.current = unclear ? body : undefined;
       unsettled.current = unclear;
+      if (!unclear) unsureNote.settled(key);
       if (unclear) readAgain();
       if (!mounted.current) {
         toast.error(unclear ? NOTE_MAY_EXIST : `Note not saved. ${messageOf(error)}`);
@@ -159,6 +168,7 @@ export function NoteForm({
     }
     unsettled.current = false;
     unsure.current = undefined;
+    unsureNote.settled(key);
     // A list still on its way may be from before this save: its answer is dropped.
     await Promise.all([
       queryClient.cancelQueries({ queryKey: orderDetailKeys.notes(orderId) }),
@@ -187,7 +197,9 @@ export function NoteForm({
         e.preventDefault();
         void save();
       }}
-      className="grid gap-4 border-b border-border pb-6"
+      // The box and the select each hold a hidden input placed by its nearest positioned parent:
+      // without one here that is the drawer itself, which could then scroll its title away.
+      className="relative grid gap-4 border-b border-border pb-6"
     >
       {/* Inert while a save runs or its outcome is not known: a change would not be part of it. */}
       <div inert={phase !== "editing"} className="grid gap-4">

@@ -194,8 +194,8 @@ export function noteErrors(error: unknown): NoteErrors {
 }
 
 const NOTE_MAY_NOT_BE_SAVED = "The note may not be saved.";
-/** The toast once the form is gone, and with it the one safe way to ask again. */
-export const NOTE_MAY_EXIST = `${NOTE_MAY_NOT_BE_SAVED} Open the order again to see if it is there before you write it again.`;
+/** The toast once the form is gone. Opening the order brings the note back, to ask again. */
+export const NOTE_MAY_EXIST = `${NOTE_MAY_NOT_BE_SAVED} Open the order again and choose Check again.`;
 /** What the form says while the outcome is not known. */
 export function noteUnclearText(error: unknown): string {
   const next = "Check again asks once more and never adds it twice.";
