@@ -108,3 +108,7 @@ Verdict: sound to merge, one minor and two nits. Its report is not in the reposi
 | Nit, a stuck session would stall every order write behind the migration | Fixed: `lock_timeout` of 10 seconds for this migration, back to the default at its end. An order write takes well under a second, and the browser waits 30 before it calls a save unanswered. Tests in `migrations.test.ts`: it gives up with `55P03`, applies nothing and goes through the next time; a later migration of the same batch sees no limit. The message is in `docs/runbooks/deploy.md`. |
 | Nit, "orders first" holds only for a batch without earlier order locks | Fixed in the comment. |
 | Nit, a hold with reason `other` and no words passed the guard | Fixed: `PO002`, with a test in the AC-13 block. |
+
+## Last look, 2026-12-26 (`999c4fd..615a570`)
+
+**Checked by**: Fable 5.2 (`claude-fable-5-2`), the same reviewer, reading only. **Verdict**: Approve. The write side minor and the three nits are closed: an unknown author is refused on every write path, a job still writes as `system`, a user can't, both functions answer the same in a parallel worker, and the lock timeout covers only this migration. One nit, fixed: the runbook line now names the later statements of 0013 too.
