@@ -209,7 +209,7 @@ function EditForm({
         </Field>
         <Field
           label="Shipping only"
-          hint="Skips stock reservation. It can change only while the client has no open orders."
+          hint="Skips stock reservation. It can change only while the client has no open orders and no stock on hand."
           error={errors.shippingOnly}
         >
           {(control) => (

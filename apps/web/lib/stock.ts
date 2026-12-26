@@ -10,7 +10,7 @@ import {
   stockListSchema,
 } from "@pns/shared/stock";
 import { z } from "zod";
-import { ApiFailure } from "./api";
+import { ApiFailure, isSignedOut } from "./api";
 
 /**
  * The stock screens' pure parts (spec 0017, Screens): the URLs, the query keys, and the
@@ -163,8 +163,11 @@ const AFTER_KEY = new Set([
 /**
  * True when a refused try proves that an earlier one with the same key saved nothing. Most
  * refusals prove nothing: a session that ended, a role, a rate limit or a client out of scope
- * is answered before the server looks for the key, also when the first try did land.
+ * is answered before the server looks for the key, also when the first try did land. A first
+ * try that is still on its way could land after this answer; then only the line on the page
+ * was wrong, for the server posts neither the key nor an opening twice.
  */
+
 export function provesUnsaved(error: unknown): boolean {
   if (!(error instanceof ApiFailure)) return false;
   // A product that is not found carries its place; a client that is not found does not.
@@ -172,23 +175,35 @@ export function provesUnsaved(error: unknown): boolean {
   return error.status === 409 && AFTER_KEY.has(error.code);
 }
 
+const ENDED_ON_RETRY =
+  "Your session has ended. Sign in again in a new tab, then come back here and save again: nothing is saved twice.";
+
+/**
+ * What to show for a refused try after one whose outcome is not known. The shared words for an
+ * ended session say that nothing was saved, and here the first try may have been.
+ */
+export const retryRefusal = (error: unknown): unknown =>
+  isSignedOut(error) ? new ApiFailure(401, "SESSION_EXPIRED", ENDED_ON_RETRY) : error;
+
 /** How many products are asked about at the same time. */
 const ASK_AT_ONCE = 6;
 
 /**
  * Which of these products have a count now, asked from the server one by one: as many requests
  * as products filled in, however many the client has. One that is not found is not counted; any
- * other failure ends it, so nothing is concluded from half an answer.
+ * other failure ends it, so nothing is concluded from half an answer. It also ends once
+ * `stop` says so, for a person who left.
  */
 export async function countedNow(
   skuIds: Iterable<string>,
   load: (skuId: string) => Promise<Pick<StockItem, "counted">>,
+  stop: () => boolean = () => false,
 ): Promise<string[]> {
   const ids = [...skuIds];
   const counted = new Set<string>();
   let next = 0;
   const ask = async () => {
-    while (next < ids.length) {
+    while (next < ids.length && !stop()) {
       const id = ids[next++]!;
       try {
         if ((await load(id)).counted) counted.add(id);

@@ -12,6 +12,7 @@ import { api, messageOf } from "@/lib/api";
 import { ME_CONTEXT_KEY, meContextSchema, selectedClientId } from "@/lib/context";
 import { listState } from "@/lib/paged-list";
 import { outcomeUnknown } from "@/lib/skus";
+import { useOpenForm } from "@/lib/use-open-form";
 import {
   countedNow,
   countOf,
@@ -24,6 +25,7 @@ import {
   provesUnsaved,
   quantityError,
   refusedLine,
+  retryRefusal,
   setCount,
   type StockItem,
   stockItemSchema,
@@ -241,6 +243,8 @@ export function OpeningStockForm() {
   /** Whose button was pressed with a count that is not right, maybe out of view. */
   const [checkedFor, setCheckedFor] = useState<string | null>(null);
   const [leftOut, setLeftOut] = useState<{ clientId: string; count: number } | null>(null);
+  /** Shown on this client after another one was saved: these counts still wait. */
+  const [stillToSave, setStillToSave] = useState<{ clientId: string; saved: string } | null>(null);
   const here = <T extends { clientId: string }>(note: T | null) =>
     note && note.clientId === client?.id ? note : null;
   const stillIn = here(refused)?.skuIds.filter((id) => draft.has(id)) ?? [];
@@ -272,6 +276,15 @@ export function OpeningStockForm() {
   } | null>(null);
   const [reviewing, setReviewing] = useState(false);
 
+  // Counts live only on this page, so a read that finds the session ended must not leave it.
+  // With none typed there is nothing to lose, and the page goes to sign in like any other. A
+  // save on its way may still end in a toast, which going to sign in would wipe away.
+  const saving = useRef(false);
+  useOpenForm(
+    [...drafts.values()].some((d) => d.size > 0),
+    () => saving.current,
+  );
+
   // A save can outlive its page: Back leaves it while the request is on its way.
   const mounted = useRef(false);
   useEffect(() => {
@@ -286,9 +299,11 @@ export function OpeningStockForm() {
     if (!review) return;
     const body = openingBody(review.client.id, review.draft);
     const sent = JSON.stringify(body);
-    const idempotencyKey = unsure.get(sent) ?? newKey;
+    const earlierKey = unsure.get(sent);
+    const idempotencyKey = earlierKey ?? newKey;
     const refreshLists = () =>
       queryClient.invalidateQueries({ queryKey: stockKeys.lists, refetchType: "active" });
+    saving.current = true;
     try {
       await api("/api/v1/stock/opening", {
         body,
@@ -297,12 +312,15 @@ export function OpeningStockForm() {
         unsure:
           "No answer came back, so this may or may not have been saved. Try again: the same stock is never saved twice.",
       });
-    } catch (error) {
-      const unknown = outcomeUnknown(error);
+    } catch (failure) {
+      const error = earlierKey ? retryRefusal(failure) : failure;
+      const settled = provesUnsaved(error);
+      // A plain no to a second try does not say what became of the first.
+      const unknown = outcomeUnknown(error) || (earlierKey !== undefined && !settled);
       if (unknown) {
         setUnsure((all) => new Map(all).set(sent, idempotencyKey));
         void refreshLists();
-      } else if (provesUnsaved(error)) {
+      } else if (settled) {
         // Settled: "may be saved already" is no longer true of these counts.
         setUnsure((all) => {
           const rest = new Map(all);
@@ -315,11 +333,14 @@ export function OpeningStockForm() {
       if (line?.code === ALREADY_COUNTED && stillHere()) {
         // The answer names one product. Ask which others have a count too, so the person
         // settles them in one go; without an answer the one it named is enough to go on.
-        const others = await countedNow(review.draft.keys(), (skuId) =>
-          api(`/api/v1/stock/${skuId}`, { schema: stockItemSchema }),
+        const others = await countedNow(
+          review.draft.keys(),
+          (skuId) => api(`/api/v1/stock/${skuId}`, { schema: stockItemSchema }),
+          () => !stillHere(),
         ).catch(() => []);
         skuIds = [...new Set([line.skuId, ...others])];
       }
+      saving.current = false;
       if (line) void refreshLists();
       if (!stillHere()) {
         toast.error(
@@ -336,7 +357,22 @@ export function OpeningStockForm() {
     // dropped, or it would put them back on screen.
     await queryClient.cancelQueries({ queryKey: stockKeys.lists });
     toast.success("Opening stock saved");
-    if (stillHere()) {
+    saving.current = false;
+    // Only what was saved goes: counts typed for another client are nobody's to drop.
+    const saved = review.client;
+    setDrafts((all) => {
+      const rest = new Map(all);
+      rest.delete(saved.id);
+      return rest;
+    });
+    const waiting = clients.find((c) => c.id !== saved.id && (drafts.get(c.id)?.size ?? 0) > 0);
+    if (stillHere() && waiting) {
+      setChosen(waiting.id);
+      setStillToSave({ clientId: waiting.id, saved: saved.name });
+      // The search was for the saved client's products and could hide these.
+      search.clear();
+      void refreshLists();
+    } else if (stillHere()) {
       // Not read again on this page, which is about to close.
       void queryClient.invalidateQueries({ queryKey: stockKeys.lists, refetchType: "none" });
       router.push(STOCK_TAB);
@@ -357,6 +393,7 @@ export function OpeningStockForm() {
           onClick={() => {
             if (!client) return;
             setLeftOut(null);
+            setStillToSave(null);
             setCheckedFor(client.id);
             if (totals.wrong.length > 0) return;
             setRefused(null);
@@ -401,6 +438,12 @@ export function OpeningStockForm() {
       {client ? (
         <>
           <StockSearch search={search} />
+          {here(stillToSave) ? (
+            <p role="status" className="px-4 pb-3 text-sm">
+              {stillToSave!.saved} is saved. The counts you typed for {client.name} are not saved
+              yet.
+            </p>
+          ) : null}
           {refusal ? (
             <div role="alert" className="flex flex-wrap items-center gap-3 px-4 pb-3 text-sm">
               <span className="text-destructive-text">

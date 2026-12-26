@@ -1,6 +1,6 @@
 import { openingStockInputSchema } from "@pns/domain/browser";
 import { describe, expect, it } from "vitest";
-import { ApiFailure, ApiTimeout } from "./api";
+import { ApiFailure, ApiTimeout, messageOf } from "./api";
 import {
   countedNow,
   countOf,
@@ -15,6 +15,7 @@ import {
   QUANTITY_ERROR,
   quantityError,
   refusedLine,
+  retryRefusal,
   setCount,
   stockKeys,
   stockUrl,
@@ -202,6 +203,16 @@ describe("countedNow", () => {
     expect(await countedNow([uuid(1), uuid(2)], load)).toEqual([uuid(2)]);
   });
 
+  it("asks no more once the person has left", async () => {
+    let asked = 0;
+    const load = () => Promise.resolve({ counted: ++asked > 0 });
+    const ids = Array.from({ length: 200 }, (_, i) => uuid(i));
+    await countedNow(ids, load, () => asked >= 10);
+    expect(asked).toBe(10);
+    await countedNow(ids, load, () => true);
+    expect(asked).toBe(10);
+  });
+
   it("any other failure ends it, and no more are asked", async () => {
     let asked = 0;
     const down = countedNow(
@@ -247,5 +258,22 @@ describe("provesUnsaved", () => {
     }
     expect(provesUnsaved(new ApiTimeout(true))).toBe(false);
     expect(provesUnsaved(new TypeError("network"))).toBe(false);
+  });
+});
+
+describe("retryRefusal", () => {
+  it("claims nothing about the first try when the session has ended", () => {
+    const shared = "Your session has ended, so nothing was saved.";
+    for (const code of ["UNAUTHENTICATED", "SESSION_EXPIRED"]) {
+      const text = messageOf(retryRefusal(new ApiFailure(401, code, shared)));
+      expect(text).toContain("Your session has ended. Sign in again");
+      expect(text).not.toContain("nothing was saved");
+    }
+  });
+
+  it("leaves every other answer as it is", () => {
+    for (const error of [new ApiFailure(429, "TOO_MANY_REQUESTS", "x"), new ApiTimeout(true)]) {
+      expect(retryRefusal(error)).toBe(error);
+    }
   });
 });

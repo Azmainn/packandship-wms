@@ -1,6 +1,6 @@
 import { expect, test, type Page, type Request } from "@playwright/test";
 import { seriousAxe } from "./axe";
-import { signInAs } from "./session";
+import { reconnectRefused, signInAs } from "./session";
 import { ADMIN, CLIENT_ADMIN, OPERATOR } from "./users";
 
 // Spec 0017 AC-21 and AC-22, stock in a real browser: the operator counts products of client A
@@ -400,6 +400,11 @@ test("the admin can neither archive A nor make it shipping only while it has sto
   }
   const form = page.getByRole("dialog", { name: "Edit client" });
   const shippingOnly = form.getByRole("switch", { name: "Shipping only" });
+  await expect(
+    form.getByText(
+      "Skips stock reservation. It can change only while the client has no open orders and no stock on hand.",
+    ),
+  ).toBeVisible();
   await shippingOnly.click();
   await form.getByRole("button", { name: "Save client" }).click();
   await expect(form.getByText(message)).toBeVisible();
@@ -673,5 +678,100 @@ test.describe("what the reviews of 26 Dec 2026 found", () => {
     await go(page, "/inventory/stock/opening");
     await expect(page.getByText(/Your clients could not be loaded/)).toBeVisible();
     await expect(page.getByText("No clients yet")).toHaveCount(0);
+  });
+
+  const pick = async (page: Page, name: string) => {
+    await page.getByRole("combobox", { name: "Client" }).click();
+    await page.getByRole("option", { name }).click();
+  };
+  const READS = ["/api/v1/me/context", "/api/v1/stock"];
+
+  test("a session that ends keeps the counts typed, and only those keep the page", async ({
+    page,
+  }) => {
+    await signInAs(page, OPERATOR);
+    await openCount(page, `?q=${F}`);
+    await count(page, { "12": "12" });
+    await page.context().clearCookies();
+    await reconnectRefused(page, READS);
+    // Give a wrong redirect the time to happen, then look.
+    await page.waitForTimeout(1_000);
+    await expect(page).toHaveURL(/\/inventory\/stock\/opening/);
+    await expect(quantity(page, `${F}-12`)).toHaveValue("12");
+    // With the last count gone there is nothing to keep: the page asks again and leaves.
+    await count(page, { "12": "" });
+    await expect(page).toHaveURL(/\/sign-in$/);
+  });
+
+  test("with nothing typed, a session that ended goes to sign in", async ({ page }) => {
+    await signInAs(page, OPERATOR);
+    await openCount(page, `?q=${F}`);
+    await page.context().clearCookies();
+    await reconnectRefused(page, READS);
+    await expect(page).toHaveURL(/\/sign-in$/);
+  });
+
+  test("a second try that meets an ended session says nothing about the first", async ({
+    page,
+  }) => {
+    await signInAs(page, OPERATOR);
+    await openCount(page, `?q=${F}`);
+    let tries = 0;
+    await page.route(POST, async (route) => {
+      tries++;
+      // The first one lands, and its answer is lost.
+      if (tries > 1) return route.continue();
+      await route.fetch();
+      await route.abort();
+    });
+    await count(page, { "11": "", "02": "2" });
+    await review(page).click();
+    await confirm(page).click();
+    await expect(dialog(page).getByRole("alert")).toBeVisible();
+    await dialog(page).getByRole("button", { name: "Cancel" }).click();
+    await page.context().clearCookies();
+    await review(page).click();
+    await confirm(page).click();
+    const alert = dialog(page).getByRole("alert");
+    await expect(alert).toContainText("Your session has ended.");
+    await expect(alert).not.toContainText("nothing was saved");
+    await dialog(page).getByRole("button", { name: "Cancel" }).click();
+    // Other counts have no earlier try, so there the shared words are true.
+    await count(page, { "12": "12" });
+    await review(page).click();
+    await confirm(page).click();
+    await expect(alert).toContainText("Your session has ended, so nothing was saved.");
+    expect(tries).toBe(3);
+  });
+
+  test("saving one client keeps what was typed for another", async ({ page }) => {
+    await signInAs(page, OPERATOR);
+    await openCount(page, `?q=${PREFIX}`);
+    await pick(page, B);
+    await quantity(page, `${PREFIX}-B1`).fill("4");
+    await pick(page, A);
+    await search(page, F);
+    await count(page, { "10": "10" });
+    await review(page).click();
+    await confirm(page).click();
+    await expect(posted(page)).toBeVisible();
+    // Still here, on the client whose counts are not saved, and the page says so.
+    await expect(
+      page.getByText(`${A} is saved. The counts you typed for ${B} are not saved yet.`),
+    ).toBeVisible();
+    await expect(page).toHaveURL(/\/inventory\/stock\/opening$/);
+    await expect(page.getByRole("combobox", { name: "Client" })).toContainText(B);
+    await expect(quantity(page, `${PREFIX}-B1`)).toHaveValue("4");
+    await expect(totals(page)).toContainText("1 product, 4 units");
+    // Nothing of the saved client is left to send twice.
+    await pick(page, A);
+    await expect(totals(page)).toContainText("0 products, 0 units");
+    await pick(page, B);
+    await review(page).click();
+    await confirm(page).click();
+    // The last one: now the Stock tab opens.
+    await expect(page).toHaveURL(/\/inventory\/stock$/);
+    await search(page, `${PREFIX}-B1`);
+    await expect(row(page, `${PREFIX}-B1`).locator("td").last()).toHaveText("4");
   });
 });
