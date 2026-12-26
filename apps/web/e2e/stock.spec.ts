@@ -515,6 +515,9 @@ test.describe("what the reviews of 26 Dec 2026 found", () => {
     await openCount(page, `?q=${F}`);
     const keys: (string | undefined)[] = [];
     await page.route(POST, async (route) => {
+      // The page saves two products; the colleague's own save, of one, goes through.
+      const { lines } = route.request().postDataJSON() as { lines: unknown[] };
+      if (lines.length === 1) return route.continue();
       keys.push(route.request().headers()["idempotency-key"]);
       if (keys.length === 1) return route.abort(); // never reached the server
       if (keys.length === 2) {
