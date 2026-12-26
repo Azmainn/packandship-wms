@@ -154,12 +154,12 @@ test.describe("the shell", () => {
     page,
   }) => {
     await signInAs(page, OPERATOR);
-    await sidebar(page).getByRole("link", { name: "Orders" }).click();
-    await expect(page.getByRole("heading", { name: "Orders" })).toBeVisible();
+    await sidebar(page).getByRole("link", { name: "Warehouse" }).click();
+    await expect(page.getByRole("heading", { name: "Warehouse" })).toBeVisible();
     await expect(
-      page.getByText("This screen is not built yet. It arrives in Phase 1: OMS core."),
+      page.getByText("This screen is not built yet. It arrives in Phase 3: Warehouse."),
     ).toBeVisible();
-    await expect(sidebar(page).getByRole("link", { name: "Orders" })).toHaveAttribute(
+    await expect(sidebar(page).getByRole("link", { name: "Warehouse" })).toHaveAttribute(
       "aria-current",
       "page",
     );

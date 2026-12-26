@@ -143,6 +143,8 @@ export type ManualOrderInput = z.output<typeof manualOrderInputSchema>;
  * One order in the list, also the `order` of the create answer (spec 0016 AC-11). One shape
  * for every role: no money, and three customer details only, masked for finance by the
  * server. A field not named here never leaves (see `users.ts`).
+ *
+ * @public Spec 0018 (the order drawer) adds the latest note to it and reads it.
  */
 export const orderListItemSchema = z.object({
   id: z.uuid(),

@@ -92,7 +92,7 @@ for (const theme of ["light", "dark"] as const) {
         ["users", "/users", row],
         ["invites", "/users/invites", page.getByRole("table", { name: "Blocked invites" })],
         ["settings", "/settings", page.getByRole("heading", { name: "Settings" })],
-        ["not-built", "/orders", page.getByText("This screen is not built yet")],
+        ["not-built", "/shipments", page.getByText("This screen is not built yet")],
         ["not-found", "/nope", page.getByText("This page does not exist")],
         ["design-system", "/design-system", row],
       ] as const) {
