@@ -22,7 +22,7 @@ import {
   type StockList,
   stockListSchema,
 } from "@pns/shared";
-import { and, desc, eq, isNull, ne, not, type SQL, sql } from "drizzle-orm";
+import { and, desc, eq, isNull, ne, type SQL, sql } from "drizzle-orm";
 import type { RequestAuth } from "../auth/request-auth";
 import { afterCursor, exactTime, toPage } from "../common/cursor";
 import { ApiError } from "../common/errors";
@@ -33,8 +33,15 @@ const clientNotFound = () => new ApiError(404, "NOT_FOUND", "Client not found");
 const productNotFound = (details?: { index: number }) =>
   new ApiError(404, "NOT_FOUND", "Product not found", details);
 
-/** The product has at least one movement, so "none on hand" is a count and not a gap. */
-const counted = sql<boolean>`exists (
+/**
+ * The product has at least one movement, so "none on hand" is a count and not a gap. With
+ * `limit 1` Postgres looks each listed product up in the index; a plain `exists` here made it
+ * read the whole ledger for one page.
+ */
+const counted = sql<boolean>`(
+  select true from ${s.stockMovements} m where m.sku_id = ${s.skus.id} limit 1
+) is not null`;
+const uncounted = sql`not exists (
   select 1 from ${s.stockMovements} m where m.sku_id = ${s.skus.id}
 )`;
 
@@ -148,7 +155,7 @@ export class StockService {
             eq(s.clients.shippingOnly, false),
             query.clientId ? eq(s.skus.clientId, query.clientId) : undefined,
             query.q ? matches(query.q) : undefined,
-            query.filter === "uncounted" ? not(counted) : undefined,
+            query.filter === "uncounted" ? uncounted : undefined,
             afterCursor(s.skus.createdAt, s.skus.id, query.cursor),
           ),
         )

@@ -35,6 +35,10 @@ async function go(page: Page, path: string) {
 /** The opening page for client A, narrowed to this spec's products. */
 async function openCount(page: Page, query = `?q=${PREFIX}`) {
   await go(page, `/inventory/stock/opening${query}`);
+  await chooseA(page);
+}
+
+async function chooseA(page: Page) {
   await page.getByRole("combobox", { name: "Client" }).click();
   await page.getByRole("combobox", { name: "Search clients" }).fill(A);
   await page.getByRole("option", { name: A }).click();
@@ -247,8 +251,12 @@ test("a post with no answer keeps the dialog; trying again sends the same key an
 
 test("someone who left before the answer stays where they went, and is told", async ({ page }) => {
   await signInAs(page, OPERATOR);
+  // Links only: a full page load would end the request with the page.
   await go(page, "/settings");
-  await openCount(page);
+  await page.locator("[data-slot=sidebar]").getByRole("link", { name: "Inventory" }).click();
+  await page.getByRole("link", { name: "Stock", exact: true }).click();
+  await page.getByRole("link", { name: "Enter opening stock" }).click();
+  await chooseA(page);
   let release = () => {};
   const held = new Promise<void>((resolve) => (release = resolve));
   await page.route(POST, async (route) => {
@@ -261,7 +269,7 @@ test("someone who left before the answer stays where they went, and is told", as
   const sent = page.waitForRequest(POST);
   await confirm(page).click();
   await sent;
-  await page.evaluate(() => window.history.back());
+  await page.evaluate(() => window.history.go(-3));
   await expect(page).toHaveURL(/\/settings$/);
   release();
   await expect(posted(page)).toBeVisible();
@@ -384,8 +392,8 @@ for (const theme of ["light", "dark"] as const) {
       if (width === 390) {
         // The number is what this page is for: on a phone it sits under the name.
         const under = row(page, `${PREFIX}-A2`).getByText(/1,200 on hand/);
-        await expect(under).toBeInViewport();
-        await expect(row(page, `${PREFIX}-A2`).locator("td").last()).not.toBeInViewport();
+        await expect(under).toBeInViewport({ ratio: 1 });
+        expect(await under.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
       }
       await openCount(page);
       await quantity(page, `${PREFIX}-A9`).fill("0");

@@ -66,7 +66,7 @@ export const quantityError = (text: string): string | null =>
   Number.isNaN(parseQuantity(text)) ? QUANTITY_ERROR : null;
 
 /** A count as typed, with the product's code, so a product out of view can be named. */
-export interface Counted {
+interface Counted {
   text: string;
   sku: string;
 }

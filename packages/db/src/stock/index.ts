@@ -1,5 +1,5 @@
 export * from "./errors";
-export { postStock, requestScanId, type StockMovementRow } from "./post";
+export { postStock, requestScanId } from "./post";
 export {
   countClientStockOnHand,
   DEFAULT_STOCK_LOCATION,
