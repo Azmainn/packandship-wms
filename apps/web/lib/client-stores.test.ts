@@ -2,14 +2,20 @@ import { STORE_COMMANDS, STORE_STATUSES, storeCommandsFrom } from "@pns/domain";
 import { describe, expect, it } from "vitest";
 import { ApiFailure, ApiTimeout } from "./api";
 import {
+  archiveQuestion,
   EMPTY_STORE,
+  hasStore,
   readNewStore,
   readStoreName,
+  STORE_DONE,
   STORE_ERRORS,
   storeActions,
+  storeActionsLabel,
   storeCommandLanded,
   storeErrors,
+  takenHere,
 } from "./client-stores";
+import { saveFailure } from "./clients";
 
 describe("storeActions: one menu per store (spec 0015 AC-15)", () => {
   it("matches the spec", () => {
@@ -53,14 +59,8 @@ describe("the store forms", () => {
 
 describe("a refused store save", () => {
   it("goes under the field it names", () => {
-    const taken = (details: unknown) =>
-      storeErrors(new ApiFailure(409, "SHOP_DOMAIN_TAKEN", "x", details)).shopDomain;
-    expect(taken({ field: "shopDomain", sameClient: true })).toBe(
-      "This shop is already on this client. Restore it from the list if it is archived.",
-    );
-    expect(taken({ field: "shopDomain", sameClient: false })).toBe(
-      "This shop is already linked to another client.",
-    );
+    const taken = new ApiFailure(409, "SHOP_DOMAIN_TAKEN", "The API's sentence");
+    expect(storeErrors(taken)).toEqual({ shopDomain: "The API's sentence" });
     const invalid = new ApiFailure(422, "VALIDATION_FAILED", "Bad", {
       issues: [{ path: "shopDomain" }],
     });
@@ -74,6 +74,58 @@ describe("a refused store save", () => {
     for (const error of [new ApiTimeout(true), new TypeError("x"), new ApiFailure(500, "X", "y")]) {
       expect(storeErrors(error).form).toMatch(/^The store may not be saved\. /);
     }
+  });
+
+  it("names the command that may not have gone through", () => {
+    expect(saveFailure(new TypeError("x"), "store", STORE_DONE.pause)).toMatch(
+      /^The store may not be paused\. /,
+    );
+    expect(saveFailure(new ApiFailure(403, "X", "Not allowed"), "store", STORE_DONE.archive)).toBe(
+      "Store not archived. Not allowed",
+    );
+  });
+
+  it("knows an add that had landed after all: this shop, this name, not archived", () => {
+    const refusal = (sameClient: boolean) =>
+      new ApiFailure(409, "SHOP_DOMAIN_TAKEN", "x", { field: "shopDomain", sameClient });
+    expect([refusal(true), refusal(false), new TypeError("x")].map(takenHere)).toEqual([
+      true,
+      false,
+      false,
+    ]);
+    const body = { name: "Acme", shopDomain: "acme.myshopify.com" };
+    const store = {
+      ...body,
+      id: "x",
+      channel: "shopify",
+      status: "disconnected",
+      lastSyncedAt: null,
+    } as const;
+    expect(hasStore({ stores: [store] }, body)).toBe(true);
+    for (const other of [
+      { status: "archived" },
+      { name: "Other" },
+      { shopDomain: "other.myshopify.com" },
+    ] as const) {
+      expect(hasStore({ stores: [{ ...store, ...other }] }, body)).toBe(false);
+    }
+  });
+
+  it("an archive says connected again only for a store that was", () => {
+    const at = "2026-12-20T10:00:00.000Z";
+    const says = (status: "active" | "paused" | "disconnected", lastSyncedAt: string | null) =>
+      archiveQuestion({ status, lastSyncedAt });
+    expect(says("disconnected", null)).toMatch(/must be connected\.$/);
+    for (const text of [says("active", null), says("paused", null), says("disconnected", at)]) {
+      expect(text).toMatch(/must be connected again\.$/);
+    }
+  });
+
+  it("two stores of one name have two labels", () => {
+    expect(storeActionsLabel({ name: "Shop", shopDomain: "a.myshopify.com" })).toBe(
+      "Actions for Shop, a.myshopify.com",
+    );
+    expect(storeActionsLabel({ name: "Shop", shopDomain: null })).toBe("Actions for Shop");
   });
 
   it("knows a command that had landed after all", () => {

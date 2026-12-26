@@ -4,6 +4,7 @@ import {
   STORE_STATUSES,
   type StoreCommand,
   storeCommandsFrom,
+  type StoreCreateInput,
   storeCreateInputSchema,
   storeRenameInputSchema,
 } from "@pns/domain/browser";
@@ -14,8 +15,9 @@ import { isUnsure, issuePaths, saveFailure } from "./clients";
 
 /**
  * The pure parts of a client's stores in the drawer (spec 0015 AC-15): what each store offers,
- * and the forms that add and rename one. What only one sales channel needs is named after its
- * own field; every text is the same for all of them.
+ * and the forms that add and rename one. A store can be added for one sales channel only,
+ * Shopify, so the add form's draft and the shop domain's text are its own. A second channel
+ * brings a choice, and its own fields and texts.
  */
 export type Store = ClientDetail["stores"][number];
 
@@ -35,6 +37,43 @@ export function storeCommandLanded(command: StoreCommand, error: unknown): boole
     now.success && STORE_STATUSES.some((from) => nextStoreStatus(command, from) === now.data.status)
   );
 }
+
+/** What a command did, as a failed one says it did not. */
+export const STORE_DONE = {
+  pause: "paused",
+  resume: "resumed",
+  archive: "archived",
+  restore: "restored",
+} as const satisfies Record<StoreCommand, string>;
+
+/** What an archive asks. Only a store that was connected must be connected *again*. */
+export const archiveQuestion = (store: Pick<Store, "status" | "lastSyncedAt">): string =>
+  `Stops new orders from this store. You can restore it later, and then it must be connected${
+    store.status === "disconnected" && store.lastSyncedAt === null ? "" : " again"
+  }.`;
+
+/** A store's name for a screen reader; its shop tells it from another of the same name. */
+export const storeActionsLabel = (store: Pick<Store, "name" | "shopDomain">): string =>
+  `Actions for ${store.name}${store.shopDomain ? `, ${store.shopDomain}` : ""}`;
+
+/** True when a refused add says that this client already has the shop. */
+export function takenHere(error: unknown): boolean {
+  if (!(error instanceof ApiFailure) || error.code !== "SHOP_DOMAIN_TAKEN") return false;
+  const taken = shopDomainTakenSchema.safeParse(error.details);
+  return taken.success && taken.data.sameClient;
+}
+
+/**
+ * Whether the client has the very store this body asks for: its shop, under its name, and not
+ * archived. After a try with no clear answer that is what became of it.
+ */
+export const hasStore = (
+  client: Pick<ClientDetail, "stores">,
+  body: Pick<StoreCreateInput, "name" | "shopDomain">,
+): boolean =>
+  client.stores.some(
+    (s) => s.shopDomain === body.shopDomain && s.name === body.name && s.status !== "archived",
+  );
 
 /** What the "Add store" form holds: text as typed, and the channel the store is of. */
 export interface NewStoreDraft {
@@ -79,15 +118,8 @@ export const readStoreName = (name: string) => read(storeRenameInputSchema, { na
 /** A refused save under the field it names; anything else shows on the form. */
 export function storeErrors(error: unknown): StoreErrors {
   if (error instanceof ApiFailure) {
-    if (error.code === "SHOP_DOMAIN_TAKEN") {
-      const taken = shopDomainTakenSchema.safeParse(error.details);
-      return {
-        shopDomain:
-          taken.success && taken.data.sameClient
-            ? "This shop is already on this client. Restore it from the list if it is archived."
-            : "This shop is already linked to another client.",
-      };
-    }
+    // The server's own sentence says whose it is.
+    if (error.code === "SHOP_DOMAIN_TAKEN") return { shopDomain: error.message };
     if (error.code === "VALIDATION_FAILED") {
       const errors = errorsAt(issuePaths(error));
       if (errors.name || errors.shopDomain) return errors;

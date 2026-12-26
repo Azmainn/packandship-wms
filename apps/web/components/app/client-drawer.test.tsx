@@ -105,7 +105,10 @@ describe("ClientDetailBody (spec 0009 AC-9)", () => {
     );
     expect([...html.matchAll(/<button[^>]*?(?:aria-label="([^"]+)")?[^>]*>/g)]).toHaveLength(3);
     expect(text(html)).toContain("Add store");
-    for (const label of ["Actions for Manual and CSV", "Actions for Acme shop"]) {
+    for (const label of [
+      "Actions for Manual and CSV",
+      "Actions for Acme shop, acme.myshopify.com",
+    ]) {
       expect(html).toContain(`aria-label="${label}"`);
     }
   });

@@ -343,8 +343,21 @@ Order of merges (wave 1 plan check, 25 Dec 2026): slice 1 starts from a `main` t
 - The supervisor and operator scope still holds archived clients; lists hide them unless the Archived filter is on.
 - The `AGENTS.md` line "Clients made before slice 2 have no Manual and CSV store" stops being true once the migration runs.
 
+## Changed while building
+
+Slice 2 (27 Dec 2026). Where this differs from the text above, this wins:
+- The button and the form are "Add store", not "Add Shopify store". The form shows "Sales channel: Shopify" as text, because there is one channel to choose. So a later channel changes the form only.
+- The archive question of a store reads "Stops new orders from this store. You can restore it later, and then it must be connected again." For a store that was never connected it ends "then it must be connected."
+- A store's name and shop domain wrap in the drawer instead of being cut.
+- A rename to the name a store already has writes nothing: no audit row, as for a client edit.
+- A store's name is one line of visible characters, 1 to 120, like a client's name.
+- The limit of 100 stores counts the manual store and archived ones.
+- After an "Add store" with no clear answer, a second try that finds this client with the same shop, under the same name and not archived, counts as added.
+
 ## Follow-up
 
+- [ ] Feature 23: decide how a paused shop reads in the setup list (today "Added, not connected"). Start from the `stores` table, not from the event: a `store.created` sent before its route exists is marked as sent with no job, so it is lost.
+- [ ] Feature 22: a rename of the manual store waits for every import into it that is still open. A long CSV file can hold it past the web's 30 seconds; it then lands later. A lighter lock (`FOR NO KEY UPDATE`) would be enough for a rename.
 - [ ] Scope row 11: drop the words "contract version" (owner answer Q1) when the row is linked to this spec.
 - [ ] Spec 0013 slice 1 merges before slice 1 of this spec starts. It brings `OPEN_ORDER_STATUSES`, `orders_client_fk`, `orders_open_by_client_idx`, the `client.status_changed` registry entry and `importOrder`.
 - [ ] Feature 12 (user management): leave archived clients out of `GET /invites/options` and refuse a new invite that names one; consider a plain message for a user with no client left.

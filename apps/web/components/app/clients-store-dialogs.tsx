@@ -1,6 +1,6 @@
 "use client";
 
-import { STORE_NAME_MAX, type StoreCommand } from "@pns/domain/browser";
+import { STORE_NAME_MAX, type StoreCommand, type StoreCreateInput } from "@pns/domain/browser";
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { toast } from "sonner";
@@ -18,15 +18,19 @@ import { Field, FormError } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { ApiFailure } from "@/lib/api";
 import {
+  archiveQuestion,
   EMPTY_STORE,
+  hasStore,
   type NewStoreDraft,
   readNewStore,
   readStoreName,
   type Store,
+  STORE_DONE,
   type StoreAction,
   storeCommandLanded,
   type StoreErrors,
   storeErrors,
+  takenHere,
 } from "@/lib/client-stores";
 import { isUnsure, saveFailure } from "@/lib/clients";
 import { useClientWrites } from "@/lib/clients-query";
@@ -55,12 +59,8 @@ const DONE: Record<StoreCommand, string> = {
   restore: "Store restored. It is not connected.",
 };
 /** A store's pause stops new orders; a client's pause stops shipping. So each says which. */
-const ASKS = {
-  pause:
-    "Stops new orders from this store. Orders already here carry on, and orders placed meanwhile are fetched when you resume it.",
-  archive:
-    "Stops new orders from this store. You can restore it later, and then it must be connected again.",
-} as const;
+const PAUSE_QUESTION =
+  "Stops new orders from this store. Orders already here carry on, and orders placed meanwhile are fetched when you resume it.";
 
 /**
  * Sends one status command of a store. After a try with no clear answer, a refusal that says
@@ -92,7 +92,7 @@ function AskStore({
 }: {
   clientId: string;
   store: Store;
-  command: keyof typeof ASKS;
+  command: "pause" | "archive";
   onClose: () => void;
 }) {
   const run = useStoreCommand(clientId, store.id);
@@ -104,16 +104,17 @@ function AskStore({
         if (!open) onClose();
       }}
       title={<span className="wrap-anywhere">{`${STORE_LABELS[command]} ${store.name}?`}</span>}
-      description={ASKS[command]}
+      description={command === "pause" ? PAUSE_QUESTION : archiveQuestion(store)}
       actionLabel={`${STORE_LABELS[command]} store`}
       variant={command === "archive" ? "danger" : "normal"}
       onConfirm={async () => {
         try {
           await run(command);
         } catch (error) {
+          const says = saveFailure(error, "store", STORE_DONE[command]);
           // With the drawer gone a toast says it, else the dialog does.
-          if (!mounted.current) toast.error(saveFailure(error, "store"));
-          else if (isUnsure(error)) throw new ApiFailure(0, "UNSURE", saveFailure(error, "store"));
+          if (!mounted.current) toast.error(says);
+          else if (isUnsure(error)) throw new ApiFailure(0, "UNSURE", says);
           else throw error;
         }
       }}
@@ -253,6 +254,22 @@ function AddStoreDialog({ clientId, onClose }: { clientId: string; onClose: () =
   const [draft, setDraft] = useState<NewStoreDraft>(EMPTY_STORE);
   const [errors, setErrors] = useState<StoreErrors>({});
   const writes = useClientWrites(clientId);
+  /** The shops of the tries that got no clear answer. */
+  const unclear = useRef(new Set<string>());
+  /**
+   * Adds the store. After a try with no clear answer, "already on this client" may mean that
+   * try went through: when the store is there as asked for, it did. Else the refusal stands.
+   */
+  async function add(body: StoreCreateInput) {
+    try {
+      await writes.addStore(body);
+    } catch (error) {
+      if (isUnsure(error)) unclear.current.add(body.shopDomain);
+      if (!takenHere(error) || !unclear.current.has(body.shopDomain)) throw error;
+      const now = await writes.readNow().catch(() => null);
+      if (!now || !hasStore(now, body)) throw error;
+    }
+  }
   function change(field: "name" | "shopDomain", value: string) {
     setDraft((before) => ({ ...before, [field]: value }));
     // The error of the changed field goes, and the form's.
@@ -272,7 +289,7 @@ function AddStoreDialog({ clientId, onClose }: { clientId: string; onClose: () =
       onClose={onClose}
       send={() => {
         const read = readNewStore(draft);
-        return read.ok ? { sent: writes.addStore(read.body) } : { errors: read.errors };
+        return read.ok ? { sent: add(read.body) } : { errors: read.errors };
       }}
     >
       {/* Text, not a choice, for as long as there is one. */}

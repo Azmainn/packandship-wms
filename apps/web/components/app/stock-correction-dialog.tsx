@@ -280,7 +280,7 @@ function CorrectionForm({
           {/* Always there, so the form does not jump and a screen reader hears it change. */}
           <p role="status" className="min-h-5 text-sm font-medium tabular-nums">
             {/* Shown at the field; here only so it is spoken as soon as it is true. */}
-            {tooMany ? <span className="sr-only">{tooMany}</span> : quantityError ? "" : line}
+            {tooMany ? <span className="sr-only">{quantityError}</span> : quantityError ? "" : line}
           </p>
         </div>
         <DialogFooter className="border-t border-border px-6 py-4">

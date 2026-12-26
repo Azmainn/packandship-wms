@@ -19,7 +19,7 @@ import {
   type ClientSummary,
 } from "@pns/shared/clients";
 import { z } from "zod";
-import { ApiFailure, messageOf } from "./api";
+import { ApiFailure, endedAfterUnclear, messageOf } from "./api";
 import { pageUrl } from "./paged-list";
 
 /**
@@ -310,14 +310,19 @@ function editErrorsAt(paths: readonly string[]): ClientEditErrors {
 
 /**
  * What to say of a save that failed, away from its form: whether it was refused, or may
- * still have been saved, and then why.
+ * still have been saved, and then why. `done` names a command's own action.
  */
-export const saveFailure = (error: unknown, what: "client" | "store" = "client"): string =>
-  `${
-    isUnsure(error)
-      ? `The ${what} may not be saved.`
-      : `${what === "client" ? "Client" : "Store"} not saved.`
-  } ${messageOf(error)}`;
+export function saveFailure(
+  error: unknown,
+  what: "client" | "store" = "client",
+  done: "saved" | "paused" | "resumed" | "archived" | "restored" = "saved",
+): string {
+  if (endedAfterUnclear(error)) return messageOf(error);
+  const says = isUnsure(error)
+    ? `The ${what} may not be ${done}.`
+    : `${what === "client" ? "Client" : "Store"} not ${done}.`;
+  return `${says} ${messageOf(error)}`;
+}
 
 /** The address someone else saved while the form was open; undefined for any other error. */
 export function changedAddress(error: unknown): ClientDetail["returnAddress"] | undefined {

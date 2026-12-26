@@ -732,7 +732,10 @@ test.describe("the stores of a client", () => {
   const line = (page: Page, name = store.name) =>
     stores(page).filter({ has: page.getByText(name, { exact: true }) });
   const actions = (page: Page, name = store.name) =>
-    drawerOf(page).getByRole("button", { name: `Actions for ${name}`, exact: true });
+    drawerOf(page).getByRole("button", {
+      name: `Actions for ${name}${name === store.name ? `, ${SHOP}` : ""}`,
+      exact: true,
+    });
   const addButton = (page: Page) => drawerOf(page).getByRole("button", { name: "Add store" });
   const addForm = (page: Page) => page.getByRole("dialog", { name: "Add store" });
   const renameForm = (page: Page) => page.getByRole("dialog", { name: "Rename store" });
@@ -918,7 +921,7 @@ test.describe("the stores of a client", () => {
       else await route.fulfill({ response: res });
     });
     await ask.getByRole("button", { name: "Archive store" }).click();
-    await expect(ask.getByRole("alert")).toContainText("The store may not be saved.");
+    await expect(ask.getByRole("alert")).toContainText("The store may not be archived.");
     await ask.getByRole("button", { name: "Archive store" }).click();
     await expect(page.getByText("Store archived", { exact: true })).toBeVisible();
     await expect(ask).toHaveCount(0);
@@ -958,7 +961,9 @@ test.describe("the stores of a client", () => {
     await expect(drawerOf(page).getByRole("button", { name: /^Actions for/ })).toHaveCount(0);
   });
 
-  test("a lost answer keeps the form, and a second try finds the shop there", async ({ page }) => {
+  test("a lost answer keeps the form; a second try that finds the store there has added it", async ({
+    page,
+  }) => {
     await signInAs(page, ADMIN);
     await openClient(page);
     await addButton(page).click();
@@ -987,9 +992,35 @@ test.describe("the stores of a client", () => {
     expect(tries).toBe(1); // nothing by itself
     // The drawer behind has read again, and shows it.
     await expect(page.locator("[data-slot=detail-drawer]")).toContainText("Lost shop");
+    // Under another name it is not the store asked for, so the refusal stands.
+    await form.getByLabel("Name").fill("Another name");
     await form.getByRole("button", { name: "Add store" }).click();
     await expect(form.getByText(/^This shop is already on this client\./)).toBeVisible();
-    expect(tries).toBe(2);
+    await form.getByLabel("Name").fill("Lost shop");
+    await form.getByRole("button", { name: "Add store" }).click();
+    await expect(page.getByText("Store added", { exact: true })).toBeVisible();
+    await expect(form).toHaveCount(0);
+    await expect(line(page, "Lost shop")).toHaveCount(1);
+    expect(tries).toBe(3);
+  });
+
+  test("an ended session after an unclear add makes no claim about it", async ({ page }) => {
+    await signInAs(page, ADMIN);
+    await openClient(page);
+    await addButton(page).click();
+    const form = addForm(page);
+    await form.getByLabel("Name").fill("Never sent");
+    await form.getByLabel("Shop domain").fill("made-up-never.myshopify.com");
+    await page.route(storeUrl(), (route) => route.abort("connectionreset"));
+    await form.getByRole("button", { name: "Add store" }).click();
+    await expect(form.getByRole("alert")).toContainText("The store may not be saved.");
+    await page.unroute(storeUrl());
+    await page.context().clearCookies();
+    await form.getByRole("button", { name: "Add store" }).click();
+    await expect(form.getByRole("alert")).toHaveText(
+      "Your session has ended. Sign in again in a new tab, then come back here and check what was saved before you send this again.",
+    );
+    await expect(form.getByLabel("Name")).toHaveValue("Never sent");
   });
 
   test("an answer that comes after Back is told in a toast", async ({ page }) => {

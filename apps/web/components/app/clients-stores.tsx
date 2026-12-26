@@ -10,7 +10,13 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { type Store, type StoreAction, storeActions } from "@/lib/client-stores";
+import {
+  type Store,
+  STORE_DONE,
+  type StoreAction,
+  storeActions,
+  storeActionsLabel,
+} from "@/lib/client-stores";
 import { type ClientDetail, saveFailure } from "@/lib/clients";
 import { STORE_CHANNEL_LABELS } from "@/lib/status";
 import { STORE_LABELS, type StoreDialog, useStoreCommand } from "./clients-store-dialogs";
@@ -45,7 +51,7 @@ function StoreMenu({
     try {
       await run(action);
     } catch (error) {
-      toast.error(saveFailure(error, "store"));
+      toast.error(saveFailure(error, "store", STORE_DONE[action]));
     } finally {
       setBusy(false);
     }
@@ -57,7 +63,7 @@ function StoreMenu({
           ref={trigger}
           size="icon"
           variant="ghost"
-          aria-label={`Actions for ${store.name}`}
+          aria-label={storeActionsLabel(store)}
           loading={busy}
         >
           <DotsThreeIcon aria-hidden />
