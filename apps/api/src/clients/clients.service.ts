@@ -33,7 +33,9 @@ import { DATABASE } from "../infra.module";
 /** The store every client gets on create (spec 0002, spec 0009 AC-1). */
 const MANUAL_STORE = { channel: "manual", name: "Manual and CSV", status: "active" } as const;
 
-const notFound = () => new ApiError(404, "NOT_FOUND", "Client not found");
+export const clientNotFound = () => new ApiError(404, "NOT_FOUND", "Client not found");
+
+export const clientArchived = () => new ApiError(409, "CLIENT_ARCHIVED", "This client is archived");
 
 /** Refused while orders are open: the count is in the message, for the person who reads it. */
 const hasOpenOrders = (count: number, then: string) =>
@@ -104,7 +106,7 @@ async function lockClient(tx: Tx, id: string) {
     .from(s.clients)
     .where(eq(s.clients.id, id))
     .for("update");
-  if (!row) throw notFound();
+  if (!row) throw clientNotFound();
   return row;
 }
 
@@ -144,7 +146,7 @@ async function countInvited(tx: Tx, clientId: string): Promise<number> {
 }
 
 /** One client in the caller's scope, or the same 404 for hidden and missing. */
-async function readDetail(tx: Tx, actor: RequestAuth, id: string): Promise<ClientDetail> {
+export async function readDetail(tx: Tx, actor: RequestAuth, id: string): Promise<ClientDetail> {
   const [client] = await tx
     .select({
       ...summaryColumns,
@@ -155,7 +157,7 @@ async function readDetail(tx: Tx, actor: RequestAuth, id: string): Promise<Clien
     .from(s.clients)
     .innerJoin(s.warehouses, eq(s.warehouses.id, s.clients.warehouseId))
     .where(eq(s.clients.id, id));
-  if (!client) throw notFound();
+  if (!client) throw clientNotFound();
   const stores = await tx
     .select({
       id: s.stores.id,
@@ -327,7 +329,7 @@ export class ClientsService {
     const { detail, changed } = await this.db.withScope(actor.scope, async (tx) => {
       const row = await lockClient(tx, id);
       if (row.status === "archived") {
-        throw new ApiError(409, "CLIENT_ARCHIVED", "This client is archived");
+        throw clientArchived();
       }
       const set: Partial<typeof s.clients.$inferInsert> = {};
       const changed: string[] = [];

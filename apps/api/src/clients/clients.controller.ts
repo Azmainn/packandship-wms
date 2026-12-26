@@ -36,7 +36,7 @@ const listQuerySchema = pageQuerySchema.extend({
 });
 
 /** A command takes no input: anything in the body is refused. */
-const noBodySchema = z.strictObject({});
+export const noBodySchema = z.strictObject({});
 
 /**
  * Clients (specs 0009 and 0015): admins create, edit and move them between statuses, every
