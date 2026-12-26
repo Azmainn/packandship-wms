@@ -285,9 +285,9 @@ export function leftToast(
 export const signedQuantity = (m: Pick<StockMovement, "direction" | "quantity">): string =>
   `${m.direction === "in" ? "+" : "-"}${formatCount(m.quantity)}`;
 
-/** `Opening stock`, or `Correction: Damaged`. */
+/** `Opening stock`, or a correction's reason, such as `Damaged` (Ayaz, 26 Dec 2026). */
 export const movementLabel = (m: Pick<StockMovement, "type" | "reason">): string =>
-  STOCK_MOVEMENT_TYPE_LABELS[m.type] + (m.reason ? `: ${STOCK_REASON_LABELS[m.reason]}` : "");
+  m.reason ? STOCK_REASON_LABELS[m.reason] : STOCK_MOVEMENT_TYPE_LABELS[m.type];
 
 /** What the correction form holds: the choices, and text as typed. */
 export interface CorrectionDraft {
@@ -319,11 +319,17 @@ function after(onHand: number, draft: Pick<CorrectionDraft, "direction" | "quant
 
 const onlyOnHand = (n: number): string => `Only ${formatCount(n)} on hand`;
 
-/** The line under the form: `On hand 40 to 37`. The server decides again. */
+/** The error under the quantity as soon as it removes more than there is. */
+export function tooManyError(onHand: number, draft: CorrectionDraft): string | undefined {
+  const next = after(onHand, draft);
+  return next !== null && next < 0 ? onlyOnHand(onHand) : undefined;
+}
+
+/** The line under the form: `On hand goes from 40 to 37`. The server decides again. */
 export function onHandLine(onHand: number, draft: CorrectionDraft): string | null {
   const next = after(onHand, draft);
-  if (next === null) return null;
-  return next < 0 ? onlyOnHand(onHand) : `On hand ${formatCount(onHand)} to ${formatCount(next)}`;
+  if (next === null || next < 0) return null;
+  return `On hand goes from ${formatCount(onHand)} to ${formatCount(next)}`;
 }
 
 type CorrectionBody = z.output<typeof stockCorrectionInputSchema>;
@@ -340,7 +346,8 @@ export function readCorrection(
   if (quantity === null) errors.quantity = "Enter a quantity";
   else if (Number.isNaN(quantity)) errors.quantity = QUANTITY_ERROR;
   const next = after(item.onHand, draft);
-  if (next !== null && next < 0) errors.quantity = onlyOnHand(item.onHand);
+  const tooMany = tooManyError(item.onHand, draft);
+  if (tooMany) errors.quantity = tooMany;
   // Checked on its own, so it is named together with the rest.
   if (draft.note.trim().length > STOCK_NOTE_MAX) {
     errors.note = `Use at most ${STOCK_NOTE_MAX} characters`;

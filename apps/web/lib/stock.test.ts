@@ -19,6 +19,7 @@ import {
   leftToast,
   movementLabel,
   onHandLine,
+  tooManyError,
   openingBody,
   type OpeningDraft,
   openingTotals,
@@ -348,7 +349,7 @@ describe("the history", () => {
     expect(signedQuantity({ direction: "out", quantity: 3 })).toBe("-3");
     expect(movementLabel({ type: "opening", reason: null })).toBe("Opening stock");
     expect(movementLabel({ type: "adjustment", reason: "returned_to_client" })).toBe(
-      "Correction: Returned to client",
+      "Returned to client",
     );
     expect(historyUrl("x", "c=1")).toBe("/api/v1/stock/x/movements?limit=50&cursor=c%3D1");
   });
@@ -376,11 +377,25 @@ describe("a correction (AC-23)", () => {
   it("says what on hand becomes, once there is enough to tell", () => {
     expect(onHandLine(40, draft({ quantity: "3" }))).toBeNull();
     expect(onHandLine(40, draft({ direction: "remove", quantity: "x" }))).toBeNull();
-    expect(onHandLine(40, draft({ direction: "remove", quantity: "3" }))).toBe("On hand 40 to 37");
-    expect(onHandLine(0, draft({ direction: "add", quantity: "1200" }))).toBe("On hand 0 to 1,200");
-    expect(onHandLine(40, draft({ direction: "remove", quantity: "40" }))).toBe("On hand 40 to 0");
-    // Never a number below zero.
-    expect(onHandLine(40, draft({ direction: "remove", quantity: "41" }))).toBe("Only 40 on hand");
+    expect(onHandLine(40, draft({ direction: "remove", quantity: "3" }))).toBe(
+      "On hand goes from 40 to 37",
+    );
+    expect(onHandLine(0, draft({ direction: "add", quantity: "1200" }))).toBe(
+      "On hand goes from 0 to 1,200",
+    );
+    expect(onHandLine(40, draft({ direction: "remove", quantity: "40" }))).toBe(
+      "On hand goes from 40 to 0",
+    );
+    // Never a number below zero: the quantity has an error instead.
+    const tooMany = draft({ direction: "remove", quantity: "41" });
+    expect(onHandLine(40, tooMany)).toBeNull();
+    expect(tooManyError(40, tooMany)).toBe("Only 40 on hand");
+    for (const fine of [
+      draft({ quantity: "41" }),
+      draft({ direction: "remove", quantity: "40" }),
+    ]) {
+      expect(tooManyError(40, fine)).toBeUndefined();
+    }
   });
 
   it("names everything that is missing at once", () => {

@@ -45,9 +45,9 @@ describe("StockMovementRow (AC-23)", () => {
     createdAt: "2026-12-26T10:00:00.000Z",
   };
 
-  it("shows the kind with its reason, the signed quantity, who and the note", () => {
+  it("shows the reason, the signed quantity, who and the note", () => {
     const t = text(renderToStaticMarkup(<StockMovementRow movement={movement} />));
-    expect(t).toMatch(/^Correction: Damaged -3 .*· Sam Two crushed$/);
+    expect(t).toMatch(/^Damaged -3 .*· Sam Two crushed$/);
   });
 
   it("the system has no name, and no note leaves no line", () => {

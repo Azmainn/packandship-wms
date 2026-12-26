@@ -147,10 +147,12 @@ export function StockDrawer({
   const state = drawerStateOf(value, query);
   const item = state === "ready" ? (query.data ?? null) : null;
   const unsure = useUnsureCorrections();
-  /** The product whose correction form is open. */
-  const [correcting, setCorrecting] = useState<StockItem | null>(null);
+  /** The product whose correction form is open, and whether the drawer warned before it. */
+  const [correcting, setCorrecting] = useState<{ item: StockItem; warned: boolean } | null>(null);
   // Back, or another product: the form goes with the drawer it was opened from.
-  if (correcting && correcting.sku.id !== id) setCorrecting(null);
+  if (correcting && correcting.item.sku.id !== id) setCorrecting(null);
+  // While the form is open it says itself how its save went: no line comes and goes behind it.
+  const warns = correcting ? correcting.warned : id !== null && unsure.has(id);
   return (
     <>
       <DetailDrawer
@@ -169,7 +171,7 @@ export function StockDrawer({
         onRetry={() => void query.refetch()}
         footer={
           canCorrect && item?.postable ? (
-            <Button variant="primary" onClick={() => setCorrecting(item)}>
+            <Button variant="primary" onClick={() => setCorrecting({ item, warned: warns })}>
               Correct stock
             </Button>
           ) : null
@@ -178,7 +180,7 @@ export function StockDrawer({
         {item ? (
           <>
             <StockSummary item={item} />
-            {unsure.has(item.sku.id) ? (
+            {warns ? (
               <p role="status" className="text-sm">
                 The last correction may or may not have been saved. Check the history before you
                 correct again.
@@ -188,9 +190,12 @@ export function StockDrawer({
           </>
         ) : null}
       </DetailDrawer>
-      {correcting && correcting.sku.id === id ? (
+      {correcting && correcting.item.sku.id === id ? (
         // The number as last read, so the form follows a refresh.
-        <CorrectStockDialog item={query.data ?? correcting} onClose={() => setCorrecting(null)} />
+        <CorrectStockDialog
+          item={query.data ?? correcting.item}
+          onClose={() => setCorrecting(null)}
+        />
       ) : null}
     </>
   );

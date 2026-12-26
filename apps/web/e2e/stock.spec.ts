@@ -900,7 +900,7 @@ test.describe("corrections and the history", () => {
     await expect(form(page).getByRole("combobox")).toHaveCount(1);
     await expect(form(page).getByText("Remove", { exact: true })).toBeVisible();
     await form(page).getByLabel("Quantity").fill("3");
-    await expect(form(page).getByRole("status")).toHaveText("On hand 40 to 37");
+    await expect(form(page).getByRole("status")).toHaveText("On hand goes from 40 to 37");
     await form(page).getByLabel("Note (optional)").fill("Crushed box");
     await reviewIt(page);
     await expect(ask(page)).toContainText(
@@ -925,7 +925,7 @@ test.describe("corrections and the history", () => {
     await expect(form(page)).toHaveCount(0);
     await expect(onHand(page, "1")).toHaveText("37");
     await expect(history(page)).toHaveCount(2);
-    await expect(history(page).first()).toContainText("Correction: Damaged-3");
+    await expect(history(page).first()).toContainText("Damaged-3");
     await expect(history(page).first()).toContainText("Crushed box");
     await page.keyboard.press("Escape");
     await expect(row(page, code("1")).locator("td").last()).toHaveText("37");
@@ -937,7 +937,11 @@ test.describe("corrections and the history", () => {
     await signInAs(page, SUPERVISOR);
     await openDrawer(page, "2");
     await fill(page, "2", { reason: "Other", way: "Remove", quantity: "41" });
-    await expect(form(page).getByRole("status")).toHaveText("Only 40 on hand");
+    // At once, as an error of the field; the line lower down is empty then.
+    const quantity = form(page).getByLabel("Quantity");
+    await expect(quantity).toHaveAttribute("aria-invalid", "true");
+    await expect(quantity).toHaveAccessibleDescription("Only 40 on hand");
+    await expect(form(page).getByRole("status")).toHaveText("");
     await reviewIt(page);
     await expect(ask(page)).toHaveCount(0);
     await expect(form(page).getByText("Only 40 on hand")).toHaveCount(1);
@@ -953,7 +957,7 @@ test.describe("corrections and the history", () => {
     await ask(page).getByRole("button", { name: "Cancel" }).click();
     // The form knows the new number now.
     await form(page).getByLabel("Quantity").fill("4");
-    await expect(form(page).getByRole("status")).toHaveText("On hand 10 to 6");
+    await expect(form(page).getByRole("status")).toHaveText("On hand goes from 10 to 6");
     await reviewIt(page);
     await save(page).click();
     await expect(corrected(page)).toBeVisible();
@@ -1011,7 +1015,7 @@ test.describe("corrections and the history", () => {
     );
     await expect(warning).toBeVisible();
     await expect(onHand(page, "4")).toHaveText("35");
-    await expect(history(page).first()).toContainText("Correction: Lost-5");
+    await expect(history(page).first()).toContainText("Lost-5");
     // A correction that does go through takes the line away.
     await page.unroute(ADJUST);
     await fill(page, "4", { reason: "Found", quantity: "1" });
@@ -1069,6 +1073,86 @@ test.describe("corrections and the history", () => {
     await row(page, code("1")).click();
     await expect(onHand(page, "1")).toHaveText("37");
     await expect(page.getByText(WARNING)).toHaveCount(0);
+  });
+
+  test("Back while the save runs: the product warns at once, and each clear answer ends only its own", async ({
+    page,
+  }) => {
+    await signInAs(page, SUPERVISOR);
+    await go(page, "/settings");
+    await page.locator("[data-slot=sidebar]").getByRole("link", { name: "Inventory" }).click();
+    await page.getByRole("link", { name: "Stock", exact: true }).click();
+    await expect(page).toHaveURL(/\/inventory\/stock$/);
+    await search(page, C);
+    // Every save waits here until the test answers it.
+    const held: ((answer: "refuse" | "lose") => void)[] = [];
+    await page.route(ADJUST, async (route) => {
+      const answer = await new Promise<"refuse" | "lose">((resolve) => held.push(resolve));
+      if (answer === "lose") await route.abort();
+      else
+        await route.fulfill({
+          status: 404,
+          json: { code: "NOT_FOUND", message: "Product not found" },
+        });
+    });
+    const warning = drawer(page, "7").getByText(WARNING);
+    const startSave = async (nth: number) => {
+      await fill(page, "7", { reason: "Lost", quantity: "1" });
+      await reviewIt(page);
+      await save(page).click();
+      await expect.poll(() => held.length).toBe(nth);
+    };
+    const leaveAndReopen = async () => {
+      await page.goBack();
+      await expect(page.getByRole("dialog")).toHaveCount(0);
+      await expect(ask(page)).toHaveCount(0);
+      await row(page, code("7")).click();
+      await expect(onHand(page, "7")).toHaveText("40");
+    };
+    await row(page, code("7")).click();
+    await startSave(1);
+    // Nothing comes and goes behind the open question.
+    await expect(page.getByText(WARNING)).toHaveCount(0);
+    await leaveAndReopen();
+    await expect(warning).toBeVisible();
+    // A second save, left as well. The clear no to it leaves the first one open.
+    await startSave(2);
+    await leaveAndReopen();
+    held[1]!("refuse");
+    await expect(page.getByText("Product not found").first()).toBeVisible();
+    await expect(warning).toBeVisible();
+    // The first ends with no answer, and a clear no to a third does not settle that.
+    held[0]!("lose");
+    await expect(page.getByText(/^The correction may not be saved/)).toBeVisible();
+    await startSave(3);
+    held[2]!("refuse");
+    await expect(ask(page).getByRole("alert")).toHaveText("Product not found");
+    await ask(page).getByRole("button", { name: "Cancel" }).click();
+    await form(page).getByRole("button", { name: "Cancel" }).click();
+    await expect(warning).toBeVisible();
+    // One that goes through ends it.
+    await page.unroute(ADJUST);
+    await fill(page, "7", { reason: "Found", quantity: "1" });
+    await reviewIt(page);
+    await save(page).click();
+    await expect(corrected(page)).toBeVisible();
+    await expect(warning).toHaveCount(0);
+  });
+
+  test("a clear no takes the mark of its own save away", async ({ page }) => {
+    await signInAs(page, SUPERVISOR);
+    await openDrawer(page, "7");
+    await page.route(ADJUST, (route) =>
+      route.fulfill({ status: 404, json: { code: "NOT_FOUND", message: "Product not found" } }),
+    );
+    await fill(page, "7", { reason: "Lost", quantity: "1" });
+    await reviewIt(page);
+    await save(page).click();
+    await expect(ask(page).getByRole("alert")).toHaveText("Product not found");
+    await ask(page).getByRole("button", { name: "Cancel" }).click();
+    await form(page).getByRole("button", { name: "Cancel" }).click();
+    await expect(form(page)).toHaveCount(0);
+    await expect(drawer(page, "7").getByText(WARNING)).toHaveCount(0);
   });
 
   test("a new form after an unanswered one never says that nothing was saved", async ({ page }) => {

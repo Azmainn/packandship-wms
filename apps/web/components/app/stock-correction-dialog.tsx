@@ -41,6 +41,7 @@ import {
   correctionAfterUnsure,
   leftToast,
   onHandLine,
+  tooManyError,
   provesUnsaved,
   readCorrection,
   saveFailure,
@@ -107,8 +108,6 @@ function CorrectionForm({
   /** The key of a save that got no clear answer. */
   const unsureKey = useRef<string | null>(null);
   const unsure = useUnsureCorrections();
-  /** Whether an earlier form of this product already left it open: this one can't settle that. */
-  const [wasUnsure] = useState(() => unsure.now(item.sku.id));
   // A save that may have landed leaves a warning as the form closes, which must stay on screen.
   useOpenForm(true, () => unsettled.current);
 
@@ -140,6 +139,9 @@ function CorrectionForm({
     if (!review) return;
     const retried = unsureKey.current === idempotencyKey;
     unsettled.current = true;
+    // From here on, not from a missing answer: Back may take this form away while it runs, and
+    // the product must say so when it is opened again.
+    unsure.open(item.sku.id, idempotencyKey);
     let result;
     try {
       result = await api("/api/v1/stock/adjustments", {
@@ -149,15 +151,16 @@ function CorrectionForm({
       });
     } catch (failure) {
       // An ended session's own words say that nothing was saved, and an earlier try may be.
-      const error = retried || wasUnsure ? correctionAfterUnsure(failure, retried) : failure;
+      const error =
+        retried || unsure.hasOther(item.sku.id, idempotencyKey)
+          ? correctionAfterUnsure(failure, retried)
+          : failure;
       // A plain no to a second try does not say what became of the first.
       const unknown = outcomeUnknown(error) || (retried && !provesUnsaved(error));
       unsureKey.current = unknown ? idempotencyKey : null;
       unsettled.current = unknown;
-      // Before anything asks whether this form is still there: Back may have taken it away,
-      // and the product must say so when it is opened again.
-      if (unknown) unsure.set(item.sku.id, true);
-      else if (retried) unsure.set(item.sku.id, wasUnsure);
+      if (unknown) unsure.open(item.sku.id, idempotencyKey);
+      else unsure.refused(item.sku.id, idempotencyKey);
       void reads.refresh();
       if (!mounted.current) {
         toast.error(
@@ -172,7 +175,7 @@ function CorrectionForm({
     }
     unsettled.current = false;
     unsureKey.current = null;
-    unsure.set(item.sku.id, false);
+    unsure.saved(item.sku.id, idempotencyKey);
     await reads.saved(result.item);
     void reads.refresh();
     toast.success("Stock corrected");
@@ -181,6 +184,7 @@ function CorrectionForm({
 
   const ways = draft.reason ? STOCK_REASON_DIRECTIONS[draft.reason] : STOCK_DIRECTIONS;
   const line = onHandLine(item.onHand, draft);
+  const quantityError = errors.quantity ?? tooManyError(item.onHand, draft);
   return (
     <>
       <form
@@ -243,7 +247,7 @@ function CorrectionForm({
                 )}
               </Field>
             )}
-            <Field label="Quantity" error={errors.quantity}>
+            <Field label="Quantity" error={quantityError}>
               {(control) => (
                 <Input
                   {...control}
@@ -274,7 +278,7 @@ function CorrectionForm({
           </Field>
           {/* Always there, so the form does not jump and a screen reader hears it change. */}
           <p role="status" className="min-h-5 text-sm font-medium tabular-nums">
-            {errors.quantity ? "" : line}
+            {quantityError ? "" : line}
           </p>
         </div>
         <DialogFooter className="border-t border-border px-6 py-4">
