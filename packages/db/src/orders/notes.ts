@@ -116,13 +116,13 @@ const addInputSchema = z.object({
  * cancellation request writes are refused: those come from `applyOrderCommand`.
  *
  * The caller checks the permission and which types the person may pick (`noteTypesFor`), and
- * writes the `order.note_added` audit row when `created` is true.
+ * writes the `order.note_added` audit row, for `clientId`, when `created` is true.
  */
 export async function addOrderNote(
   tx: Tx,
   dp: DataProtection,
   raw: z.input<typeof addInputSchema>,
-): Promise<{ note: OrderNote; created: boolean }> {
+): Promise<{ note: OrderNote; clientId: string; created: boolean }> {
   const parsed = addInputSchema.safeParse(raw);
   if (!parsed.success) {
     const fields = [...new Set(parsed.error.issues.map((i) => i.path.join(".") || "input"))];
@@ -164,6 +164,7 @@ export async function addOrderNote(
     })
     .returning({ id: orderNotes.id });
   const created = inserted.length === 1;
+  const { clientId } = order;
 
   const [row] = await selectNotes(tx).where(
     created
@@ -177,13 +178,13 @@ export async function addOrderNote(
   const note = row && toNote(dp, row);
   if (created) {
     if (!note) throw new Error("the new note is not readable by its author");
-    return { note, created };
+    return { note, clientId, created };
   }
   // No row: the key belongs to someone else's note, which this caller may not even see.
   if (note?.type !== type || note.text !== body || note.visibleToClient !== visibleToClient) {
     throw new NoteRequestKeyConflictError();
   }
-  return { note, created };
+  return { note, clientId, created };
 }
 
 /** What a hold, a cancel or a release says; no `body` means no words. */

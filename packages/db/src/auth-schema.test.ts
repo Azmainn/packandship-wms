@@ -221,6 +221,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("auth schema and invites", () => {
           "app.open_invite",
           "app.stock_ledger_differences", // spec 0017: the nightly check, pns_relay only
           "app.user_in_scope",
+          "app.viewer_is_client", // spec 0018: hides a note from client users
         ]);
       });
     },

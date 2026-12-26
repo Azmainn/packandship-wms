@@ -1,5 +1,8 @@
 import {
+  HOLD_REASONS,
   isDirectOrderSource,
+  noteBodySchema,
+  ORDER_NOTE_TYPES,
   ORDER_SOURCES,
   ORDER_STATUSES,
   READINESS_BLOCKERS,
@@ -193,3 +196,51 @@ export const orderCreateResultSchema = z.object({
 export type OrderListItem = z.infer<typeof orderListItemSchema>;
 export type OrderList = z.infer<typeof orderListSchema>;
 export type OrderCreateResult = z.infer<typeof orderCreateResultSchema>;
+
+/**
+ * `POST /api/v1/orders/:id/notes` body (spec 0018 AC-5), strict. Which types the caller may
+ * pick, and whether the client may see it, are the server's rules (`noteTypesFor`,
+ * `resolveNoteVisibility`).
+ */
+export const noteCreateInputSchema = z.strictObject({
+  type: z.enum(ORDER_NOTE_TYPES),
+  body: noteBodySchema,
+  visibleToClient: z.boolean().optional(),
+});
+export type NoteCreateInput = z.output<typeof noteCreateInputSchema>;
+
+/**
+ * Who did something on an order (spec 0018 AC-18). A client reads staff as `organization`,
+ * under the organization's own name; `system` has no name. Never an id.
+ */
+const orderActorSchema = z.object({
+  kind: z.enum(["staff", "client", "organization", "system"]),
+  name: z.string().nullable(),
+});
+export type OrderActor = z.infer<typeof orderActorSchema>;
+
+/** A note as a client reads it. It holds no sign that other notes may be hidden. */
+export const orderNoteClientSchema = z.object({
+  id: z.uuid(),
+  type: z.enum(ORDER_NOTE_TYPES),
+  /** Null for a hold without words, and when `unreadable`. */
+  text: z.string().nullable(),
+  /** The text is stored but can't be shown now. */
+  unreadable: z.boolean(),
+  /** Of a `hold_reason` note only. */
+  holdReason: z.enum(HOLD_REASONS).nullable(),
+  author: orderActorSchema,
+  createdAt: z.iso.datetime(),
+});
+/** A note as staff, warehouse and finance read it. */
+export const orderNoteSchema = orderNoteClientSchema.extend({ visibleToClient: z.boolean() });
+
+const page = <T extends z.ZodType>(item: T) =>
+  z.object({ items: z.array(item), nextCursor: z.string().nullable() });
+/** `GET /api/v1/orders/:id/notes` (AC-9), one shape per side. */
+export const orderNotesClientPageSchema = page(orderNoteClientSchema);
+export const orderNotesPageSchema = page(orderNoteSchema);
+
+export type OrderNoteView = z.infer<typeof orderNoteSchema> | z.infer<typeof orderNoteClientSchema>;
+export type OrderNotesPage =
+  z.infer<typeof orderNotesPageSchema> | z.infer<typeof orderNotesClientPageSchema>;
