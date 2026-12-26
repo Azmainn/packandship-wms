@@ -1,0 +1,135 @@
+import { describe, expect, it } from "vitest";
+import { describeOrderEvent, type OrderHistoryEvent } from "./history";
+import { HOLD_REASON_LABELS, HOLD_REASONS } from "./holds";
+import {
+  ORDER_COMMANDS,
+  ORDER_SOURCE_LABELS,
+  ORDER_SOURCES,
+  ORDER_STATUSES,
+  READINESS_BLOCKERS,
+  RECHECK_CAUSES,
+  STOCK_STATE_LABELS,
+  STOCK_STATES,
+} from "./statuses";
+
+const say = (over: Partial<OrderHistoryEvent>, audience: "staff" | "client" = "staff") =>
+  describeOrderEvent(
+    {
+      command: "recheck",
+      cause: null,
+      fromStatus: "NEW",
+      toStatus: "NEW",
+      reasonCode: null,
+      blockers: [],
+      source: "manual",
+      ...over,
+    },
+    audience,
+  );
+const both = (over: Partial<OrderHistoryEvent>) => [say(over), say(over, "client")];
+
+describe("an order's history in words (spec 0018 AC-16, AC-17)", () => {
+  it("AC-1: sources and stock states have exactly one label each", () => {
+    expect(Object.keys(ORDER_SOURCE_LABELS).sort()).toEqual([...ORDER_SOURCES].sort());
+    expect(Object.keys(STOCK_STATE_LABELS).sort()).toEqual([...STOCK_STATES].sort());
+  });
+
+  it("says each line of the table, for staff and for a client", () => {
+    expect(both({ command: "import", fromStatus: null })).toEqual([
+      "Order received (Manual entry).",
+      "Order received.",
+    ]);
+    const ready = { toStatus: "READY_TO_SHIP" } as const;
+    expect(both({ ...ready, command: "stock_reserved" })).toEqual([
+      "Stock reserved. Ready to ship.",
+      "Ready to ship.",
+    ]);
+    expect(both({ ...ready, cause: "payment" })).toEqual([
+      "All checks passed. Ready to ship.",
+      "Ready to ship.",
+    ]);
+    expect(both({ command: "stock_short", toStatus: "AWAITING_STOCK" })).toEqual([
+      "Not enough stock. Awaiting stock.",
+      "Awaiting stock.",
+    ]);
+    expect(
+      both({
+        cause: "edited",
+        fromStatus: "READY_TO_SHIP",
+        blockers: ["client_inactive", "address_incomplete"],
+      }),
+    ).toEqual([
+      "Moved back to New. Waiting for: Client not active, Address incomplete.",
+      "Back to New. Waiting for: Client not active, Address incomplete.",
+    ]);
+    const hold = { command: "hold", toStatus: "ON_HOLD" } as const;
+    expect(both({ ...hold, reasonCode: "stock_problem" })).toEqual([
+      "Put on hold: Stock problem.",
+      "On hold: Stock problem.",
+    ]);
+    for (const fromStatus of ["NEW", "ON_HOLD"] as const) {
+      expect(both({ ...hold, fromStatus, reasonCode: "cancellation_requested" })).toEqual([
+        "Cancellation requested.",
+        "Cancellation requested.",
+      ]);
+    }
+    const release = { command: "release", fromStatus: "ON_HOLD" } as const;
+    expect(both({ ...release, ...ready })).toEqual([
+      "Released from hold. Ready to ship.",
+      "Released from hold. Ready to ship.",
+    ]);
+    expect(both({ ...release, blockers: ["stock_pending"] })).toEqual([
+      "Released from hold. New. Waiting for: Waiting for stock check.",
+      "Released from hold. New.",
+    ]);
+    expect(both({ command: "cancel", toStatus: "CANCELLED" })).toEqual([
+      "Cancelled.",
+      "Cancelled.",
+    ]);
+    expect(say({ cause: "client_change", blockers: ["unpaid"] })).toBe(
+      "Checked again (client status changed). Waiting for: Not paid on the store.",
+    );
+    expect(say({ cause: "edited" })).toBe("Checked again (order edited). Nothing is failing.");
+    expect(say({ command: "stock_reserved" })).toBe("Stock reserved.");
+    expect(say({ command: "stock_short" })).toBe("Not enough stock.");
+    expect(both({ command: "claim", fromStatus: "READY_TO_SHIP", toStatus: "PROCESSING" })).toEqual(
+      ["Ready to ship to Processing.", "Processing."],
+    );
+  });
+
+  it("names every hold reason with the label staff see, for a client too", () => {
+    for (const reasonCode of HOLD_REASONS.filter((r) => r !== "cancellation_requested")) {
+      expect(say({ command: "hold", toStatus: "ON_HOLD", reasonCode }, "client")).toBe(
+        `On hold: ${HOLD_REASON_LABELS[reasonCode]}.`,
+      );
+    }
+  });
+
+  it("never holds a code, for any command, move, cause, reason or audience", () => {
+    for (const command of ORDER_COMMANDS) {
+      for (const toStatus of ORDER_STATUSES) {
+        for (const fromStatus of ["NEW", toStatus] as const) {
+          for (const cause of command === "recheck" ? RECHECK_CAUSES : [null]) {
+            for (const reasonCode of command === "hold" ? HOLD_REASONS : [null]) {
+              for (const audience of ["staff", "client"] as const) {
+                const text = say(
+                  {
+                    command,
+                    cause,
+                    fromStatus,
+                    toStatus,
+                    reasonCode,
+                    blockers: READINESS_BLOCKERS,
+                  },
+                  audience,
+                );
+                expect(text).toMatch(/^[A-Z].*\.$/);
+                expect(text).not.toMatch(/_|\b[A-Z]{2,}\b/);
+              }
+            }
+          }
+        }
+      }
+    }
+  });
+});
