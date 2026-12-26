@@ -6,8 +6,10 @@ const CENSORED = "[redacted]";
 const SECRET_KEY =
   /password|passwd|passphrase|secret|token|authorization|cookie|credential|apikey|privatekey|signingkey|encryptionkey|indexkey|backupcode|recoverycode|totp|session|cardnumber/;
 const CUSTOMER_KEY = /email|phone|address[12]?$|postalcode|shipto|firstname|lastname|fullname/;
-/** Too short to look for inside other names (`author`, `capacity`). */
+/** Too short to look for inside other names (`author`, `capacity`, `context`). */
 const WHOLE_KEY = new Set(["auth", "otp", "jwt", "sid", "city", "zip", "street", "company"]);
+/** What people write in an order note: its input, its stored form and its answer (spec 0018). */
+const NOTE_KEY = new Set(["body", "bodyenc", "text"]);
 
 // Every part below has a length limit, so a long text costs time in proportion to its
 // length: callers choose some of what we log.
@@ -26,7 +28,9 @@ const NAMED_VALUE =
 /** True when a field with this name may hold a secret or a customer's details. */
 export function isSensitiveKey(key: string): boolean {
   const name = key.toLowerCase().replace(/[_\-\s]/g, "");
-  return SECRET_KEY.test(name) || CUSTOMER_KEY.test(name) || WHOLE_KEY.has(name);
+  return (
+    SECRET_KEY.test(name) || CUSTOMER_KEY.test(name) || WHOLE_KEY.has(name) || NOTE_KEY.has(name)
+  );
 }
 
 /** Any text on its way to the log or Sentry. */
