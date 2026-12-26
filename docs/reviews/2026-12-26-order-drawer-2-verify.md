@@ -55,11 +55,13 @@ Looking at them found two faults the tests had not: the note made the table wide
 
 | Command | Result |
 | --- | --- |
-| `pnpm run ci` | CI_RESULT |
+| `pnpm run ci` | exit 0, with `NODE_OPTIONS=--max-old-space-size=4096` (see below): domain 229, shared 17, email 5, db 291, worker 48, web 649, api 582 passed and 2 skipped (`launch.test.ts`, Linux only); script tests, knip, lint and format clean |
 | `pnpm e2e` (offset 30) | 277 passed |
 | `node scripts/check-migrations.mjs origin/main` | ok, no migration |
 
 The `e2e` run came before the last code change, which only took the word `export` off `viewHref`: knip had stopped a `ci` run on it.
+
+Two `ci` runs ended when ESLint ran out of memory on this Mac, after every test had passed. Node gives it 2 GB here, and `main` at `d61d365` alone needs 1,975 MB (this branch 1,901 MB, both measured with room to spare, and both clean). The run in the table has 4 GB. The `lint` script needs that setting soon; it is not changed here.
 
 One earlier `ci` run failed on `raises ASCII letters…` in `packages/db/src/migrations.test.ts`, which this branch does not touch. It is the first test of its file and waits for the other database files to start: it took 18 to 26 seconds in the last four runs on this Mac, and its limit is 20.
 
