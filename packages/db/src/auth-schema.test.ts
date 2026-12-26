@@ -176,7 +176,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("auth schema and invites", () => {
     });
   });
 
-  it.each(["open_invite", "user_in_scope"])(
+  it.each(["open_invite", "user_in_scope", "viewer_is_client"])(
     "app.%s is owned by the migrator, SECURITY DEFINER, pinned search_path, pns_app only",
     async (fn) => {
       await asOwner(async (c) => {

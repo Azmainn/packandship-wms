@@ -330,6 +330,69 @@ describe.skipIf(!baseUrl && !process.env.CI)("migrations on a database that hold
     expect((await pg.query("select 1 from order_notes")).rowCount).toBe(0);
   });
 
+  // Every writer locks its order first and its history after it. The migration must take them
+  // in the same order, or it and a write in flight wait for each other (40P01).
+  it.each([
+    ["changed its order", "update orders set tags = '{x}'"],
+    [
+      "locked its order and read its history",
+      "select 1 from orders o where exists (select 1 from order_events where order_id = o.id) for update",
+    ],
+  ])("the order notes migration waits for a write that has %s", async (_, first) => {
+    const { url, pg } = await stoppedAt(indexOf("_order_notes") - 1, ["ACME"]);
+    await pg.query(
+      `with st as (insert into stores (org_id, client_id, channel, name)
+                   select org_id, id, 'manual', 'Manual' from clients returning *),
+            o as (insert into orders (org_id, client_id, store_id, warehouse_id, source, source_id,
+                                      number, placed_at)
+                  select st.org_id, st.client_id, st.id, c.warehouse_id, 'manual', 'A', 'A', now()
+                    from st join clients c on c.id = st.client_id returning *)
+       insert into order_events (org_id, client_id, order_id, order_version, command, to_status)
+       select org_id, client_id, id, 1, 'import', 'NEW' from o`,
+    );
+    await pg.query("begin");
+    await pg.query(first);
+    const migrating = migrateTo(url, MIGRATIONS_FOLDER).then(
+      () => "applied",
+      (e: Error & { cause?: { code?: string } }) => e.cause?.code ?? e.message,
+    );
+    await expect
+      .poll(
+        async () =>
+          // Asked on another connection: this one must stay as the writer left it.
+          {
+            const other = new Client({ connectionString: url });
+            await other.connect();
+            const { rowCount } = await other.query(
+              `select 1 from pg_stat_activity
+                where datname = current_database() and wait_event_type = 'Lock'`,
+            );
+            await other.end();
+            return rowCount;
+          },
+        { timeout: 10_000 },
+      )
+      .toBe(1);
+    const write = pg
+      .query("update orders set order_version = 2")
+      .then(() =>
+        pg.query(
+          `insert into order_events (org_id, client_id, order_id, order_version, command, cause,
+                                     from_status, to_status)
+           select org_id, client_id, id, 2, 'recheck', 'edited', 'NEW', 'NEW' from orders`,
+        ),
+      )
+      .then(() => pg.query("commit"))
+      .then(
+        () => "written",
+        async (e: Error & { code?: string }) => {
+          await pg.query("rollback");
+          return e.code ?? e.message;
+        },
+      );
+    expect(await Promise.all([write, migrating])).toEqual(["written", "applied"]);
+  });
+
   // Spec 0015 AC-12: rows made before the client and store rules.
   describe("the client and store rules", () => {
     /** Stopped just before them, with one client per code. */

@@ -3,6 +3,11 @@
 -- the guard on holds and cancels. Forward only (CLAUDE.md rule 13). The table is new and no
 -- existing row is changed: an old hold or cancel has no note and needs none.
 
+-- 0. Every writer locks its order first and its history after it. Take them in the same order,
+-- or this migration and a write in flight would wait for each other. EXCLUSIVE, because the
+-- next weaker mode does not wait for a writer that has only locked its order (FOR UPDATE) so
+-- far, and that one can deadlock too. Plain reads of orders go on.
+LOCK TABLE orders IN EXCLUSIVE MODE;--> statement-breakpoint
 -- 1. The target of a note's foreign key to its event. `id` is already unique, so this can
 -- refuse no existing row.
 ALTER TABLE "order_events" ADD CONSTRAINT "order_events_id_order_id_key" UNIQUE("id","order_id");--> statement-breakpoint
@@ -39,18 +44,20 @@ CREATE UNIQUE INDEX "order_notes_order_event_id_key" ON "order_notes" USING btre
 CREATE UNIQUE INDEX "order_notes_order_id_request_key_key" ON "order_notes" USING btree ("order_id","request_key") WHERE request_key IS NOT NULL;--> statement-breakpoint
 CREATE INDEX "order_notes_order_idx" ON "order_notes" USING btree ("order_id","created_at" DESC NULLS FIRST,"id" DESC NULLS FIRST);--> statement-breakpoint
 CREATE INDEX "order_notes_order_visible_idx" ON "order_notes" USING btree ("order_id","created_at" DESC NULLS FIRST,"id" DESC NULLS FIRST) WHERE visible_to_client;--> statement-breakpoint
--- 3. True when the transaction's user is a client user of its org; false for staff and for a
--- transaction with no user. Runs as the owner, like app.user_in_scope, so it relies on `users`
--- NOT using FORCE ROW LEVEL SECURITY (rls.test.ts checks it). The roles are the ones
--- `roleKind` calls client; notes.test.ts compares the two for every role.
+-- 3. False for a transaction with no user (a system job) and for a known staff or warehouse
+-- user of its org; true for everyone else. It fails closed: a user it cannot find, or a role
+-- added later and not listed here, reads as a client and sees less, never more. Runs as the
+-- owner, like app.user_in_scope, so it relies on `users` NOT using FORCE ROW LEVEL SECURITY
+-- (rls.test.ts checks it). The roles are the ones `roleKind` does not call client;
+-- notes.test.ts compares the two for every role.
 CREATE FUNCTION app.viewer_is_client() RETURNS boolean
-  LANGUAGE sql STABLE SECURITY DEFINER
+  LANGUAGE sql STABLE PARALLEL SAFE SECURITY DEFINER
   SET search_path = pg_catalog, pg_temp
   AS $$
-    SELECT EXISTS (
+    SELECT app.user_id() IS NOT NULL AND NOT EXISTS (
       SELECT 1 FROM public.users u
        WHERE u.id = app.user_id() AND u.org_id = app.org_id()
-         AND u.role IN ('client_admin', 'client_viewer'))
+         AND u.role IN ('admin', 'finance', 'supervisor', 'operator'))
   $$;--> statement-breakpoint
 REVOKE ALL ON FUNCTION app.viewer_is_client() FROM PUBLIC;--> statement-breakpoint
 GRANT EXECUTE ON FUNCTION app.viewer_is_client() TO pns_app;--> statement-breakpoint
@@ -69,7 +76,8 @@ CREATE POLICY order_notes_app_insert ON order_notes FOR INSERT TO pns_app
               AND author_kind = CASE WHEN app.user_id() IS NULL THEN 'system'
                                      WHEN (SELECT app.viewer_is_client()) THEN 'client'
                                      ELSE 'staff' END);--> statement-breakpoint
--- 5. The guard: the app login cannot commit a hold or a cancel without its note. The note's
+-- 5. The guard: the app login cannot commit a hold or a cancel without its note, of the type
+-- that `noteTypeForCommand` gives it, so a cancel always has its reason in words. The note's
 -- foreign key needs the event, so the note is always of the same transaction. It runs when the
 -- transaction commits. SECURITY INVOKER on purpose, like app.order_status_guard: as a definer
 -- function current_user would be the owner and it would never fire. The caller can always read
@@ -81,7 +89,11 @@ CREATE FUNCTION app.order_note_guard() RETURNS trigger
   AS $$
 BEGIN
   IF current_user = 'pns_app' AND NOT EXISTS (
-    SELECT 1 FROM public.order_notes n WHERE n.order_event_id = NEW.id
+    SELECT 1 FROM public.order_notes n
+     WHERE n.order_event_id = NEW.id
+       AND n.type = CASE WHEN NEW.command = 'cancel' THEN 'cancellation'
+                         WHEN NEW.reason_code = 'cancellation_requested' THEN 'cancellation_request'
+                         ELSE 'hold_reason' END
   ) THEN
     RAISE EXCEPTION USING ERRCODE = 'PO002',
       MESSAGE = 'a hold or a cancel needs its order_notes row in the same transaction';
