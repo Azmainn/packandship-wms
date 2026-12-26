@@ -29,30 +29,89 @@ function setMessage(error: Error, message: string): void {
   error.message = message;
 }
 
-/** SQLSTATE class 22, "data exception": the only messages in which Postgres quotes a value. */
-const QUOTES_A_VALUE = /^22/;
+type PostgresError = Error & { code?: unknown; detail?: unknown; where?: unknown };
+
+/** Postgres' own error, told by its shape, also when it was logged as a plain object. */
+export const isPostgresError = (value: object): boolean => "severity" in value && "code" in value;
+
+/** Postgres' errors in a chain: by their shape, and whatever stands right behind a query error. */
+const postgresErrorsOf = (chain: Error[]): PostgresError[] =>
+  chain.filter((e, i) => !isQueryError(e) && (isPostgresError(e) || isQueryError(chain[i - 1])));
+
+const SQLSTATE = /^[0-9A-Z]{5}$/;
+const sqlState = (e: PostgresError): string | undefined =>
+  typeof e.code === "string" && SQLSTATE.test(e.code) ? e.code : undefined;
+
+/** The SQLSTATE of the first of Postgres' errors in the chain. */
+export const sqlStateOf = (error: unknown): string | undefined =>
+  postgresErrorsOf(chainOf(error)).map(sqlState).find(Boolean);
 
 /**
- * Takes the values out of every query error in the chain, in place. The SQL, the SQLSTATE, the
- * constraint and the frames stay. Safe to call again, and on anything.
+ * The message for an error of SQLSTATE class 22, "data exception": the only ones in which
+ * Postgres quotes a value. Undefined for any other: its own message stays.
+ */
+const withoutValue = (e: PostgresError): string | undefined => {
+  const code = sqlState(e);
+  return code?.startsWith("22") ? `data exception ${code}` : undefined;
+};
+
+/** Whether an error in the chain still has a value that `dropQueryValues` takes out. */
+export function holdsQueryValues(error: unknown): boolean {
+  const chain = chainOf(error);
+  return (
+    chain.some((e) => isQueryError(e) && e.params.length > 0) ||
+    postgresErrorsOf(chain).some(
+      (e) =>
+        e.detail !== undefined ||
+        e.where !== undefined ||
+        (withoutValue(e) ?? e.message) !== e.message,
+    )
+  );
+}
+
+/**
+ * Takes the values out of every query error and every error of Postgres in the chain, in place.
+ * The SQL, the SQLSTATE, the constraint and the frames stay. Safe to call again. It throws for
+ * an error that refuses to be changed: `withoutQueryValues` does not.
  */
 export function dropQueryValues(error: unknown): void {
   const chain = chainOf(error);
-  chain.forEach((e, i) => {
-    if (isQueryError(e)) {
-      if (e.message.includes("\nparams: ")) {
-        setMessage(e, `Failed query: ${e.query}\n(values removed)`);
-      }
-      e.params = [];
-      return;
+  for (const e of chain) {
+    if (!isQueryError(e)) continue;
+    if (e.message.includes("\nparams: ")) {
+      setMessage(e, `Failed query: ${e.query}\n(values removed)`);
     }
-    if (!isQueryError(chain[i - 1])) return;
-    // Postgres' own error, right behind the query's.
-    const pg = e as Error & { code?: unknown; detail?: unknown; where?: unknown };
+    e.params = [];
+  }
+  for (const pg of postgresErrorsOf(chain)) {
     delete pg.detail;
     delete pg.where;
-    if (typeof pg.code === "string" && QUOTES_A_VALUE.test(pg.code)) {
-      setMessage(pg, `data exception ${pg.code}`);
-    }
-  });
+    const message = withoutValue(pg);
+    if (message !== undefined) setMessage(pg, message);
+  }
+}
+
+/** What stands in for an error that can't be cleaned: its name and SQLSTATE, and no text of it. */
+function standIn(error: unknown): Error {
+  let about = "";
+  try {
+    const name = error instanceof Error && /^\w{1,60}$/.test(error.name) ? error.name : "";
+    about = [name, sqlStateOf(error)].filter(Boolean).join(" ");
+  } catch {
+    // Not even that can be read.
+  }
+  return new Error(`An error whose values could not be removed${about && `: ${about}`}`);
+}
+
+/**
+ * The error, cleaned, for the log and Sentry. Never throws: an error that refuses to be cleaned
+ * comes back as a stand-in, so neither the report nor a value is lost to it.
+ */
+export function withoutQueryValues(error: unknown): unknown {
+  try {
+    dropQueryValues(error);
+    return error;
+  } catch {
+    return standIn(error);
+  }
 }

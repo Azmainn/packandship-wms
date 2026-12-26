@@ -93,7 +93,7 @@ describe("request and app logs", () => {
     expect(levels).toEqual([40, 50]);
   });
 
-  it("scrubs query params and emails from messages and errors", () => {
+  it("scrubs query params and emails from messages and errors", async () => {
     const { lines, stream } = capture();
     const logger = pino(
       pinoHttpOptions("info", { deployEnv: "staging", commit: null }),
@@ -103,6 +103,7 @@ describe("request and app logs", () => {
     logger.error({ err }, err.message);
     logger.error({ err, context: "ExceptionsHandler" }); // Nest's own shape
     logger.error(err);
+    await vi.waitFor(() => expect(lines).toHaveLength(3)); // written one at a time
     const all = lines.join("\n");
     expect(all).not.toContain("203.0.113.9");
     expect(all).not.toContain("buyer@example.com");

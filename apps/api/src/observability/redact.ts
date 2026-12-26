@@ -1,4 +1,4 @@
-import { isQueryError } from "./query-error";
+import { isPostgresError, isQueryError } from "./query-error";
 import { scrubText } from "./scrub";
 
 const CENSORED = "[redacted]";
@@ -44,9 +44,6 @@ export function redactText(text: string): string {
 
 /** `emailVerified: true` says nothing secret. */
 const isFlag = (value: unknown) => value === null || typeof value === "boolean";
-
-/** An error of Postgres that was logged as a plain object. */
-const isPostgresError = (value: object): boolean => "severity" in value && "code" in value;
 
 /** Fields that hold the values of a failed query, whatever they are. */
 function holdsValues(owner: object, key: string): boolean {
