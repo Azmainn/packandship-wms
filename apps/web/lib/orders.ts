@@ -440,22 +440,28 @@ export function unclearText(error: unknown): string {
     : `${MAY_NOT_BE_SAVED} ${next}`;
 }
 
+/** True when the sidebar is on another client, so its lists leave this client's orders out. */
+export const leavesOut = (picked: string | null, clientId: string): boolean =>
+  picked !== null && picked !== clientId;
+
 /**
  * The toast after a save, from the answer alone (AC-18). "View" leads to the order: every
  * order that is not on the list the person sees has one, so a Ready one has it only when the
- * sidebar is on another client. `view.clientId` is the client to switch the sidebar to then.
+ * sidebar is on another client.
  */
 export function savedToast(
   { order, created }: OrderCreateResult,
   /** The sidebar's pick; null is every client. */
   picked: string | null,
-): { text: string; view: { href: string; clientId: string | null } | null } {
+): { text: string; view: string | null } {
   const { number, status, client } = order;
-  const clientId = picked !== null && picked !== client.id ? client.id : null;
-  const view = { href: viewHref(), clientId };
+  const view = viewHref();
   if (!created) return { text: `This order was already saved as ${number}.`, view };
   if (status === "READY_TO_SHIP") {
-    return { text: `Order ${number} is ready to ship.`, view: clientId ? view : null };
+    return {
+      text: `Order ${number} is ready to ship.`,
+      view: leavesOut(picked, client.id) ? view : null,
+    };
   }
   const label = ORDER_STATUS_LABELS[status];
   const reasons = reasonsOf(order);

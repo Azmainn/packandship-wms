@@ -1,4 +1,5 @@
 import { ADDRESS_PROBLEM_LABELS, ADDRESS_PROBLEMS, ORDER_STATUSES } from "@pns/domain/browser";
+import { orderListItemSchema } from "@pns/shared/orders";
 import { describe, expect, it } from "vitest";
 import { ApiFailure, ApiTimeout } from "./api";
 import {
@@ -12,6 +13,7 @@ import {
   orderErrors,
   type OrderListItem,
   ordersUrl,
+  leavesOut,
   lineName,
   pickerChoices,
   placeText,
@@ -440,7 +442,7 @@ describe("the toast (AC-18)", () => {
   };
   const toastFor = (over: Partial<OrderListItem>, created = true, picked: string | null = null) =>
     savedToast({ order: { ...ready, ...over } as unknown as OrderListItem, created }, picked);
-  const view = { href: "/orders?tab=all", clientId: null };
+  const view = "/orders?tab=all";
 
   it("says what happened, from the answer, and leads to the order unless it is Ready", () => {
     expect(toastFor({})).toEqual({ text: "Order PS-000123 is ready to ship.", view: null });
@@ -470,12 +472,20 @@ describe("the toast (AC-18)", () => {
     );
   });
 
-  it("switches the sidebar only when it is on another client, and then a Ready order has View", () => {
-    const other = { href: "/orders?tab=all", clientId: CLIENT };
+  it("a Ready order has View only when the sidebar leaves it out", () => {
     expect(toastFor({}, true, CLIENT).view).toBeNull();
-    expect(toastFor({}, true, TEE.id).view).toEqual(other);
-    expect(toastFor({ status: "NEW" }, true, CLIENT).view).toEqual(view);
-    expect(toastFor({ status: "NEW" }, true, TEE.id).view).toEqual(other);
-    expect(toastFor({}, false, TEE.id).view).toEqual(other);
+    expect(toastFor({}, true, TEE.id).view).toBe(view);
+    expect(toastFor({ status: "NEW" }, true, CLIENT).view).toBe(view);
+    expect([null, CLIENT, TEE.id].map((picked) => leavesOut(picked, CLIENT))).toEqual([
+      false,
+      false,
+      true,
+    ]);
+  });
+
+  it("reads an order from an API that does not know of unreadable addresses yet", () => {
+    const { shipTo } = orderListItemSchema.shape;
+    const old = { name: "Jane", city: null, region: null };
+    expect(shipTo.parse(old)).toEqual({ ...old, unreadable: false });
   });
 });

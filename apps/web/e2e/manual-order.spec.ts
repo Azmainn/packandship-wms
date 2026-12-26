@@ -1113,6 +1113,70 @@ test("View goes to the saved order, also when the sidebar is on another client",
   await expect(toastOf(page, /is ready to ship\.$/)).toHaveCount(1);
 });
 
+test("View goes by the sidebar as it is when pressed, not as it was at the save", async ({
+  page,
+}) => {
+  await openOrders(page, ADMIN);
+  const saveFor = async (picked: string) => {
+    await pickClient(page, picked);
+    await completeForm(page);
+    await form(page).getByLabel("City").fill("");
+    await createButton(page).click();
+    await form(page).getByRole("button", { name: "Save anyway" }).click();
+    return toastOf(page, /saved as incomplete/)
+      .last()
+      .getByRole("button", { name: "View" });
+  };
+  // Every client chosen in the meantime: the list holds the order, so nothing is switched.
+  let view = await saveFor(B.name);
+  await pickClient(page, "All clients");
+  await view.click();
+  await expect(page).toHaveURL(/\/orders\?tab=all$/);
+  await expect(switcher(page)).toContainText("All clients");
+  // Another client chosen in the meantime: it is.
+  view = await saveFor(A.name);
+  await pickClient(page, B.name);
+  await view.click();
+  await expect(switcher(page)).toContainText(A.name);
+  await expect(rows(page).first()).toContainText("Address incomplete");
+});
+
+test("an old answer that is asked again offers no description until the new one is there", async ({
+  page,
+}) => {
+  await openOrders(page, ADMIN);
+  await page.getByRole("button", { name: "New order" }).click();
+  await chooseClient(page, A.name);
+  const search = page.getByRole("combobox", { name: "Search products" });
+  const describe = page.getByRole("option", { name: /as a description/ });
+  await form(page).getByRole("button", { name: "Add product" }).click();
+  await search.fill("maple crate");
+  await expect(describe).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(search).toHaveCount(0);
+
+  // The product is added in the meantime, and the answer that holds it is slow.
+  const made = { clientId: A.id, sku: "MAP-CRATE", name: "Maple crate" };
+  await call(page, "POST", "/api/v1/skus", made);
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  let asked = 0;
+  await page.route(/\/api\/v1\/skus\?.*q=maple/, async (route) => {
+    asked++;
+    await held;
+    await route.continue();
+  });
+  await form(page).getByRole("button", { name: "Add product" }).click();
+  await search.fill("maple crate");
+  await expect.poll(() => asked).toBe(1);
+  await expect(page.getByText("Searching…")).toBeVisible();
+  await expect(describe).toHaveCount(0);
+  await search.press("Enter");
+  release();
+  await expect(page.getByRole("option", { name: made.name }).first()).toContainText(made.sku);
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+});
+
 test("a product taken off is asked for again: it may be active by now", async ({ page }) => {
   await openOrders(page, ADMIN);
   let posts = 0;

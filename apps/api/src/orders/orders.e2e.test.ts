@@ -1,6 +1,6 @@
 import { Logger } from "@nestjs/common";
-import { type DataProtection, decryptShipTo, schema as s } from "@pns/db";
-import { createTestOrder, testBaseUrl } from "@pns/db/testing";
+import { createDataProtection, type DataProtection, decryptShipTo, schema as s } from "@pns/db";
+import { createTestOrder, testBaseUrl, testKey } from "@pns/db/testing";
 import { ROLES, type Role } from "@pns/domain";
 import { orderCreateResultSchema, type OrderListItem, orderListSchema } from "@pns/shared";
 import { eq } from "drizzle-orm";
@@ -15,6 +15,7 @@ import {
   makeRoles,
   startHarness,
 } from "../testing/harness";
+import * as sentry from "../observability/sentry";
 
 // Integration (spec 0016 AC-3 to AC-12, AC-21): entering an order by
 // hand, the Ready to ship list, and the wall between clients for all six roles. Every made up
@@ -974,21 +975,43 @@ describe.skipIf(!baseUrl && !process.env.CI)("orders API and isolation (spec 001
     /** Damages one stored field of an order, as a restore gone wrong would. */
     const damage = (id: string, column: string, value: string) =>
       sql1(`update orders set ${column} = $2 where id = $1`, [id, value]);
-    /** What the logger is given while `fn` runs. */
-    async function logged(fn: () => Promise<unknown>) {
+    /** What the log and Sentry are given while `fn` runs. */
+    async function toldWhile(fn: () => Promise<unknown>) {
       const lines: unknown[] = [];
       const spies = (["log", "warn", "error"] as const).map((level) =>
         vi.spyOn(Logger.prototype, level).mockImplementation((...args: unknown[]) => {
           lines.push(args[0]);
         }),
       );
+      const report = vi.spyOn(sentry, "reportToSentry").mockImplementation(() => undefined);
       try {
         await fn();
+        return { lines, reports: report.mock.calls };
       } finally {
-        for (const spy of spies) spy.mockRestore();
+        for (const spy of [...spies, report]) spy.mockRestore();
       }
-      return lines;
     }
+    const unreadable = (...orders: { id: string; code: string }[]) => ({
+      event: "order.address_unreadable",
+      count: orders.length,
+      orders,
+    });
+    /** Orders of a client of their own, newest last, written with the keys given. */
+    async function ordersWith(...keys: DataProtection[]) {
+      const clientId = await newClient("active");
+      const made: string[] = [];
+      for (const keySet of keys) {
+        await h.owner.transaction(async (tx) => {
+          made.push((await createTestOrder(tx, keySet, { storeId: stores[clientId]! })).id);
+        });
+      }
+      return { made, query: `?tab=all&clientId=${clientId}` };
+    }
+    /** The API's own key id with another key, and a key id the API does not have. */
+    const wrongKey = () =>
+      createDataProtection({ encryptionKeys: `test:${testKey()}`, indexKey: testKey() });
+    const goneKey = () =>
+      createDataProtection({ encryptionKeys: `gone-key:${testKey()}`, indexKey: testKey() });
 
     it("marks its own row, on both tabs and for every role, and the others stay whole", async () => {
       const key = crypto.randomUUID();
@@ -1000,12 +1023,18 @@ describe.skipIf(!baseUrl && !process.env.CI)("orders API and isolation (spec 001
         "select ship_to_city_enc as enc from orders where id = $1",
         [before.id],
       );
-      for (const [column, value] of [
+      const columns = "ship_to_city_enc, ship_to_name_enc, ship_to_region_enc";
+      const [whole] = await sql1<Record<string, string>>(
+        `select ${columns} from orders where id = $1`,
+        [id],
+      );
+      for (const [column, value, code] of [
         // Another order's ciphertext, a key this API does not hold, and no ciphertext at all.
-        ["ship_to_city_enc", row!.enc],
-        ["ship_to_name_enc", `v1:gone:${"A".repeat(60)}`],
-        ["ship_to_region_enc", "TX"],
+        ["ship_to_city_enc", row!.enc, "DECRYPTION_FAILED"],
+        ["ship_to_name_enc", `v1:gone:${"A".repeat(60)}`, "UNKNOWN_KEY_ID"],
+        ["ship_to_region_enc", "TX", "NOT_ENCRYPTED"],
       ] as const) {
+        for (const [name, stored] of Object.entries(whole!)) await damage(id, name, stored);
         await damage(id, column, value);
         for (const tab of ["ready", "all"]) {
           for (const role of ["admin", "finance", "client_admin"] as const) {
@@ -1024,18 +1053,75 @@ describe.skipIf(!baseUrl && !process.env.CI)("orders API and isolation (spec 001
             }
           }
         }
+        // Told once for the request, however many rows: by id and cause, nothing of the address.
+        const told = await toldWhile(() => listed(cookies.admin));
+        expect(told).toEqual({
+          lines: [unreadable({ id, code })],
+          reports: [["orders.address_unreadable", { count: 1, code }]],
+        });
       }
-      // The log names the order and nothing of the address or the key.
-      const lines = await logged(() => listed(cookies.admin));
-      expect(lines).toEqual([
-        { event: "order.address_unreadable", orderId: id, code: "DECRYPTION_FAILED" },
-      ]);
       // An answer about this very order still fails loudly, and says nothing of the cause.
       const repeat = await post(cookies.admin, bodyFor(a.c1.id), key);
       expect([repeat.status, repeat.body]).toEqual([
         500,
         { code: "INTERNAL_ERROR", message: "Something went wrong" },
       ]);
+    });
+
+    it("an unknown key id on one row marks that row, and is told once without the id", async () => {
+      const { made, query } = await ordersWith(dp, goneKey(), dp, wrongKey());
+      const told = await toldWhile(async () => {
+        const { items } = orderListSchema.parse((await list(cookies.admin, query)).body);
+        expect(items.map((o) => [o.id, o.shipTo.unreadable])).toEqual([
+          [made[3], true],
+          [made[2], false],
+          [made[1], true],
+          [made[0], false],
+        ]);
+      });
+      expect(told).toEqual({
+        lines: [
+          unreadable(
+            { id: made[3]!, code: "DECRYPTION_FAILED" },
+            { id: made[1]!, code: "UNKNOWN_KEY_ID" },
+          ),
+        ],
+        reports: [
+          ["orders.address_unreadable", { count: 2, code: "DECRYPTION_FAILED, UNKNOWN_KEY_ID" }],
+        ],
+      });
+    });
+
+    it.each([
+      ["a wrong key", wrongKey, "DECRYPTION_FAILED"],
+      ["a key id that is gone", goneKey, "UNKNOWN_KEY_ID"],
+    ])("%s for every address fails the list: that is a key, not a row", async (_, keys, code) => {
+      const bad = keys();
+      const { made, query } = await ordersWith(bad, bad);
+      // An order with no address at all says nothing about a key.
+      const [first] = await sql1<{ client_id: string }>(
+        "select client_id from orders where id = $1",
+        [made[0]],
+      );
+      await make({ shipTo: {}, allowIncomplete: true }, first!.client_id);
+      const told = await toldWhile(async () => {
+        const res = await list(cookies.admin, query);
+        expect([res.status, res.body]).toEqual([
+          500,
+          { code: "INTERNAL_ERROR", message: "Something went wrong" },
+        ]);
+      });
+      // The error itself goes to Sentry through the filter, so there is no second report.
+      expect(told.reports).toEqual([]);
+      expect(told.lines).toContainEqual(unreadable({ id: made[1]!, code }, { id: made[0]!, code }));
+      expect(told.lines.map(String).join()).toContain("No address on this page could be read");
+      expect(told.lines.map((l) => String(l) + JSON.stringify(l)).join()).not.toContain("gone-key");
+    });
+
+    it("a page of one is a row and not a key: it is marked", async () => {
+      const { made, query } = await ordersWith(wrongKey());
+      const { items } = orderListSchema.parse((await list(cookies.admin, query)).body);
+      expect(items.map((o) => [o.id, o.shipTo.unreadable])).toEqual([[made[0], true]]);
     });
   });
 

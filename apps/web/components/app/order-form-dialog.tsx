@@ -47,6 +47,7 @@ import {
   DESCRIPTION_MAX,
   EMPTY_ORDER_DRAFT,
   inactiveProducts,
+  leavesOut,
   INCOMPLETE_WARNING,
   lineName,
   MAY_EXIST,
@@ -128,7 +129,10 @@ function ProductSearch({
     text,
   });
   const { products } = choices;
-  const note = !ready ? "Searching…" : found.isError ? messageOf(found.error) : choices.note;
+  // An answer from before, shown while it is asked again, may lack a product added since.
+  const settled = ready && !found.isFetching;
+  const unanswered = !ready || (products.length === 0 && !settled);
+  const note = unanswered ? "Searching…" : found.isError ? messageOf(found.error) : choices.note;
   return (
     <Command shouldFilter={false}>
       <CommandInput
@@ -139,7 +143,7 @@ function ProductSearch({
         value={text}
         onValueChange={setText}
       />
-      <CommandList aria-busy={!ready}>
+      <CommandList aria-busy={!settled}>
         <CommandGroup>
           {products.map((p) => (
             <CommandItem key={p.id} value={p.id} onSelect={() => onPick(productLine(p))}>
@@ -152,7 +156,7 @@ function ProductSearch({
           ))}
           {/* Only once the search has answered, and never when it failed: Enter right after
               typing, or a scan, must not describe a product that is in the catalog after all. */}
-          {ready && !found.isError && choices.describe ? (
+          {settled && !found.isError && choices.describe ? (
             <CommandItem
               // A new item for each text, so one from before never stays the chosen one.
               key={`text:${description}`}
@@ -483,9 +487,10 @@ function OrderForm({
     // A list still on its way may be from before this save: its answer is dropped.
     await queryClient.cancelQueries({ queryKey: orderKeys.lists });
     void refreshLists();
-    // As it is now: the person may have changed it since the form opened.
-    const pick = selectedClientId(clients, readCookie(CLIENT_COOKIE));
-    const { text: saved, view } = savedToast(result, pick);
+    // Read at the moment it counts: the person may change it while the form or the toast is open.
+    const pickNow = () => selectedClientId(clients, readCookie(CLIENT_COOKIE));
+    const { text: saved, view } = savedToast(result, pickNow());
+    const savedFor = result.order.client.id;
     const id = toast.success(saved, {
       // Two lines and a button take longer to read and reach than the usual 4 seconds.
       ...(view ? { duration: 10_000 } : {}),
@@ -495,8 +500,8 @@ function OrderForm({
           onClick={() => {
             toast.dismiss(id);
             // Or the list it leads to would leave this very order out.
-            if (view.clientId) setPick(view.clientId);
-            router.push(view.href);
+            if (leavesOut(pickNow(), savedFor)) setPick(savedFor);
+            router.push(view);
           }}
         >
           View
