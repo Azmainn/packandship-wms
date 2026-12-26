@@ -38,7 +38,8 @@ export const STOCK_KIND_RULES = {
 
 /**
  * What a `scan_id` may start with. `request` is a key a browser sent. A key the system
- * makes itself gets its own prefix, so the two can never be equal.
+ * makes itself gets its own prefix, so the two can never be equal. Small letters only: the
+ * check `stock_movements_scan_id_check` refuses a digit or an underscore before the colon.
  * @public A later feature adds its prefix here (features 31, 34 and 46).
  */
 export const STOCK_SCAN_PREFIXES = ["request"] as const;

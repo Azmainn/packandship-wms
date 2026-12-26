@@ -250,6 +250,31 @@ describe.skipIf(!baseUrl && !process.env.CI)("stock ledger", () => {
       });
     });
 
+    it("a default that was renamed is left alone by the seed and by the test helper", async () => {
+      const slug = `seed-${randomUUID()}`;
+      const { orgId } = await runSeed(tdb.url, { orgSlug: slug });
+      const read = () =>
+        owner.transaction((tx) =>
+          tx.select().from(s.locations).where(eq(s.locations.orgId, orgId)),
+        );
+      const [made] = await read();
+      await owner.transaction((tx) =>
+        tx
+          .update(s.locations)
+          .set({ code: "MAIN", name: "Main shelf" })
+          .where(eq(s.locations.id, made!.id)),
+      );
+      const renamed = await read();
+      // The seed runs on every deploy.
+      await runSeed(tdb.url, { orgSlug: slug });
+      const id = await owner.transaction((tx) =>
+        ensureTestStockLocation(tx, { id: made!.warehouseId, orgId }),
+      );
+      expect(id).toBe(made!.id);
+      expect(renamed).toHaveLength(1);
+      expect(await read()).toEqual(renamed);
+    });
+
     it("a second default, a default that is not sellable and a bad code are refused", async () => {
       const t = await makeTenant();
       const insert = (over: Partial<typeof s.locations.$inferInsert>) =>
@@ -718,6 +743,25 @@ describe.skipIf(!baseUrl && !process.env.CI)("stock ledger", () => {
             post(t, [add(t, t.skuId, 1), add(t, t.skuId2, 1)]),
             post(t, [add(t, t.skuId2, 1), add(t, t.skuId, 1)]),
           ]);
+        }
+        expect([await onHand(t), await onHand(t, t.skuId2)]).toEqual([100, 100]);
+      }, 60_000);
+
+      it("a transaction that posts twice locks all its products first, 50 times, never deadlocks", async () => {
+        const t = await makeTenant();
+        const twice = (first: string, second: string) =>
+          app.withScope(t.scope, async (tx) => {
+            await lockSkusForStock(tx, [first, second]);
+            for (const skuId of [first, second]) {
+              await postStock(tx, {
+                clientId: t.clientId,
+                scanId: key(),
+                lines: [add(t, skuId, 1)],
+              });
+            }
+          });
+        for (let i = 0; i < 50; i++) {
+          await Promise.all([twice(t.skuId, t.skuId2), twice(t.skuId2, t.skuId)]);
         }
         expect([await onHand(t), await onHand(t, t.skuId2)]).toEqual([100, 100]);
       }, 60_000);

@@ -133,8 +133,14 @@ async function checkLines(tx: Tx, lines: readonly StockPostLine[]): Promise<numb
 
 /**
  * The refusal behind a failed insert, or the error as it is. Told apart by the constraint's
- * name: several rules share one SQLSTATE. Under the product locks only the key conflict can
- * happen, so the line named is the first that could have broken the rule.
+ * name: several rules share one SQLSTATE.
+ *
+ * Under the product locks only the key conflict can happen. The two branches before it are a
+ * second guard for a caller that found a way around the locks: no test in the suite reaches
+ * them, and the line they name is the first that could have broken the rule.
+ *
+ * Known and passed on as it is: `22003`, a balance past the integer range (2,147,483,647
+ * units, more than 2,000 additions of the largest quantity). Nothing is written.
  */
 function refusalOf(error: unknown, lines: readonly StockPostLine[], before: number[]): unknown {
   const pg = (error as { cause?: { code?: string; constraint?: string } } | null)?.cause;
@@ -168,7 +174,12 @@ function refusalOf(error: unknown, lines: readonly StockPostLine[], before: numb
  *   `StockRequestKeyConflictError`.
  * - Everything runs in a savepoint: a caller may catch a refusal and commit other work, and
  *   nothing of the post is kept.
+ * - It needs a scoped transaction (`withScope`). The migrator's has no org, so there the key
+ *   lock holds nothing and a true repeat is answered as a conflict.
  * - A caller that also locks an order locks it before this call (`lockSkusForStock`).
+ * - One post takes its product locks in one order; two posts in one transaction do not. A
+ *   transaction that posts more than once first calls `lockSkusForStock` once, with every
+ *   product of all its posts, or two of them can deadlock. Each post has its own key.
  * - The caller checks the permission and writes the audit row; row level security limits the
  *   products. The org and the actor come from the transaction, never from the input.
  */
@@ -247,8 +258,10 @@ export async function postStock(
         throw refusalOf(error, lines, before);
       });
 
-    // The insert's foreign key waited for any command that held the client row, so this read
-    // is final: a client archived or switched meanwhile refuses the post after all (AC-18).
+    // The insert's foreign key waited for any command that held the client row FOR UPDATE, so
+    // against those this read is final: a client archived or switched meanwhile refuses the
+    // post after all (AC-18). It does not wait for a plain UPDATE of the client, so every
+    // change of a client's status or mode must take that lock first.
     await checkClient(sp, clientId, lines);
 
     for (const skuId of products.keys()) {

@@ -7,8 +7,9 @@ import { runMigrations } from "./migrate";
 import { applyOrderCommand, importOrder, manualSourceId, type OrderRow } from "./orders/index";
 import type { DataProtection } from "./protection";
 import { setupRoles, urlForRole, type RolePasswords } from "./roles";
-import { locations, skus, stores } from "./schema";
-import { DEFAULT_STOCK_LOCATION } from "./stock/index";
+import { skus, stores } from "./schema";
+import { defaultStockLocation } from "./stock/index";
+import { ensureDefaultStockLocation } from "./stock/reads";
 
 /**
  * The passwords `db:roles` uses (`DATABASE_APP_PASSWORD`, `DATABASE_RELAY_PASSWORD`,
@@ -184,16 +185,8 @@ export async function ensureTestStockLocation(
   tx: Tx,
   warehouse: { id: string; orgId: string },
 ): Promise<string> {
-  await tx
-    .insert(locations)
-    .values({ orgId: warehouse.orgId, warehouseId: warehouse.id, ...DEFAULT_STOCK_LOCATION })
-    .onConflictDoNothing({ target: [locations.warehouseId, locations.code] });
-  const [row] = await tx
-    .select({ id: locations.id })
-    .from(locations)
-    .where(and(eq(locations.warehouseId, warehouse.id), eq(locations.isDefault, true)));
-  if (!row) throw new Error("ensureTestStockLocation: the warehouse has no default location");
-  return row.id;
+  await ensureDefaultStockLocation(tx, warehouse);
+  return (await defaultStockLocation(tx, warehouse.id)).id;
 }
 
 /**
