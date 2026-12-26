@@ -115,6 +115,33 @@ describe("order notes (spec 0018)", () => {
       expect(noteTextSchema.parse(" \r\n")).toBe("");
     });
 
+    it("needs one visible character", () => {
+      // Zero width space, joiners, soft hyphen, direction and byte order marks, fillers, a lone
+      // variation selector or accent, a control character.
+      const unseen = [
+        ..."\u200b\u200c\u200d\u00ad\u200e\u2060\ufeff\u034f\u180e\u2800\u3164\u115f\uffa0",
+      ];
+      for (const text of [...unseen, unseen.join(" "), "\ufe0f", "\u0301", "\u0007"]) {
+        const shown = JSON.stringify(text);
+        expect(noteBodySchema.safeParse(text).success, shown).toBe(false);
+        expect(noteTextSchema.parse(text), shown).toBe("");
+      }
+    });
+
+    it.each([
+      "\u0639\u0644\u06cc\u200c\u0631\u0636\u0627", // a Persian name with its joiner
+      "\u0915\u094d\u200d\u0937", // Hindi
+      "\u{1f468}\u200d\u{1f469}\u200d\u{1f467}", // a family, one emoji
+      "\u2764\ufe0f",
+      "1",
+      ".",
+      "\ue000", // private use: a font may show it
+      "a\u200bb",
+      "\u200bLeft at the \u202bdoor\u202c",
+    ])("never changes real text: %j", (text) => {
+      expect(noteBodySchema.parse(text)).toBe(text);
+    });
+
     it("half of a character pair is replaced, so a repeat equals what was stored", () => {
       const stored = noteBodySchema.parse("a\ud83d b 😀");
       expect(stored).toBe("a\ufffd b 😀");

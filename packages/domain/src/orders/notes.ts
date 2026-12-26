@@ -38,9 +38,17 @@ export type NoteAuthorKind = (typeof NOTE_AUTHOR_KINDS)[number];
 export const NOTE_BODY_MAX = 2_000;
 
 /**
- * A note's text as it is stored: trimmed, a Windows line break as `\n`. Half of a character
- * pair becomes the replacement character, as encryption would do it, so a repeat still equals
- * what was stored. May be empty: a command's note can have no text.
+ * One character a reader can see. Spaces, control characters, accents with nothing under them,
+ * and marks and fillers that show nothing (zero width, joiners, direction marks, blank Braille
+ * and Hangul) are not. Private use characters count: a font may show them.
+ */
+const VISIBLE = /[^\s\p{Cc}\p{Cf}\p{M}\p{Default_Ignorable_Code_Point}\u2800]/u;
+
+/**
+ * A note's text as it is stored: trimmed, a Windows line break as `\n`, and empty when nothing
+ * in it can be seen. Beside real text such marks stay, because names and emoji are written with
+ * them. Half of a character pair becomes the replacement character, as encryption would do it,
+ * so a repeat still equals what was stored. May be empty: a command's note can have no text.
  */
 export const noteTextSchema = z
   .string()
@@ -50,6 +58,7 @@ export const noteTextSchema = z
       .replace(/\p{Surrogate}/gu, "\uFFFD")
       .trim(),
   )
+  .transform((text) => (VISIBLE.test(text) ? text : ""))
   .pipe(
     z
       .string()
