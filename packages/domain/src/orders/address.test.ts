@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { ADDRESS_PROBLEMS, checkAddress, normalizeShipTo, type RawShipTo } from "./address";
+import {
+  ADDRESS_PROBLEM_LABELS,
+  ADDRESS_PROBLEMS,
+  checkAddress,
+  normalizeShipTo,
+  type RawShipTo,
+  SHIP_TO_REGIONS,
+} from "./address";
 
 const good: RawShipTo = {
   name: "Jane Smith",
@@ -60,11 +67,56 @@ describe("normalizeShipTo (spec 0013 AC-5)", () => {
     expect(zip("78701-0001")).toBe("78701-0001");
     expect(zip(" 78701 ")).toBe("78701");
     expect(zip("7870")).toBe("7870");
+    // With a space or an en dash, as people write it.
+    expect([zip("78701 0001"), zip("78701\u20130001")]).toEqual(["78701-0001", "78701-0001"]);
+    expect([zip("78701\u00a00001"), zip("78701\u20110001")]).toEqual(["78701-0001", "78701-0001"]);
+    expect(zip("78701  0001")).toBe("78701  0001");
+  });
+
+  it("drops the marks nobody can see, so a pasted address is complete, or truly empty", () => {
+    const marked = (text: string) => `\u202a\u200b ${text}\u200d\u202c\ufeff`;
+    const pasted = Object.fromEntries(
+      Object.entries(good).map(([field, text]) => [field, marked(String(text))]),
+    );
+    expect(normalizeShipTo(pasted)).toEqual(normalizeShipTo(good));
+    expect(normalizeShipTo({ city: "Aus\u200btin", postalCode: "787\u206001" })).toMatchObject({
+      city: "Austin",
+      postalCode: "78701",
+    });
+    for (const nothing of ["\u200b", " \u200e \u2069", "\u200d\u200c", "\u00ad"]) {
+      expect(problems({ city: nothing })).toEqual(["city_missing"]);
+    }
+  });
+
+  it.each(["\u3164", "\u2800", "\u180e", "\ufe0f", "\u034f"])(
+    "a field of nothing but %j is empty; beside real text the mark stays",
+    (mark) => {
+      for (const nothing of [mark, ` ${mark}${mark}\u200b `]) {
+        expect(problems({ name: nothing, city: nothing })).toEqual([
+          "name_missing",
+          "city_missing",
+        ]);
+      }
+      // Part of how some names are written, so never taken out of one.
+      for (const name of [`Ana${mark}Li`, `Ana${mark}`]) {
+        expect(normalizeShipTo({ name }).name).toBe(name);
+      }
+    },
+  );
+
+  it("keeps a joiner between two letters, where it changes how a name is written", () => {
+    const name = "\u0639\u0644\u06cc\u200c\u0631\u0636\u0627";
+    expect(normalizeShipTo({ name }).name).toBe(name);
   });
 
   it("changes nothing the second time", () => {
-    const once = normalizeShipTo({ ...good, region: "texas", postalCode: "787010001" });
-    expect(normalizeShipTo(once)).toEqual(once);
+    for (const raw of [
+      { ...good, region: "texas", postalCode: "787010001" },
+      { ...good, city: "\u200d \u200bAustin \u200c\u200e " },
+    ]) {
+      const once = normalizeShipTo(raw);
+      expect(normalizeShipTo(once)).toEqual(once);
+    }
   });
 });
 
@@ -113,5 +165,30 @@ describe("checkAddress (spec 0013 AC-5)", () => {
       .flatMap((a) => letters.map((b) => a + b))
       .filter((region) => problems({ region }).length === 0);
     expect(accepted).toEqual([...CODES].sort());
+  });
+});
+
+describe("what a form and a list show (spec 0016 AC-23)", () => {
+  it("has one label for each address problem, and no other", () => {
+    expect(ADDRESS_PROBLEM_LABELS).toEqual({
+      name_missing: "Name or company is missing",
+      address1_missing: "Street address is missing",
+      city_missing: "City is missing",
+      region_missing: "State is missing",
+      region_invalid: "State is not a US state code",
+      postal_code_missing: "ZIP code is missing",
+      postal_code_invalid: "ZIP code is not valid",
+      country_not_us: "Country is not the United States",
+      not_checked: "Address was never checked",
+    });
+    expect(Object.keys(ADDRESS_PROBLEM_LABELS)).toEqual([...ADDRESS_PROBLEMS]);
+  });
+
+  it("offers the 62 state codes, each with a name that means the same code", () => {
+    expect(SHIP_TO_REGIONS.map((r) => r.code).sort()).toEqual([...CODES].sort());
+    for (const { code, name } of SHIP_TO_REGIONS) {
+      expect(normalizeShipTo({ region: name }).region, name).toBe(code);
+    }
+    expect(SHIP_TO_REGIONS).toContainEqual({ code: "DC", name: "District of Columbia" });
   });
 });

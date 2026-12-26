@@ -32,6 +32,7 @@ import { api, messageOf } from "@/lib/api";
 import { ME_CONTEXT_KEY, meContextSchema, selectedClientId } from "@/lib/context";
 import { useDrawerParam } from "@/lib/drawer-param";
 import { useHydrated } from "@/lib/hydrated";
+import { useOpenForm } from "@/lib/use-open-form";
 import {
   draftOf,
   EMPTY_SKU_DRAFT,
@@ -187,13 +188,16 @@ function ProductForm({
   const submit = useRef<HTMLButtonElement>(null);
   const flagsId = useId();
   const queryClient = useQueryClient();
+  useOpenForm();
 
   const context = useQuery({
     queryKey: ME_CONTEXT_KEY,
     queryFn: () => api("/api/v1/me/context", { schema: meContextSchema }),
     enabled: !product,
   });
-  const [stored] = useClientPick();
+  const [picked] = useClientPick();
+  // The pick as it was when the form opened: another tab may change it since.
+  const [stored] = useState(picked);
   const clients = context.data?.clients ?? [];
   const only = clients.length === 1 ? clients[0]! : null;
   // Until the person chooses: the one client they have, or the sidebar's pick.

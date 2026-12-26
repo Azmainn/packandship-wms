@@ -66,6 +66,10 @@ select count(*) from clients c
  where not exists (select 1 from stores s where s.client_id = c.id and s.channel = 'manual');
 ```
 
+### From manual orders on (feature 16 slice 1)
+
+**Both data keys must be right before this deploys** (from spec 0016 slice 1 on). `DATA_ENCRYPTION_KEYS` is `k1:` followed by 44 characters that end in `=`; `DATA_INDEX_KEY` is 44 characters that end in `=`; the two differ. With a missing or wrong key the new version does not start, the old one keeps running, and the log names the variable. Once an order is saved, never change either value: stored addresses could not be read again.
+
 ## 2. Invite the first admin on staging
 
 Mail goes to the log on staging (no domain yet).

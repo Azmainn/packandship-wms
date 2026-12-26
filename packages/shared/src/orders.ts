@@ -1,5 +1,12 @@
-import { isDirectOrderSource, ORDER_SOURCES } from "@pns/domain/browser";
+import {
+  isDirectOrderSource,
+  ORDER_SOURCES,
+  ORDER_STATUSES,
+  READINESS_BLOCKERS,
+  skuCreateInputSchema,
+} from "@pns/domain/browser";
 import { z } from "zod";
+import { STORE_CHANNELS } from "./clients";
 
 /**
  * Text a `text` column can hold: Postgres refuses U+0000. The limits are ours, far above
@@ -14,6 +21,8 @@ const text = (max: number) =>
 const addressField = text(1_000).optional();
 /** In small letters, so one id is always the same text. */
 const uuid = z.uuid().toLowerCase();
+const LINES_MAX = 500;
+const quantity = z.number().int().min(1).max(100_000);
 
 /**
  * What every order source hands to `importOrder` (spec 0013 AC-13, AC-14). Shape only: an
@@ -46,7 +55,7 @@ export const importOrderInputSchema = z
       .array(
         z.object({
           title: text(2_000).min(1),
-          quantity: z.number().int().min(1).max(100_000),
+          quantity,
           skuId: uuid.optional(),
           externalSku: text(500).optional(),
           /** Its unique index holds about 2,700 bytes, so this limit may not grow much. */
@@ -54,7 +63,7 @@ export const importOrderInputSchema = z
         }),
       )
       .min(1)
-      .max(500),
+      .max(LINES_MAX),
     channelPaid: z.boolean().default(false),
     channelPaymentStatus: text(200).optional(),
     servicePromise: text(500).optional(),
@@ -82,3 +91,105 @@ export const importOrderInputSchema = z
     });
   });
 export type ImportOrderInput = z.input<typeof importOrderInputSchema>;
+
+/**
+ * `POST /api/v1/orders` body (spec 0016 AC-4), the rules a manual order can never break; the
+ * form checks the same ones. Strict: a store, a status, a number or a country is refused.
+ * `clientId` only names a client; the service accepts it when it is in the caller's scope.
+ */
+export const manualOrderInputSchema = z.strictObject({
+  clientId: uuid,
+  shipTo: z.strictObject({
+    name: addressField,
+    company: addressField,
+    address1: addressField,
+    address2: addressField,
+    city: addressField,
+    region: addressField,
+    postalCode: addressField,
+    email: addressField,
+    phone: addressField,
+  }),
+  lines: z
+    .array(
+      z
+        .strictObject({
+          /** A product of this client, or `description`: exactly one of the two. */
+          skuId: uuid.optional(),
+          /** What to ship when no product is known. The one line text rule of a product's name. */
+          description: skuCreateInputSchema.shape.name.optional(),
+          quantity,
+        })
+        .refine((line) => (line.skuId === undefined) !== (line.description === undefined), {
+          message: "Name a product or describe one",
+        }),
+    )
+    .min(1)
+    .max(LINES_MAX)
+    .superRefine((lines, ctx) => {
+      const seen = new Set<string>();
+      lines.forEach(({ skuId }, i) => {
+        if (skuId === undefined) return;
+        if (seen.has(skuId)) {
+          ctx.addIssue({ code: "custom", path: [i, "skuId"], message: "On another line already" });
+        }
+        seen.add(skuId);
+      });
+    }),
+});
+export type ManualOrderInput = z.output<typeof manualOrderInputSchema>;
+
+/**
+ * One order in the list, also the `order` of the create answer (spec 0016 AC-11). One shape
+ * for every role: no money, and three customer details only, masked for finance by the
+ * server. A field not named here never leaves (see `users.ts`).
+ *
+ * @public Spec 0018 (the order drawer) adds the latest note to it and reads it.
+ */
+export const orderListItemSchema = z.object({
+  id: z.uuid(),
+  number: z.string(),
+  status: z.enum(ORDER_STATUSES),
+  blockers: z.array(z.enum(READINESS_BLOCKERS)),
+  placedAt: z.iso.datetime({ offset: true }),
+  client: z.object({ id: z.uuid(), code: z.string(), name: z.string() }),
+  store: z.object({ id: z.uuid(), name: z.string(), channel: z.enum(STORE_CHANNELS) }),
+  shipTo: z.object({
+    /** The person, or the company when there is none. */
+    name: z.string().nullable(),
+    city: z.string().nullable(),
+    region: z.string().nullable(),
+  }),
+  lineCount: z.number().int(),
+  unitCount: z.number().int(),
+  firstLine: z.object({
+    title: z.string(),
+    quantity: z.number().int(),
+    /** Null when no product is matched. */
+    sku: z
+      .object({
+        id: z.uuid(),
+        sku: z.string(),
+        imageUrl: z.string().nullable(),
+        weightOz: z.number().nullable(),
+      })
+      .nullable(),
+  }),
+  /** Null when a line has no product, or a product no weight. */
+  weightOz: z.number().nullable(),
+});
+
+export const orderListSchema = z.object({
+  items: z.array(orderListItemSchema),
+  nextCursor: z.string().nullable(),
+});
+
+/** `created` is false when this request key had already made the order. */
+export const orderCreateResultSchema = z.object({
+  order: orderListItemSchema,
+  created: z.boolean(),
+});
+
+export type OrderListItem = z.infer<typeof orderListItemSchema>;
+export type OrderList = z.infer<typeof orderListSchema>;
+export type OrderCreateResult = z.infer<typeof orderCreateResultSchema>;

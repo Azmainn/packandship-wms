@@ -13,6 +13,7 @@
 7. **Agents.** Opus 5.6 builds, with up to 3 `builder` agents at once, each on one spec in its own git worktree. Fable 5.2 writes the specs, reviews, and moderates. The reviewer stays separate from the moderator, so its review is independent. Every spec is approved by Ayaz before its build starts.
 8. **Merging.** An ordinary PR merges at Greptile 5/5, green CI and a clean Fable review. A two key PR also waits for Ayaz and Alif: stock, auth, tenancy, the worker, any migration, and every other path `.github/CODEOWNERS` names below its catch all line, plus the rules agents follow (`CLAUDE.md`, `AGENTS.md`, `.claude/`). Branch protection is off, so agents hold to this by instruction, as they do to "read only" and "never push" in the agent files.
    - **While Greptile can't review** (out of credits since 25 Dec 2026; decided by Ayaz that day): a clean review by an independent Opus agent, in a fresh context and separate from the Fable reviewer, counts in place of the Greptile 5/5, here and in `CLAUDE.md` step 6, on every PR. It ends when Greptile reviews again, through new credits or another account. The PR says when it was used. Who has to approve does not change.
+   - **Alif reviews at the end of Phase 1** (Ayaz, 26 Dec 2026): until Phase 1 is documented, a two key PR waits for Ayaz's approval of that PR, and no longer for Alif's. Green CI and clean reviews are still needed. Each such PR goes on the list under "Owed" for Alif to check.
    - **Exception for test only PRs** (Alif's suggestion on PR 116, agreed by Ayaz, 25 Dec 2026): an agent may merge one without waiting for either of them, also on a two key path, when all of this holds:
      - Only test files change (`*.test.ts`, `*.test.tsx`, `*.spec.ts` under `apps/web/e2e/`). Shared test helpers that ship in a package, such as `packages/db/src/testing.ts`, don't count, and neither do CI, configuration or snapshots of the permission table.
      - No check on security, tenant isolation, roles, money or stock is removed, skipped or loosened. When in doubt, it is not test only.
@@ -40,7 +41,8 @@ One import pipeline serves all three sources. It ends by emitting `order.importe
 
 ## Owed
 
-- The first feature that reads `DATA_ENCRYPTION_KEYS` and `DATA_INDEX_KEY` checks their shape when the app starts, so a wrong key stops the deploy and not a later save.
+- Done with spec 0016 slice 1: the first feature that reads `DATA_ENCRYPTION_KEYS` and `DATA_INDEX_KEY` checks their shape when the app starts, so a wrong key stops the deploy and not a later save.
+- Show Alif when Phase 1 is documented, the two key PRs that merged on Ayaz's approval alone: 125 (clients, spec 0015 part 1) and 126 (manual orders, spec 0016 part 1). Add each later one here. Changes Alif wants are made afterwards.
 
 ## Answers for wave 2 (Ayaz, 25 and 26 Dec 2026)
 

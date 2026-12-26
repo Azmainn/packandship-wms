@@ -36,6 +36,8 @@ Later invites, made inside the app, are also in the log: search `mail:log`.
 
 ## 3. Update it to the newest version
 
+**Both data keys must be right before this deploys** (from spec 0016 slice 1 on). `DATA_ENCRYPTION_KEYS` is `k1:` followed by 44 characters that end in `=`; `DATA_INDEX_KEY` is 44 characters that end in `=`; the two differ. With a missing or wrong key the new version does not start, the old one keeps running, and the log names the variable. Once an order is saved, never change either value: stored addresses could not be read again.
+
 - [ ] **1.** On GitHub, the newest commit on `main` has a green tick.
 - [ ] **2.** Render > `pns-staging-free` > **Manual Deploy > Deploy latest commit**.
 - [ ] **3.** The address is at the top of the service's page and ends in `onrender.com`. Done when `<address>/healthz` and `<address>/api/health` show the same, new `commit`.

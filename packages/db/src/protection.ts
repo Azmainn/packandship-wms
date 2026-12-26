@@ -15,6 +15,23 @@ export class DataProtectionError extends Error {
   }
 }
 
+/** The two variables the keys come from (`dataProtectionEnvSchema`). */
+type KeyVariable = "DATA_ENCRYPTION_KEYS" | "DATA_INDEX_KEY";
+
+/**
+ * A key that breaks a rule. Names the variable, the rule and at most the entry's place in
+ * the list: never a key, a part of one, or a key id, which may be a key in the wrong place.
+ */
+export class DataKeyError extends DataProtectionError {
+  constructor(
+    readonly variable: KeyVariable,
+    readonly rule: string,
+  ) {
+    super(`${variable} ${rule}`);
+    this.name = "DataKeyError";
+  }
+}
+
 const KEY_BYTES = 32;
 const IV_BYTES = 12;
 const TAG_BYTES = 16;
@@ -36,10 +53,10 @@ export interface DataProtection {
   blindIndex(orgId: string, field: string, normalized: string): string | null;
 }
 
-function decodeKey(base64: string, what: string): Buffer {
+function decodeKey(base64: string, variable: KeyVariable, which = ""): Buffer {
   const key = Buffer.from(base64, "base64");
   if (key.length !== KEY_BYTES || key.toString("base64") !== base64.replace(/\s/g, "")) {
-    throw new DataProtectionError(`${what} must be ${KEY_BYTES} bytes, base64 encoded`);
+    throw new DataKeyError(variable, `${which}must be ${KEY_BYTES} bytes, base64 encoded`);
   }
   return key;
 }
@@ -47,26 +64,30 @@ function decodeKey(base64: string, what: string): Buffer {
 function parseKeyring(spec: string): { activeKeyId: string; keys: Map<string, Buffer> } {
   const keys = new Map<string, Buffer>();
   let activeKeyId: string | undefined;
-  for (const entry of spec
+  const entries = spec
     .split(",")
     .map((e) => e.trim())
-    .filter(Boolean)) {
+    .filter(Boolean);
+  for (const [i, entry] of entries.entries()) {
+    const refuse = (rule: string) => new DataKeyError("DATA_ENCRYPTION_KEYS", rule);
     const sep = entry.indexOf(":");
     const kid = sep > 0 ? entry.slice(0, sep) : "";
-    if (!KID.test(kid))
-      throw new DataProtectionError("DATA_ENCRYPTION_KEYS: each entry is kid:base64key");
-    if (keys.has(kid))
-      throw new DataProtectionError(`DATA_ENCRYPTION_KEYS: key id ${kid} is listed twice`);
-    keys.set(kid, decodeKey(entry.slice(sep + 1), `DATA_ENCRYPTION_KEYS key ${kid}`));
+    if (!KID.test(kid)) throw refuse(`entry ${i + 1} must be kid:base64key`);
+    if (keys.has(kid)) throw refuse(`entry ${i + 1} has a key id that is listed twice`);
+    keys.set(kid, decodeKey(entry.slice(sep + 1), "DATA_ENCRYPTION_KEYS", `entry ${i + 1} `));
     activeKeyId ??= kid;
   }
-  if (activeKeyId === undefined) throw new DataProtectionError("DATA_ENCRYPTION_KEYS: no keys");
+  if (activeKeyId === undefined) throw new DataKeyError("DATA_ENCRYPTION_KEYS", "holds no keys");
   return { activeKeyId, keys };
 }
 
 export function createDataProtection(config: DataProtectionKeys): DataProtection {
   const { activeKeyId, keys } = parseKeyring(config.encryptionKeys);
   const indexKey = decodeKey(config.indexKey, "DATA_INDEX_KEY");
+  // One key for both jobs would tie the search hashes to the ciphertext's key.
+  if ([...keys.values()].some((key) => key.equals(indexKey))) {
+    throw new DataKeyError("DATA_INDEX_KEY", "must differ from every encryption key");
+  }
   const activeKey = keys.get(activeKeyId) as Buffer;
 
   return {

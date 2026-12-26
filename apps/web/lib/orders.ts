@@ -1,0 +1,300 @@
+import {
+  ADDRESS_PROBLEM_LABELS,
+  type AddressProblem,
+  checkAddress,
+  normalizeShipTo,
+  READINESS_BLOCKER_LABELS,
+} from "@pns/domain/browser";
+import {
+  manualOrderInputSchema,
+  type ManualOrderInput,
+  type OrderCreateResult,
+  orderCreateResultSchema,
+  type OrderListItem,
+  orderListSchema,
+} from "@pns/shared/orders";
+import { z } from "zod";
+import { ApiFailure, messageOf } from "./api";
+import { selectedClientId } from "./context";
+import { pageUrl } from "./paged-list";
+import { outcomeUnknown, type Sku } from "./skus";
+
+/**
+ * The Orders page's pure parts (spec 0016): the list's URL and query keys, what the cells
+ * say, the form's values and errors, and the texts after a save. The API shapes are the
+ * shared Zod schemas the API itself answers with.
+ */
+export { orderCreateResultSchema, type OrderListItem, orderListSchema };
+
+export interface OrderFilter {
+  /** The sidebar's client pick; null is every client the caller has. */
+  clientId: string | null;
+}
+
+/** Query keys, all under the per user cache (`UserQueryScope`). */
+export const orderKeys = {
+  lists: ["orders", "list"] as const,
+  list: (f: OrderFilter) => ["orders", "list", "ready", f.clientId] as const,
+};
+
+/** The URL of one page of the Ready to ship list. */
+export const ordersUrl = (cursor: string | null, { clientId }: OrderFilter): string => {
+  const extra = new URLSearchParams({ tab: "ready", ...(clientId ? { clientId } : {}) });
+  return `${pageUrl("/api/v1/orders", cursor)}&${extra.toString()}`;
+};
+
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
+
+/** How long ago an order was placed: "now", "12 min", "5 h", "1 day". Whole units, cut off. */
+export function ageText(placedAt: string, now: number): string {
+  const age = now - Date.parse(placedAt);
+  // A server clock a little ahead of this one is also "now".
+  if (age < MINUTE) return "now";
+  if (age < HOUR) return `${Math.floor(age / MINUTE)} min`;
+  if (age < DAY) return `${Math.floor(age / HOUR)} h`;
+  return plural(Math.floor(age / DAY), "day");
+}
+
+/** `1 unit`, `3 units`. */
+export const plural = (count: number, noun: string): string =>
+  `${count.toLocaleString("en-US")} ${noun}${count === 1 ? "" : "s"}`;
+
+/** "Austin, TX", or the one of the two that is there. */
+export const placeText = ({ city, region }: OrderListItem["shipTo"]): string =>
+  [city, region].filter(Boolean).join(", ");
+
+const SHIP_TO_FIELDS = [
+  "name",
+  "company",
+  "address1",
+  "address2",
+  "city",
+  "region",
+  "postalCode",
+  "phone",
+  "email",
+] as const;
+export type ShipToField = (typeof SHIP_TO_FIELDS)[number];
+/** The longest text an address field takes (`manualOrderInputSchema`). */
+export const SHIP_TO_MAX = 1_000;
+
+export type OrderProduct = Pick<Sku, "id" | "sku" | "name" | "imageUrl">;
+
+/** What the product picker says under its results, or nothing when they speak for themselves. */
+export function pickerNote({
+  shown,
+  more,
+  searched,
+}: {
+  /** Products offered: those found that are not on the order yet. */
+  shown: number;
+  /** The server has more than the page it answered with. */
+  more: boolean;
+  searched: boolean;
+}): string | null {
+  if (more) {
+    // A full page can be on the order already, and then the rest is a search away.
+    return shown > 0
+      ? "Type to find more."
+      : "There are more products. Search for the one you need.";
+  }
+  if (shown > 0) return null;
+  return searched ? "No product matches." : "No products to add.";
+}
+
+/** What the form holds: text as typed, so nothing is lost or changed under the person. */
+export interface OrderDraft {
+  /** What the person chose; null until they do. */
+  clientId: string | null;
+  /** The client whose products are on the order; null while there are none. */
+  linesClientId: string | null;
+  shipTo: Record<ShipToField, string>;
+  lines: readonly { product: OrderProduct; quantity: string }[];
+}
+
+export const EMPTY_ORDER_DRAFT: OrderDraft = {
+  clientId: null,
+  linesClientId: null,
+  shipTo: Object.fromEntries(SHIP_TO_FIELDS.map((f) => [f, ""])) as Record<ShipToField, string>,
+  lines: [],
+};
+
+/**
+ * The client an order is for: the products' own while there are any, else the person's
+ * choice, the one client they have, or the sidebar's pick. `fixed` is that client when it is
+ * the only one there is, so its name needs no field; never any other client's name.
+ */
+export function clientOf(
+  draft: Pick<OrderDraft, "clientId" | "linesClientId">,
+  /** Undefined until they are loaded. */
+  clients: readonly { id: string; name: string }[] | undefined,
+  picked: string | null,
+) {
+  const only = clients?.length === 1 ? clients[0]! : null;
+  // A choice that has left the list since is no choice any more.
+  const chosen = clients ? selectedClientId(clients, draft.clientId) : draft.clientId;
+  const clientId =
+    draft.linesClientId ?? chosen ?? only?.id ?? selectedClientId(clients ?? [], picked);
+  return { clientId, fixed: only?.id === clientId ? only : null };
+}
+
+/**
+ * Errors by the API's own field path (`shipTo.city`, `lines.2.quantity`), so a refusal from
+ * the server and one of the form's own land in the same place. `form` is the whole form's.
+ */
+export type OrderErrors = Partial<Record<string, string>>;
+
+const PRODUCT_GONE = "This product can't be ordered any more. Remove it to go on.";
+
+/** The text for a broken rule at `path`, or none when no field shows it. */
+function textAt(path: string): string | undefined {
+  if (path === "clientId") return "Choose a client.";
+  if (path === "lines") return "Add 1 to 500 products.";
+  if (/^lines\.\d+\.quantity$/.test(path)) return "Enter a whole number from 1 to 100,000.";
+  if (/^lines\.\d+\.skuId$/.test(path)) return PRODUCT_GONE;
+  const field = /^shipTo\.(\w+)$/.exec(path)?.[1];
+  if ((SHIP_TO_FIELDS as readonly string[]).includes(field ?? "")) {
+    return `Use up to ${SHIP_TO_MAX.toLocaleString("en-US")} characters.`;
+  }
+  return undefined;
+}
+
+function errorsAt(paths: readonly string[]): OrderErrors {
+  return Object.fromEntries(
+    paths.flatMap((path) => {
+      const text = textAt(path);
+      return text ? [[path, text]] : [];
+    }),
+  );
+}
+
+/** The field each address problem shows at; the last two cannot come from this form. */
+const PROBLEM_FIELD: Record<AddressProblem, ShipToField | null> = {
+  name_missing: "name",
+  address1_missing: "address1",
+  city_missing: "city",
+  region_missing: "region",
+  region_invalid: "region",
+  postal_code_missing: "postalCode",
+  postal_code_invalid: "postalCode",
+  country_not_us: null,
+  not_checked: null,
+};
+
+/** Said while typing, so it says what to type; a list elsewhere says what is wrong. */
+const FORM_LABELS: Record<AddressProblem, string> = {
+  ...ADDRESS_PROBLEM_LABELS,
+  postal_code_invalid: "Enter a 5 digit ZIP, or ZIP+4",
+};
+
+function addressErrors(problems: readonly AddressProblem[]): OrderErrors {
+  return Object.fromEntries(
+    problems.map((problem) => {
+      const field = PROBLEM_FIELD[problem];
+      return [field ? `shipTo.${field}` : "form", FORM_LABELS[problem]];
+    }),
+  );
+}
+
+/** The errors that stay when what is at `path`, or below it, changes. The form's always goes. */
+export function withoutErrors(errors: OrderErrors, path: string): OrderErrors {
+  // Either one is enough, so the missing name's error goes with a company too.
+  const paths = path === "shipTo.company" ? [path, "shipTo.name"] : [path];
+  return Object.fromEntries(
+    Object.entries(errors).filter(
+      ([at]) => at !== "form" && !paths.some((p) => at === p || at.startsWith(`${p}.`)),
+    ),
+  );
+}
+
+/** A typed quantity: digits only, else NaN, which the rule refuses. */
+const typedQuantity = (text: string): number => (/^\d+$/.test(text.trim()) ? Number(text) : NaN);
+
+/**
+ * The body of a new order, checked with the API's own rules before the call: what can never
+ * be saved, and what keeps an order from shipping. Every problem is named at once.
+ */
+export function readOrder(
+  d: OrderDraft,
+): { ok: true; body: ManualOrderInput } | { ok: false; errors: OrderErrors } {
+  const parsed = manualOrderInputSchema.safeParse({
+    clientId: d.clientId,
+    shipTo: Object.fromEntries(Object.entries(d.shipTo).filter(([, text]) => text.trim() !== "")),
+    lines: d.lines.map(({ product, quantity }) => ({
+      skuId: product.id,
+      quantity: typedQuantity(quantity),
+    })),
+  });
+  const errors = {
+    ...addressErrors(checkAddress(normalizeShipTo({ ...d.shipTo, country: "US" }))),
+    ...errorsAt(parsed.error?.issues.map((i) => i.path.join(".")) ?? []),
+  };
+  return parsed.success && Object.keys(errors).length === 0
+    ? { ok: true, body: parsed.data }
+    : { ok: false, errors };
+}
+
+const issuesSchema = z.object({ issues: z.array(z.object({ path: z.string() })) });
+const incompleteSchema = z.object({
+  addressProblems: z.array(z.string()),
+  unmatchedLines: z.array(z.number().int().min(0)),
+});
+
+/** A refused save under the field it names (AC-20); anything else is on the form. */
+export function orderErrors(error: unknown): OrderErrors {
+  const form = { form: messageOf(error) };
+  if (!(error instanceof ApiFailure)) return form;
+  if (error.code === "CLIENT_ARCHIVED" || error.code === "NOT_FOUND") {
+    return { clientId: messageOf(error) };
+  }
+  let errors: OrderErrors = {};
+  if (error.code === "VALIDATION_FAILED") {
+    const parsed = issuesSchema.safeParse(error.details);
+    errors = errorsAt(parsed.success ? parsed.data.issues.map((i) => i.path) : []);
+  }
+  if (error.code === "ORDER_INCOMPLETE") {
+    const parsed = incompleteSchema.safeParse(error.details);
+    if (parsed.success) {
+      const known = parsed.data.addressProblems.filter((p): p is AddressProblem =>
+        Object.hasOwn(PROBLEM_FIELD, p),
+      );
+      errors = {
+        ...addressErrors(known),
+        ...errorsAt(parsed.data.unmatchedLines.map((i) => `lines.${i}.skuId`)),
+      };
+    }
+  }
+  return Object.keys(errors).length > 0 ? errors : form;
+}
+
+export const MAY_NOT_BE_SAVED = "The order may not be saved.";
+/** The toast once the form is gone, and with it the one safe way to ask again. */
+export const MAY_EXIST = `${MAY_NOT_BE_SAVED} It may also already exist, so entering it again can make a duplicate.`;
+
+/**
+ * True when it is not known whether the order was saved. After one unclear save only an
+ * answer about this very order settles it: the server looks for the order before it says
+ * "archived" (409), and a body it refuses now (422) was never saved. Being signed out, or no
+ * longer seeing the client, says nothing about the first try.
+ */
+export const saveUnclear = (error: unknown, before: boolean): boolean =>
+  outcomeUnknown(error) ||
+  (before && !(error instanceof ApiFailure && (error.status === 409 || error.status === 422)));
+
+/** What the form says while the outcome is not known. */
+export function unclearText(error: unknown): string {
+  const next = "Check again asks once more and never makes a second order.";
+  return error instanceof ApiFailure && error.status === 401
+    ? `${MAY_NOT_BE_SAVED} Your session has ended: sign in again in a new tab first. ${next}`
+    : `${MAY_NOT_BE_SAVED} ${next}`;
+}
+
+/** The toast after a save, from the answer alone (AC-18). */
+export function savedText({ order, created }: OrderCreateResult): string {
+  if (!created) return `This order was already saved as ${order.number}.`;
+  if (order.status === "READY_TO_SHIP") return `Order ${order.number} is ready to ship.`;
+  const reasons = order.blockers.map((b) => READINESS_BLOCKER_LABELS[b]).join(", ");
+  return `Order ${order.number} saved. It waits in New: ${reasons}.`;
+}

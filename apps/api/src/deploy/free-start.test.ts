@@ -1,8 +1,9 @@
 import { MigratorDatabase, runSeed, schema as s, SEED_DEFAULTS } from "@pns/db";
-import { createTestDatabase, testBaseUrl, type TestDatabase } from "@pns/db/testing";
+import { createTestDatabase, testBaseUrl, testKey, type TestDatabase } from "@pns/db/testing";
 import { EnvError, parseEnv } from "@pns/shared";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { badDataKeys } from "../testing/data-keys";
 import {
   firstAdminNeedsInvite,
   firstAdminStep,
@@ -19,6 +20,8 @@ const deployed = {
   DATABASE_APP_PASSWORD: "app-password-0123456789",
   DATABASE_RELAY_PASSWORD: "relay-password-0123456789",
   DATABASE_AUTH_PASSWORD: "auth-password-0123456789",
+  DATA_ENCRYPTION_KEYS: `k1:${testKey()}`,
+  DATA_INDEX_KEY: testKey(),
 };
 
 describe("free start: settings", () => {
@@ -26,6 +29,16 @@ describe("free start: settings", () => {
     expect(parseEnv(freeStartEnvSchema, deployed).DEPLOY_ENV).toBe("staging");
     for (const bad of [{ DEPLOY_ENV: "production" }, { BACKUP_BEFORE_MIGRATE: "true" }]) {
       expect(() => parseEnv(freeStartEnvSchema, { ...deployed, ...bad })).toThrow(EnvError);
+    }
+  });
+
+  it.each(badDataKeys())("stops on $name before anything runs (spec 0016 AC-2)", (bad) => {
+    try {
+      parseEnv(freeStartEnvSchema, { ...deployed, ...bad.env });
+      expect.unreachable();
+    } catch (e) {
+      expect(String(e)).toContain(bad.message);
+      for (const part of bad.secrets) expect(String(e)).not.toContain(part);
     }
   });
 
@@ -58,6 +71,9 @@ describe("free start: settings", () => {
       expect(env).not.toHaveProperty(name);
     }
     expect(JSON.stringify(env)).not.toContain("ownerpw");
+    // The API reads these two when it starts.
+    expect(env.DATA_ENCRYPTION_KEYS).toBe(deployed.DATA_ENCRYPTION_KEYS);
+    expect(env.DATA_INDEX_KEY).toBe(deployed.DATA_INDEX_KEY);
     expect(env.WEB_ORIGIN).toBe("https://typed.example");
   });
 

@@ -25,10 +25,20 @@ export function parseEnv<S extends z.ZodObject>(
   for (const issue of result.error?.issues ?? []) {
     const name = issue.path.map(String).join(".") || "(root)";
     const missing = issue.code === "invalid_type" && present[name] === undefined;
-    problems.push({ name, problem: missing ? "missing" : describe(issue) });
+    problems.push({ name, problem: missing ? missingText(name) : describe(issue) });
   }
   throw new EnvError(problems);
 }
+
+/** How to make one that is missing. A new one is only right before the first order is stored. */
+const HOW_TO_MAKE: Record<string, string> = {
+  DATA_ENCRYPTION_KEYS: "k1: followed by the output of `openssl rand -base64 32`",
+  DATA_INDEX_KEY: "the output of `openssl rand -base64 32`",
+};
+const missingText = (name: string): string =>
+  Object.hasOwn(HOW_TO_MAKE, name)
+    ? `missing (for a first setup: ${HOW_TO_MAKE[name]})`
+    : "missing";
 
 /**
  * Every production rule hangs on `DEPLOY_ENV`, so a production build must be told which
@@ -141,9 +151,8 @@ export const databaseEnvSchema = z.object({
 /**
  * Data protection keys (spec 0002). `DATA_ENCRYPTION_KEYS` is a keyring
  * `kid:base64key,kid:base64key` of 32 byte AES-256-GCM keys, active key first.
- * `DATA_INDEX_KEY` is one 32 byte base64 HMAC key for blind indexes. Nothing reads them
- * yet: the first feature that stores ship to details adds this to the API's schema.
- * @public
+ * `DATA_INDEX_KEY` is one 32 byte base64 HMAC key for blind indexes. The API and the
+ * steps before its start require both and check their shape (`checkDataKeys`, spec 0016).
  */
 export const dataProtectionEnvSchema = z.object({
   DATA_ENCRYPTION_KEYS: z.string().min(1),

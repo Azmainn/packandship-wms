@@ -1,6 +1,6 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { expect, type BrowserContext, type Page } from "@playwright/test";
+import { expect, type BrowserContext, type Page, type Response } from "@playwright/test";
 import { lastMailLink, tempPath } from "./stack";
 import { freshCode } from "./totp";
 
@@ -90,6 +90,28 @@ export async function signOut(page: Page) {
 export async function dropSession(page: Page) {
   await page.goto("about:blank");
   await page.context().clearCookies();
+}
+
+/**
+ * The network goes and comes back, as this page notices it: every query on screen is read
+ * again. Resolves once the reads of `paths` were refused, for a session that has ended.
+ * A reconnect joins a read that is still on its way from before the session ended, and that
+ * one is answered as signed in, so the network comes back until each read was refused.
+ */
+export async function reconnectRefused(page: Page, paths: readonly string[]) {
+  const waiting = new Set(paths);
+  const seen = (response: Response) => {
+    if (response.status() === 401) waiting.delete(new URL(response.url()).pathname);
+  };
+  page.on("response", seen);
+  await expect(async () => {
+    await page.evaluate(() => {
+      window.dispatchEvent(new Event("offline"));
+      window.dispatchEvent(new Event("online"));
+    });
+    await expect.poll(() => [...waiting], { timeout: 2_000 }).toEqual([]);
+  }).toPass({ timeout: 20_000 });
+  page.off("response", seen);
 }
 
 export async function setPassword(page: Page, password: string) {

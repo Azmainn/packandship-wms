@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { seriousAxe } from "./axe";
-import { signInAs } from "./session";
+import { account, reconnectRefused, signInAs } from "./session";
 import { ADMIN, CLIENT_ADMIN, OPERATOR } from "./users";
 
 // Spec 0014 AC-19, the product catalog in a real browser: the admin creates, finds, edits
@@ -531,5 +531,65 @@ test.describe("a save that ends after the person moved on, or ends unclear", () 
     await expect(page.getByText("Product saved")).toBeVisible();
     expect(bodies).toEqual([{ name: "Saved but lost" }, { name: NAME }]);
     await expect(page.getByRole("dialog", { name: NAME })).toBeVisible();
+  });
+});
+
+test.describe("a session that ends while the product form is open", () => {
+  /** The open form with a name typed, and the list behind it refused after a sign out elsewhere. */
+  async function typedThenSignedOut(page: Page) {
+    await signInAs(page, ADMIN);
+    await openInventory(page);
+    await page.locator("[data-slot=sidebar] [data-slot=client-switcher]").click();
+    await page.getByRole("menuitem", { name: A }).click();
+    await page.getByRole("button", { name: "New product" }).click();
+    await form(page).getByLabel("Name").fill("Typed with care");
+    // As a sign out in another tab: the session and the client pick are gone, so the list
+    // behind the form asks again when the person comes back.
+    await page.context().clearCookies();
+    const refused = page.waitForResponse((r) => r.url().includes("/api/v1/skus?"));
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    expect((await refused).status()).toBe(401);
+    // Give a wrong redirect the time to happen, then look.
+    await page.waitForTimeout(1_000);
+    await expect(page).toHaveURL(/\/inventory$/);
+    await expect(form(page).getByLabel("Name")).toHaveValue("Typed with care");
+  }
+
+  test("coming back keeps the form; signed in again, the list is read when it closes", async ({
+    page,
+  }) => {
+    await typedThenSignedOut(page);
+    await page.context().addCookies(account(ADMIN).cookies);
+    await page.keyboard.press("Escape");
+    await expect(form(page)).toHaveCount(0);
+    await expect(table(page).locator("[data-row-id]").first()).toBeVisible();
+    await expect(page).toHaveURL(/\/inventory$/);
+  });
+
+  for (const what of ["New product", "Edit product"]) {
+    test(`a reconnect keeps the ${what} form and what was typed`, async ({ page }) => {
+      await signInAs(page, ADMIN);
+      await openInventory(page);
+      const reads = ["/api/v1/me/context", "/api/v1/skus"];
+      if (what === "New product") {
+        await page.getByRole("button", { name: what }).click();
+      } else {
+        await table(page).locator("[data-row-id]").first().click();
+        reads.push(`/api/v1/skus/${drawerId(page)}`);
+        await page.getByRole("button", { name: "Edit" }).click();
+      }
+      await form(page, what).getByLabel("Name").fill("Typed with care");
+      await page.context().clearCookies();
+      await reconnectRefused(page, reads);
+      await page.waitForTimeout(1_000);
+      await expect(page).toHaveURL(/\/inventory/);
+      await expect(form(page, what).getByLabel("Name")).toHaveValue("Typed with care");
+    });
+  }
+
+  test("still signed out, closing the form goes to sign in", async ({ page }) => {
+    await typedThenSignedOut(page);
+    await page.keyboard.press("Escape");
+    await expect(page).toHaveURL(/\/sign-in$/);
   });
 });

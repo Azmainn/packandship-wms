@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   createDataProtection,
+  DataKeyError,
   DataProtectionError,
   nameTokens,
   normalizePhone,
@@ -55,12 +56,30 @@ describe("field encryption (AC-6)", () => {
   });
 
   it.each([
-    ["", "no keys"],
-    ["a", "kid:base64key"],
-    [`a:${keyA},a:${keyB}`, "listed twice"],
-    ["a:c2hvcnQ=", "32 bytes"],
-  ])("rejects keyring %j", (spec, message) => {
-    expect(() => createDataProtection({ encryptionKeys: spec, indexKey })).toThrow(message);
+    ["empty", "", "DATA_ENCRYPTION_KEYS holds no keys"],
+    ["no key id", keyA, "DATA_ENCRYPTION_KEYS entry 1 must be kid:base64key"],
+    ["a key id twice", `a:${keyA},a:${keyB}`, "entry 2 has a key id that is listed twice"],
+    ["a short key", "a:c2hvcnQ=", "entry 1 must be 32 bytes, base64 encoded"],
+    ["31 bytes", `a:${Buffer.alloc(31, 7).toString("base64")}`, "entry 1 must be 32 bytes"],
+    ["no padding", `a:${keyA},b:${keyB.replace("=", "")}`, "entry 2 must be 32 bytes"],
+    ["base64url", `a:${"_".repeat(43)}=`, "entry 1 must be 32 bytes"],
+  ])("rejects a keyring with %s, without a part of it in the error", (_, spec, message) => {
+    try {
+      createDataProtection({ encryptionKeys: spec, indexKey });
+      expect.unreachable();
+    } catch (e) {
+      expect(e).toBeInstanceOf(DataKeyError);
+      expect(String(e)).toContain(message);
+      for (const key of [keyA, keyB, "c2hvcnQ"]) expect(String(e)).not.toContain(key.slice(0, 7));
+    }
+  });
+
+  it("rejects an index key that is also an encryption key, the active one or an older one", () => {
+    for (const encryptionKeys of [`a:${indexKey}`, `b:${keyB},a:${indexKey}`]) {
+      expect(() => createDataProtection({ encryptionKeys, indexKey })).toThrow(
+        /^DATA_INDEX_KEY must differ from every encryption key$/,
+      );
+    }
   });
 
   it("rejects a bad index key without echoing it", () => {

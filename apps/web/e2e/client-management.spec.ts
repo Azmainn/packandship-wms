@@ -3,7 +3,7 @@ import { createTestOrder, testKey } from "@pns/db/testing";
 import { expect, test, type Page } from "@playwright/test";
 import { Client } from "pg";
 import { seriousAxe } from "./axe";
-import { acceptInvite, signInAs } from "./session";
+import { acceptInvite, reconnectRefused, signInAs } from "./session";
 import { readState } from "./stack";
 import { ADMIN } from "./users";
 
@@ -798,3 +798,34 @@ test("every step left its audit row, with no name, address or phone (AC-18)", as
     expect(raw, value).not.toContain(value);
   }
 });
+
+for (const what of ["New client", "Edit client"]) {
+  test(`a reconnect on an ended session keeps the ${what} form and what was typed`, async ({
+    page,
+  }) => {
+    await signInAs(page, ADMIN);
+    await open(page, "/stores");
+    const reads = ["/api/v1/me/context", "/api/v1/clients"];
+    if (what === "New client") {
+      await page.getByRole("button", { name: what }).click();
+    } else {
+      // Any client that can be edited: this file's own is archived or restored by now.
+      const first = page.locator("[data-row-id]").first();
+      reads.push(`/api/v1/clients/${await first.getAttribute("data-row-id")}`);
+      await first.click();
+      await page.getByRole("button", { name: "More actions" }).click();
+      await page.getByRole("menuitem", { name: "Edit" }).click();
+    }
+    const typed = page.getByRole("dialog", { name: what }).getByLabel("Name", { exact: true });
+    await typed.fill("Typed with care");
+    await page.context().clearCookies();
+    await reconnectRefused(page, reads);
+    // Give a wrong redirect the time to happen, then look.
+    await page.waitForTimeout(1_000);
+    await expect(page).toHaveURL(/\/stores/);
+    await expect(typed).toHaveValue("Typed with care");
+    // Nothing is left to lose once it is closed.
+    await page.keyboard.press("Escape");
+    await expect(page).toHaveURL(/\/sign-in$/);
+  });
+}

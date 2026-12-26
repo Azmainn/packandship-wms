@@ -1,7 +1,7 @@
 # 0016. Manual order to Ready to ship
 
 **Date**: 2026-12-25
-**Status**: Proposed
+**Status**: In Progress
 
 ## Summary
 
@@ -386,15 +386,28 @@ Slice 3, the edges and the proofs:
 - The list orders by `placed_at`, not `created_at` as other lists do, because an order's age is its placed time and the index is already there.
 - `design.md` still says one line per table row; the owner's rule for phones is newer and this page follows it.
 
+## Changed while building
+
+Slice 1 (26 Dec 2026):
+- On a phone the Orders list leaves out the product photo and the Store column, so Order, Item and Ship to fit (Ayaz).
+- The form says "Enter a 5 digit ZIP, or ZIP+4" for a ZIP it can't use; the shared label stays "ZIP code is not valid" (Ayaz). A ZIP+4 may be typed with a space or another dash and is stored with a hyphen.
+- The list shows the weight of the whole order (Ayaz).
+- AC-19 and AC-20, the isolation, role, repeat and race tests came with slice 1 instead of slice 3.
+- No read leaves the page while a form in a dialog is open, when the session has ended: `api()` asks `formIsOpen()` for every read (`apps/web/lib/api.ts`, `apps/web/lib/open-form.ts`), and each such form calls `useOpenForm` (`apps/web/lib/use-open-form.ts`), those of specs 0014 and 0015 too. Once the form closes, the reads that failed are asked again. Closing a form after an unclear save warns that the order may exist and does not ask again.
+
 ## Follow-up
 
+- [x] The reads behind an open Edit client, New client or product drawer form stay on the page too (26 Dec 2026, in `api()` for all of them).
+- [ ] Slice 2: the Orders phase mark in `apps/web/lib/nav.ts`.
+- [ ] Later: the pre deploy step tries to decrypt one stored order, so a changed key stops a deploy.
+- [ ] Feature 17: a search term gets the same clean up as a stored value. Line edits: decide what the list shows for an order without a first line.
 - [ ] Feature "Complete an incomplete order" (start of wave 3, split from scope row 21; the main session splits the row and amends ADR 0006): replace the ship to address and give a product to a line that has none, both through `writeOrderFact` with cause `edited`, only on an order that is incomplete, with the version the person saw; decide whether `orders.create` is enough or a new action is needed; edit the warning text and the "saved as incomplete" toast of this spec.
 - [ ] Feature 20: when cancel ships, remove the rest of the warning's last sentence.
 - [ ] Spec 0018 (feature 19): the points of "Where spec 0018 plugs in"; and decide with the owner whether the New order form gets a note field once `order_notes` exists.
 - [ ] Feature 17: the On hold and Shipped tabs, tab counts, store and time filters, search, saved views, sort (oldest first for a work queue), selection and the bulk bar, the fifth column, and the indexes its filters need, among them one for "All orders"; it adds parameters and fields and renames none.
 - [ ] Feature 22: reuse `OrdersModule`, the list and `orderListItemSchema`; a CSV order goes to the same manual store with source `csv`.
 - [ ] Feature 18 (stock reservations): from its first deploy, the manual orders of stock control clients that wait with `stock_pending` are part of its sweep (spec 0013 Follow-up).
-- [ ] Scope row 16: add the `two key` mark for slice 1. Its "Done when" holds as written.
+- [x] Scope row 16: add the `two key` mark for slice 1. Its "Done when" holds as written.
 - [ ] `/document`: copy "Owner steps on staging before this deploys" into `docs/runbooks/staging-free.md` and `docs/runbooks/deploy.md`.
 - [ ] `/sync`: `design.md` (the phone rule for a cell's second part, and the form rules that today live only in AC-19, which spec 0018 points at), `AGENTS.md` (the orders module, `DATA_PROTECTION`, both keys required at start, `placed_at` as this list's order, the one `idempotency-key` helper), and spec 0013's suggested `ORDER_NOT_FOUND`, which stays the code of the `@pns/db` error and is sent as `NOT_FOUND`.
 - [ ] Before real customer data: a way to notice a changed but well shaped key at deploy (a stored check value), and a key rotation runbook. Not needed while staging holds made up data.

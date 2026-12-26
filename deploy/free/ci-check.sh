@@ -13,6 +13,11 @@ name=pns-free
 log=$(mktemp)
 owner_password=$(sed -E 's#^[^:]+://[^:]+:([^@]+)@.*#\1#' <<<"$owner_url")
 
+# Data keys for this run only (spec 0016 AC-2). By name, so no value is in a command line.
+export DATA_ENCRYPTION_KEYS=${DATA_ENCRYPTION_KEYS:-ci:$(openssl rand -base64 32)}
+export DATA_INDEX_KEY=${DATA_INDEX_KEY:-$(openssl rand -base64 32)}
+data_keys=(-e DATA_ENCRYPTION_KEYS -e DATA_INDEX_KEY)
+
 say() { echo "== $*"; }
 fail() {
   echo "FAILED: $*" >&2
@@ -63,7 +68,7 @@ docker run -d --name "$name" --network host --memory=512m --memory-swap=512m --c
   -e DATABASE_APP_PASSWORD="${DATABASE_APP_PASSWORD:-pns-app-ci-only-password}" \
   -e DATABASE_RELAY_PASSWORD="${DATABASE_RELAY_PASSWORD:-pns-relay-ci-only-password}" \
   -e DATABASE_AUTH_PASSWORD="${DATABASE_AUTH_PASSWORD:-pns-auth-ci-only-password}" \
-  -e DATABASE_MIGRATOR_URL="$owner_url" -e SENTRY_DSN= \
+  -e DATABASE_MIGRATOR_URL="$owner_url" -e SENTRY_DSN= "${data_keys[@]}" \
   -e RENDER_EXTERNAL_URL="$web" -e RENDER_GIT_COMMIT=0123456789abcdef \
   -e FIRST_ADMIN_EMAIL=owner@example.com -e FIRST_ADMIN_NAME=Owner "$image" >/dev/null
 started=$(date +%s)
@@ -90,7 +95,7 @@ if curl -sS --noproxy '*' -m 5 -o /dev/null "http://$outside:4000/api/health" 2>
   fail "the API answers on $outside"
 fi
 
-say "no process holds the owner login; the web app holds no login at all"
+say "no process holds the owner login; the web app holds no login and no data key"
 api_pid=$(pid_of dist/main.js)
 web_pid=$(pid_of next-server)
 [ -n "$api_pid" ] && [ -n "$web_pid" ] || fail "can't find the two apps"
@@ -104,7 +109,9 @@ for pid in $(processes | awk '{print $1}'); do
   fi
 done
 values=$(environ "$web_pid")
-if grep -qE '^(DATABASE_|BETTER_AUTH_SECRET)' <<<"$values"; then fail "web holds a login"; fi
+if grep -qE '^(DATABASE_|DATA_|BETTER_AUTH_SECRET)' <<<"$values"; then
+  fail "web holds a login or a data key"
+fi
 
 say "one invite link; none more after a restart on the same database"
 [ "$(links)" = 1 ] || fail "expected one invite link, found $(links)"
@@ -159,10 +166,11 @@ sign_ins 40 203.0.113.7 '198.51.100.{}'
 [ "$(grep -c '^401$' "$answers")" = 30 ] && [ "$(grep -c '^429$' "$answers")" = 10 ] ||
   fail "one address: $(sort "$answers" | uniq -c | xargs)"
 
-say "no password in the log"
+say "no password and no data key in the log"
 read_log
-if grep -qF -e "$owner_password" -e ci-only-secret -e ci-only-password "$log"; then
-  fail "a password is in the log"
+if grep -qF -e "$owner_password" -e ci-only-secret -e ci-only-password \
+  -e "${DATA_ENCRYPTION_KEYS#*:}" -e "$DATA_INDEX_KEY" "$log"; then
+  fail "a password or a data key is in the log"
 fi
 
 say "no visitor's address in the log, and a line when it was missing"
@@ -188,19 +196,35 @@ code=$(timeout 40 docker wait "$name") || fail "still running after the API died
 [ "$code" = 1 ] || fail "exit code $code after the API died"
 docker rm -f "$name" >/dev/null
 
+# failed_start <how the last line begins> [docker run arguments]: a start that can't succeed.
+# The database login is wrong too, so an error about anything else came before the database.
+failed_start() {
+  local expected=$1 code=0 last
+  shift
+  timeout 60 docker run --name "$name" --network host "$@" \
+    -e NODE_ENV=production -e DEPLOY_ENV=staging -e PORT=10000 -e WEB_ORIGIN="$web" \
+    -e DATABASE_APP_PASSWORD=ci-only-password-app -e DATABASE_RELAY_PASSWORD=ci-only-password-relay \
+    -e DATABASE_AUTH_PASSWORD=ci-only-password-auth -e TRUST_PROXY=1 \
+    -e BETTER_AUTH_SECRET=ci-only-secret-0123456789abcdef0123456789 \
+    -e DATABASE_MIGRATOR_URL=postgresql://nobody:wrong@localhost:5432/none "$image" \
+    >"$log" 2>&1 || code=$?
+  [ "$code" = 1 ] || fail "exit code $code after a failed start step"
+  # The start step's own message must be the last line: nothing ran after it.
+  last=$(tail -n 1 "$log")
+  [[ $last == "$expected"* ]] || fail "it ended with: $last"
+  if curl -sS -m 5 --noproxy '*' -o /dev/null "$web/healthz" 2>/dev/null; then fail "web is up"; fi
+  docker rm -f "$name" >/dev/null
+}
+
 say "a start step that fails ends the container before any port opens"
-code=0
-timeout 60 docker run --name "$name" --network host "$@" \
-  -e NODE_ENV=production -e DEPLOY_ENV=staging -e PORT=10000 -e WEB_ORIGIN="$web" \
-  -e DATABASE_APP_PASSWORD=ci-only-password-app -e DATABASE_RELAY_PASSWORD=ci-only-password-relay \
-  -e DATABASE_AUTH_PASSWORD=ci-only-password-auth -e TRUST_PROXY=1 \
-  -e BETTER_AUTH_SECRET=ci-only-secret-0123456789abcdef0123456789 \
-  -e DATABASE_MIGRATOR_URL=postgresql://nobody:wrong@localhost:5432/none "$image" \
-  >"$log" 2>&1 || code=$?
-[ "$code" = 1 ] || fail "exit code $code after a failed start step"
-# The start step's own message must be the last line: nothing ran after it.
-last=$(tail -n 1 "$log")
-[[ $last == 'free start failed: password authentication failed'* ]] || fail "it ended with: $last"
-if curl -sS -m 5 --noproxy '*' -o /dev/null "$web/healthz" 2>/dev/null; then fail "web is up"; fi
-docker rm -f "$name" >/dev/null
+failed_start 'free start failed: password authentication failed' "$@" "${data_keys[@]}"
+
+say "a missing or wrong data key stops the start before any migration, and is not in the log"
+failed_start '  - DATA_INDEX_KEY: missing' "$@" -e DATA_ENCRYPTION_KEYS
+if grep -q '^predeploy:' "$log"; then fail "the pre deploy step ran without a data key"; fi
+failed_start '  - DATA_INDEX_KEY: must be 32 bytes' "$@" -e DATA_ENCRYPTION_KEYS \
+  -e DATA_INDEX_KEY="ci-only-wrong-key"
+if grep -qE '^predeploy:|ci-only-wrong-key' "$log"; then
+  fail "the pre deploy step ran with a wrong data key, or the key is in the log"
+fi
 say "all good"
