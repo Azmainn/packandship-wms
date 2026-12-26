@@ -189,6 +189,15 @@ Every one is shown in every state on `/design-system`.
 | Route guard                     | `lib/server-api.ts` `requireNav(key, tabAction?)`       | Each page under the shell calls it with its nav key; a role with none of the item's actions (or without the tab's own action) gets the not found page, the same one an unknown URL shows, with the shell. Only for comfort: the API decides again. `requireMe` is wrapped in React `cache`, so the layout and the page share one `/me` call                                                                                                                                                                                                                                                                         |
 | not-found, error                | `app/(app)/not-found.tsx`, `error.tsx`, `app/error.tsx` | Not found and error use AppPage; the root error page catches a failed `/me` (not a 401) with Retry. Retry reloads the page: Next's `reset` only re-renders in the browser and never asks the server again. There is no `loading.tsx`: it would make Next start the response early, and a guarded page's not found would then answer 200                                                                                                                                                                                                                                                                             |
 
+### Forms and lists (specs 0015 to 0018)
+
+- **While a save runs**, every field and button is inert and focus waits on the button. After no clear answer the form keeps what was typed and offers "Check again"; closing it warns that it may have been saved.
+- **Errors** stand under their field, and focus goes to the first one. The text says what to do: "Enter a 5 digit ZIP, or ZIP+4".
+- **Buttons say "Save"**, never "Post". A list that goes on says "Show more" in a drawer.
+- **On a phone** a cell's second part goes under the first, and a column that would be cut off is hidden; what it held shows in the drawer.
+- **A drawer** shows a name once. A form in it opens from a plain button, so it doesn't push the content down.
+- **Reasons** read "Can't ship yet: ..."; an end state such as Cancelled shows none.
+
 ## Where the rules are enforced
 
 - `apps/web/checks/tokens.test.ts`: token rule over `app`, `components` and `lib`; stock scales removed; token values match spec 0011; contrast pairs; no Lucide.
