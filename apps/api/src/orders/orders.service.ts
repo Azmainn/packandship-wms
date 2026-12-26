@@ -3,10 +3,10 @@ import {
   type Database,
   type DataProtection,
   DataProtectionError,
-  decryptShipTo,
   ImportInputError,
   importOrder,
   ImportRefusedError,
+  latestNotesFor,
   manualSourceId,
   schema as s,
   type Tx,
@@ -14,11 +14,9 @@ import {
 import {
   type AddressProblem,
   checkAddress,
-  maskShipTo,
   normalizeShipTo,
   type ReadinessBlocker,
   type Role,
-  visibilityFor,
 } from "@pns/domain";
 import {
   type ManualOrderInput,
@@ -34,7 +32,7 @@ import type { RequestAuth } from "../auth/request-auth";
 import { afterCursor, exactTime, toPage } from "../common/cursor";
 import { ApiError } from "../common/errors";
 import { DATA_PROTECTION, DATABASE } from "../infra.module";
-import { reportToSentry } from "../observability/sentry";
+import { audienceOf, readShipTo, UnreadableReports } from "./order-reader";
 
 /** Manual orders ship inside the US only, so nobody is asked (spec 0016 AC-3). */
 const COUNTRY = "US";
@@ -98,6 +96,8 @@ const items = (tx: Tx) =>
     .leftJoin(s.skus, eq(s.skus.id, s.orderLines.skuId))
     .$dynamic();
 type ItemRow = Awaited<ReturnType<typeof items>>[number];
+type LatestNote =
+  Awaited<ReturnType<typeof latestNotesFor>> extends Map<string, infer Note> ? Note : never;
 
 const toNumber = (v: string | null) => (v === null ? null : Number(v));
 
@@ -105,19 +105,6 @@ const hasAddress = (row: ItemRow): boolean =>
   [row.shipToNameEnc, row.shipToCompanyEnc, row.shipToCityEnc, row.shipToRegionEnc].some(
     (stored) => stored !== null,
   );
-
-/**
- * Why an address could not be read, as a code for the log. The error's own text names the key
- * id, so it is matched here and never passed on.
- */
-function causeOf({ message }: DataProtectionError): string {
-  if (message.startsWith("unknown key id")) return "UNKNOWN_KEY_ID";
-  if (message.startsWith("decryption failed")) return "DECRYPTION_FAILED";
-  if (message === "not an encrypted value" || message === "ciphertext too short") {
-    return "NOT_ENCRYPTED";
-  }
-  return "UNREADABLE";
-}
 
 /** Address fields the list never reads. */
 const NOT_READ = {
@@ -140,6 +127,7 @@ export class OrdersService {
   constructor(
     @Inject(DATABASE) private readonly db: Database,
     @Inject(DATA_PROTECTION) private readonly dp: DataProtection,
+    @Inject(UnreadableReports) private readonly reports: UnreadableReports,
   ) {}
 
   /**
@@ -233,8 +221,8 @@ export class OrdersService {
       clientId?: string | undefined;
     },
   ): Promise<OrderList> {
-    const rows = await this.db.withScope(actor.scope, (tx) =>
-      items(tx)
+    const { page, nextCursor, notes } = await this.db.withScope(actor.scope, async (tx) => {
+      const rows = await items(tx)
         .where(
           and(
             query.tab === "ready" ? eq(s.orders.status, "READY_TO_SHIP") : undefined,
@@ -243,12 +231,13 @@ export class OrdersService {
           ),
         )
         .orderBy(desc(s.orders.placedAt), desc(s.orders.id))
-        .limit(query.limit + 1),
-    );
-    const { page, nextCursor } = toPage(rows, query.limit);
+        .limit(query.limit + 1);
+      const { page, nextCursor } = toPage(rows, query.limit);
+      return { page, nextCursor, notes: await this.#latestNotes(tx, page, actor.role) };
+    });
     const shipTos = this.#listedShipTos(page, actor.role);
     return orderListSchema.parse({
-      items: page.map((row, i) => this.#toItem(row, shipTos[i]!)),
+      items: page.map((row, i) => this.#toItem(row, shipTos[i]!, notes.get(row.id))),
       nextCursor,
     });
   }
@@ -268,17 +257,24 @@ export class OrdersService {
   async #result(tx: Tx, role: Role, orderId: string, created: boolean) {
     const [row] = await items(tx).where(eq(s.orders.id, orderId));
     if (!row) throw new Error("the order is not readable after its import");
+    const notes = await this.#latestNotes(tx, [row], role);
     return orderCreateResultSchema.parse({
-      order: this.#toItem(row, this.#shipTo(row, role)),
+      order: this.#toItem(row, this.#shipTo(row, role), notes.get(row.id)),
       created,
     });
   }
 
+  /** The newest note this role may read, per order (spec 0018 AC-22). */
+  async #latestNotes(tx: Tx, rows: readonly ItemRow[], role: Role) {
+    const ids = rows.map((row) => row.id);
+    const notes = await latestNotesFor(tx, this.dp, ids, audienceOf(role));
+    for (const [orderId, note] of notes) if (note.unreadable) this.reports.note(orderId, note.id);
+    return notes;
+  }
+
   /** The three details of the address, as this role may see them. Throws on a damaged one. */
   #shipTo(row: ItemRow, role: Role): OrderListItem["shipTo"] {
-    const owner = { orgId: row.orgId, orderId: row.id };
-    const full = decryptShipTo(this.dp, owner, { ...row, ...NOT_READ });
-    const seen = visibilityFor(role).customer === "masked" ? maskShipTo(full) : full;
+    const seen = readShipTo(this.dp, { ...row, ...NOT_READ }, role);
     return {
       name: seen.name ?? seen.company ?? null,
       city: seen.city ?? null,
@@ -289,37 +285,33 @@ export class OrdersService {
 
   /**
    * The same for a page of the list, where one damaged address must not hide every other
-   * order: its row is marked (Ayaz, 26 Dec 2026). It is told once per request, in the log and
-   * to Sentry, by order id and cause: never a part of the address, of a key, or a key id. When
-   * no address of two or more can be read, the keys are wrong and not the rows, and then the
-   * list fails: every order saved meanwhile would be written with the wrong key too.
+   * order: its row is marked (Ayaz, 26 Dec 2026). It is told once per request. When no address
+   * of two or more can be read, the keys are wrong and not the rows, and then the list fails:
+   * every order saved meanwhile would be written with the wrong key too.
    */
   #listedShipTos(rows: readonly ItemRow[], role: Role): OrderListItem["shipTo"][] {
-    const unreadable: { id: string; code: string }[] = [];
+    const unreadable: { id: string; code: DataProtectionError["code"] }[] = [];
     const shipTos = rows.map((row) => {
       try {
         return this.#shipTo(row, role);
       } catch (error) {
         if (!(error instanceof DataProtectionError)) throw error;
-        unreadable.push({ id: row.id, code: causeOf(error) });
+        unreadable.push({ id: row.id, code: error.code });
         return { name: null, city: null, region: null, unreadable: true };
       }
     });
     if (unreadable.length === 0) return shipTos;
-
-    const count = unreadable.length;
-    this.#log.error({ event: "order.address_unreadable", count, orders: unreadable });
-    const code = [...new Set(unreadable.map((o) => o.code))].join(", ");
     // An order without an address needs no key, so it says nothing about them.
-    if (count > 1 && count === rows.filter(hasAddress).length) {
+    const none = unreadable.length > 1 && unreadable.length === rows.filter(hasAddress).length;
+    const codes = this.reports.addresses(unreadable, { sentry: !none });
+    if (none) {
       // Reaches Sentry through the error filter, like every 500.
-      throw new Error(`No address on this page could be read (${code}): check the data keys`);
+      throw new Error(`No address on this page could be read (${codes}): check the data keys`);
     }
-    reportToSentry("orders.address_unreadable", { count, code });
     return shipTos;
   }
 
-  #toItem(row: ItemRow, shipTo: OrderListItem["shipTo"]) {
+  #toItem(row: ItemRow, shipTo: OrderListItem["shipTo"], note: LatestNote | undefined) {
     const { sku } = row;
     return {
       id: row.id,
@@ -338,6 +330,7 @@ export class OrdersService {
         sku: sku && { ...sku, weightOz: toNumber(sku.weightOz) },
       },
       weightOz: toNumber(row.weightOz),
+      latestNote: note ? { ...note, createdAt: note.createdAt.toISOString() } : null,
     };
   }
 }

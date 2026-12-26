@@ -428,6 +428,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("orders API and isolation (spec 001
         sku: { id: skuId, sku: expect.any(String) as string, imageUrl: image, weightOz: 5.25 },
       },
       weightOz: 26.25,
+      latestNote: null, // always there (spec 0018 AC-22)
     });
     const unknown = await make({
       lines: [
@@ -888,6 +889,23 @@ describe.skipIf(!baseUrl && !process.env.CI)("orders API and isolation (spec 001
       expect(await written()).toEqual(before);
     });
 
+    it("the answer carries the latest note: none on a new order, the real one on a repeat", async () => {
+      const key = crypto.randomUUID();
+      const send = async () =>
+        orderCreateResultSchema.parse((await post(cookies.admin, bodyFor(a.c1.id), key)).body);
+      const { order } = await send();
+      expect(order.latestNote).toBeNull();
+      const noted = await api(h, cookies.operator)
+        .post(`/api/v1/orders/${order.id}/notes`, { type: "internal", body: "Check the box" })
+        .set("idempotency-key", crypto.randomUUID());
+      expect(noted.status).toBe(201);
+      const again = await send();
+      expect(again).toMatchObject({
+        created: false,
+        order: { id: order.id, latestNote: { type: "internal", text: "Check the box" } },
+      });
+    });
+
     it("a 422 keeps no key: the corrected body makes the order under it", async () => {
       const key = crypto.randomUUID();
       const bad = await post(cookies.admin, bodyFor(a.c1.id, { shipTo: {} }), key);
@@ -1057,7 +1075,13 @@ describe.skipIf(!baseUrl && !process.env.CI)("orders API and isolation (spec 001
         const told = await toldWhile(() => listed(cookies.admin));
         expect(told).toEqual({
           lines: [unreadable({ id, code })],
-          reports: [["orders.address_unreadable", { count: 1, code }]],
+          reports: [
+            [
+              // A key id that is gone is about the keys, whatever the row.
+              code === "UNKNOWN_KEY_ID" ? "order.address_keys" : "order.address_unreadable",
+              { count: 1, code },
+            ],
+          ],
         });
       }
       // An answer about this very order still fails loudly, and says nothing of the cause.
@@ -1086,9 +1110,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("orders API and isolation (spec 001
             { id: made[1]!, code: "UNKNOWN_KEY_ID" },
           ),
         ],
-        reports: [
-          ["orders.address_unreadable", { count: 2, code: "DECRYPTION_FAILED, UNKNOWN_KEY_ID" }],
-        ],
+        reports: [["order.address_keys", { count: 2, code: "DECRYPTION_FAILED, UNKNOWN_KEY_ID" }]],
       });
     });
 

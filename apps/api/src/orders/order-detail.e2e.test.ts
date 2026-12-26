@@ -3,6 +3,11 @@ import { applyOrderCommand, type DataProtection, type TenantScope } from "@pns/d
 import { createTestOrder, testBaseUrl } from "@pns/db/testing";
 import { ORDER_NOTE_TYPES, type OrderNoteType, ROLES, type Role } from "@pns/domain";
 import {
+  type OrderDetail,
+  orderDetailSchema,
+  orderHistoryPageSchema,
+  type OrderListItem,
+  orderListSchema,
   orderNoteClientSchema,
   orderNotesClientPageSchema,
   orderNotesPageSchema,
@@ -546,6 +551,390 @@ describe.skipIf(!baseUrl && !process.env.CI)("order notes API and isolation (spe
     ]);
   });
 
+  /** The app's own connection, for commands no route sends yet, as `role` or as the system. */
+  async function command(
+    orderId: string,
+    role: Role | null,
+    input: Omit<Parameters<typeof applyOrderCommand>[1], "orderId">,
+  ) {
+    const { DATABASE } = await import("../infra.module.js");
+    const db = h.app.get<import("@pns/db").Database>(DATABASE);
+    const scope: TenantScope = {
+      orgId: a.org.id,
+      clientIds: "all",
+      userId: role && ids[role],
+    };
+    return db.withScope(scope, (tx) =>
+      applyOrderCommand(tx, { ...input, orderId } as Parameters<typeof applyOrderCommand>[1], dp),
+    );
+  }
+  const at = (path: string, cookie: string) =>
+    api(h, cookie).get(`/api/v1/orders/${path}`) as unknown as Promise<Res>;
+  const detail = async (cookie: string, orderId: string): Promise<OrderDetail> => {
+    const res = await at(orderId, cookie);
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    return orderDetailSchema.strict().parse(res.body);
+  };
+  const FULL = {
+    name: "Jane Quillfeather",
+    company: "Quillfeather Works",
+    address1: "1 Zebulon St",
+    address2: "Dock 4",
+    city: "Austin",
+    region: "TX",
+    postalCode: "78701",
+    phone: "512-555-0142",
+    email: "jane@quillfeather.example",
+  };
+
+  describe("AC-15: one order", () => {
+    it("every field of a complete order from a sales channel", async () => {
+      const [sku] = await sql1<{ id: string }>(
+        `insert into skus (org_id, client_id, sku, name, image_url)
+         values ($1, $2, 'DET-TEE', 'Detail tee', 'https://img.example/tee.webp') returning id`,
+        [a.org.id, a.c1.id],
+      );
+      const [shop] = await sql1<{ id: string }>(
+        `insert into stores (org_id, client_id, channel, name, shop_domain)
+         values ($1, $2, 'shopify', 'Detail shop', 'detail-a.myshopify.com') returning id`,
+        [a.org.id, a.c1.id],
+      );
+      const order = await newOrder(a, a.c1.id, {
+        storeId: shop!.id,
+        order: {
+          source: "shopify",
+          number: "#1001",
+          sourceId: "gid-1001",
+          channelPaid: true,
+          placedAt: new Date("2026-12-01T10:00:00Z"),
+          servicePromise: "2 day",
+          tags: ["vip", "gift"],
+          shipTo: FULL,
+          lines: [
+            { title: "Tee as the store calls it", quantity: 2, skuId: sku!.id },
+            { title: "Sticker", quantity: 1, externalSku: "STK-1" },
+          ],
+        },
+      });
+      expect(await detail(cookies.operator, order.id)).toEqual({
+        id: order.id,
+        number: "#1001",
+        status: "NEW",
+        orderVersion: 1,
+        source: "shopify",
+        placedAt: "2026-12-01T10:00:00.000Z",
+        servicePromise: "2 day",
+        tags: ["vip", "gift"],
+        client: { id: a.c1.id, code: "C1", name: "C1" },
+        store: { id: shop!.id, name: "Detail shop", channel: "shopify" },
+        payment: { gated: true, paid: true },
+        shippingOnly: false,
+        stockState: "pending",
+        blockers: ["sku_unmapped", "client_inactive", "stock_pending"],
+        addressProblems: [],
+        hold: null,
+        shipTo: { ...FULL, country: "US", unreadable: false },
+        lines: [
+          {
+            id: expect.any(String) as string,
+            lineNo: 1,
+            title: "Tee as the store calls it",
+            quantity: 2,
+            externalSku: null,
+            sku: {
+              id: sku!.id,
+              sku: "DET-TEE",
+              name: "Detail tee",
+              imageUrl: "https://img.example/tee.webp",
+              status: "active",
+            },
+          },
+          {
+            id: expect.any(String) as string,
+            lineNo: 2,
+            title: "Sticker",
+            quantity: 1,
+            externalSku: "STK-1",
+            sku: null,
+          },
+        ],
+      });
+    });
+
+    it("an incomplete manual order names what is missing", async () => {
+      const order = await newOrder(a, a.c1.id, { order: { shipTo: { name: "Jane" } } });
+      expect(await detail(cookies.client_viewer, order.id)).toMatchObject({
+        payment: { gated: false, paid: false },
+        addressProblems: [
+          "address1_missing",
+          "city_missing",
+          "region_missing",
+          "postal_code_missing",
+        ],
+        shipTo: { name: "Jane", address1: null, city: null, unreadable: false },
+        lines: [{ sku: null }],
+      });
+    });
+
+    it("finance gets the address masked, the others in full, and nobody a money field", async () => {
+      const order = await newOrder(a, a.c1.id, { order: { shipTo: FULL } });
+      for (const role of ROLES) {
+        const { shipTo } = await detail(cookies[role], order.id);
+        expect(shipTo, role).toEqual(
+          role === "finance"
+            ? {
+                name: "J. Q***",
+                company: null,
+                address1: null,
+                address2: null,
+                city: "Austin",
+                region: "TX",
+                postalCode: "787**",
+                country: "US",
+                phone: null,
+                email: null,
+                unreadable: false,
+              }
+            : { ...FULL, country: "US", unreadable: false },
+        );
+        const raw = JSON.stringify((await at(order.id, cookies[role])).body);
+        expect(raw, role).not.toMatch(/cents|cost|price|markup|margin|amount/i);
+        if (role === "finance") expect(raw).not.toMatch(/Quillfeather|Zebulon|0142/);
+      }
+    });
+
+    it("a hold says why, since when and by whom, each side in its own words", async () => {
+      const order = await newOrder(a, a.c1.id);
+      const held = await command(order.id, "supervisor", {
+        command: { type: "hold", reason: "stock_problem" },
+      });
+      const holdOf = async (role: Role) => (await detail(cookies[role], order.id)).hold;
+      const hold = { reason: "stock_problem", at: held.order.heldAt!.toISOString() };
+      expect(await holdOf("operator")).toEqual({
+        ...hold,
+        by: { kind: "staff", name: "Person supervisor" },
+      });
+      expect(await holdOf("client_admin")).toEqual({
+        ...hold,
+        by: { kind: "organization", name: "Org note-a" },
+      });
+      await command(order.id, null, {
+        command: { type: "hold", reason: "cancellation_requested" },
+      });
+      expect((await holdOf("client_viewer"))!.by).toEqual({ kind: "system", name: null });
+    });
+
+    it("an address that can't be read is marked, and the rest of the order opens", async () => {
+      const order = await newOrder(a, a.c1.id, { order: { shipTo: FULL } });
+      const report = vi.spyOn(sentry, "reportToSentry").mockImplementation(() => undefined);
+      const log = vi.spyOn(Logger.prototype, "error").mockImplementation(() => undefined);
+      try {
+        for (const [value, code, event] of [
+          ["TX", "NOT_ENCRYPTED", "order.address_unreadable"],
+          [`v1:gone-key:${"A".repeat(60)}`, "UNKNOWN_KEY_ID", "order.address_keys"],
+        ] as const) {
+          await sql1("update orders set ship_to_region_enc = $2 where id = $1", [order.id, value]);
+          report.mockClear();
+          log.mockClear();
+          const seen = await detail(cookies.operator, order.id);
+          expect(seen).toMatchObject({ number: order.number, lines: [{ title: "Tee" }] });
+          // Not the fields that could still be read either: half an address misleads.
+          const { country, unreadable, ...rest } = seen.shipTo;
+          expect([country, unreadable]).toEqual(["US", true]);
+          expect(new Set(Object.values(rest))).toEqual(new Set([null]));
+          expect(report.mock.calls).toEqual([[event, { count: 1, code }]]);
+          expect(log.mock.calls).toEqual([
+            [{ event: "order.address_unreadable", count: 1, orders: [{ id: order.id, code }] }],
+          ]);
+        }
+      } finally {
+        report.mockRestore();
+        log.mockRestore();
+        await sql1("update orders set ship_to_region_enc = null where id = $1", [order.id]);
+      }
+    });
+  });
+
+  describe("AC-16, AC-17: the history", () => {
+    const page = async (cookie: string, orderId: string, query = "") => {
+      const res = await at(`${orderId}/history${query}`, cookie);
+      expect(res.status, JSON.stringify(res.body)).toBe(200);
+      return orderHistoryPageSchema.parse(res.body);
+    };
+
+    it("staff read every event, a client the moves and the holds, paged with no gap", async () => {
+      const order = await newOrder(a, a.c1.id);
+      const recheck = { type: "recheck", cause: "client_change" } as const;
+      await sql1("update clients set status = 'active' where id = $1", [a.c1.id]);
+      try {
+        await command(order.id, null, { command: recheck }); // moves nothing, changes a reason
+      } finally {
+        await sql1("update clients set status = 'onboarding' where id = $1", [a.c1.id]);
+      }
+      await command(order.id, "supervisor", {
+        command: { type: "hold", reason: "address_problem" },
+      });
+      await command(order.id, "client_admin", {
+        command: { type: "hold", reason: "cancellation_requested" },
+      });
+      await command(order.id, "admin", { command: { type: "release" }, expectedVersion: 4 });
+      await command(order.id, "admin", {
+        command: { type: "cancel" },
+        note: { body: "Not wanted any more" },
+      });
+
+      const staff = (await page(cookies.operator, order.id)).items;
+      expect(staff.map((e) => [e.version, e.toStatus, e.actor.name, e.text])).toEqual([
+        [6, "CANCELLED", "Person admin", "Cancelled."],
+        [
+          5,
+          "NEW",
+          "Person admin",
+          "Released from hold. New. Waiting for: Product not matched, Client not active, Waiting for stock check.",
+        ],
+        [4, "ON_HOLD", "Person client_admin", "Cancellation requested."],
+        [3, "ON_HOLD", "Person supervisor", "Put on hold: Address problem."],
+        [
+          2,
+          "NEW",
+          null,
+          "Checked again (client status changed). Waiting for: Product not matched, Waiting for stock check.",
+        ],
+        [1, "NEW", null, "Order received (Manual entry)."],
+      ]);
+      expect(staff.map((e) => e.actor.kind)).toEqual([
+        "staff",
+        "staff",
+        "client",
+        "staff",
+        "system",
+        "system",
+      ]);
+
+      for (const role of CLIENTS) {
+        const { items } = await page(cookies[role], order.id);
+        expect(items.map((e) => [e.version, e.actor.name, e.text])).toEqual([
+          [6, "Org note-a", "Cancelled."],
+          [5, "Org note-a", "Released from hold. New."],
+          [4, "Person client_admin", "Cancellation requested."],
+          [3, "Org note-a", "On hold: Address problem."],
+          [1, null, "Order received."],
+        ]);
+        const raw = JSON.stringify((await at(`${order.id}/history`, cookies[role])).body);
+        for (const staffRole of STAFF) {
+          expect(raw).not.toContain(`Person ${staffRole}`);
+          expect(raw).not.toContain(ids[staffRole]);
+        }
+        const seen: number[] = [];
+        let cursor: string | null = "";
+        while (cursor !== null) {
+          const next: Awaited<ReturnType<typeof page>> = await page(
+            cookies[role],
+            order.id,
+            `?limit=2${cursor ? `&cursor=${cursor}` : ""}`,
+          );
+          seen.push(...next.items.map((e) => e.version));
+          cursor = next.nextCursor;
+        }
+        expect(seen).toEqual([6, 5, 4, 3, 1]);
+      }
+      // The order itself, as the client's drawer shows it: no staff name either.
+      expect(JSON.stringify(await detail(cookies.client_admin, order.id))).not.toMatch(/Person/);
+    });
+
+    it.each(["limit=0", "cursor=junk", "cursor=WyIxIl0"])("?%s is 422", async (query) => {
+      const order = await newOrder(a, a.c1.id);
+      const res = await at(`${order.id}/history?${query}`, cookies.admin);
+      expect([res.status, res.body.code, paths(res)]).toEqual([
+        422,
+        "VALIDATION_FAILED",
+        [query.split("=")[0]],
+      ]);
+    });
+  });
+
+  it("AC-24: the order and its history are the same 404 outside the scope, for every role", async () => {
+    const near = await newOrder(a, a.c1.id);
+    const far = await newOrder(a, a.c2.id);
+    const foreign = await newOrder(b, b.c1.id);
+    for (const role of ROLES) {
+      const all = role === "admin" || role === "finance";
+      for (const path of ["", "/history"]) {
+        for (const id of [...(all ? [] : [far.id]), foreign.id, crypto.randomUUID()]) {
+          const res = await at(`${id}${path}`, cookies[role]);
+          expect([res.status, res.body], `${role} ${path}`).toEqual([404, NOT_FOUND]);
+        }
+        expect((await at(`${near.id}${path}`, cookies[role])).status, role).toBe(200);
+        // Nothing in a query widens it.
+        const wider = `${foreign.id}${path}?clientId=${b.c1.id}&orgId=${b.org.id}`;
+        expect((await at(wider, cookies[role])).status).toBe(404);
+      }
+    }
+    for (const path of ["", "/history"]) {
+      expect((await at(`${near.id}${path}`, "")).status).toBe(401);
+      expect((await at(`nope${path}`, cookies.admin)).status).toBe(400);
+      expect((await at(`${near.id}${path}`, adminB)).status).toBe(404);
+    }
+  });
+
+  describe("AC-22: the latest note on the list", () => {
+    const latest = async (role: Role, orderId: string): Promise<OrderListItem["latestNote"]> => {
+      const res = (await api(h, cookies[role]).get(
+        `/api/v1/orders?tab=all&limit=100&clientId=${a.c1.id}`,
+      )) as unknown as Res;
+      return orderListSchema.parse(res.body).items.find((o) => o.id === orderId)!.latestNote;
+    };
+
+    it("is the newest one each side may read, on one short line", async () => {
+      const order = await newOrder(a, a.c1.id);
+      expect(await latest("operator", order.id)).toBeNull();
+      await made(cookies.operator, order.id, {
+        body: `Shared\n\nwith you ${"x".repeat(200)}`,
+        visibleToClient: true,
+      });
+      await made(cookies.operator, order.id, { type: "internal", body: "For us" });
+      for (const role of STAFF) {
+        expect(await latest(role, order.id), role).toEqual({
+          type: "internal",
+          holdReason: null,
+          text: "For us",
+          createdAt: expect.any(String) as string,
+        });
+      }
+      for (const role of CLIENTS) {
+        const note = await latest(role, order.id);
+        expect(note, role).toMatchObject({ type: "customer_issue" });
+        expect(note!.text).toBe(`Shared with you ${"x".repeat(124)}`);
+      }
+    });
+
+    it("a hold without words has its reason, and one that can't be read has no text", async () => {
+      const held = await newOrder(a, a.c1.id);
+      await command(held.id, "admin", { command: { type: "hold", reason: "stock_problem" } });
+      expect(await latest("operator", held.id)).toMatchObject({
+        type: "hold_reason",
+        holdReason: "stock_problem",
+        text: null,
+      });
+      const order = await newOrder(a, a.c1.id);
+      const { id } = await made(cookies.operator, order.id);
+      await sql1("update order_notes set body_enc = 'nonsense' where id = $1", [id]);
+      const report = vi.spyOn(sentry, "reportToSentry").mockImplementation(() => undefined);
+      try {
+        for (let i = 0; i < 2; i++) {
+          expect(await latest("operator", order.id)).toMatchObject({ text: null });
+        }
+        await get(cookies.operator, order.id);
+        // Once for the note, whichever screen reads it.
+        expect(report.mock.calls).toEqual([
+          ["order.note_unreadable", { noteId: id, orderId: order.id }],
+        ]);
+      } finally {
+        report.mockRestore();
+      }
+    });
+  });
+
   describe("logs", () => {
     /** Runs `fn` and returns every line Nest logged meanwhile. */
     async function logged(fn: () => Promise<void>): Promise<unknown[]> {
@@ -582,7 +971,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("order notes API and isolation (spe
           ["error", { event: "order.note_unreadable", noteId: id, orderId: order.id }],
         ]);
         expect(report.mock.calls).toEqual([
-          ["order note unreadable", { noteId: id, orderId: order.id }],
+          ["order.note_unreadable", { noteId: id, orderId: order.id }],
         ]);
         // Read again it is logged again, and not reported again.
         report.mockClear();

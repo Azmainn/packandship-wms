@@ -329,8 +329,6 @@ const toOneLine = (text: string) =>
 /**
  * The newest note the reader may see of each order of a page (AC-22), for at most 100 orders,
  * in one query that reads one note per order. An order without one is not in the map.
- *
- * @public Slice 2 of spec 0018 shows it on the Orders list.
  */
 export async function latestNotesFor(
   tx: Tx,

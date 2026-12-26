@@ -1,4 +1,5 @@
 import {
+  ADDRESS_PROBLEMS,
   HOLD_REASONS,
   isDirectOrderSource,
   noteBodySchema,
@@ -6,7 +7,9 @@ import {
   ORDER_SOURCES,
   ORDER_STATUSES,
   READINESS_BLOCKERS,
+  SKU_STATUSES,
   skuCreateInputSchema,
+  STOCK_STATES,
 } from "@pns/domain/browser";
 import { z } from "zod";
 import { STORE_CHANNELS } from "./clients";
@@ -152,8 +155,6 @@ export type OrderTab = (typeof ORDER_TABS)[number];
  * One order in the list, also the `order` of the create answer (spec 0016 AC-11). One shape
  * for every role: no money, and three customer details only, masked for finance by the
  * server. A field not named here never leaves (see `users.ts`).
- *
- * @public Spec 0018 (the order drawer) adds the latest note to it and reads it.
  */
 export const orderListItemSchema = z.object({
   id: z.uuid(),
@@ -191,6 +192,17 @@ export const orderListItemSchema = z.object({
   }),
   /** Null when a line has no product, or a product no weight. */
   weightOz: z.number().nullable(),
+  /** The newest note the caller may read (spec 0018 AC-22); null when there is none. */
+  latestNote: z
+    .object({
+      type: z.enum(ORDER_NOTE_TYPES),
+      /** Of a `hold_reason` note only. */
+      holdReason: z.enum(HOLD_REASONS).nullable(),
+      /** One line, cut short by the server. Null without words, or when it can't be read. */
+      text: z.string().nullable(),
+      createdAt: z.iso.datetime(),
+    })
+    .nullable(),
 });
 
 export const orderListSchema = z.object({
@@ -255,3 +267,77 @@ export const orderNotesPageSchema = page(orderNoteSchema);
 export type OrderNoteView = z.infer<typeof orderNoteSchema> | z.infer<typeof orderNoteClientSchema>;
 export type OrderNotesPage =
   z.infer<typeof orderNotesPageSchema> | z.infer<typeof orderNotesClientPageSchema>;
+
+/**
+ * `GET /api/v1/orders/:id` (spec 0018 AC-15): one order for its drawer. One shape for every
+ * role: no money. Finance gets the ship to masked by the server.
+ */
+export const orderDetailSchema = z.object({
+  id: z.uuid(),
+  number: z.string(),
+  status: z.enum(ORDER_STATUSES),
+  orderVersion: z.number().int(),
+  source: z.enum(ORDER_SOURCES),
+  placedAt: z.iso.datetime(),
+  servicePromise: z.string().nullable(),
+  tags: z.array(z.string()),
+  client: z.object({ id: z.uuid(), code: z.string(), name: z.string() }),
+  store: z.object({ id: z.uuid(), name: z.string(), channel: z.enum(STORE_CHANNELS) }),
+  /** `gated`: a sales channel's order, which waits until it is paid there. */
+  payment: z.object({ gated: z.boolean(), paid: z.boolean() }),
+  shippingOnly: z.boolean(),
+  stockState: z.enum(STOCK_STATES),
+  blockers: z.array(z.enum(READINESS_BLOCKERS)),
+  addressProblems: z.array(z.enum(ADDRESS_PROBLEMS)),
+  hold: z
+    .object({ reason: z.enum(HOLD_REASONS), at: z.iso.datetime(), by: orderActorSchema })
+    .nullable(),
+  shipTo: z.object({
+    name: z.string().nullable(),
+    company: z.string().nullable(),
+    address1: z.string().nullable(),
+    address2: z.string().nullable(),
+    city: z.string().nullable(),
+    region: z.string().nullable(),
+    postalCode: z.string().nullable(),
+    country: z.string(),
+    phone: z.string().nullable(),
+    email: z.string().nullable(),
+    /** The address is stored but can't be read; every field is null then. */
+    unreadable: z.boolean(),
+  }),
+  lines: z.array(
+    z.object({
+      id: z.uuid(),
+      lineNo: z.number().int(),
+      title: z.string(),
+      quantity: z.number().int(),
+      externalSku: z.string().nullable(),
+      /** Null when no product is matched. */
+      sku: z
+        .object({
+          id: z.uuid(),
+          sku: z.string(),
+          name: z.string(),
+          imageUrl: z.string().nullable(),
+          status: z.enum(SKU_STATUSES),
+        })
+        .nullable(),
+    }),
+  ),
+});
+export type OrderDetail = z.infer<typeof orderDetailSchema>;
+
+/** `GET /api/v1/orders/:id/history` (AC-16, AC-17), newest first, in the caller's words. */
+export const orderHistoryPageSchema = page(
+  z.object({
+    id: z.uuid(),
+    /** The order's version after the event: the exact order of its history. */
+    version: z.number().int(),
+    at: z.iso.datetime(),
+    toStatus: z.enum(ORDER_STATUSES),
+    actor: orderActorSchema,
+    text: z.string(),
+  }),
+);
+export type OrderHistoryPage = z.infer<typeof orderHistoryPageSchema>;
