@@ -40,7 +40,7 @@ export const tabHref = (tab: OrderTab): string =>
 /** The search param that opens the order's drawer (spec 0018 AC-19). */
 export const ORDER_PARAM = "order";
 /** Where "View" in a toast leads: to the order's drawer, over the list that holds every order. */
-export const viewHref = (orderId: string): string =>
+const viewHref = (orderId: string): string =>
   `${tabHref("all")}&${new URLSearchParams({ [ORDER_PARAM]: orderId }).toString()}`;
 
 /** Said for a line with no product, and for an order with nothing of its address to show. */
