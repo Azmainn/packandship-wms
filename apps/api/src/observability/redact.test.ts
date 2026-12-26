@@ -46,6 +46,11 @@ describe("redact", () => {
     const hidden = { otp: "1", jwt: "1", sessionId: "1", first_name: "1", city: "1", zip: "1" };
     const out = redact({ ...hidden, shipping_address: { name: "1" } }) as object;
     expect(new Set(Object.values(out))).toEqual(new Set(["[redacted]"]));
+    // An order note's words (spec 0018), as an input, a stored row or an answer.
+    const note = { noteId: "n1", type: "internal", body: "x", body_enc: "x", text: "x" };
+    expect(redact({ note })).toEqual({
+      note: { ...note, body: "[redacted]", body_enc: "[redacted]", text: "[redacted]" },
+    });
     const kept = { emailVerified: true, token: null, author: "x", capacity: 3, code: "NOT_FOUND" };
     expect(redact(kept)).toEqual(kept);
   });

@@ -202,7 +202,10 @@ describe.skipIf(!baseUrl && !process.env.CI)("orders.recheck-client (spec 0013)"
     const t = await makeTenant(true);
     const [id] = await waiting(t, 1);
     await app.withScope(t.scope, (tx) =>
-      applyOrderCommand(tx, { orderId: id!, command: { type: "hold", reason: "other" } }),
+      applyOrderCommand(tx, {
+        orderId: id!,
+        command: { type: "hold", reason: "customer_request" },
+      }),
     );
     await setStatus(t, "active");
     await recheckClientOrders(app, event(t), logger);
@@ -210,14 +213,19 @@ describe.skipIf(!baseUrl && !process.env.CI)("orders.recheck-client (spec 0013)"
       "select status, hold_reason, readiness_blockers from orders where id = $1",
       [id],
     );
-    expect(rows).toEqual([{ status: "ON_HOLD", hold_reason: "other", readiness_blockers: [] }]);
+    expect(rows).toEqual([
+      { status: "ON_HOLD", hold_reason: "customer_request", readiness_blockers: [] },
+    ]);
   });
 
   it("a release that overlaps the activation is not missed", async () => {
     const t = await makeTenant(true);
     const [id] = await waiting(t, 1);
     await app.withScope(t.scope, (tx) =>
-      applyOrderCommand(tx, { orderId: id!, command: { type: "hold", reason: "other" } }),
+      applyOrderCommand(tx, {
+        orderId: id!,
+        command: { type: "hold", reason: "customer_request" },
+      }),
     );
     let job: Promise<void> | undefined;
     await app.withScope(t.scope, async (tx) => {
@@ -343,7 +351,10 @@ describe.skipIf(!baseUrl && !process.env.CI)("orders.recheck-client (spec 0013)"
     // More held orders than a page holds: those stay in the list, the others leave it.
     await app.withScope(t.scope, async (tx) => {
       for (const orderId of ids.slice(0, 150)) {
-        await applyOrderCommand(tx, { orderId, command: { type: "hold", reason: "other" } });
+        await applyOrderCommand(tx, {
+          orderId,
+          command: { type: "hold", reason: "customer_request" },
+        });
       }
     });
     // All within one millisecond, 10 at each microsecond, so the cursor needs the whole

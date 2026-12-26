@@ -1,9 +1,12 @@
 import { sql } from "drizzle-orm";
 import {
   ADDRESS_PROBLEMS,
+  COMMAND_NOTE_TYPES,
   DIRECT_ORDER_SOURCES,
   HOLD_REASONS,
+  NOTE_AUTHOR_KINDS,
   ORDER_COMMANDS,
+  ORDER_NOTE_TYPES,
   ORDER_SOURCES,
   ORDER_STATUSES,
   READINESS_BLOCKERS,
@@ -26,7 +29,7 @@ import {
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
-import { id, inList, timestamps } from "./columns";
+import { createdAt, id, inList, timestamps } from "./columns";
 import { skus, stores } from "./catalog";
 import { clients, users, warehouses } from "./tenancy";
 
@@ -253,6 +256,8 @@ export const orderEvents = pgTable(
       foreignColumns: [users.id, users.orgId],
     }).onDelete("restrict"),
     unique("order_events_order_id_order_version_key").on(t.orderId, t.orderVersion),
+    // The target of `order_notes`: a note's event is one of the same order.
+    unique("order_events_id_order_id_key").on(t.id, t.orderId),
     uniqueIndex("order_events_order_id_request_key_key")
       .on(t.orderId, t.requestKey)
       .where(sql`request_key IS NOT NULL`),
@@ -268,5 +273,87 @@ export const orderEvents = pgTable(
     check("order_events_blockers_check", allInList("blockers", READINESS_BLOCKERS)),
     check("order_events_actor_kind_check", inList("actor_kind", AUDIT_ACTOR_KINDS)),
     check("order_events_actor_check", sql`(actor_kind = 'user') = (actor_user_id IS NOT NULL)`),
+  ],
+);
+
+/**
+ * The notes of every order (spec 0018), append only: `pns_app` may only SELECT and INSERT, so
+ * a note and its visibility never change. The text is ciphertext bound to the org and the row
+ * (`orders/notes.ts`). Row level security hides a note the client may not see from client
+ * users. A deferred trigger on `order_events` (migration 0013) refuses a hold or a cancel
+ * without its note.
+ */
+export const orderNotes = pgTable(
+  "order_notes",
+  {
+    /** Made by the app before the insert, because the text is bound to it. */
+    id: uuid("id").primaryKey(),
+    orgId: uuid("org_id").notNull(),
+    clientId: uuid("client_id").notNull(),
+    orderId: uuid("order_id").notNull(),
+    type: text("type", { enum: ORDER_NOTE_TYPES }).notNull(),
+    /** NULL only for a note that a command wrote without words. */
+    bodyEnc: text("body_enc"),
+    visibleToClient: boolean("visible_to_client").notNull(),
+    authorKind: text("author_kind", { enum: NOTE_AUTHOR_KINDS }).notNull(),
+    authorUserId: uuid("author_user_id").default(
+      sql`nullif(current_setting('app.user_id', true), '')::uuid`,
+    ),
+    /** The hold, cancel or release that wrote it. */
+    orderEventId: uuid("order_event_id"),
+    /** Only for a note written by hand: a command's key is on its event. */
+    requestKey: text("request_key"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    foreignKey({
+      name: "order_notes_order_fk",
+      columns: [t.orderId, t.clientId, t.orgId],
+      foreignColumns: [orders.id, orders.clientId, orders.orgId],
+    }).onDelete("restrict"),
+    foreignKey({
+      name: "order_notes_author_fk",
+      columns: [t.authorUserId, t.orgId],
+      foreignColumns: [users.id, users.orgId],
+    }).onDelete("restrict"),
+    foreignKey({
+      name: "order_notes_event_fk",
+      columns: [t.orderEventId, t.orderId],
+      foreignColumns: [orderEvents.id, orderEvents.orderId],
+    }).onDelete("restrict"),
+    uniqueIndex("order_notes_order_event_id_key")
+      .on(t.orderEventId)
+      .where(sql`order_event_id IS NOT NULL`),
+    uniqueIndex("order_notes_order_id_request_key_key")
+      .on(t.orderId, t.requestKey)
+      .where(sql`request_key IS NOT NULL`),
+    index("order_notes_order_idx").on(
+      t.orderId,
+      t.createdAt.desc().nullsFirst(),
+      t.id.desc().nullsFirst(),
+    ),
+    index("order_notes_order_visible_idx")
+      .on(t.orderId, t.createdAt.desc().nullsFirst(), t.id.desc().nullsFirst())
+      .where(sql`visible_to_client`),
+    check("order_notes_type_check", inList("type", ORDER_NOTE_TYPES)),
+    check("order_notes_has_text_or_event", sql`body_enc IS NOT NULL OR order_event_id IS NOT NULL`),
+    check("order_notes_cancellation_has_text", sql`type <> 'cancellation' OR body_enc IS NOT NULL`),
+    check("order_notes_internal_is_hidden", sql`type <> 'internal' OR NOT visible_to_client`),
+    check(
+      "order_notes_cancellation_request_is_visible",
+      sql`type <> 'cancellation_request' OR visible_to_client`,
+    ),
+    check("order_notes_client_note_is_visible", sql`author_kind <> 'client' OR visible_to_client`),
+    check("order_notes_author_kind_check", inList("author_kind", NOTE_AUTHOR_KINDS)),
+    check("order_notes_author_check", sql`(author_kind = 'system') = (author_user_id IS NULL)`),
+    check(
+      "order_notes_command_type_has_event",
+      sql`NOT (${inList("type", COMMAND_NOTE_TYPES)}) OR order_event_id IS NOT NULL`,
+    ),
+    check(
+      "order_notes_hand_type_has_no_event",
+      sql`type NOT IN ('internal', 'customer_issue') OR order_event_id IS NULL`,
+    ),
+    check("order_notes_one_key_check", sql`request_key IS NULL OR order_event_id IS NULL`),
   ],
 );
