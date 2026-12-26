@@ -196,3 +196,16 @@ The range-diff shows two differences and both are right. Spec 0015 fits. For an 
 | Nit: the 62 region codes are written twice | **Left for later**, as the reviewer suggests |
 
 **Still open: the invite form** (`users/invites/invite-form.tsx`). It is part of its page and not a dialog, so the hook alone would keep that page from ever going to sign in. It needs to know that something was typed, and to forget it after a send. Until then a reconnect on an ended session still loses what was typed there, as before this branch.
+
+## Check of the fix, 2026-12-26 (`2dc8060..3709d15`)
+
+**Reviewed by**: Fable 5.2 (`claude-fable-5-2`), the same reviewer, reading only
+**Verdict**: Approve with nits. The final check's major is closed: the rule sits in one place (`apps/web/lib/api.ts:97`, `:121`), the counter cannot leak, the reads asked again on close cannot loop, and the browser cases test the real path.
+
+Ran: `apps/web` `lib/api.test.ts`, `lib/orders.test.ts`, `checks/tokens.test.ts` (346 pass); `apps/api` `orders/orders.e2e.test.ts`, `common/idempotency-key.test.ts` (62 pass). Not run: the browser tests, the full ci, typecheck, lint, knip.
+
+Nits, for slice 2:
+- `.gitleaksignore:3` names a branch commit; after the squash merge the line can be removed.
+- `apps/api/src/orders/orders.e2e.test.ts:497` says "the largest order the rules allow"; 3 byte characters make a larger body (about 345 KB, still under the 1 MB limit).
+- `apps/web/lib/orders.ts:98`: with a search typed and a full page already on the order, "Type more to narrow it" fits better.
+- The 62 region codes are written twice (`US_REGIONS`, `SHIP_TO_REGIONS`), held together by a test.

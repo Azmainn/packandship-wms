@@ -70,3 +70,7 @@ The API test was checked by breaking the code: without the masking, the check af
 The review round's browser tests were run first against the code before the fixes: 10 of the 32 failed, among them the redirect to sign in. So were the six reconnect cases of the last round: all six failed.
 
 The 2 skipped API tests are `launch.test.ts`, which runs on Linux only. Every database test ran.
+
+## First CI run of the fix (26 Dec 2026)
+
+At `3709d15` CI failed one browser test of 188, "a reconnect keeps an unclear order too, and Check again finds it"; the secret scan and the Docker job passed. The cause was the test. A reconnect joins a read that is still on its way (`cancelRefetch: false` in TanStack Query), and the list read that follows an unclear save was still running from before the session ended, so it was answered `200` and the `401` the test waits for never came. Proof: with that read held for 2.5 seconds the old helper failed with the same error, and the new one passed. `reconnectRefused` in `apps/web/e2e/session.ts` now repeats the reconnect until each read was refused. No app code changed. The three spec files that use it: 88 of 88 with the sign in story.
