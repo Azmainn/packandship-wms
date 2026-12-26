@@ -52,6 +52,8 @@ If a new version can't start, Render keeps the old one running.
 - **It is slower** than the real thing. Don't judge speed on it.
 - **Don't add another free service** to this workspace: the free hours cover exactly one.
 
+**Sentry says `order.address_keys` or `order.note_keys`, or a page of orders fails with "check the data keys":** the server has another `DATA_ENCRYPTION_KEYS` than the one these orders were written with. Compare both data keys on the server with the ones you kept, and put back the kept value if one differs. Never make a new key: what was written with the old one could then never be read, and new orders would be written with the wrong one. Until it is fixed, enter no orders or notes. `order.address_unreadable` and `order.note_unreadable` are one damaged record, not the keys.
+
 ## 5. Day 25: the database is about to expire
 
 Render deletes a free database 30 days after it was made (then 14 days of grace). Choose one:

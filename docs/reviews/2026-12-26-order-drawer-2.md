@@ -96,3 +96,42 @@ What I checked for each point of the brief:
 Covered well: every field of AC-15 for a store order and an incomplete manual one; the masked address per role and no money word in any role's answer; a hold as each side reads it; the history for staff and both client roles with paging; `404`, `401` and `400` for the two new routes over all six roles; the latest note per side, cut to one line, null without words and when unreadable, and in the `POST /orders` answer; one Sentry message per note whichever screen reads it; both codes of an unreadable address in the drawer and on the list. In the browser: the thread of AC-25, the names shown once, the form under a lost answer, a held answer, a refusal and an ended session, the kept note across close and open, Show more, a failed notes read, axe in every pictured state.
 
 Not covered: a `409` or `422` on "Check again" (minor 2, branching in error handling); `DECRYPTION_FAILED` on the drawer's address (minor 5); many unreadable notes on one list page (minor 4); the `saving` flag across two orders; an order opened again while its first save is still on its way. Slice 3's one test of the role table and the marker word over all four routes is still owed, as the verify file says; most of both is spread over the tests above.
+
+## Outcome (builder, 27 Dec 2026)
+
+"Browser test" is `apps/web/e2e/order-drawer.spec.ts`, "API test" is `apps/api/src/orders/order-detail.e2e.test.ts`.
+
+| Finding | Outcome |
+| --- | --- |
+| Minor 1, a two key PR | Said in the spec (header and "Changed while building") and in the verify file. The PR body and Alif's list are the main session's. |
+| Minor 2, a `409` on "Check again" | Fixed. A taken key means the note is stored: the form goes, with "This note was already saved. Check the notes below before adding it again.", and the notes are read again. The key now stays through a refusal too. Browser tests `a colleague who signs in…` and `nor is a stored note that can't be read…`. It went further than `409`: a `403`, `404` or `422` to a repeat says nothing about the first try either, because the server looks at the person and the type before the key, so the note stays unclear (`a no to someone else…`). The order form has no such gap: the server looks for the order by its key before any other refusal, and whoever asks. |
+| Minor 3, a typed note is dropped | Fixed: kept with its order in the page's memory, and there again with the form open. Browser tests `a typed note is kept…` and `a refusal that lands after Back…`. |
+| Minor 4, key trouble for notes | Fixed: the code reaches the report, and a request gives one log line and at most one Sentry message, `order.note_unreadable` or `order.note_keys`. Notes and addresses of one request are one report. API test `many that can't be read are one line…`. |
+| Minor 5, a wrong key in the drawer | Fixed, in another way than suggested: when an address of two or more fields has none that decrypts, it is the key (`order.address_keys`), from that one order and without a memory of others. One field is damage. The order id is in the Sentry tags when there is one. The drawer still opens, and so does the note form. API test, four cases, `DECRYPTION_FAILED` both ways. |
+| Minor 6, the spec | Written in specs 0018 and 0016, and `docs/runbooks/staging-free.md` says what to do about the keys message. |
+| Nit, one `saving` flag for all orders | Fixed: it is asked per order. Browser test `Back during a save…`. |
+| Nit, "may not be saved" after it was | Fixed: the form follows its order's state, whichever screen started the save. |
+| Nit, a warning before a reload | Left. The New order form has the same gap, and one answer should cover both. |
+| Nit, a cache entry per opened order | Left. It is an empty entry of a few bytes. |
+| Nit, `.default(null)` on `latestNote` | Left. A web app newer than its API must not fail on it; the raw answer is checked in `orders.e2e.test.ts`. |
+| Nit, gaps in `version` for a client | Left, harmless as the review says; one shape for both sides. |
+| Nit, every column of the order | Fixed: named. The search hashes and the source id are not read. |
+| Nit, `const field = null` | Fixed: `UNREADABLE`. |
+| Nit, a query for an empty page | Left. The database answers it without reading a note, and a special case is more code than it saves. |
+| Nit, `field-sizing-content` | Left, fine as it is. |
+| Nit, a limit on notes per minute | Open, a follow-up in the spec: before client admins get this form outside staging. |
+| Nit, finance and a masked address | Left for the owner: it needs a text of his choosing, such as "Shown in part". |
+
+## Second review (independent Opus, fresh context, 26 Dec 2026)
+
+Verdict: sound to merge, three minors and two nits. Its report is not in the repository; the findings are repeated here.
+
+| Finding | Outcome |
+| --- | --- |
+| Minor 1, a taken key on "Check again" lets the note be written twice | Fixed, minor 2 above. |
+| Minor 2, "Show more" answered `404` or `403` loads for ever | Fixed, with a browser test. The opening stock page had the same pair: it did not load for ever, but lost the server's words; fixed too. The stock drawer and the lists with Previous and Next are right as they were. |
+| Minor 3, one `saving` for all orders | Fixed, see above. |
+| Nit, a reopened form keeps saying "may not be saved" | Fixed, see above. |
+| Nit, read the order and its history again after a note | Done. |
+
+**Ayaz's three changes** (26 Dec 2026): "Add note" opens the form; "Can't ship yet: ..." in place of "Waiting for: ...", under the status and in the history lines of the same drawer; "Show more" and "Automatic" in the stock drawer. The opening stock page still says "Load more", as it was not named.
