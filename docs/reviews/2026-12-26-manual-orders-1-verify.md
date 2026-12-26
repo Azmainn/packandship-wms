@@ -1,14 +1,16 @@
 # Verify: manual orders, slice 1 (feature 16, spec 0016)
 
-**Date**: 26 Dec 2026 · **Branch**: `phase-1/0016-manual-orders-1`, on `9930089` · **By**: builder agent (Opus 5.6)
+**Date**: 26 Dec 2026 · **Branch**: `phase-1/0016-manual-orders-1`, on `151d112` (`main` with PR 125) · **By**: builder agent (Opus 5.6)
 **Contract**: [spec 0016](../specs/0016-manual-order-ready-to-ship/index.md), build plan tasks 1 to 5.
-**Verdict**: PASS for slice 1, with two limits: the browser test needs spec 0015 slice 1 (PR 125) and passes only with it, and the image checks run in CI only.
+**Verdict**: PASS for slice 1, with one limit: the image checks run in CI only.
 
 "API test" is `apps/api/src/orders/orders.e2e.test.ts` (54 tests, the real API on PostgreSQL 16 as `pns_app`). "Browser test" is `apps/web/e2e/manual-order.spec.ts`. "Stubbed" marks an answer the browser was given in place of the API's.
 
-## What could not run on this branch alone
+## The rebase
 
-The browser test activates its clients and sets one to shipping only through the routes of spec 0015, which are not on `main`. So it ran on a throwaway local merge of this branch and `phase-1/0015-clients-1` (deleted since). The only conflict was the sorted list in `packages/domain/src/browser.test.ts`: keep both sides, in sort order. `pnpm run ci` ran on that merge too, so the API test is also proven against migration 0011.
+Built on `9930089` and first tested on throwaway merges with `phase-1/0015-clients-1`, because the browser test needs that branch's client routes. Rebased on `151d112` on 26 Dec 2026, once PR 125 was merged. One conflict, the sorted list in `packages/domain/src/browser.test.ts`: both sides kept, in order. The commit names in the review file (`c461e03`, `29fd834`, `ac2b1af`) are from before the rebase; they are now `0661256`, `9043b67` and `e7ce2af`.
+
+Read after the rebase: the clients screens of spec 0015 use neither the sidebar's client pick nor any other read on coming back to a tab, so the new focus listener starts no read behind their forms.
 
 ## Evidence ledger
 
@@ -63,11 +65,8 @@ The API test was checked by breaking the code: without the masking, the check af
 
 | Where | `pnpm run ci` | `pnpm e2e` (`E2E_PORT_OFFSET=10`) |
 | --- | --- | --- |
-| This branch, at `ac2b1af` (only docs came after) | green: web 529, api 417, db 175, domain 173, worker 39, shared 15, email 5; script tests, knip, lint and format clean | not repeated: it stops at this feature's setup step, on `POST /clients/:id/activate` (`404`, spec 0015), as it did at `16eef6e` (130 passed, 1 failed, 19 did not run) |
-| A throwaway merge of `ac2b1af` and `phase-1/0015-clients-1` at `66a5f23` | last run at `556e38b`: green | 181 of 181 |
+| This branch, rebased on `151d112`, at `6884ad5` (only docs came after) | green: web 557, api 450, db 181, domain 184, worker 39, shared 17, email 5; script tests, knip, lint and format clean | 181 of 181 |
 
 The review round's browser tests were run first against the code before the fixes: 10 of the 32 failed, among them the redirect to sign in.
 
-The 2 skipped API tests in both are `launch.test.ts`, which runs on Linux only. Every database test ran.
-
-**Before the PR**: rebase on `main` once PR 125 is merged, and run both commands again.
+The 2 skipped API tests are `launch.test.ts`, which runs on Linux only. Every database test ran.
