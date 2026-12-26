@@ -39,7 +39,7 @@ import { AppPage } from "./app-page";
 import { Combobox } from "./combobox";
 import { ConfirmDialog } from "./confirm-dialog";
 import { DataTable, type DataTableColumn } from "./data-table";
-import { StockSearch, useStockSearch } from "./stock-search";
+import { ProductSearch, useProductSearch } from "./product-search";
 import { StockProduct } from "./stock-table";
 import { EmptyState } from "./states";
 
@@ -215,7 +215,7 @@ function UncountedProducts({
 export function OpeningStockForm() {
   const router = useRouter();
   const queryClient = useQueryClient();
-  const search = useStockSearch();
+  const search = useProductSearch();
   const context = useQuery({
     queryKey: ME_CONTEXT_KEY,
     queryFn: () => api("/api/v1/me/context", { schema: meContextSchema }),
@@ -437,7 +437,7 @@ export function OpeningStockForm() {
       </div>
       {client ? (
         <>
-          <StockSearch search={search} />
+          <ProductSearch search={search} />
           {here(stillToSave) ? (
             <p role="status" className="px-4 pb-3 text-sm">
               {stillToSave!.saved} is saved. The counts you typed for {client.name} are not saved

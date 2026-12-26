@@ -18,17 +18,12 @@ import { CurrentAuth, type RequestAuth } from "../auth/request-auth";
 import { pageQuerySchema } from "../common/cursor";
 import { parseInput } from "../common/errors";
 import { IDEMPOTENCY_KEY_HEADER, idempotencyKey } from "../common/idempotency-key";
+import { productSearchText } from "../common/product-search";
 import { StockService } from "./stock.service";
 
 const listQuerySchema = pageQuerySchema.extend({
   clientId: z.uuid().optional(),
-  // Postgres text cannot hold NUL; an empty search is no search.
-  q: z
-    .string()
-    .trim()
-    .max(100)
-    .refine((q) => !q.includes("\0"))
-    .optional(),
+  q: productSearchText,
   filter: z.literal("uncounted").optional(),
 });
 export type StockListQuery = z.output<typeof listQuerySchema>;

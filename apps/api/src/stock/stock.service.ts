@@ -22,10 +22,11 @@ import {
   type StockList,
   stockListSchema,
 } from "@pns/shared";
-import { and, desc, eq, isNull, ne, type SQL, sql } from "drizzle-orm";
+import { and, desc, eq, isNull, ne, sql } from "drizzle-orm";
 import type { RequestAuth } from "../auth/request-auth";
 import { afterCursor, exactTime, toPage } from "../common/cursor";
 import { ApiError } from "../common/errors";
+import { matchesProduct } from "../common/product-search";
 import { DATABASE } from "../infra.module";
 import type { StockListQuery } from "./stock.controller";
 
@@ -82,17 +83,6 @@ const toItem = (r: Awaited<ReturnType<typeof items>>[number]): StockItem => ({
     r.clientArchivedAt === null &&
     !r.shippingOnly,
 });
-
-/** Rows whose code or name contains `q` in any letter case, or that hold it as a barcode (spec 0014 AC-6). */
-function matches(q: string): SQL {
-  const pattern = `%${q.replace(/[\\%_]/g, "\\$&")}%`;
-  return sql`(
-    ${s.skus.sku}::text ilike ${pattern}
-    or ${s.skus.name} ilike ${pattern}
-    or exists (select 1 from ${s.skuBarcodes} b
-                where b.sku_id = ${s.skus.id} and b.removed_at is null and b.barcode = ${q})
-  )`;
-}
 
 /** What the person reads for each refusal; none holds a value from the request. */
 const REFUSED: Record<Exclude<StockRefusal, "LOCATION_NOT_FOUND">, string> = {
@@ -155,7 +145,7 @@ export class StockService {
             ne(s.clients.status, "archived"),
             eq(s.clients.shippingOnly, false),
             query.clientId ? eq(s.skus.clientId, query.clientId) : undefined,
-            query.q ? matches(query.q) : undefined,
+            query.q ? matchesProduct(query.q) : undefined,
             query.filter === "uncounted" ? uncounted : undefined,
             afterCursor(s.skus.createdAt, s.skus.id, query.cursor),
           ),

@@ -7,7 +7,7 @@ import { api } from "@/lib/api";
 import { ME_CONTEXT_KEY, meContextSchema, selectedClientId } from "@/lib/context";
 import { usePagedList } from "@/lib/paged-list";
 import { type StockFilter, stockKeys, stockListSchema, stockUrl } from "@/lib/stock";
-import { StockSearch, useStockSearch } from "./stock-search";
+import { ProductSearch, useProductSearch } from "./product-search";
 import { StockTable } from "./stock-table";
 
 const NO_PRODUCTS = {
@@ -41,7 +41,7 @@ function StockList({ filter, oneClient }: { filter: StockFilter; oneClient: bool
  * pick narrows the list; it is only a filter, the server decides what the caller may see.
  */
 export function StockPanel() {
-  const search = useStockSearch();
+  const search = useProductSearch();
   const context = useQuery({
     queryKey: ME_CONTEXT_KEY,
     queryFn: () => api("/api/v1/me/context", { schema: meContextSchema }),
@@ -51,7 +51,7 @@ export function StockPanel() {
   const clientId = selectedClientId(clients, stored);
   return (
     <>
-      <StockSearch search={search} />
+      <ProductSearch search={search} />
       {context.isError && !context.data && stored !== null ? (
         // Without the client list the pick cannot be checked, so it is not used: say so.
         <div role="status" className="flex flex-wrap items-center gap-3 px-4 pb-3 text-sm">

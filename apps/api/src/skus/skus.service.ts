@@ -2,10 +2,11 @@ import { Inject, Injectable, Logger } from "@nestjs/common";
 import { emitEvent, recordAudit, schema as s, type Database, type Tx } from "@pns/db";
 import type { SkuChangedField, SkuCreateInput, SkuEditInput } from "@pns/domain";
 import { type Sku, type SkuList, skuListSchema, skuSchema } from "@pns/shared";
-import { and, asc, desc, eq, inArray, isNull, ne, type SQL, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import type { RequestAuth } from "../auth/request-auth";
 import { afterCursor, exactTime, toPage } from "../common/cursor";
 import { ApiError } from "../common/errors";
+import { matchesProduct } from "../common/product-search";
 import { DATABASE } from "../infra.module";
 
 /** What an edit compares with. Named one by one, so a later column can come and go. */
@@ -91,17 +92,6 @@ async function readOne(tx: Tx, id: string): Promise<Sku> {
   const [row] = await answers(tx).where(eq(s.skus.id, id));
   if (!row) throw notFound();
   return skuSchema.parse(toAnswer(row));
-}
-
-/** Rows whose code or name contains `q` in any letter case, or that hold it as a barcode. */
-function matches(q: string): SQL {
-  const pattern = `%${q.replace(/[\\%_]/g, "\\$&")}%`;
-  return sql`(
-    ${s.skus.sku}::text ilike ${pattern}
-    or ${s.skus.name} ilike ${pattern}
-    or exists (select 1 from ${s.skuBarcodes} b
-                where b.sku_id = ${s.skus.id} and b.removed_at is null and b.barcode = ${q})
-  )`;
 }
 
 /** Postgres' own error behind a failed query. */
@@ -304,7 +294,7 @@ export class SkusService {
             isNull(s.clients.archivedAt),
             ne(s.clients.status, "archived"),
             query.clientId ? eq(s.skus.clientId, query.clientId) : undefined,
-            query.q ? matches(query.q) : undefined,
+            query.q ? matchesProduct(query.q) : undefined,
             afterCursor(s.skus.createdAt, s.skus.id, query.cursor),
           ),
         )
