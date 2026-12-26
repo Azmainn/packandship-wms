@@ -96,7 +96,7 @@ The order drawer (items, ship to, what it waits for, notes, history) and append 
 spec [0018](../specs/0018-order-drawer-notes/index.md) (approved by Ayaz, 26 Dec 2026) · [wave 2 plan](../reviews/2026-12-25-wave-2-plan.md)
 - [x] Design it (spec): `/architect order detail drawer & order notes`
 - [ ] Build it: `/develop order detail drawer & order notes`
-  - [ ] Slice 1: notes in the database and the writer, and the two notes routes
+  - [x] Slice 1: notes in the database and the writer, and the two notes routes; [verify ledger](../reviews/2026-12-26-order-notes-1-verify.md) PASS, [Fable review](../reviews/2026-12-26-order-notes-1.md) approve with nits, resolved
   - [ ] Slice 2: the drawer, the note form and the latest note on the row
   - [ ] Slice 3: history for staff and clients, role and browser tests
 - [ ] Verify it: `/check verify order detail drawer & order notes`

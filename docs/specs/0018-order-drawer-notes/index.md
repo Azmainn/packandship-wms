@@ -1,7 +1,7 @@
 # 0018. Order detail drawer and order notes
 
 **Date**: 2026-12-25
-**Status**: Proposed
+**Status**: In Progress
 
 ## Summary
 
@@ -358,6 +358,17 @@ Slice 3, the proofs:
 - History pages by `order_version`, not by the time based cursor of other lists, because the version is the exact order of an order's events.
 - The scope row's "staff can add each note type" now reads "each type staff may pick; the other three are written with a hold or a cancel".
 
+## Changed while building
+
+Slice 1 (26 Dec 2026). Where this differs from the text above, this wins:
+- `addOrderNote` writes the `order.note_added` audit row itself, in the same transaction and never on a repeat, so no later caller can forget it.
+- The commit guard (`PO002`) also checks that the note's type fits the hold or the cancel, and that a cancellation request is stored as one.
+- A note's text needs one visible character. Blank words count as no words.
+- A client user who repeats a command whose stored note is hidden from them gets the key conflict, as for notes by hand.
+- `app.viewer_is_client()` fails closed: an unknown user, or a role it does not list, counts as a client. A new staff or warehouse role is added to it in that role's own migration.
+- Migration 0013 first locks `orders` in `EXCLUSIVE` mode, so an order write in flight can't deadlock with it.
+- `latestNotesFor` takes at most 100 ids and reads one note per order.
+
 ## Follow-up
 
 - [ ] Scope row 19: reword the "Done when" as above. The main session edits the row.
@@ -371,6 +382,6 @@ Slice 3, the proofs:
 - [ ] Phase 2: the main button of the drawer (Buy label), packages, rates, label, tracking and price; Phase 3: dispatch stage and returns.
 - [ ] Owner, before the pilot: retention of customer details (spec 0002's open item). Note text follows the same rule. A job that blanks old text must run as the owner login, because the app cannot update the table.
 - [ ] When a feature wants to tell someone about a new note: add the outbox event `order.note_added` (`ARCHITECTURE.md` section 13 lists it) with ids only.
-- [ ] A limit on how many notes one user may add per minute. None today.
+- [ ] A limit on how many notes one user may add per minute. None today. It must land before client admins get the note form outside staging, because the app can never delete a note.
 - [ ] A plain "general" note type, if staff miss one.
 - [ ] `/sync`: `ARCHITECTURE.md` section 7 (`order_notes` columns, the sixth type `cancellation`) and section 13 (the route is `/v1/orders/:id/notes`); `design.md` (the order drawer, and the rule "a name is shown once in a drawer", which is written nowhere yet); `AGENTS.md` (notes go through `addOrderNote` or the command's `note`; `PO002`; hidden notes are a database rule); spec 0013's Follow-up lines about the note row, now answered here, and its line 183, which suggests the code `ORDER_NOT_FOUND` where every route answers `NOT_FOUND`.
