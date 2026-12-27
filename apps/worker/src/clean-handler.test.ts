@@ -180,7 +180,11 @@ describe("cleanHandler", () => {
     );
     const sources = files.map((file) => ({
       file,
-      text: readFileSync(join(__dirname, file), "utf8"),
+      // Code only: a comment may name `boss.work`.
+      text: readFileSync(join(__dirname, file), "utf8").replace(
+        /\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm,
+        "",
+      ),
     }));
     const calls = sources.flatMap(({ file, text }) =>
       text

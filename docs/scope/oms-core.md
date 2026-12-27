@@ -101,7 +101,7 @@ Reserve stock atomically when an order is validated; orders without enough avail
 spec [0021](../specs/0021-stock-reservation-awaiting-stock/index.md) (approved by Ayaz, 27 Dec 2026) · [wave 3 plan](../reviews/2026-12-27-wave-3-plan.md)
 - [x] Design it (spec): `/architect stock reservation`
 - [ ] Build it: `/develop stock reservation`
-  - [ ] PR 0: the worker's error cleaning (may start first)
+  - [x] PR 0: the worker's error cleaning (may start first)
   - [ ] Slice 1: reserve when an order arrives, migration 0015
   - [ ] Slice 2: arriving stock, cancels, corrections, sweeps and the nightly check
   - [ ] Slice 3: the numbers on screen
