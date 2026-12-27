@@ -1,0 +1,182 @@
+# 0025. CSV order import
+
+**Date**: 2026-12-27
+**Status**: Proposed
+
+## Summary
+
+A person uploads a CSV file of orders for one client, checks a preview that shows how the columns were read and what will happen to every row, and then starts the import. Rows that can ship become Ready to ship, rows that are readable but can't ship yet wait in New with their reason, and rows that can't be read go to an error file. The same file imported five times creates each order once. For building, it means two tables (migration 0017), five routes, one worker job and one screen.
+
+**Owner basis (Ayaz, 27 Dec 2026, ADR 0006)**: a readable row is imported and waits in New with its reason, like a manual order saved incomplete; the preview shows three counts first (ready, will wait, can't be read). The people who create orders may import: admins, supervisors and client admins. The tables were confirmed.
+
+Scope row: 22 in `docs/scope/oms-core.md`. Build approach: Tracer Bullet. Tier: GA. Two PRs; the first is two key (`packages/db/`, the migration). Migration 0017.
+
+## Context
+
+Manual entry (spec 0016) is fine for one order and useless for two hundred. `importOrder` already takes the source `csv`, gives such an order one of our numbers, and stores it in the client's "Manual and CSV" store with the file's own reference as `source_id`, unique per store. Spec 0013 asked this feature to commit a long file in batches and never to drop a row silently.
+
+A file holds customer names and addresses, so it must be encrypted at rest and not kept forever. The app has no file store of its own yet.
+
+The scope row and the blueprint speak of "draft or ready orders". There is no draft status: an order that can't ship yet waits in New with a reason.
+
+## Requirements
+
+**User stories**:
+
+- As a client admin, I want to upload my day's orders in one file, so that I don't type each one.
+- As the person uploading, I want to see what will happen to every row before anything is saved, so that I can fix the file first.
+- As the person uploading, I want an error file with the rows that failed and why, so that I can correct and upload only those.
+
+**Acceptance criteria**:
+
+- **AC-1 (upload)**: A holder of `orders.create` uploads a file for one client in their scope. Accepted: `UTF-8` text (with or without a byte order mark), comma separated, a header row, at most 5 MB and 5,000 data rows. Anything else is refused whole with a message that names the limit (`FILE_TOO_LARGE`, `TOO_MANY_ROWS`, `NOT_UTF8`, `NO_HEADER`); nothing is stored.
+- **AC-2 (columns)**: The columns are guessed from the header names (and from the client's last import when its header matches). The preview shows each of our fields with the file column it was read from; the person can change any of them, and the preview is worked out again. Required fields: order reference, SKU code, quantity. A required field with no column blocks the start. A template file can be downloaded.
+- **AC-3 (orders from rows)**: Rows with the same order reference form one order with several lines. They must agree on every address field, else all of them are errors (`ROWS_DISAGREE`). A product is named by our SKU code only.
+- **AC-4 (the four outcomes)**: The preview gives every row one outcome and the page shows four counts that add up to the number of rows: **Ready** (address complete, every product known and active; the page adds "stock is checked after the import"), **Will wait** (readable, with its reasons: address gap, unknown SKU code, outside our area, client not active), **Already imported** (the reference exists for this client), **Can't be read** (with its reasons). A test proves the sum for a mixed file.
+- **AC-5 (what can't be read)**: A row is an error when the order reference, the SKU code or the quantity is missing; the quantity is not a whole number from 1 to 100,000; the country is neither a two letter code nor an English country name the list knows (`COUNTRY_UNKNOWN`); a value is longer than `importOrder` allows; an order has more than 500 lines. A country that is recognised and is not the warehouse's country is not an error: the order is imported and waits as "Outside our area" (spec 0022). An empty country means the warehouse's country.
+- **AC-6 (start)**: The person starts the import once the preview is shown. The job imports order by order through `importOrder` (source `csv`, the reference as `sourceId`), 100 orders per transaction batch, each order in its own savepoint, and writes each row's outcome. An unknown SKU code becomes a typed line with no product (spec 0016), which a person matches later (spec 0019). The page shows progress and the final counts.
+- **AC-7 (once)**: The same file started five times, or two people starting it at the same moment, creates each order once; the other rows end as "Already imported". A reference that exists is skipped, never updated.
+- **AC-8 (error file)**: After the preview and after the import the person can download a CSV of the rows that can't be read: the file's own columns in their order plus a last column "Error" with the reasons in plain words. A cell that starts with `=`, `+`, `-` or `@` is written with a leading apostrophe, so a spreadsheet never runs it.
+- **AC-9 (privacy)**: The rows are stored encrypted with the data keys and are emptied 30 days after the upload by a daily job; counts, outcomes and order links stay. No log line holds a cell.
+- **AC-10 (stops)**: If the client is archived or the import is refused for another reason that hits every order, the job stops, marks the import `failed` with the code, and the rows not yet tried keep the outcome `pending`. It can be started again.
+- **AC-11 (roles and isolation)**: Operators, finance and client viewers get `403`. A client admin can upload only for their own client and sees only their own client's imports; another client's import answers `404`.
+
+## Options considered
+
+### Option 1: Preview stored in Postgres, import in the worker
+
+The upload is parsed at once, its rows are stored encrypted, and a job imports in batches.
+
+**Pros**:
+
+- No new service; the preview, the error file and a restart all read the same rows.
+- A big file never holds a web request open.
+
+**Cons**:
+
+- Up to 5,000 encrypted rows per import sit in the database for 30 days.
+
+### Option 2: File in object storage, parsed twice
+
+The file goes to R2; the preview parses it, and the job parses it again.
+
+**Pros**:
+
+- The database stays small.
+
+**Cons**:
+
+- The app has no file store yet, so this adds one, with keys and signed links, for a 5 MB file.
+
+## Decision
+
+**Chosen option**: Option 1: preview stored in Postgres, import in the worker.
+
+**Implementation skills**: `nestjs` · `nestjs-feature` · `nestjs-testing` · `supabase-postgres-best-practices` · `tanstack-query` (`.agents/skills/`)
+
+**Calls made by the spec writer** (the owner may overrule):
+
+- A country written as an English name is read from a fixed list in `packages/domain` (runner up, my earlier call: every name is an error, which would have refused readable foreign orders).
+- The client's last column choice is offered again; no separate table keeps it.
+- Parser: `csv-parse` (runner up: `papaparse`). The builder checks the 3 day rule for new versions.
+- Semicolon files and Excel files are refused with a clear message (runner up: guess the separator).
+- The Ready count does not wait for stock; the page says so.
+
+## Rationale
+
+The owner's answer makes the import behave like manual entry, so the same order checks decide every row and the preview only has to run them without saving. Storing the parsed rows gives the preview, the error file and the restart one source, and the size limit keeps that cheap. Batches with a savepoint per order follow spec 0013's note and keep one bad order from undoing ninety nine good ones.
+
+## Feature design
+
+**Data model sketch** (migration 0017; both tables have `org_id`, `client_id`, row level security, their policies and grants in the same file):
+
+| Table | Columns |
+| --- | --- |
+| `import_jobs` (new) | `id`, `store_id` (the client's manual store), `file_name`, `file_sha256`, `row_count`, `header jsonb` (the file's column names), `mapping jsonb` (our field to column), `status` (`previewed`, `importing`, `done`, `failed`), `ready_count`, `waiting_count`, `duplicate_count`, `error_count`, `error_code`, `created_by`, `created_at`, `started_at`, `finished_at`, `purge_after`, `purged_at` |
+| `import_rows` (new) | `job_id`, `row_no`, `order_ref`, `cells_enc` (emptied at purge), `outcome` (`pending`, `created`, `already_imported`, `error`), `preview` (`ready`, `will_wait`, `already_imported`, `error`), `reason_codes text[]`, `order_id`; key `(job_id, row_no)` |
+
+`orders` is not changed: the once only key is the existing unique `(store_id, source_id)`.
+
+**State transitions**: an import goes `previewed` to `importing` to `done` or `failed`; `failed` may go to `importing` again.
+
+**API surface** (under `/api/v1/imports`, all `orders.create`):
+
+| Endpoint | Method | Key inputs | Key outputs | Key errors |
+| --- | --- | --- | --- | --- |
+| `/` | POST | multipart: `clientId`, `file` | the import with counts and mapping | `404`; `413 FILE_TOO_LARGE`; `422 TOO_MANY_ROWS`, `NOT_UTF8`, `NO_HEADER` |
+| `/:id` | GET | none | status, counts, mapping, header | `404` |
+| `/:id/rows` | GET | `preview?`, `cursor`, `limit` | rows: number, reference, outcome, reasons, order link | `404`; `410 ROWS_PURGED` |
+| `/:id/mapping` | PUT | `mapping` | the import, worked out again | `409 IMPORT_STARTED`; `422` |
+| `/:id/start` | POST | header `idempotency-key` | the import | `409 MAPPING_INCOMPLETE`, `IMPORT_RUNNING` |
+| `/:id/errors.csv` | GET | none | the error file | `404`; `410 ROWS_PURGED` |
+| `/template.csv` | GET | none | the template | none |
+
+**Value sourcing**:
+
+| Action | Value | Source |
+| --- | --- | --- |
+| order | `sourceId` | the row's order reference, trimmed |
+| order | `number` | none sent; `importOrder` gives our next number (spec 0013) |
+| order | store | the client's manual store |
+| order | `placedAt` | the "placed date" column when mapped, else the time of the upload |
+| line | product | `skus.sku` of that client equal to the SKU code; no match gives a typed line whose title is the "item title" column or the code |
+| line | title | the "item title" column, else the product's name, else the SKU code |
+| address | country | the column's two letter code, or the code the name list gives, or the warehouse's country when empty |
+| preview | outcomes | the same pure checks `importOrder` uses (`normalizeShipTo`, `checkAddress`, `isInsideArea`), run without saving |
+| preview | already imported | `orders` of the manual store with that `source_id` |
+| purge | when | `created_at` plus 30 days, stored as `purge_after` |
+
+Fields a column may fill: order reference, name, company, address 1, address 2, city, state, ZIP, country, email, phone, SKU code, quantity, item title, placed date, service, tags.
+
+**Key invariants**:
+
+- Every row has exactly one outcome; the counts always add up to `row_count`.
+- No order is made except through `importOrder`.
+- A row is never changed after the import wrote its outcome, except the emptying of `cells_enc`.
+- The file is never executed, never rendered as HTML, and never logged.
+
+**Security model**: `orders.create` (admin, supervisor, client admin within their clients). The upload is limited to 5 MB before it is parsed. Customer details are encrypted; the error file is built on request for a caller in scope and is not stored.
+
+**Critical test scenarios**:
+
+- A file with good rows, an address gap, an unknown code, a Canadian address, a row with no quantity and a repeated reference gives the right four counts and outcomes, verifies **AC-4**, **AC-5**.
+- The same file started five times, and twice at once, creates each order once, verifies **AC-7**.
+- The error file holds exactly the unreadable rows, with the reasons, and a cell `=1+1` is defused, verifies **AC-8**.
+- A file of 5,001 rows and a file in another encoding are refused whole, verifies **AC-1**.
+- A stop in the middle leaves the rest `pending`, and a restart finishes them, verifies **AC-10**.
+- A client admin can't see another client's import; an operator gets `403`, verifies **AC-11**.
+
+## Build plan
+
+**PR 1 (two key)**:
+
+1. Migration 0017, the country name list and the pure row checks in `packages/domain`, satisfies **AC-3**, **AC-5**.
+2. Upload, parsing, column guessing, preview, mapping and the error file, with integration tests, satisfies **AC-1**, **AC-2**, **AC-4**, **AC-8**, **AC-11**.
+
+**PR 2**:
+
+3. The job `orders.import-file`, the start route and the purge job, satisfies **AC-6**, **AC-7**, **AC-9**, **AC-10**.
+4. The import screen (upload, columns, counts, rows, progress, downloads) and browser tests, satisfies **AC-2**, **AC-4**, **AC-6**.
+
+## Consequences
+
+**Positive**:
+
+- Clients without a store can send a day's orders in one step, and nothing is lost without a trace.
+- The exit check of Phase 1 ("a CSV with bad rows") can be run.
+
+**Negative / tradeoffs**:
+
+- An unknown SKU code is imported as a typed line, so a typo creates an order that waits until someone matches it. The preview counts these under "Will wait".
+- A changed order can't be sent again in a file; it is edited in the app (spec 0028).
+- After 30 days the error file of an old import is gone.
+
+**Neutral**:
+
+- A rename of the manual store may wait for a running batch (spec 0015); batches of 100 keep that short.
+
+## Follow-up
+
+- [ ] Spec 0013: its follow up "a country given as a name is bad input" now reads: a known name is mapped by the CSV reader, an unknown one is a row error.
+- [ ] Show the file's order reference in the drawer and let search find it (spec 0020 searches our number only).
+- [ ] An upload for several clients in one file, if clients ask.

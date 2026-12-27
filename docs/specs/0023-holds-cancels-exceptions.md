@@ -125,7 +125,7 @@ Every route also answers `401`, `403`, `404` and `422 VALIDATION_FAILED`.
 | --- | --- | --- |
 | decline | the earlier hold | the newest `hold` event of the order before the request's event with no `release` between them; its `reason_code` |
 | decline | the returning hold's note | fixed text "Hold put back after a declined cancellation request", type `hold_reason`, not shown to the client |
-| decline | the client's note | type `cancellation`, body the staff reason, shown to the client, title "Cancellation declined" |
+| decline | the client's note | written with `addOrderNote` in the same transaction: type `internal`, shown to the client, body "Cancellation declined: " followed by the staff reason (no note type fits better, and a new type would need a migration) |
 | confirm | the reason | `reason` when sent, else the body of the open `cancellation_request` note |
 | queue | who placed it | `orders.held_by` joined to the user's name; "System" when empty; a client sees the organization's name (spec 0018) |
 | queue | Overdue | `held_at` against now and `HOLD_OVERDUE_HOURS` (24) |
