@@ -71,3 +71,31 @@ For Phase 1 only:
 5. **Faster CI.** The browser tests, about 10 of the 14 minutes, run in four parts at once. No test is dropped.
 
 What does not change: the tests, and the one review of a risky PR.
+
+## Answers for the last seven features (Ayaz, 27 Dec 2026)
+
+Asked in one sitting, as "Finishing Phase 1 faster" item 3 says. Specs 0022 to 0028 are written on them.
+
+- **Shopify, real clients (23):** a private app per client store, made by us, with its keys stored per store. This settles item 6. Phase 1 connects only the test store.
+- **Which store orders (23):** every order that is not fulfilled and has something to ship. An earlier answer, "only items for our location", was taken back the same day: Shopify must approve each app before it may read an item's location.
+- **Our area (all sources):** the warehouse has a country. An order for another country is kept and shown under All orders with the mark "Outside our area" and a filter for only those; the client sees the mark too. It can't become Ready to ship, reserve stock or get a label. US territories count as the United States. Going global is a direction, not Phase 1 scope: no international shipping, customs, currencies or routing over several warehouses.
+- **First import (23):** open orders of the last 60 days, from a day the admin picks.
+- **Paid (23):** paid or partly refunded. Authorized, pending and partly paid wait in New as "Not paid".
+- **Cancelled in the store (24):** the order goes On hold as "Cancellation requested" and staff confirm.
+- **Changes to a store order (21, 24):** items change only in the store and arrive by sync; the address may be fixed here, and a later address from the store wins, with a note. Manual and CSV orders are fully editable here.
+- **Hold, release, cancel (20):** operators, supervisors and admins hold; only supervisors and admins release, cancel and answer a client's request.
+- **Exception queue (20):** the On hold tab, with "Overdue" after 24 hours. Problems that are not an order show under "Needs attention" on Overview.
+- **CSV (22):** a row that can be read is imported and waits in New with its reason; only rows that can't be read go to the error file.
+- **Users (12):** admins manage everyone; client admins deactivate and reactivate the users of their own clients.
+- **Smaller choices and tables:** confirmed as shown. Each spec lists the calls of the spec writer that were not shown word for word, so they can still be overruled.
+
+Migrations, one open at a time: 0016 (spec 0022), 0017 (spec 0025), 0018 (spec 0026), 0019 (spec 0028). Specs 0023, 0024 and 0027 have none.
+
+### What Ayaz sets up for Shopify
+
+1. In the Dev Dashboard of the Shopify account that owns the test store: one app, with the access `read_orders` and `read_products` and nothing else.
+2. In that app, under Settings, Access requests, Protected customer data: the form's steps 1 to 6, with name, address, phone and email. A test store needs no review.
+3. The app's redirect address: the staging address followed by `/api/v1/channels/shopify/callback`. Webhook addresses are set by our code.
+4. In the test store: a few products whose SKU text equals product codes of the test client, one product with another SKU text, and orders of each kind: paid, not paid, with a note, partly fulfilled, on hold, one for Puerto Rico and one for another country.
+5. Staging must be awake when the webhook check is run; it sleeps after 15 minutes.
+6. Before the first real client store, not in Phase 1: one custom distribution app per store, its install link, and our servers on Shopify's IP allowlist.

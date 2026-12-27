@@ -195,7 +195,7 @@ New actions: `stores.sync` and `exceptions.read`, both admin and supervisor.
 - [ ] Spec 0013: `RECHECK_CAUSES` gains `store_change`.
 - [ ] Spec 0005: the permission table gains `stores.sync` and `exceptions.read`.
 - [ ] `ARCHITECTURE.md` section 7: the inbox is unique on the webhook id (`/sync`).
-- [ ] Phase 2: what a store's cancel or edit does after a label (flag for support), and writing the fulfilment back.
+- [ ] Phase 2: what a store's cancel or edit does after a label (flag for support), and writing the fulfillment back.
 - [ ] If a real client's app becomes a public app: the three privacy webhooks.
 
 ## References

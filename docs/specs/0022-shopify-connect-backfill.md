@@ -57,8 +57,8 @@ Matching:
 Backfill:
 
 - **AC-14**: An admin starts a backfill from a day not more than 60 days back. One run per store at a time (`409 SYNC_RUNNING`). The run shows its counts while it works.
-- **AC-15**: The run reads the store's open orders placed on or after that day, oldest first, 50 a page, and saves its place after each page. For each order it takes the lines that need shipping and still have units to fulfil; an order with no such line, or one cancelled in the store, is counted as skipped.
-- **AC-16**: Each order goes through `importOrder` with source `shopify`, the store's order id as `sourceId` and the store's order name as `number`. The same order imported five times exists once. `channelPaid` is true for `PAID` and `PARTIALLY_REFUNDED` only. The store's fulfilment hold (`ON_HOLD` or `SCHEDULED` for the whole order) sets `channel_hold`, a new gate with the label "On hold in the store".
+- **AC-15**: The run reads the store's open orders placed on or after that day, oldest first, 50 a page, and saves its place after each page. For each order it takes the lines that need shipping and still have units to fulfill; an order with no such line, or one cancelled in the store, is counted as skipped.
+- **AC-16**: Each order goes through `importOrder` with source `shopify`, the store's order id as `sourceId` and the store's order name as `number`. The same order imported five times exists once. `channelPaid` is true for `PAID` and `PARTIALLY_REFUNDED` only. The store's fulfillment hold (`ON_HOLD` or `SCHEDULED` for the whole order) sets `channel_hold`, a new gate with the label "On hold in the store".
 - **AC-17**: When the order is new and carries a note, that note is written as the first order note in the same transaction: type `channel_note`, system author, shown to the client.
 - **AC-18**: An import that is refused (`STORE_NOT_ACTIVE`, `CLIENT_ARCHIVED`) stops the run without moving its place; starting again carries on from there. An order that is bad input is counted as unreadable, written to `exceptions`, and passed.
 - **AC-19**: No store status ever sets one of ours: a test imports orders that are unpaid, on hold and partly fulfilled in the store and shows that only facts are stored and the status comes from `readiness()`.
@@ -212,7 +212,7 @@ A paged query is enough for 60 days of open orders and saves its place page by p
 
 **Negative / tradeoffs**:
 
-- A hold that covers only some items of a store order is not seen: Shopify shows that only to apps it has approved for fulfilment orders. Such an order can become Ready to ship.
+- A hold that covers only some items of a store order is not seen: Shopify shows that only to apps it has approved for fulfillment orders. Such an order can become Ready to ship.
 - If a client ships some items itself, those orders arrive here too and must be cancelled by hand. The owner took this back on purpose.
 - Until spec 0028 lands, the address of an order outside the area can't be corrected here.
 - The photo breaks if the store removes the picture; "Refresh products" repairs it.
@@ -226,7 +226,7 @@ A paged query is enough for 60 days of open orders and saves its place page by p
 - [ ] Spec 0013: add `outside_area` and `channel_hold` to the gate list and order of AC-3, `channelHold` and `externalVariantId` to the input of `importOrder`, and the area fact to `readiness()`.
 - [ ] Spec 0020: add `reason` to AC-6, AC-10 and AC-12, and the choice under More filters to AC-9.
 - [ ] Spec 0016: the manual form keeps no country field; a manual order over the API may still name one.
-- [ ] Phase 2: write access for fulfilments, asked from each store once more.
+- [ ] Phase 2: write access for fulfillments, asked from each store once more.
 - [ ] `/sync`: `ARCHITECTURE.md` sections 7 and 8 (the area gate, `store_connections`), `AGENTS.md`.
 
 ## References
@@ -244,7 +244,7 @@ A paged query is enough for 60 days of open orders and saves its place page by p
 - Orders query: https://shopify.dev/docs/api/admin-graphql/latest/queries/orders
 - Line item: https://shopify.dev/docs/api/admin-graphql/latest/objects/LineItem
 - Payment states: https://shopify.dev/docs/api/admin-graphql/latest/enums/OrderDisplayFinancialStatus
-- Fulfilment states: https://shopify.dev/docs/api/admin-graphql/latest/enums/OrderDisplayFulfillmentStatus
+- Fulfillment states: https://shopify.dev/docs/api/admin-graphql/latest/enums/OrderDisplayFulfillmentStatus
 - Variant: https://shopify.dev/docs/api/admin-graphql/latest/objects/ProductVariant
 - Versions: https://shopify.dev/docs/api/usage/versioning
 - IP allowlist: https://shopify.dev/docs/apps/build/dev-dashboard/ip-allowlist
