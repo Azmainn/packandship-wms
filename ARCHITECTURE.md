@@ -120,7 +120,7 @@ Conventions: UUID primary keys; tenant-scoped foreign keys; immutable events; `t
 | Pricing | `markup_plans` (client_id or default, version, status `draft`/`published`, effective_at); `markup_rules` (carrier, service, optional origin warehouse, zone set, weight interval with exact boundaries, method, flat_cents, percent_bp, min_markup_cents, fixed_sell_cents, priority) |
 | Billing | `wallets` (client_id, currency); `wallet_ledger` (**unique event_key**, type, cents, status, refs); `wallet_holds`; `payments` (**unique provider payment id**); `charges` (fee type, event ref, quantity, contract/rate version, status `pending`/`approved`/`posted`); `invoices`, `invoice_lines` |
 | Inbound / returns | `asns`, `asn_lines`, `receipts`, `discrepancies` (photos); `rmas`, `rma_lines` (linked to the original order and shipment; disposition) |
-| Control | `exceptions` (type, owner, reason, SLA, resolution); `outbox` (events committed with state); `audit_log` (append-only; no UPDATE/DELETE grant for the app role) |
+| Control | `exceptions` (type, owner, reason, SLA, resolution); `outbox` (events committed with state); `audit_log` (append-only; no UPDATE/DELETE grant for the app role); `saved_views` (a person's own filters of a list; only that person reads or changes them) |
 
 Relationships: client 1:N stores, SKUs, orders, wallets (by currency); order 1:N fulfillments; fulfillment 1:N packages; package 1:N label attempts (one active label); SKU/location 1:N stock events.
 

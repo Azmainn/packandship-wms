@@ -134,7 +134,30 @@ export const orders = pgTable(
     }).onDelete("restrict"),
     unique("orders_store_id_source_id_key").on(t.storeId, t.sourceId),
     unique("orders_id_client_id_org_id_key").on(t.id, t.clientId, t.orgId),
-    index("orders_org_status_placed_idx").on(t.orgId, t.status, t.placedAt.desc()),
+    // The queue (spec 0020). NULLS FIRST is what ORDER BY ... DESC asks for; read backwards they
+    // give the oldest first.
+    index("orders_org_placed_idx").on(
+      t.orgId,
+      t.placedAt.desc().nullsFirst(),
+      t.id.desc().nullsFirst(),
+    ),
+    index("orders_org_status_placed_idx").on(
+      t.orgId,
+      t.status,
+      t.placedAt.desc().nullsFirst(),
+      t.id.desc().nullsFirst(),
+    ),
+    index("orders_client_placed_idx").on(
+      t.orgId,
+      t.clientId,
+      t.placedAt.desc().nullsFirst(),
+      t.id.desc().nullsFirst(),
+    ),
+    index("orders_store_placed_idx").on(
+      t.storeId,
+      t.placedAt.desc().nullsFirst(),
+      t.id.desc().nullsFirst(),
+    ),
     index("orders_org_number_idx").on(t.orgId, t.number),
     // Our own PS numbers are unique per org; a sales channel's numbers may repeat across stores.
     uniqueIndex("orders_org_own_number_key")
@@ -200,6 +223,10 @@ export const orderLines = pgTable(
     uniqueIndex("order_lines_order_id_source_line_id_key")
       .on(t.orderId, t.sourceLineId)
       .where(sql`source_line_id IS NOT NULL`),
+    // The orders that hold a product (specs 0020 and 0021).
+    index("order_lines_sku_idx")
+      .on(t.skuId, t.orderId)
+      .where(sql`sku_id IS NOT NULL`),
     check("order_lines_quantity_check", sql`quantity > 0`),
     check("order_lines_line_no_check", sql`line_no >= 1`),
   ],

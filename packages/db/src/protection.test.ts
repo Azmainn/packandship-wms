@@ -8,7 +8,8 @@ import {
   normalizePostalCode,
   normalizeText,
 } from "./protection";
-import { decryptShipTo, encryptShipTo, shipToSearch } from "./ship-to";
+import type { CustomerSearchKeys, ShipTo } from "./ship-to";
+import { customerSearchKeys, decryptShipTo, encryptShipTo, shipToSearch } from "./ship-to";
 import { testKey } from "./testing";
 
 const ORG_A = "00000000-0000-4000-8000-00000000000a";
@@ -156,7 +157,7 @@ describe("ship to columns (AC-6, AC-12)", () => {
 
   it("builds search hashes that match staff search terms", () => {
     const cols = encryptShipTo(dp, OWNER, shipTo);
-    expect(cols.shipToNameBidx).toHaveLength(2);
+    expect(cols.shipToNameBidx).toHaveLength(3); // jane, smith and the company's acme
     expect(cols.shipToNameBidx).toContain(shipToSearch.nameWord(dp, ORG_A, "SMITH"));
     expect(cols.shipToNameBidx).toContain(shipToSearch.nameWord(dp, ORG_A, "jane"));
     expect(cols.shipToEmailBidx).toBe(shipToSearch.email(dp, ORG_A, "jane@example.com"));
@@ -178,5 +179,74 @@ describe("ship to columns (AC-6, AC-12)", () => {
       { ...OWNER, orderId: ORG_B },
     ])
       expect(() => decryptShipTo(dp, other, cols)).toThrow(DataProtectionError);
+  });
+
+  // Spec 0020, "Search test table": what is stored, what is typed, whether it is found.
+  const name = "Jane O'Neil-Smith";
+  const both = { name: "Jane Doe", company: "Northwind Traders" };
+  const phone = "(512) 555-0100";
+  it.each<[ShipTo, string, boolean]>([
+    [{ name }, "smith", true],
+    [{ name }, "SMITH", true],
+    [{ name }, "jane smith", true],
+    [{ name }, "o neil", true],
+    [{ name }, "smi", false],
+    [{ name }, "jane miller", false],
+    [{ name: "José Álvarez" }, "jose alvarez", true],
+    [{ company: "Northwind Traders LLC" }, "northwind", true],
+    [{ company: "Northwind Traders LLC" }, "traders llc", true],
+    [both, "jane northwind", true],
+    [{ email: "Jane.Doe@Example.com" }, " jane.doe@example.com", true],
+    [{ phone }, "512-555-0100", true],
+    [{ phone }, "+1 512 555 0100", true],
+    [{ phone }, "15125550100", true],
+    [{ phone }, "555-0100", false],
+    [{ postalCode: "78701-1234" }, "78701", true],
+    [{ postalCode: "78701-1234" }, "78701 1234", true],
+    [{ postalCode: "78701-1234" }, "787011234", true],
+    [{ city: "New  York" }, "new york", true],
+    [{ city: "New  York" }, "NEW YORK", true],
+    [{ city: "New York" }, "york", false],
+  ])("spec 0020 AC-11: %j searched by %j is found: %s", (stored, typed, found) => {
+    const cols = encryptShipTo(dp, OWNER, stored);
+    const finds = (orgId: string) => {
+      const keys = customerSearchKeys(dp, orgId, typed);
+      return (
+        (keys.email !== null && keys.email === cols.shipToEmailBidx) ||
+        (keys.phone !== null && keys.phone === cols.shipToPhoneBidx) ||
+        (keys.postalCode !== null && keys.postalCode === cols.shipToPostalCodeBidx) ||
+        (keys.city !== null && keys.city === cols.shipToCityBidx) ||
+        (keys.nameWords.length > 0 && keys.nameWords.every((k) => cols.shipToNameBidx.includes(k)))
+      );
+    };
+    expect(finds(ORG_A)).toBe(found);
+    expect(finds(ORG_B)).toBe(false);
+  });
+
+  it.each<[string, (keyof CustomerSearchKeys)[]]>([
+    ["", []],
+    ["  ", []],
+    ["#1001", []],
+    ["123456", []], // too short for a phone number, too long for a ZIP code
+    ["1234567890123456", []],
+    ["78701", ["postalCode"]],
+    ["5550100", ["phone"]],
+    ["787011234", ["phone", "postalCode"]],
+    ["78701--1234", ["phone"]],
+    ["PS-000123", ["city", "nameWords"]],
+    ["a@b.co", ["email"]],
+    ["jane a@b.co", []],
+    ["a b c d e f g h", ["city", "nameWords"]],
+    ["a b c d e f g h i", ["city"]],
+  ])("spec 0020 AC-11: %j is tried as %j", (typed, kinds) => {
+    const keys = customerSearchKeys(dp, ORG_A, typed);
+    const tried = Object.entries(keys).filter(([, v]) => v !== null && v.length > 0);
+    expect(tried.map(([k]) => k).sort()).toEqual([...kinds].sort());
+  });
+
+  it("spec 0020 AC-14: a word that name and company share is stored once", () => {
+    const cols = encryptShipTo(dp, OWNER, { name: "Jane Doe", company: "Doe Goods" });
+    expect(cols.shipToNameBidx).toHaveLength(3);
+    expect(encryptShipTo(dp, OWNER, {}).shipToNameBidx).toEqual([]);
   });
 });

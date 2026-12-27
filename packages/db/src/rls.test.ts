@@ -1,7 +1,7 @@
 import type { USER_STATUSES } from "@pns/shared";
 import type { Role } from "@pns/domain";
 import { randomUUID } from "node:crypto";
-import { eq, sql } from "drizzle-orm";
+import { arrayContains, eq, sql } from "drizzle-orm";
 import { Client, Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
@@ -9,6 +9,7 @@ import {
   AUTH_FN_ROLE,
   AUTH_ROLE,
   createDataProtection,
+  customerSearchKeys,
   Database,
   MigratorDatabase,
   RELAY_ROLE,
@@ -72,6 +73,8 @@ const GRANTS: Record<string, { app: Priv[]; relay: Priv[] }> = {
   outbox: { app: ["SELECT", "INSERT"], relay: ["SELECT"] },
   processed_events: { app: ["SELECT", "INSERT"], relay: [] },
   invites: { app: SIU, relay: [] },
+  // Deletable, but only by the person who owns the row (spec 0020).
+  saved_views: { app: ALL_PRIVS, relay: [] },
   audit_log: { app: ["SELECT", "INSERT"], relay: [] },
 };
 
@@ -743,7 +746,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("tenancy and row level security", (
     expect((await rename(scopeA1())).rowCount).toBe(0);
   });
 
-  it("AC-7: the app login deletes nothing but expired idempotency keys", async () => {
+  it("AC-7: the app login deletes nothing but expired idempotency keys and a person's own saved views", async () => {
     const all: TenantScope = { orgId: f.orgA.id, clientIds: "all", userId: null };
     for (const table of [
       s.orders,
@@ -796,6 +799,149 @@ describe.skipIf(!baseUrl && !process.env.CI)("tenancy and row level security", (
       tx.select({ key: s.idempotencyKeys.key }).from(s.idempotencyKeys),
     );
     expect(left.map((l) => l.key).sort()).toEqual(["expired-b", "live"]);
+  });
+
+  it("spec 0020 AC-16: a saved view belongs to one person", async () => {
+    const as = (orgId: string, userId: string | null): TenantScope => ({
+      orgId,
+      clientIds: "all",
+      userId,
+    });
+    const { admin, finance, adminB } = f.users;
+    const mine = as(f.orgA.id, admin.id);
+    const view = (orgId: string, userId: string, name: string) => ({
+      orgId,
+      userId,
+      surface: "orders" as const,
+      name,
+      params: { tab: "ready", clientId: null },
+    });
+    await app.withScope(mine, (tx) =>
+      tx.insert(s.savedViews).values(view(f.orgA.id, admin.id, "Morning")),
+    );
+    const names = (scope: TenantScope) =>
+      app.withScope(scope, async (tx) =>
+        (await tx.select({ name: s.savedViews.name }).from(s.savedViews)).map((v) => v.name),
+      );
+    expect(await names(mine)).toEqual(["Morning"]);
+
+    // A colleague, a caller with no user, another org, and the right person under another org.
+    const others = [
+      as(f.orgA.id, finance.id),
+      as(f.orgA.id, null),
+      as(f.orgB.id, adminB.id),
+      as(f.orgB.id, admin.id),
+    ];
+    for (const other of others) {
+      expect(await names(other)).toEqual([]);
+      const changed = await app.withScope(other, (tx) =>
+        tx.update(s.savedViews).set({ name: "Taken" }).returning(),
+      );
+      const deleted = await app.withScope(other, (tx) => tx.delete(s.savedViews).returning());
+      expect([changed, deleted]).toEqual([[], []]);
+      const forged = await failure(
+        app.withScope(other, (tx) =>
+          tx.insert(s.savedViews).values(view(f.orgA.id, admin.id, "Forged")),
+        ),
+      );
+      expect(forged.message).toMatch(RLS_VIOLATION);
+    }
+    const givenAway = await failure(
+      app.withScope(mine, (tx) => tx.update(s.savedViews).set({ userId: finance.id })),
+    );
+    expect(givenAway.message).toMatch(RLS_VIOLATION);
+
+    // The person must belong to the org, also where the policy would let the row pass.
+    const wrongOrg = await failure(
+      app.withScope(as(f.orgB.id, admin.id), (tx) =>
+        tx.insert(s.savedViews).values(view(f.orgB.id, admin.id, "Elsewhere")),
+      ),
+    );
+    expect(wrongOrg.code).toBe("23503");
+
+    // One name per person, whatever the letter case; a colleague may use it too.
+    const again = await failure(
+      app.withScope(mine, (tx) =>
+        tx.insert(s.savedViews).values(view(f.orgA.id, admin.id, "MORNING")),
+      ),
+    );
+    expect(again.code).toBe("23505");
+    await app.withScope(as(f.orgA.id, finance.id), (tx) =>
+      tx.insert(s.savedViews).values(view(f.orgA.id, finance.id, "Morning")),
+    );
+
+    const deleted = await app.withScope(mine, (tx) => tx.delete(s.savedViews).returning());
+    expect(deleted.map((v) => v.userId)).toEqual([admin.id]);
+    expect(await names(as(f.orgA.id, finance.id))).toEqual(["Morning"]);
+  });
+
+  it("spec 0020 AC-16: the database checks a saved view's name, list and size", async () => {
+    const { id: userId } = f.users.admin;
+    const insert = (over: { name?: string; surface?: "orders"; params?: unknown }) =>
+      app.withScope({ orgId: f.orgA.id, clientIds: "all", userId }, (tx) =>
+        tx
+          .insert(s.savedViews)
+          .values({ orgId: f.orgA.id, userId, surface: "orders", name: "A", params: {}, ...over }),
+      );
+    for (const bad of [
+      { name: "" },
+      { name: " A" },
+      { name: "A\nB" },
+      { name: "x".repeat(41) },
+      { surface: "stock" as "orders" },
+      { params: [] },
+      { params: { a: "x".repeat(2000) } },
+    ]) {
+      expect((await failure(insert(bad))).code, JSON.stringify(bad)).toBe("23514");
+    }
+    await insert({ name: "x".repeat(40) });
+  });
+
+  it("spec 0020 AC-21: the search by name words finds the same orders as the policy", async () => {
+    // Every order of the fixtures has the same made up name; its hash differs per org.
+    const keys = (orgId: string) => customerSearchKeys(dp, orgId, "jane smith").nameWords;
+    const search = (scope: Omit<TenantScope, "userId">, words: string[]) =>
+      app.withScope({ ...scope, userId: null }, async (tx) => {
+        const found = await tx.execute<{ id: string }>(
+          sql`select id from app.orders_by_name_words(${sql.param(words)}::text[]) as id`,
+        );
+        const ids = found.rows.map((r) => r.id).sort();
+        if (words.length === 0) return ids;
+        // The same rows as the policy gives, so the two rules can't drift apart unseen.
+        const seen = await tx
+          .select({ id: s.orders.id })
+          .from(s.orders)
+          .where(arrayContains(s.orders.shipToNameBidx, words));
+        expect(ids).toEqual(seen.map((r) => r.id).sort());
+        return ids;
+      });
+    const { orgA, orgB, a1, a2, b1 } = f;
+    const all = await search({ orgId: orgA.id, clientIds: "all" }, keys(orgA.id));
+    expect(all).toEqual(expect.arrayContaining([a1.order.id, a2.order.id]));
+    const onlyA1 = await search({ orgId: orgA.id, clientIds: [a1.client.id] }, keys(orgA.id));
+    expect(onlyA1).toContain(a1.order.id);
+    expect(onlyA1).not.toContain(a2.order.id);
+    // Another org's keys, another org's client, no client, no word, and a word that is not there.
+    expect(await search({ orgId: orgA.id, clientIds: "all" }, keys(orgB.id))).toEqual([]);
+    expect(await search({ orgId: orgB.id, clientIds: [a1.client.id] }, keys(orgA.id))).toEqual([]);
+    expect(await search({ orgId: orgB.id, clientIds: "all" }, keys(orgB.id))).toContain(
+      b1.order.id,
+    );
+    expect(await search({ orgId: orgA.id, clientIds: [] }, keys(orgA.id))).toEqual([]);
+    expect(await search({ orgId: orgA.id, clientIds: "all" }, [])).toEqual([]);
+    expect(
+      await search({ orgId: orgA.id, clientIds: "all" }, [keys(orgA.id)[0]!, "missing"]),
+    ).toEqual([]);
+
+    // With no scope at all, and for the logins that never search.
+    const call = "select app.orders_by_name_words($1)";
+    await asLogin(tdb.appUrl, async (c) => {
+      expect((await c.query(call, [keys(orgA.id)])).rowCount).toBe(0);
+    });
+    for (const url of [tdb.relayUrl, tdb.authUrl]) {
+      const err = await failure(asLogin(url, (c) => c.query(call, [keys(orgA.id)])));
+      expect(err.message).toMatch(PERMISSION_DENIED);
+    }
   });
 
   it("AC-8: the relay reads every org's outbox, marks rows sent and reads nothing else", async () => {
