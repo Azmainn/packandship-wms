@@ -11,4 +11,11 @@ export * from "./stock/index";
 export { MIGRATIONS_FOLDER, runMigrations, withDeployLock } from "./migrate";
 export { SEED_DEFAULTS, runSeed } from "./seed";
 export * from "./audit";
-export * from "./query-error";
+export {
+  chainOf,
+  isPostgresError,
+  isQueryError,
+  quotesQueryValues,
+  sqlStateOf,
+  withoutQueryValues,
+} from "./query-error";

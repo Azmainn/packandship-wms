@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { inspect } from "node:util";
 import { Client } from "pg";
 import { PgBoss } from "pg-boss";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -121,28 +122,77 @@ describe.skipIf(!baseUrl && !process.env.CI)("cleanHandler on a real queue", () 
 });
 
 describe("cleanHandler", () => {
-  it("passes the batch and the result through, and any other error as it is", async () => {
+  const thrownBy = (thrown: unknown) =>
+    // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors
+    cleanHandler(() => Promise.reject(thrown))([]).then(
+      () => undefined,
+      (e: unknown) => e as Error,
+    );
+
+  it("passes the batch on and stores no result, and throws any other error as it is", async () => {
     const batch = [{ id: "1" }] as never[];
-    await expect(cleanHandler((b) => Promise.resolve(b))(batch)).resolves.toBe(batch);
+    const got: unknown[] = [];
+    const handler = cleanHandler((b) => Promise.resolve(void got.push(b)));
+    await expect(handler(batch)).resolves.toBeUndefined();
+    expect(got[0]).toBe(batch);
     const error = new Error("3 orders of the client could not be rechecked");
-    await expect(cleanHandler(() => Promise.reject(error))(batch)).rejects.toBe(error);
+    expect(await thrownBy(error)).toBe(error);
     const thrown = () => {
       throw error;
     };
     await expect(cleanHandler(thrown)(batch)).rejects.toBe(error);
   });
 
+  const query = () =>
+    Object.assign(new Error("Failed query: select $1\nparams: HIDE"), {
+      query: "select $1",
+      params: ["HIDE"],
+    });
+  const plain = { query: "select $1", params: ["HIDE"] };
+  it.each<[string, () => unknown]>([
+    ["a list of errors", () => new AggregateError([query(), plain, "HIDE"], "outer")],
+    ["another property", () => Object.assign(new Error("outer"), { failed: query(), at: [plain] })],
+    ["a cause that is no error", () => new Error("outer", { cause: plain })],
+    ["a list behind a cause", () => new Error("outer", { cause: new AggregateError([query()]) })],
+    ["its own way to be written", () => Object.assign(new Error("outer"), { toJSON: () => plain })],
+    ["a plain object", () => plain],
+    ["an error that can't be changed", () => Object.freeze(new AggregateError([query()], "outer"))],
+  ])("stores no value from %s", async (_name, make) => {
+    // `inspect` shows what pg-boss would write out: every own property, `cause` and `errors`.
+    const error = await thrownBy(make());
+    expect(error).toBeInstanceOf(Error);
+    expect(inspect(error, { depth: 10, showHidden: true })).not.toContain("HIDE");
+  });
+
+  it("keeps the errors of a list, and does not hang on one that points back", async () => {
+    const list = new AggregateError([new Error("connect ECONNREFUSED"), query()]);
+    list.cause = list;
+    const { errors } = (await thrownBy(list)) as AggregateError;
+    expect(errors.map((e: Error) => e.message)).toEqual([
+      "connect ECONNREFUSED",
+      "Failed query: select $1\n(values removed)",
+    ]);
+  });
+
   it("wraps the handler of every `work` call in the worker", () => {
     const files = readdirSync(__dirname, { recursive: true, encoding: "utf8" }).filter(
       (f) => f.endsWith(".ts") && !f.endsWith(".test.ts"),
     );
-    const calls = files.flatMap((file) =>
-      readFileSync(join(__dirname, file), "utf8")
+    const sources = files.map((file) => ({
+      file,
+      text: readFileSync(join(__dirname, file), "utf8"),
+    }));
+    const calls = sources.flatMap(({ file, text }) =>
+      text
         .split(/\.work\s*(?:<[^(]*>)?\(/)
         .slice(1)
         .map((rest) => ({ file, wrapped: /^[^()]*,\s*cleanHandler\(/.test(rest) })),
     );
     expect(calls.length).toBeGreaterThanOrEqual(6);
     expect(calls.filter((c) => !c.wrapped)).toEqual([]);
+    // Other ways to the same place, which the scan above can't follow. `fail` stores its argument.
+    const around =
+      /\.work\b(?!\s*[(<])|\[\s*["'`]work["'`]|\{[^{}=]*\bwork\b[^{}=]*\}\s*=|\.fail\s*\(/;
+    expect(sources.filter(({ text }) => around.test(text)).map(({ file }) => file)).toEqual([]);
   });
 });
