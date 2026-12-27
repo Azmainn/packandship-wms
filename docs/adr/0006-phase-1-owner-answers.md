@@ -42,7 +42,7 @@ One import pipeline serves all three sources. It ends by emitting `order.importe
 ## Owed
 
 - Done with spec 0016 slice 1: the first feature that reads `DATA_ENCRYPTION_KEYS` and `DATA_INDEX_KEY` checks their shape when the app starts, so a wrong key stops the deploy and not a later save.
-- Show Alif when Phase 1 is documented, the two key PRs that merged on Ayaz's approval alone: 125 (clients, spec 0015 part 1), 126 (manual orders, spec 0016 part 1), 127 (stock, spec 0017 part 1), 128 (order notes, spec 0018 part 1), 130 (stock, spec 0017 part 2), 131 (order drawer, spec 0018 parts 2 and 3) and 132 (stores of a client, spec 0015 part 2). Also 133 (agent rules after wave 2) and 134 (follow-ups of wave 2, with the check that a page belongs to who is signed in), and 135 (specs of wave 3 and the token saving rule in `CLAUDE.md`) and 136 (completing an order, spec 0019 part 1). Add each later one here. Changes Alif wants are made afterwards.
+- Show Alif when Phase 1 is documented, the two key PRs that merged on Ayaz's approval alone: 125 (clients, spec 0015 part 1), 126 (manual orders, spec 0016 part 1), 127 (stock, spec 0017 part 1), 128 (order notes, spec 0018 part 1), 130 (stock, spec 0017 part 2), 131 (order drawer, spec 0018 parts 2 and 3) and 132 (stores of a client, spec 0015 part 2). Also 133 (agent rules after wave 2) and 134 (follow-ups of wave 2, with the check that a page belongs to who is signed in), and 135 (specs of wave 3 and the token saving rule in `CLAUDE.md`) and 136 (completing an order, spec 0019 part 1) and 137 (CI skips the long jobs for documents). Add each later one here. Changes Alif wants are made afterwards.
 
 ## Answers for wave 2 (Ayaz, 25 and 26 Dec 2026)
 
