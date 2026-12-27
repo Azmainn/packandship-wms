@@ -310,6 +310,8 @@ Rules:
 | `POST /label-batches` | quote IDs, request key, approved total | `label.purchased` / `label.failed` |
 | `POST /labels/{id}/void` | reason, version, request key | `label.void_requested` / `label.void_confirmed` |
 | `POST /orders/{id}/notes` | type, body, visible_to_client | `order.note_added` |
+| `PUT /orders/{id}/ship-to` | expected version, the whole address, request key | `order.stock_needed` when it now wants stock |
+| `PUT /orders/{id}/lines/{lineId}/sku` | expected version, product, request key | the same |
 | `POST /dispatches/{id}/scans` | tracking barcode, scan ID | `dispatch.scanned` |
 | `POST /dispatches/{id}/scan-form` | request key | `scan_form.created` / `scan_form.failed` |
 | `POST /dispatches/{id}/handoff` | request key | `dispatch.handed_off` |

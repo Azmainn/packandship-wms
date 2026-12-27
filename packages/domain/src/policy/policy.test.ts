@@ -35,6 +35,7 @@ describe("permission table (spec 0005 AC-1)", () => {
         "markup.manage": "admin finance - - - -",
         "me.read": "admin finance supervisor operator client_admin client_viewer",
         "orders.create": "admin - supervisor - client_admin -",
+        "orders.edit": "admin - supervisor - client_admin -",
         "orders.hold": "admin - supervisor - client_admin -",
         "orders.notes": "admin finance supervisor operator client_admin -",
         "orders.read": "admin finance supervisor operator client_admin client_viewer",

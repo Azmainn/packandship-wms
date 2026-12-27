@@ -1,5 +1,6 @@
 export { csvSourceId, manualSourceId, nextOrderNumber, type OrderRow } from "./create";
 export { applyOrderCommand } from "./command";
+export { matchOrderLine, replaceOrderAddress } from "./edits";
 export * from "./errors";
 export { listOrdersToRecheck, readOrderForStock, type RecheckCursor } from "./facts";
 export { importOrder } from "./import";

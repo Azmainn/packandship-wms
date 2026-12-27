@@ -145,7 +145,7 @@ Labels: `ORDER_NOTE_TYPE_LABELS`: Internal · Customer issue · OK to dispatch �
 | `stock_reserved` or `stock_short`, status unchanged | Stock reserved. Or: Not enough stock. | not shown |
 | any other command (the moves of later phases) | <from label> to <to label>. | <to label>. |
 
-Read the table from the top: the first row that fits an event wins. Cause labels: `imported` new order · `edited` order edited · `sku_mapping` product matching · `payment` payment update · `client_change` client status changed. The feature that wires a later move replaces the last row with its own sentence.
+Read the table from the top: the first row that fits an event wins. Cause labels: `imported` new order · `edited` order edited (for staff, since spec 0019 AC-10, an edit reads "Order updated." and then the result) · `sku_mapping` product matching · `payment` payment update · `client_change` client status changed. The feature that wires a later move replaces the last row with its own sentence.
 
 **API surface** (routes under `/api/v1`; every route sits behind the session guard)
 

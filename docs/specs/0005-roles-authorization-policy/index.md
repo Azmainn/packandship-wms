@@ -66,6 +66,7 @@ A pure table in `packages/domain` (no I/O, no Nest), a `@Can(action)` decorator 
 | `clients.manage` (store management, onboarding) | ✓ | | | | | | later |
 | `orders.read` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | later (feature 11) |
 | `orders.create` (manual and CSV) | ✓ | | ✓ | | ✓ | | later |
+| `orders.edit` (complete an incomplete order, spec 0019) | ✓ | | ✓ | | ✓ | | later |
 | `orders.hold` (hold, release, cancel before shipping) | ✓ | | ✓ | | ✓ | | later |
 | `orders.notes` | ✓ | ✓ | ✓ | ✓ | ✓ | | later |
 | `labels.buy` (and print, reprint) | ✓ | | ✓ | ✓ | | | later |

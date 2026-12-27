@@ -1,12 +1,23 @@
 import { isDeepStrictEqual } from "node:util";
 import { EARLY_ORDER_STATUSES, type OrderCommand, type OrderStatus } from "@pns/domain";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import type { Tx } from "../database";
-import { orders } from "../schema";
+import { orderEvents, orders } from "../schema";
 import { applyOrderCommand } from "./command";
 import type { OrderRow } from "./create";
-import { OrderNotFoundError } from "./errors";
+import {
+  OrderNotFoundError,
+  OrderRequestKeyConflictError,
+  OrderVersionConflictError,
+} from "./errors";
 import { lockOrder, readLines } from "./facts";
+
+/** What a person's save brings along, so it runs once and only on the order they saw. */
+interface FactGuard {
+  expectedVersion?: number | undefined;
+  /** Starts with the caller's own name (`edit:address:...`): keys are shared per order. */
+  requestKey?: string | undefined;
+}
 
 /**
  * The one way to change a fact the gates look at: payment, lines, address (spec 0013 AC-24).
@@ -16,22 +27,41 @@ import { lockOrder, readLines } from "./facts";
  * keeps stock reserved for other lines than its own. A cancelled order, and one already in work or shipped, keeps the fact and
  * is not rechecked, so a late refund is stored and never refused.
  *
- * @public Features 21 (edits), 23 and 24 (payments, SKU matching) will call it.
+ * With a `guard` (spec 0019 AC-2) a stored `requestKey` answers with its first event and the
+ * order as it is now, and `write` never runs; only then is the version compared. The key is
+ * stored on the event, so a write that ends without one (`event` null) is not remembered.
  */
 export async function writeOrderFact(
   tx: Tx,
   orderId: string,
   write: (order: OrderRow) => Promise<void>,
   recheck: Omit<Extract<OrderCommand, { type: "recheck" }>, "type">,
+  guard: FactGuard = {},
 ) {
+  const { expectedVersion, requestKey } = guard;
   const locked = await lockOrder(tx, orderId);
   if (!locked) throw new OrderNotFoundError();
+  if (requestKey !== undefined) {
+    const [event] = await tx
+      .select()
+      .from(orderEvents)
+      .where(and(eq(orderEvents.orderId, locked.id), eq(orderEvents.requestKey, requestKey)));
+    if (event) {
+      if (event.command !== "recheck" || event.cause !== recheck.cause) {
+        throw new OrderRequestKeyConflictError();
+      }
+      return { order: locked, event, rechecked: true, repeated: true };
+    }
+  }
+  if (expectedVersion !== undefined && expectedVersion !== locked.orderVersion) {
+    throw new OrderVersionConflictError(locked.orderVersion);
+  }
   const early: readonly OrderStatus[] = EARLY_ORDER_STATUSES;
   if (!early.includes(locked.status)) {
     await write(locked);
     const [order] = await tx.select().from(orders).where(eq(orders.id, locked.id));
     if (!order) throw new Error("the order is not readable after its fact was written");
-    return { order, event: null, rechecked: false };
+    return { order, event: null, rechecked: false, repeated: false };
   }
   const before = await readLines(tx, locked.id);
   await write(locked);
@@ -43,6 +73,7 @@ export async function writeOrderFact(
       type: "recheck",
       resetStock: linesChanged || recheck.resetStock,
     },
+    requestKey,
   });
-  return { order, event, rechecked: true };
+  return { order, event, rechecked: true, repeated: false };
 }

@@ -342,3 +342,20 @@ export const orderHistoryPageSchema = page(
   }),
 );
 export type OrderHistoryPage = z.infer<typeof orderHistoryPageSchema>;
+
+/** The `orderVersion` of the order the person saw. Another one means it changed since. */
+const expectedVersion = z.number().int().min(1);
+
+/**
+ * `PUT /api/v1/orders/:id/ship-to` body (spec 0019 AC-3), strict: the whole address, so a
+ * field left out is stored as none. Whether it is complete is `checkAddress`'s answer.
+ */
+export const orderShipToInputSchema = z.strictObject({
+  expectedVersion,
+  shipTo: manualOrderInputSchema.shape.shipTo,
+});
+export type OrderShipToInput = z.output<typeof orderShipToInputSchema>;
+
+/** `PUT /api/v1/orders/:id/lines/:lineId/sku` body (spec 0019 AC-5), strict. */
+export const orderLineSkuInputSchema = z.strictObject({ expectedVersion, skuId: uuid });
+export type OrderLineSkuInput = z.output<typeof orderLineSkuInputSchema>;

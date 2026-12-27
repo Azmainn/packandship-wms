@@ -56,6 +56,14 @@ export function describeOrderEvent(
     return sentences(`Released from hold. ${to}.`, staff ? cantShip(blockers) : null);
   }
   const moved = fromStatus !== toStatus;
+  if (staff && command === "recheck" && cause === "edited") {
+    return sentences(
+      "Order updated.",
+      moved
+        ? describeOrderEvent({ ...event, cause: null }, audience)
+        : (cantShip(blockers) ?? "Nothing is failing."),
+    );
+  }
   if (moved && toStatus === "READY_TO_SHIP") {
     if (!staff) return "Ready to ship.";
     return command === "stock_reserved"

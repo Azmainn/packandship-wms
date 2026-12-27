@@ -154,6 +154,7 @@ export function api(h: Harness, cookie = "") {
   return {
     get: (path: string) => withHeaders(request(server).get(path)),
     post: (path: string, body?: object) => withHeaders(request(server).post(path)).send(body ?? {}),
+    put: (path: string, body?: object) => withHeaders(request(server).put(path)).send(body ?? {}),
   };
 }
 
