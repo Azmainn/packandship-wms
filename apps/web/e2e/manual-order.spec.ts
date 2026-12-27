@@ -145,6 +145,8 @@ async function fillAddress(page: Page) {
   await form(page).getByRole("combobox", { name: "State" }).click();
   await page.getByRole("combobox", { name: "Search states" }).fill("tex");
   await page.getByRole("option", { name: "Texas (TX)" }).click();
+  // Focus comes back a moment later, and would take a key meant for the next field.
+  await expect(form(page).getByRole("combobox", { name: "State" })).toBeFocused();
 }
 /** The open form with a complete order for client A, not sent yet. */
 async function completeForm(page: Page) {
@@ -481,6 +483,7 @@ test("the operator sees the order and no New order; finance sees a masked name",
   await openOrders(page, OPERATOR);
   await expect(rows(page)).toHaveCount(1);
   await expect(rows(page).first()).toContainText("Jane Quillfeather");
+  await expect(page.getByText("Shown in part")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "New order" })).toHaveCount(0);
   await page.goto("/orders?tab=all");
   await expect(ourRows(page)).toHaveCount(4);
@@ -492,6 +495,11 @@ test("the operator sees the order and no New order; finance sees a masked name",
   await finance.getByRole("link", { name: "All orders" }).click();
   await expect(ourRows(finance)).toHaveCount(4);
   await expect(ourRows(finance).filter({ hasText: "J. Q***" })).toHaveCount(3);
+  // Said where there is an address to show in part, on the list and in the drawer.
+  await expect(ourRows(finance).filter({ hasText: "Shown in part" })).toHaveCount(3);
+  await ourRows(finance).filter({ hasText: "J. Q***" }).first().getByRole("link").first().click();
+  await expect(finance.getByRole("dialog").getByText("Shown in part")).toBeVisible();
+  await finance.keyboard.press("Escape");
   await expect(finance.getByText("Quillfeather")).toHaveCount(0);
   await expect(finance.getByRole("button", { name: "New order" })).toHaveCount(0);
   await context.close();

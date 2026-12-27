@@ -45,12 +45,24 @@ const order: OrderDetail = {
     },
   ],
 };
-const text = (over: Partial<OrderDetail> = {}, role: "operator" | "client_admin" = "operator") =>
-  renderToStaticMarkup(<OrderDetailBody order={{ ...order, ...over }} role={role} />)
+const text = (
+  over: Partial<OrderDetail> = {},
+  role: "operator" | "client_admin" | "finance" = "operator",
+) =>
+  renderToStaticMarkup(
+    <OrderDetailBody order={{ ...order, ...over }} role={role} masked={role === "finance"} />,
+  )
     .replace(/<[^>]+>/g, "|")
     .replace(/\|+/g, "|");
 
 describe("OrderDetailBody (spec 0018 AC-19, AC-20)", () => {
+  it("says under a masked address that it is shown in part, and only there", () => {
+    expect(text({}, "finance")).toContain("Shown in part");
+    expect(text({}, "operator")).not.toContain("Shown in part");
+    const none = { ...order.shipTo, unreadable: true };
+    expect(text({ shipTo: none }, "finance")).not.toContain("Shown in part");
+  });
+
   it("shows the sections in order, each name once", () => {
     const out = text();
     const at = ["Can&#x27;t ship yet: Address incomplete", "Items", "Ship to", "Order details"].map(

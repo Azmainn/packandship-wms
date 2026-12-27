@@ -2,6 +2,7 @@ import type { Action } from "@pns/domain";
 import type { Me } from "@pns/shared";
 import { z } from "zod";
 import { formIsOpen } from "./open-form";
+import { drawnFor, SIGNED_IN_AS, SIGNED_IN_AS_ANOTHER, startAfresh } from "./signed-in-as";
 
 /** Every API error body, ours and Better Auth's: `{ code, message }`. */
 const errorSchema = z.object({
@@ -17,6 +18,8 @@ export class ApiFailure extends Error {
     message: string,
     /** The body's `details`, unparsed: read it with a Zod schema (field errors, say). */
     public readonly details?: unknown,
+    /** An earlier try of the same write got no clear answer, so it may have been saved. */
+    public readonly afterUnclear = false,
   ) {
     super(message);
   }
@@ -65,10 +68,13 @@ const ENDED_AFTER_UNCLEAR =
   "Your session has ended. Sign in again in a new tab, then come back here and check what was saved before you send this again.";
 /**
  * The writes whose last answer was not clear (none in time, a lost connection, a fault of the
- * server's own), by method and path. One that is saved takes its mark away; a refusal does
+ * server's own): by the idempotency key when there is one, for then a repeat has the same,
+ * else by method and path. One that is saved takes its mark away; a refusal does
  * not, for it says nothing about the try before it. Kept in this tab's memory.
  */
 const unclearWrites = new Set<string>();
+const writeKey = (method: string, path: string, idempotencyKey: string | undefined) =>
+  idempotencyKey ?? `${method} ${path}`;
 
 /** True for the answer that the session has ended. */
 export const isSignedOut = (error: unknown): boolean =>
@@ -76,7 +82,7 @@ export const isSignedOut = (error: unknown): boolean =>
 
 /** The same, when an earlier try may have been saved: then not even "not saved" is true. */
 export const endedAfterUnclear = (error: unknown): boolean =>
-  isSignedOut(error) && messageOf(error) === ENDED_AFTER_UNCLEAR;
+  isSignedOut(error) && (error as ApiFailure).afterUnclear;
 
 const ENDED_DURING_READ =
   "Your session has ended. Sign in again in a new tab, then come back here and try again.";
@@ -87,12 +93,13 @@ const ENDED_DURING_READ =
  * CSRF guard checks. Returns the parsed body, or throws `ApiFailure` or `ApiTimeout`.
  * When the session has ended, a read opens the sign in page (no Retry could work); a
  * write stays, so what the user typed is not lost, and so does a read while a form is open
- * (`useOpenForm`), whoever started it.
+ * (`useOpenForm`), whoever started it. When someone else has signed in meanwhile, the server
+ * refuses the call and the page starts afresh (`signed-in-as.ts`): it then never settles.
  */
 export async function api<T>(path: string, init: ApiCall<T>): Promise<T> {
   const method = init.method ?? (init.body === undefined ? "GET" : "POST");
   if (method === "GET" || init.readOnly) return call(path, method, false, init);
-  const key = `${method} ${path}`;
+  const key = writeKey(method, path, init.idempotencyKey);
   try {
     const saved = await call(path, method, true, init);
     unclearWrites.delete(key);
@@ -125,9 +132,11 @@ async function call<T>(path: string, method: string, write: boolean, init: ApiCa
       throw new ApiTimeout(write, init.unsure);
     throw error;
   };
+  const person = drawnFor();
   const res = await fetch(path, {
     method,
     headers: {
+      ...(person ? { [SIGNED_IN_AS]: person } : {}),
       ...(init.body === undefined ? {} : { "content-type": "application/json" }),
       ...(init.idempotencyKey ? { "idempotency-key": init.idempotencyKey } : {}),
     },
@@ -142,19 +151,24 @@ async function call<T>(path: string, method: string, write: boolean, init: ApiCa
     .catch((error: unknown) => (error instanceof SyntaxError ? null : orTimeout(error)));
   if (!res.ok) {
     const e = errorSchema.safeParse(raw);
+    if (e.success && e.data.code === SIGNED_IN_AS_ANOTHER) {
+      startAfresh();
+      // The page is leaving. Nobody is told that this failed: it is not theirs to know.
+      return new Promise<never>(() => undefined);
+    }
     const signedOut = res.status === 401 && e.success && SIGNED_OUT.has(e.data.code ?? "");
+    const afterUnclear = write && unclearWrites.has(writeKey(method, path, init.idempotencyKey));
     const stays = signedOut && !write && (formWasOpen || formIsOpen());
     if (signedOut && !write && !stays) window.location.replace("/sign-in");
     throw new ApiFailure(
       res.status,
       (e.success && e.data.code) || `HTTP_${res.status}`,
-      (signedOut &&
-        write &&
-        (unclearWrites.has(`${method} ${path}`) ? ENDED_AFTER_UNCLEAR : ENDED_DURING_WRITE)) ||
+      (signedOut && write && (afterUnclear ? ENDED_AFTER_UNCLEAR : ENDED_DURING_WRITE)) ||
         (stays && ENDED_DURING_READ) ||
         (e.success && e.data.message) ||
         "Something went wrong. Try again.",
       e.success ? e.data.details : undefined,
+      afterUnclear,
     );
   }
   return init.schema.parse(raw);

@@ -45,6 +45,9 @@ const onOverview = (page: Page) =>
  * uses `signInFresh` or saves the new session with `saveAccount`.
  */
 export async function signInAs(page: Page, email: string) {
+  // Leave first: a page still open for someone else would see the new person and reload
+  // itself (`lib/signed-in-as.ts`), which cuts off the page opened here.
+  await page.goto("about:blank");
   await page.context().addCookies(account(email).cookies);
   await page.goto("/");
   await expect(page, `the saved session of ${email} was ended by an earlier test`).not.toHaveURL(

@@ -505,21 +505,22 @@ test.describe("a note under trouble (AC-21)", () => {
     await expect(toastOf(page, MAY_NOT)).toHaveCount(0);
   });
 
-  test("a colleague who signs in in another tab can't add the same note again", async ({
-    page,
-  }) => {
+  // Someone else on the same page is another-person.spec.ts: that page starts afresh.
+  test("a key that is taken by a note this person can't read closes the form", async ({ page }) => {
     await openOrder(page, OPERATOR, orders.gaps);
-    const seen = await answers(page, lost, (route) => route.continue());
+    const seen = await answers(page, lost, (route) =>
+      route.fulfill({
+        status: 409,
+        json: { code: "NOTE_REQUEST_KEY_CONFLICT", message: "This key is taken" },
+      }),
+    );
     await openForm(page);
     await pickType(page, "Customer issue");
     await noteText(page).fill("Colleague snickerdoodle");
     await showToClient(page).click();
     await addNote(page).click();
     await expect(checkAgain(page)).toBeVisible();
-    await endSession(page);
-    await signInAgain(page, ADMIN);
     await checkAgain(page).click();
-    // The server has a note under this key, and it is not this person's.
     await expect(section(page, "Notes").getByRole("alert")).toHaveText(EXISTS);
     await expect(form(page)).toHaveCount(0);
     await expect(opener(page)).toBeFocused();
@@ -578,7 +579,12 @@ test.describe("a note under trouble (AC-21)", () => {
     await noteText(page).fill("Patient snickerdoodle");
     await addNote(page).click();
     for (let i = 0; i < 3; i++) {
-      await expect(form(page).getByRole("alert")).toContainText("The note may not be saved.");
+      // The lost first try may still be told; after a refusal no try can tell.
+      await expect(form(page).getByRole("alert")).toHaveText(
+        i === 0
+          ? "The note may not be saved. Check again asks once more and never adds it twice."
+          : "The note may not be saved. Check again can't tell right now. Reload the page and look at the notes before you add it again.",
+      );
       await checkAgain(page).click();
       await expect.poll(() => seen.length).toBe(i + 2);
     }

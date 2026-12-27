@@ -1008,6 +1008,22 @@ test.describe("the stores of a client", () => {
     expect(tries).toBe(3);
   });
 
+  test("a shop that was there before an unclear try was not added by it", async ({ page }) => {
+    await signInAs(page, ADMIN);
+    await openClient(page);
+    await addButton(page).click();
+    const form = addForm(page);
+    await form.getByLabel("Name").fill(store.name);
+    await form.getByLabel("Shop domain").fill(SHOP);
+    await page.route(storeUrl(), (route) => route.abort("connectionreset"));
+    await form.getByRole("button", { name: "Add store" }).click();
+    await expect(form.getByRole("alert")).toContainText("The store may not be saved.");
+    await page.unroute(storeUrl());
+    await form.getByRole("button", { name: "Add store" }).click();
+    await expect(form.getByText(/^This shop is already on this client\./)).toBeVisible();
+    await expect(page.getByText("Store added", { exact: true })).toHaveCount(0);
+  });
+
   test("an archived store is listed last", async ({ page }) => {
     await signInAs(page, ADMIN);
     await openClient(page);

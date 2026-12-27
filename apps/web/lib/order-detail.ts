@@ -213,6 +213,10 @@ export const NOTE_EXISTS =
 export const NOTE_MAY_EXIST = `${NOTE_MAY_NOT_BE_SAVED} Open the order again and choose Check again.`;
 /** What the form says while the outcome is not known. */
 export function noteUnclearText(error: unknown): string {
+  // Refused before the server looks for the key, so no try will ever tell: do not keep asking.
+  if (error instanceof ApiFailure && [403, 404, 422].includes(error.status)) {
+    return `${NOTE_MAY_NOT_BE_SAVED} Check again can't tell right now. Reload the page and look at the notes before you add it again.`;
+  }
   const next = "Check again asks once more and never adds it twice.";
   return error instanceof ApiFailure && error.status === 401
     ? `${NOTE_MAY_NOT_BE_SAVED} Your session has ended: sign in again in a new tab first. ${next}`

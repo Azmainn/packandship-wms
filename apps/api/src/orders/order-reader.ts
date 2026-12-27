@@ -125,8 +125,13 @@ export function tryShipTo(dp: DataProtection, row: StoredShipTo, role: Role) {
   }
 }
 
+const idsOf = (what: "address" | "note", { id, orderId }: Unreadable) =>
+  what === "address" ? { orderId: id } : { noteId: id, ...(orderId ? { orderId } : {}) };
+
 export interface Unreadable {
   id: string;
+  /** The order of a note; an address has its order's id already. */
+  orderId?: string;
   code: ErrorCode;
   /** The record itself says that the key is wrong. */
   keys?: boolean;
@@ -157,7 +162,8 @@ export class UnreadableReports {
     const count = all.length;
     if (count === 0) return "";
     const code = [...new Set(all.map((o) => o.code))].join(", ");
-    const plain = (list: Unreadable[]) => list.map(({ id, code }) => ({ id, code }));
+    const plain = (list: Unreadable[]) =>
+      list.map(({ id, code, orderId }) => ({ id, code, ...(orderId ? { orderId } : {}) }));
     const what = addresses.length > 0 ? "address" : "note";
     this.#log.error({
       event: `order.${what}_unreadable`,
@@ -167,14 +173,14 @@ export class UnreadableReports {
     });
     // Every open drawer reads a note again; Sentry has heard of it.
     const news = addresses.length > 0 || notes.some((note) => !this.#reported.has(note.id));
-    if (this.#reported.size > 10_000) this.#reported.clear();
-    for (const { id } of notes) this.#reported.add(id);
     if (sentry && news) {
+      if (this.#reported.size > 10_000) this.#reported.clear();
+      for (const { id } of notes) this.#reported.add(id);
       const keys = count > 1 || all.some((o) => o.keys || o.code === "UNKNOWN_KEY_ID");
       reportToSentry(`order.${what}_${keys ? "keys" : "unreadable"}`, {
         count,
         code,
-        ...(count === 1 ? { [what === "note" ? "noteId" : "orderId"]: all[0]!.id } : {}),
+        ...(count === 1 ? idsOf(what, all[0]!) : {}),
       });
     }
     return code;

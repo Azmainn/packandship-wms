@@ -1011,7 +1011,10 @@ describe.skipIf(!baseUrl && !process.env.CI)("order notes API and isolation (spe
         await get(cookies.operator, order.id);
         // Once for the note, whichever screen reads it.
         expect(report.mock.calls).toEqual([
-          ["order.note_unreadable", { count: 1, code: "NOT_ENCRYPTED", noteId: id }],
+          [
+            "order.note_unreadable",
+            { count: 1, code: "NOT_ENCRYPTED", noteId: id, orderId: order.id },
+          ],
         ]);
       } finally {
         report.mockRestore();
@@ -1053,10 +1056,15 @@ describe.skipIf(!baseUrl && !process.env.CI)("order notes API and isolation (spe
         });
         const code = "UNKNOWN_KEY_ID";
         expect(lines).toEqual([
-          ["error", { event: "order.note_unreadable", count: 1, notes: [{ id, code }] }],
+          [
+            "error",
+            { event: "order.note_unreadable", count: 1, notes: [{ id, code, orderId: order.id }] },
+          ],
         ]);
         // A key id that is gone is about the keys, whatever the note.
-        expect(report.mock.calls).toEqual([["order.note_keys", { count: 1, code, noteId: id }]]);
+        expect(report.mock.calls).toEqual([
+          ["order.note_keys", { count: 1, code, noteId: id, orderId: order.id }],
+        ]);
         // Read again it is logged again, and not reported again.
         report.mockClear();
         expect(await logged(async () => void (await get(cookies.finance, order.id)))).toEqual(
@@ -1095,7 +1103,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("order notes API and isolation (spe
             {
               event: "order.note_unreadable",
               count: 3,
-              notes: [...made3].reverse().map((id) => ({ id, code })),
+              notes: [...made3].reverse().map((id) => ({ id, code, orderId: order.id })),
             },
           ],
         ]);
@@ -1105,7 +1113,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("order notes API and isolation (spe
         report.mockClear();
         await get(cookies.operator, second.id);
         expect(report.mock.calls).toEqual([
-          ["order.note_unreadable", { count: 1, code, noteId: lone }],
+          ["order.note_unreadable", { count: 1, code, noteId: lone, orderId: second.id }],
         ]);
         // The list: two latest notes and an address of one request are still one of each.
         await sql1("update orders set ship_to_city_enc = 'x' where id = $1", [second.id]);
@@ -1128,13 +1136,14 @@ describe.skipIf(!baseUrl && !process.env.CI)("order notes API and isolation (spe
       const word = "Zebulonquill";
       const key = crypto.randomUUID();
       const refusals: Res[] = [];
+      const reads: Res[] = [];
       const lines = await logged(async () => {
         expect((await post(cookies.admin, order.id, note({ body: word }), key)).status).toBe(201);
         await get(cookies.admin, order.id);
         // The other routes of the drawer, the list, and a refusal of each.
         for (const path of ["", "/history", "/notes?cursor=junk", "/history?cursor=junk"]) {
-          await at(`${order.id}${path}`, cookies.admin);
-          await at(`${order.id}${path}`, adminB);
+          reads.push(await at(`${order.id}${path}`, cookies.admin));
+          reads.push(await at(`${order.id}${path}`, adminB));
         }
         await api(h, cookies.admin).get("/api/v1/orders?tab=all");
         for (const [cookie, over, k] of [
@@ -1152,6 +1161,9 @@ describe.skipIf(!baseUrl && !process.env.CI)("order notes API and isolation (spe
         }
       });
       expect(refusals.map((r) => r.status)).toEqual([409, 422, 422, 422, 422, 422, 422, 403, 404]);
+      const refusedReads = reads.filter((r) => r.status !== 200);
+      expect(refusedReads.map((r) => r.status)).toEqual([404, 404, 422, 422, 422, 422]);
+      expect(JSON.stringify(refusedReads.map((r) => r.body))).not.toContain(word);
       expect(JSON.stringify(lines)).toContain("order.note_added");
       expect(JSON.stringify(lines)).not.toContain(word);
       expect(JSON.stringify(refusals.map((r) => r.body))).not.toContain(word);

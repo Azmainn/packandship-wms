@@ -211,7 +211,7 @@ function UncountedProducts({
             <span role="alert">The next products could not be loaded.</span>
           ) : null}
           <Button loading={query.isFetchingNextPage} onClick={() => void query.fetchNextPage()}>
-            Load more
+            Show more
           </Button>
         </div>
       ) : null}

@@ -1,11 +1,14 @@
 import { toast } from "sonner";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { signOut } from "./sign-out";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const replace = vi.fn();
 const page = { cookie: "" };
+/** A module of its own each time: a page that leaves does so once. */
+let signOut: () => Promise<void>;
 
-beforeEach(() => {
+beforeEach(async () => {
+  vi.resetModules();
+  ({ signOut } = await import("./sign-out"));
   replace.mockReset();
   page.cookie = "";
   vi.stubGlobal("window", { location: { replace } });
@@ -25,6 +28,62 @@ it.each([
   expect(replace).not.toHaveBeenCalled();
   expect(page.cookie).toBe(""); // the client pick stays too
   error.mockRestore();
+});
+
+describe("a page that was drawn for someone", () => {
+  const cookies = { cookie: "", querySelector: () => ({ getAttribute: () => "person-1" }) };
+  beforeEach(() => {
+    vi.stubGlobal("document", cookies);
+    vi.stubGlobal("window", {
+      location: { replace, pathname: "/orders" },
+      sessionStorage: { setItem: vi.fn() },
+    });
+  });
+  /** What `/me` answers, and every path that is asked. */
+  const answers = (me: () => Promise<Response>) => {
+    const send = vi.fn((path: string) =>
+      path === "/api/v1/me" ? me() : Promise.resolve(Response.json({})),
+    );
+    vi.stubGlobal("fetch", send);
+    return () => send.mock.calls.map(([path]) => path);
+  };
+
+  it("does not sign out someone else who signed in meanwhile, asked twice at once", async () => {
+    const asked = answers(() => Promise.resolve(Response.json({ id: "person-2" })));
+    await Promise.all([signOut(), signOut()]);
+    expect(asked()).toEqual(["/api/v1/me", "/api/v1/me"]);
+    expect(replace).toHaveBeenCalledExactlyOnceWith("/orders");
+  });
+
+  it("a question that the leaving page cuts off is no reason to sign out", async () => {
+    let first = true;
+    const asked = answers(() => {
+      if (!first) return Promise.reject(new DOMException("aborted", "AbortError"));
+      first = false;
+      return Promise.resolve(Response.json({ id: "person-2" }));
+    });
+    await Promise.all([signOut(), signOut()]);
+    expect(asked()).not.toContain("/api/auth/sign-out");
+  });
+
+  it("nor is not knowing who it is", async () => {
+    const error = vi.spyOn(toast, "error").mockImplementation(() => "");
+    const asked = answers(() => Promise.resolve(Response.json({}, { status: 500 })));
+    await signOut();
+    expect(asked()).toEqual(["/api/v1/me"]);
+    expect(replace).not.toHaveBeenCalled();
+    error.mockRestore();
+  });
+
+  it.each([
+    ["the same person", () => Response.json({ id: "person-1" })],
+    ["nobody", () => Response.json({}, { status: 401 })],
+  ])("signs out for %s", async (_who, me) => {
+    const asked = answers(() => Promise.resolve(me()));
+    await signOut();
+    expect(asked()).toEqual(["/api/v1/me", "/api/auth/sign-out"]);
+    expect(replace).toHaveBeenCalledExactlyOnceWith("/sign-in");
+  });
 });
 
 it("a sign out the server confirms clears the client pick and opens sign in", async () => {

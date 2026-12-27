@@ -64,7 +64,9 @@ function OrdersList({
   oneClient,
   empty,
   drawer,
+  masked,
 }: {
+  masked: boolean;
   filter: OrderFilter;
   oneClient: boolean;
   drawer: ReturnType<typeof useDrawerParam>;
@@ -79,6 +81,7 @@ function OrdersList({
       {...list}
       tab={filter.tab}
       oneClient={oneClient}
+      masked={masked}
       now={useNow()}
       empty={empty}
       drawer={drawer}
@@ -91,18 +94,21 @@ export function OrdersPanel({
   tab,
   canCreate,
   role,
+  masked,
   canNote,
 }: {
   tab: OrderTab;
   canCreate: boolean;
   role: Role;
+  /** This person sees customer details in part only. */
+  masked: boolean;
   canNote: boolean;
 }) {
   const drawer = useDrawerParam(ORDER_PARAM);
   return (
     <>
-      <PickedList tab={tab} canCreate={canCreate} drawer={drawer} />
-      <OrderDrawer drawer={drawer} role={role} canNote={canNote} />
+      <PickedList tab={tab} canCreate={canCreate} drawer={drawer} masked={masked} />
+      <OrderDrawer drawer={drawer} role={role} masked={masked} canNote={canNote} />
     </>
   );
 }
@@ -115,10 +121,12 @@ function PickedList({
   tab,
   canCreate,
   drawer,
+  masked,
 }: {
   tab: OrderTab;
   canCreate: boolean;
   drawer: ReturnType<typeof useDrawerParam>;
+  masked: boolean;
 }) {
   const context = useQuery({
     queryKey: ME_CONTEXT_KEY,
@@ -135,6 +143,7 @@ function PickedList({
         rows={undefined}
         state="loading"
         oneClient={false}
+        masked={masked}
         now={0}
         empty={emptyOf(tab, canCreate, null)}
       />
@@ -158,6 +167,7 @@ function PickedList({
       <OrdersList
         filter={{ tab, clientId }}
         oneClient={clients.length === 1}
+        masked={masked}
         empty={emptyOf(tab, canCreate, narrowedTo)}
         drawer={drawer}
       />
