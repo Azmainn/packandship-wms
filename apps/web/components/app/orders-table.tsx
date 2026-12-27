@@ -7,6 +7,7 @@ import {
   NO_ADDRESS,
   NOT_IN_CATALOG,
   type OrderListItem,
+  SHOWN_IN_PART,
   type OrderTab,
   placeText,
   plural,
@@ -86,7 +87,7 @@ const ITEM: DataTableColumn<OrderListItem> = {
   },
 };
 
-const SHIP_TO: DataTableColumn<OrderListItem> = {
+const shipToColumn = (masked: boolean): DataTableColumn<OrderListItem> => ({
   id: "shipTo",
   header: "Ship to",
   cell: ({ shipTo }) => {
@@ -95,9 +96,16 @@ const SHIP_TO: DataTableColumn<OrderListItem> = {
     if (!shipTo.name && !place) {
       return <span className="text-muted-foreground">{NO_ADDRESS}</span>;
     }
-    return shipTo.name ? <Parts first={shipTo.name} second={place} /> : <Parts first={place} />;
+    return (
+      <>
+        {shipTo.name ? <Parts first={shipTo.name} second={place} /> : <Parts first={place} />}
+        {masked ? (
+          <span className="block text-xs text-muted-foreground">{SHOWN_IN_PART}</span>
+        ) : null}
+      </>
+    );
   },
-};
+});
 
 /** The status, and under it why the order waits. Always two lines, so the row stays narrow. */
 const STATUS: DataTableColumn<OrderListItem> = {
@@ -171,11 +179,14 @@ const storeColumn = (oneClient: boolean, stacked = false): DataTableColumn<Order
 export function OrdersTable({
   tab,
   oneClient,
+  masked,
   now,
   ...props
 }: {
   tab: OrderTab;
   oneClient: boolean;
+  /** This person sees customer details in part only. */
+  masked: boolean;
   /** The browser's clock, for the ages. */
   now: number;
 } & Omit<ComponentProps<typeof DataTable<OrderListItem>>, "label" | "columns" | "rowId">) {
@@ -186,11 +197,11 @@ export function OrdersTable({
             orderColumn(now),
             STATUS,
             ITEM,
-            { ...SHIP_TO, wideOnly: true },
+            { ...shipToColumn(masked), wideOnly: true },
             storeColumn(oneClient, true),
           ]
-        : [orderColumn(now), ITEM, SHIP_TO, storeColumn(oneClient)],
-    [tab, now, oneClient],
+        : [orderColumn(now), ITEM, shipToColumn(masked), storeColumn(oneClient)],
+    [tab, now, oneClient, masked],
   );
   return <DataTable label="Orders" columns={columns} rowId={(o) => o.id} {...props} />;
 }

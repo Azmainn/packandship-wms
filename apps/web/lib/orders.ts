@@ -47,6 +47,8 @@ const viewHref = (orderId: string): string =>
 export const NOT_IN_CATALOG = "Not in catalog";
 export const NO_ADDRESS = "No address";
 export const ADDRESS_UNREADABLE = "Address can't be read";
+/** Under a masked address, so nobody takes it for a broken one (Ayaz, 27 Dec 2026). */
+export const SHOWN_IN_PART = "Shown in part";
 
 export interface OrderFilter {
   tab: OrderTab;

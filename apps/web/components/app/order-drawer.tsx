@@ -17,7 +17,7 @@ import {
 } from "@/lib/order-detail";
 import { isSavingNote } from "@/lib/note-state";
 import { useOrderDetail } from "@/lib/order-detail-query";
-import { ADDRESS_UNREADABLE, NO_ADDRESS, NOT_IN_CATALOG } from "@/lib/orders";
+import { ADDRESS_UNREADABLE, NO_ADDRESS, NOT_IN_CATALOG, SHOWN_IN_PART } from "@/lib/orders";
 import { DetailDrawer } from "./detail-drawer";
 import { LocalDate } from "./local-date";
 import { OrderHistory } from "./order-history";
@@ -52,7 +52,7 @@ function Items({ lines }: Pick<OrderDetail, "lines">) {
   );
 }
 
-function ShipTo({ order }: { order: OrderDetail }) {
+function ShipTo({ order, masked }: { order: OrderDetail; masked: boolean }) {
   const { shipTo } = order;
   const lines = shipToLines(shipTo);
   const contact = [shipTo.phone, shipTo.email].filter(Boolean);
@@ -70,6 +70,9 @@ function ShipTo({ order }: { order: OrderDetail }) {
               {line}
             </span>
           ))}
+          {masked ? (
+            <span className="block text-xs text-muted-foreground">{SHOWN_IN_PART}</span>
+          ) : null}
         </address>
       )}
       {problems.length > 0 ? (
@@ -132,7 +135,16 @@ function Details({ order }: { order: OrderDetail }) {
 }
 
 /** Everything of the order but its notes and history, which load by themselves. */
-export function OrderDetailBody({ order, role }: { order: OrderDetail; role: Role }) {
+export function OrderDetailBody({
+  order,
+  role,
+  masked,
+}: {
+  order: OrderDetail;
+  role: Role;
+  /** This person sees customer details in part only. */
+  masked: boolean;
+}) {
   const wait = waitText(order);
   const { hold } = order;
   return (
@@ -151,7 +163,7 @@ export function OrderDetailBody({ order, role }: { order: OrderDetail; role: Rol
         ) : null}
       </div>
       <Items lines={order.lines} />
-      <ShipTo order={order} />
+      <ShipTo order={order} masked={masked} />
       <Details order={order} />
     </>
   );
@@ -166,10 +178,13 @@ export function OrderDetailBody({ order, role }: { order: OrderDetail; role: Rol
 export function OrderDrawer({
   drawer,
   role,
+  masked,
   canNote,
 }: {
   drawer: ReturnType<typeof useDrawerParam>;
   role: Role;
+  /** This person sees customer details in part only. */
+  masked: boolean;
   canNote: boolean;
 }) {
   const { id, query, state } = useOrderDetail(drawer.value);
@@ -191,7 +206,7 @@ export function OrderDrawer({
     >
       {order && id ? (
         <>
-          <OrderDetailBody order={order} role={role} />
+          <OrderDetailBody order={order} role={role} masked={masked} />
           <OrderNotes key={id} orderId={id} role={role} canNote={canNote} />
           <OrderHistory key={`history-${id}`} orderId={id} role={role} />
         </>

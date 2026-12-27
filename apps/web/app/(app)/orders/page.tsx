@@ -40,6 +40,7 @@ export default async function OrdersPage({
           tab={tab}
           canCreate={canCreate}
           role={me.role}
+          masked={me.visibility.customer === "masked"}
           canNote={meCan(me, "orders.notes")}
         />
       </Suspense>

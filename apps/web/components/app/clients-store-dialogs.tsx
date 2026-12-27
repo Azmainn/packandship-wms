@@ -258,13 +258,15 @@ function AddStoreDialog({ clientId, onClose }: { clientId: string; onClose: () =
   const unclear = useRef(new Set<string>());
   /**
    * Adds the store. After a try with no clear answer, "already on this client" may mean that
-   * try went through: when the store is there as asked for, it did. Else the refusal stands.
+   * try went through: when the store is there as asked for, and was not before, it did. Else
+   * the refusal stands.
    */
   async function add(body: StoreCreateInput) {
+    const before = writes.showsShop(body.shopDomain);
     try {
       await writes.addStore(body);
     } catch (error) {
-      if (isUnsure(error)) unclear.current.add(body.shopDomain);
+      if (isUnsure(error) && !before) unclear.current.add(body.shopDomain);
       if (!takenHere(error) || !unclear.current.has(body.shopDomain)) throw error;
       const now = await writes.readNow().catch(() => null);
       if (!now || !hasStore(now, body)) throw error;

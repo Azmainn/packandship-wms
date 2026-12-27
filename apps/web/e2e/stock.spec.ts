@@ -285,7 +285,7 @@ test("someone who left before the answer stays where they went, and is told", as
   await expect(page).toHaveURL(/\/settings$/);
 });
 
-test("a search and Load more keep what was typed, and the totals count it all", async ({
+test("a search and Show more keep what was typed, and the totals count it all", async ({
   page,
 }) => {
   await signInAs(page, OPERATOR);
@@ -297,7 +297,7 @@ test("a search and Load more keep what was typed, and the totals count it all", 
   // Three are left: A7, A8 and A9, newest first.
   await expect(toCount(page).locator("[data-row-id]")).toHaveCount(1);
   await quantity(page, `${PREFIX}-A9`).fill("9");
-  await page.getByRole("button", { name: "Load more" }).click();
+  await page.getByRole("button", { name: "Show more" }).click();
   await quantity(page, `${PREFIX}-A8`).fill("8");
   await expect(quantity(page, `${PREFIX}-A9`)).toHaveValue("9");
   // A product beyond the loaded pages is reached by search.
@@ -307,10 +307,10 @@ test("a search and Load more keep what was typed, and the totals count it all", 
   await expect(totals(page)).toContainText("3 products, 24 units");
   await search(page, PREFIX);
   await expect(quantity(page, `${PREFIX}-A9`)).toHaveValue("9");
-  await page.getByRole("button", { name: "Load more" }).click();
-  await page.getByRole("button", { name: "Load more" }).click();
+  await page.getByRole("button", { name: "Show more" }).click();
+  await page.getByRole("button", { name: "Show more" }).click();
   await expect(quantity(page, `${PREFIX}-A7`)).toHaveValue("7");
-  await expect(page.getByRole("button", { name: "Load more" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Show more" })).toHaveCount(0);
   // A page that fails says so at its button, and the rows stay.
   await search(page, `${PREFIX}-A`);
   await expect(toCount(page).locator("[data-row-id]")).toHaveCount(1);
@@ -318,7 +318,7 @@ test("a search and Load more keep what was typed, and the totals count it all", 
   await page.route(UNCOUNTED, (route) =>
     route.fulfill({ status: 500, json: { code: "INTERNAL_ERROR", message: "Something broke" } }),
   );
-  await page.getByRole("button", { name: "Load more" }).click();
+  await page.getByRole("button", { name: "Show more" }).click();
   await expect(page.getByText("The next products could not be loaded.")).toBeVisible();
   await expect(quantity(page, `${PREFIX}-A9`)).toHaveValue("9");
 });

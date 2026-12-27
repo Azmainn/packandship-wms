@@ -9,7 +9,13 @@ import type {
 } from "@pns/domain";
 import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, ApiFailure } from "./api";
-import { clientDetailSchema, type ClientEditKey, clientKeys, isUnsure } from "./clients";
+import {
+  type ClientDetail,
+  clientDetailSchema,
+  type ClientEditKey,
+  clientKeys,
+  isUnsure,
+} from "./clients";
 import { ME_CONTEXT_KEY } from "./context";
 import { drawerStateOf, recordIdParam } from "./drawer-param";
 
@@ -107,6 +113,11 @@ export function useClientWrites(id: string) {
       }),
     command: (command: ClientCommand) => send(`/${command}`, "POST", {}),
     addStore: (body: StoreCreateInput) => send("/stores", "POST", body),
+    /** Whether a shop is on this client, as last read. */
+    showsShop: (shopDomain: string) =>
+      queryClient
+        .getQueryData<ClientDetail>(detail)
+        ?.stores.some((s) => s.shopDomain === shopDomain) === true,
     /** The client as the server has it now. */
     readNow: () =>
       queryClient.fetchQuery({
