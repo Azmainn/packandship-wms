@@ -12,3 +12,5 @@ Reviewed 27 Dec 2026 by the main session (Opus 5.6), which did not write the cod
 Evidence: the last browser run before this review, 118 passed (order drawer, stock and related files). The full suite runs in CI on the PR. Screenshots: `evidence/2026-12-27-follow-ups/`.
 
 **First CI run: 2 failures, both in the tests.** (1) `order-drawer.spec.ts` expected the "can't tell" text before any refusal. (2) `signInAs` changed the person in a tab whose page was still open, so that page reloaded itself, as built, and cut off the next one (23 of 40 repeats). It now leaves the page first: 40 of 40 pass, and 72 of 72 in `new-light`, `order-drawer` and `another-person`.
+
+**Second CI run: 1 failure, in an older test.** `manual-order.spec.ts` cleared the ZIP while focus was still on its way back to State (about 30 ms after the pick, measured), so on a slow machine the Delete key can land in the wrong field. It passed 80 of 80 repeats here, so the cause comes from the recorded order of events, not from a repeat. `fillAddress` now waits for that focus.

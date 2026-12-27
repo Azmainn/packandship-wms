@@ -145,6 +145,8 @@ async function fillAddress(page: Page) {
   await form(page).getByRole("combobox", { name: "State" }).click();
   await page.getByRole("combobox", { name: "Search states" }).fill("tex");
   await page.getByRole("option", { name: "Texas (TX)" }).click();
+  // Focus comes back a moment later, and would take a key meant for the next field.
+  await expect(form(page).getByRole("combobox", { name: "State" })).toBeFocused();
 }
 /** The open form with a complete order for client A, not sent yet. */
 async function completeForm(page: Page) {
