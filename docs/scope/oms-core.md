@@ -80,15 +80,35 @@ spec [0016](../specs/0016-manual-order-ready-to-ship/index.md) (approved by Ayaz
 - [x] Review it (fresh model): `/check review manual order to ready to ship`
 - [ ] Document it: `/document manual order to ready to ship`
 
-### 17. Orders queue: tabs, columns, filters, saved views · planned · needs a decision · Alif
+### 17. Orders queue: tabs, columns, filters, saved views · planned · two key (slice 2)
 The full Orders queue: tabs Ready to ship, On hold, Shipped, All orders; the 5 default columns; store and time filters visible, SKU and service under More filters; saved presets; server side pagination; bulk bar after a selection.
 **Done when:** each tab shows the right orders, filters and the time range are reflected in the URL, a saved view reloads exactly, status shows only on All orders, and the grid stays paginated on the server.
-- [ ] Design it (spec): `/architect orders queue`
+spec [0020](../specs/0020-orders-queue/index.md) (approved by Ayaz, 27 Dec 2026) · [wave 3 plan](../reviews/2026-12-27-wave-3-plan.md)
+- [x] Design it (spec): `/architect orders queue`
+- [ ] Build it: `/develop orders queue`
+  - [ ] Slice 1: the four tabs in their order, with counts
+  - [ ] Slice 2: the database, migration 0014 (two key; may start first)
+  - [ ] Slice 3: filters and search
+  - [ ] Slice 4: saved views and the proofs
+- [ ] Verify it: `/check verify orders queue`
+- [ ] Test it: `/test orders queue`
+- [ ] Review it (fresh model): `/check review orders queue`
+- [ ] Document it: `/document orders queue`
 
-### 18. Stock reservation & Awaiting stock · planned · needs a decision · Ayaz · two key
+### 18. Stock reservation & Awaiting stock · planned · Ayaz · two key
 Reserve stock atomically when an order is validated; orders without enough available stock wait in Awaiting stock and move to Ready to Ship when stock arrives. Available = sellable on hand minus reservations minus safety stock.
 **Done when:** two orders competing for the last unit give one reservation and one Awaiting stock; arriving stock releases waiting orders in order; shipping only clients skip reservation.
-- [ ] Design it (spec): `/architect stock reservation`
+spec [0021](../specs/0021-stock-reservation-awaiting-stock/index.md) (approved by Ayaz, 27 Dec 2026) · [wave 3 plan](../reviews/2026-12-27-wave-3-plan.md)
+- [x] Design it (spec): `/architect stock reservation`
+- [ ] Build it: `/develop stock reservation`
+  - [ ] PR 0: the worker's error cleaning (may start first)
+  - [ ] Slice 1: reserve when an order arrives, migration 0015
+  - [ ] Slice 2: arriving stock, cancels, corrections, sweeps and the nightly check
+  - [ ] Slice 3: the numbers on screen
+- [ ] Verify it: `/check verify stock reservation`
+- [ ] Test it: `/test stock reservation`
+- [ ] Review it (fresh model): `/check review stock reservation`
+- [ ] Document it: `/document stock reservation`
 
 ### 19. Order detail drawer & order notes · in-progress · Alif · two key (slice 1)
 The order drawer (items, ship to, what it waits for, notes, history) and append only, encrypted, typed notes with a per note client visibility choice; the latest note shows on the order row; every hold and cancel writes its note by itself.
@@ -109,10 +129,18 @@ Hold and release with reason, owner and time; cancel before a label (release sto
 **Done when:** a held order cannot buy a label and shows in the exception queue; every hold and cancel writes an `order_notes` row; a cancel releases its reservation exactly once.
 - [ ] Design it (spec): `/architect holds, cancellations & exception queue`
 
-### 21a. Complete an incomplete order · planned · needs a decision · first in wave 3
+### 21a. Complete an incomplete order · planned · first in wave 3 · two key (slice 1)
 Split from 21 (Ayaz, 25 Dec 2026), because a manual order may be saved incomplete: fill in a missing address, or match a typed line to a product. Only on an order that is incomplete, both through `writeOrderFact`. No migration expected.
 **Done when:** an order that waits for its address or a product can be completed in the drawer, its checks run again, and it moves on when nothing else fails; an order that is complete can't be changed here.
-- [ ] Design it (spec): `/architect complete an incomplete order`
+spec [0019](../specs/0019-complete-incomplete-order.md) (approved by Ayaz, 27 Dec 2026) · [wave 3 plan](../reviews/2026-12-27-wave-3-plan.md)
+- [x] Design it (spec): `/architect complete an incomplete order`
+- [ ] Build it: `/develop complete an incomplete order`
+  - [ ] Slice 1: the two routes and the guarded writer (two key)
+  - [ ] Slice 2: the two forms in the drawer
+- [ ] Verify it: `/check verify complete an incomplete order`
+- [ ] Test it: `/test complete an incomplete order`
+- [ ] Review it (fresh model): `/check review complete an incomplete order`
+- [ ] Document it: `/document complete an incomplete order`
 
 ### 21. Address & item edits · planned · needs a decision
 Edit the ship to address or items before a label: bump the order version, release and reserve again the affected items, invalidate quotes; blocked while a label is active.

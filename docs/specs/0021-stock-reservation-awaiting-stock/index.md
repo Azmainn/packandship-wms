@@ -1,7 +1,7 @@
 # 0021. Stock reservations and Awaiting stock
 
 **Date**: 2026-12-27
-**Status**: Proposed
+**Status**: Accepted (Ayaz, 27 Dec 2026)
 
 ## Summary
 

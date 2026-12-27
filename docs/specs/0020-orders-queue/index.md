@@ -1,7 +1,7 @@
 # 0020. Orders queue: tabs, filters, search and saved views
 
 **Date**: 2026-12-27
-**Status**: Proposed
+**Status**: Accepted (Ayaz, 27 Dec 2026)
 
 ## Summary
 
