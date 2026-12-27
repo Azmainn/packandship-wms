@@ -1125,10 +1125,9 @@ test("View goes to the saved order, also when the sidebar is on another client",
   await drawerOf(page, number);
   await expect(switcher(page)).toContainText(A.name);
   await expect(rows(page).first()).toContainText(number);
-  // On its own client a Ready order is on the list, and the toast needs no View.
+  // On its own client a Ready order is on the list too, but not on top: it has View as well.
   await completeForm(page);
   await createButton(page).click();
-  await expect(toastOf(page, /is ready to ship\./).last()).toBeVisible();
   await expect(toastOf(page, /is ready to ship\.View$/)).toHaveCount(1);
 });
 
