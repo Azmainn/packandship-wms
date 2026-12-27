@@ -1,13 +1,11 @@
 "use client";
 
 import type { Role } from "@pns/domain";
-import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
-import { useClientPick } from "@/components/shell/use-client-pick";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
-import { ME_CONTEXT_KEY, meContextSchema, selectedClientId } from "@/lib/context";
 import { useDrawerParam } from "@/lib/drawer-param";
 import {
   ORDER_PARAM,
@@ -16,11 +14,12 @@ import {
   orderListSchema,
   type OrderTab,
   ordersUrl,
-  tabHref,
 } from "@/lib/orders";
+import { queueEmpty, queueHref, queueStateOf } from "@/lib/order-queue";
 import { usePagedList } from "@/lib/paged-list";
 import { OrderDrawer } from "./order-drawer";
 import { OrdersTable } from "./orders-table";
+import { useClientFilter } from "./use-client-filter";
 
 /** The browser's clock, moved on once a minute, so an open page does not show old ages. */
 function useNow(): number {
@@ -32,30 +31,17 @@ function useNow(): number {
   return now;
 }
 
-/** `client` is the one the sidebar narrows the list to, if any: "none" is then only about it. */
 function emptyOf(tab: OrderTab, canCreate: boolean, client: string | null) {
-  if (tab === "ready") {
-    return {
-      title: client ? `No orders are ready to ship for ${client}` : "No orders are ready to ship",
-      description: "Orders that can't ship yet wait under All orders, each with its reason.",
-      action: (
-        <Button asChild>
-          <Link href={tabHref("all")}>Open All orders</Link>
-        </Button>
-      ),
-    };
-  }
-  if (client) {
-    return {
-      title: `No orders for ${client} yet`,
-      description: "Choose All clients to see the orders of the others.",
-    };
-  }
+  const { title, description, action } = queueEmpty(tab, { client, canCreate });
   return {
-    title: "No orders yet",
-    description: canCreate
-      ? "Add the first one with New order, at the top of the page."
-      : "Every order shows here, also one that can't ship yet.",
+    title,
+    description,
+    action:
+      action === "openAll" ? (
+        <Button asChild>
+          <Link href={queueHref({ tab: "all" })}>Open All orders</Link>
+        </Button>
+      ) : undefined,
   };
 }
 
@@ -91,13 +77,11 @@ function OrdersList({
 
 /** One tab's list, and over it the drawer of the order the URL names (spec 0018 AC-19). */
 export function OrdersPanel({
-  tab,
   canCreate,
   role,
   masked,
   canNote,
 }: {
-  tab: OrderTab;
   canCreate: boolean;
   role: Role;
   /** This person sees customer details in part only. */
@@ -105,6 +89,7 @@ export function OrdersPanel({
   canNote: boolean;
 }) {
   const drawer = useDrawerParam(ORDER_PARAM);
+  const { tab } = queueStateOf(useSearchParams());
   return (
     <>
       <PickedList tab={tab} canCreate={canCreate} drawer={drawer} masked={masked} />
@@ -128,12 +113,7 @@ function PickedList({
   drawer: ReturnType<typeof useDrawerParam>;
   masked: boolean;
 }) {
-  const context = useQuery({
-    queryKey: ME_CONTEXT_KEY,
-    queryFn: () => api("/api/v1/me/context", { schema: meContextSchema }),
-  });
-  const [stored] = useClientPick();
-  const clients = context.data?.clients ?? [];
+  const { context, clients, stored, clientId } = useClientFilter();
   if (context.isPending) {
     // Until the clients are known, the pick is not: asking now would show, for a moment,
     // the orders of every client.
@@ -149,7 +129,6 @@ function PickedList({
       />
     );
   }
-  const clientId = selectedClientId(clients, stored);
   // The caller's one client is no narrowing: there is nothing else to choose.
   const narrowedTo =
     clients.length > 1 ? (clients.find((c) => c.id === clientId)?.name ?? null) : null;

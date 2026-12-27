@@ -23,8 +23,6 @@ import {
   reasonsOf,
   savedToast,
   saveUnclear,
-  tabHref,
-  tabOf,
   unclearText,
   withoutErrors,
 } from "./orders";
@@ -402,15 +400,7 @@ describe("an order that can't ship yet (AC-5, AC-17)", () => {
   });
 });
 
-describe("the tabs and the reasons (AC-13, AC-14)", () => {
-  it("reads the tab from the URL, Ready to ship unless it says all", () => {
-    expect([undefined, "", "ready", "ALL", ["all", "all"]].map(tabOf)).toEqual(
-      Array(5).fill("ready"),
-    );
-    expect(tabOf("all")).toBe("all");
-    expect([tabHref("ready"), tabHref("all")]).toEqual(["/orders", "/orders?tab=all"]);
-  });
-
+describe("the reasons (AC-14)", () => {
   it("names the first reason, counts the others, and holds them all", () => {
     const reasons = (...blockers: OrderListItem["blockers"]) =>
       reasonsOf({ status: "NEW", blockers });
@@ -441,12 +431,12 @@ describe("the toast (AC-18)", () => {
     blockers: [],
     client: { id: CLIENT, code: "ACME", name: "Acme" },
   };
-  const toastFor = (over: Partial<OrderListItem>, created = true, picked: string | null = null) =>
-    savedToast({ order: { ...ready, ...over } as unknown as OrderListItem, created }, picked);
+  const toastFor = (over: Partial<OrderListItem>, created = true) =>
+    savedToast({ order: { ...ready, ...over } as unknown as OrderListItem, created });
   const view = "/orders?tab=all&order=o-1";
 
-  it("says what happened, from the answer, and leads to the order unless it is Ready", () => {
-    expect(toastFor({})).toEqual({ text: "Order PS-000123 is ready to ship.", view: null });
+  it("says what happened, from the answer, and leads to the order", () => {
+    expect(toastFor({})).toEqual({ text: "Order PS-000123 is ready to ship.", view });
     expect(toastFor({}, false)).toEqual({
       text: "This order was already saved as PS-000123.",
       view,
@@ -473,10 +463,7 @@ describe("the toast (AC-18)", () => {
     );
   });
 
-  it("a Ready order has View only when the sidebar leaves it out", () => {
-    expect(toastFor({}, true, CLIENT).view).toBeNull();
-    expect(toastFor({}, true, TEE.id).view).toBe(view);
-    expect(toastFor({ status: "NEW" }, true, CLIENT).view).toBe(view);
+  it("knows when the sidebar's pick leaves an order out", () => {
     expect([null, CLIENT, TEE.id].map((picked) => leavesOut(picked, CLIENT))).toEqual([
       false,
       false,
@@ -490,5 +477,7 @@ describe("the toast (AC-18)", () => {
     expect(shipTo.parse(old)).toEqual({ ...old, unreadable: false });
     // Nor of notes (spec 0018).
     expect(orderListItemSchema.shape.latestNote.parse(undefined)).toBeNull();
+    // Nor of holds (spec 0020 AC-4).
+    expect(orderListItemSchema.shape.hold.parse(undefined)).toBeNull();
   });
 });

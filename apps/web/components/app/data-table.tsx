@@ -65,7 +65,8 @@ const CELL = "px-3 first:pl-4 last:pr-4";
  * the page fetches one page at a time and passes it in; Previous and Next run over
  * the cursor (`usePagedList`). Four states: loading, ready, empty, error.
  * Selection is by row id, so it survives paging; the header checkbox acts on this
- * page only. No sorting control (lists are newest first).
+ * page only. No sorting control: the server decides the order (newest first, but for the two
+ * work tabs of the Orders queue).
  */
 function DataTable<T extends RowData>({
   label,

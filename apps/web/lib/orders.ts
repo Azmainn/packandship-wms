@@ -30,18 +30,11 @@ import { outcomeUnknown, type Sku } from "./skus";
  */
 export { orderCreateResultSchema, type OrderListItem, orderListSchema, type OrderTab };
 
-/** The page's one search param: `/orders?tab=all`. Without it, Ready to ship. */
-const TAB_PARAM = "tab";
-/** The tab a URL names; anything but "all" is the default. */
-export const tabOf = (raw: string | string[] | undefined): OrderTab =>
-  raw === "all" ? "all" : "ready";
-export const tabHref = (tab: OrderTab): string =>
-  tab === "all" ? `/orders?${TAB_PARAM}=all` : "/orders";
 /** The search param that opens the order's drawer (spec 0018 AC-19). */
 export const ORDER_PARAM = "order";
 /** Where "View" in a toast leads: to the order's drawer, over the list that holds every order. */
 const viewHref = (orderId: string): string =>
-  `${tabHref("all")}&${new URLSearchParams({ [ORDER_PARAM]: orderId }).toString()}`;
+  `/orders?${new URLSearchParams({ tab: "all" satisfies OrderTab, [ORDER_PARAM]: orderId }).toString()}`;
 
 /** Said for a line with no product, and for an order with nothing of its address to show. */
 export const NOT_IN_CATALOG = "Not in catalog";
@@ -60,6 +53,8 @@ export interface OrderFilter {
 export const orderKeys = {
   lists: ["orders", "list"] as const,
   list: (f: OrderFilter) => ["orders", "list", f.tab, f.clientId] as const,
+  /** Under the lists, so whatever makes them read again makes the numbers read again too. */
+  counts: (clientId: string | null) => ["orders", "list", "counts", clientId] as const,
 };
 
 /** The URL of one page of a tab. */
@@ -72,9 +67,9 @@ const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 
-/** How long ago an order was placed: "now", "12 min", "5 h", "1 day". Whole units, cut off. */
-export function ageText(placedAt: string, now: number): string {
-  const age = now - Date.parse(placedAt);
+/** How long ago an order was placed or put on hold: "now", "12 min", "5 h", "1 day". Whole units, cut off. */
+export function ageText(since: string, now: number): string {
+  const age = now - Date.parse(since);
   // A server clock a little ahead of this one is also "now".
   if (age < MINUTE) return "now";
   if (age < HOUR) return `${Math.floor(age / MINUTE)} min`;
@@ -446,24 +441,14 @@ export const leavesOut = (picked: string | null, clientId: string): boolean =>
   picked !== null && picked !== clientId;
 
 /**
- * The toast after a save, from the answer alone (AC-18). "View" leads to the order: every
- * order that is not on the list the person sees has one, so a Ready one has it only when the
- * sidebar is on another client.
+ * The toast after a save, from the answer alone (spec 0016 AC-18). "View" leads to the order,
+ * a Ready one too: Ready to ship is oldest first, so a new one is not on top (spec 0020).
  */
-export function savedToast(
-  { order, created }: OrderCreateResult,
-  /** The sidebar's pick; null is every client. */
-  picked: string | null,
-): { text: string; view: string | null } {
-  const { id, number, status, client } = order;
+export function savedToast({ order, created }: OrderCreateResult): { text: string; view: string } {
+  const { id, number, status } = order;
   const view = viewHref(id);
   if (!created) return { text: `This order was already saved as ${number}.`, view };
-  if (status === "READY_TO_SHIP") {
-    return {
-      text: `Order ${number} is ready to ship.`,
-      view: leavesOut(picked, client.id) ? view : null,
-    };
-  }
+  if (status === "READY_TO_SHIP") return { text: `Order ${number} is ready to ship.`, view };
   const label = ORDER_STATUS_LABELS[status];
   const reasons = reasonsOf(order);
   if (!reasons) return { text: `Order ${number} saved. Its status is ${label}.`, view };

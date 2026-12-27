@@ -1,4 +1,5 @@
 import Link from "next/link";
+import type { ReactNode } from "react";
 import { tabActiveClass, tabClass, tabListClass } from "@/components/ui/tab-classes";
 import { cn } from "@/lib/utils";
 
@@ -10,7 +11,13 @@ function TabLinks({
 }: {
   /** Names the tab list for screen readers ("User management sections"). */
   label: string;
-  items: readonly { href: string; label: string; active: boolean }[];
+  items: readonly {
+    href: string;
+    label: string;
+    active: boolean;
+    /** After the label: how many the tab holds. */
+    after?: ReactNode;
+  }[];
   className?: string;
 }) {
   return (
@@ -24,6 +31,7 @@ function TabLinks({
               className={cn(tabClass, item.active && tabActiveClass)}
             >
               {item.label}
+              {item.after}
             </Link>
           </li>
         ))}

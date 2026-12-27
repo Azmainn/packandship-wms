@@ -493,12 +493,12 @@ function OrderForm({
     void refreshLists();
     // Read at the moment it counts: the person may change it while the form or the toast is open.
     const pickNow = () => selectedClientId(clients, readCookie(CLIENT_COOKIE));
-    const { text: saved, view } = savedToast(result, pickNow());
+    const { text: saved, view } = savedToast(result);
     const savedFor = result.order.client.id;
     const id = toast.success(saved, {
       // Two lines and a button take longer to read and reach than the usual 4 seconds.
-      ...(view ? { duration: 10_000 } : {}),
-      action: view ? (
+      duration: 10_000,
+      action: (
         <Button
           size="sm"
           onClick={() => {
@@ -510,7 +510,7 @@ function OrderForm({
         >
           View
         </Button>
-      ) : undefined,
+      ),
     });
     if (!mounted.current) return;
     setPhase("editing");

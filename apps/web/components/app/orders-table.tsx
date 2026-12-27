@@ -1,5 +1,6 @@
 "use client";
 
+import { HOLD_REASON_LABELS } from "@pns/domain/browser";
 import { type ComponentProps, type ReactNode, useMemo } from "react";
 import {
   ADDRESS_UNREADABLE,
@@ -107,6 +108,27 @@ const shipToColumn = (masked: boolean): DataTableColumn<OrderListItem> => ({
   },
 });
 
+/** On a phone the address column is left out on some tabs, and this must not go unseen. */
+function UnreadableOnPhone({ shipTo }: Pick<OrderListItem, "shipTo">) {
+  return shipTo.unreadable ? (
+    <span className="block text-xs md:hidden">{ADDRESS_UNREADABLE}</span>
+  ) : null;
+}
+
+/** Why an order is on hold, and under it since when (spec 0020 AC-3). */
+const holdColumn = (now: number): DataTableColumn<OrderListItem> => ({
+  id: "hold",
+  header: "Hold",
+  cell: ({ hold, shipTo }) => (
+    <>
+      {hold ? (
+        <Parts stacked first={HOLD_REASON_LABELS[hold.reason]} second={ageText(hold.heldAt, now)} />
+      ) : null}
+      <UnreadableOnPhone shipTo={shipTo} />
+    </>
+  ),
+});
+
 /** The status, and under it why the order waits. Always two lines, so the row stays narrow. */
 const STATUS: DataTableColumn<OrderListItem> = {
   id: "status",
@@ -121,10 +143,7 @@ const STATUS: DataTableColumn<OrderListItem> = {
             {reasons.short}
           </span>
         ) : null}
-        {/* The address column is left out on a phone, and this must not go unseen. */}
-        {shipTo.unreadable ? (
-          <span className="block text-xs md:hidden">{ADDRESS_UNREADABLE}</span>
-        ) : null}
+        <UnreadableOnPhone shipTo={shipTo} />
       </span>
     );
   },
@@ -170,11 +189,12 @@ const storeColumn = (oneClient: boolean, stacked = false): DataTableColumn<Order
 });
 
 /**
- * The orders table (spec 0016 AC-13, AC-14), newest first, paged by the server. For a caller
+ * The orders table (specs 0016 and 0020), paged by the server in the tab's order. For a caller
  * with one client the client's name would say the same on every row, so it is left out. All
- * orders adds the status, and there the store takes two lines too, so that all five columns
- * fit beside the sidebar; on a phone it takes the place of the address, which is one tap away in
- * the drawer. The latest note goes under the number (spec 0018 AC-22), with no colour or mark.
+ * orders adds the status and On hold the hold; there the store takes two lines too, so that all
+ * five columns fit beside the sidebar, and on a phone the address is left out: it is one tap
+ * away in the drawer. The latest note goes under the number (spec 0018 AC-22), with no colour or
+ * mark.
  */
 export function OrdersTable({
   tab,
@@ -190,18 +210,17 @@ export function OrdersTable({
   /** The browser's clock, for the ages. */
   now: number;
 } & Omit<ComponentProps<typeof DataTable<OrderListItem>>, "label" | "columns" | "rowId">) {
-  const columns = useMemo(
-    () =>
-      tab === "all"
-        ? [
-            orderColumn(now),
-            STATUS,
-            ITEM,
-            { ...shipToColumn(masked), wideOnly: true },
-            storeColumn(oneClient, true),
-          ]
-        : [orderColumn(now), ITEM, shipToColumn(masked), storeColumn(oneClient)],
-    [tab, now, oneClient, masked],
-  );
+  const columns = useMemo(() => {
+    const extra = tab === "all" ? STATUS : tab === "hold" ? holdColumn(now) : null;
+    return extra
+      ? [
+          orderColumn(now),
+          extra,
+          ITEM,
+          { ...shipToColumn(masked), wideOnly: true },
+          storeColumn(oneClient, true),
+        ]
+      : [orderColumn(now), ITEM, shipToColumn(masked), storeColumn(oneClient)];
+  }, [tab, now, oneClient, masked]);
   return <DataTable label="Orders" columns={columns} rowId={(o) => o.id} {...props} />;
 }

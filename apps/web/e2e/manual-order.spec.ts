@@ -263,7 +263,7 @@ test("the admin enters a complete order for A and sees it under Ready to ship", 
     "shipTo",
   ]);
 
-  await expect(toastOf(page, /^Order PS-\d{6} is ready to ship\.$/)).toBeVisible();
+  await expect(toastOf(page, /^Order PS-\d{6} is ready to ship\.View$/)).toBeVisible();
   await expect(dialog).toHaveCount(0);
   await expect(page).toHaveURL(/\/orders$/);
   const row = rows(page).first();
@@ -516,9 +516,10 @@ test("A's client admin sees A's orders only, and enters one", async ({ page }) =
   await addProduct(page, MUG.code, MUG.name);
   await fillAddress(page);
   await createButton(page).click();
-  await expect(toastOf(page, /is ready to ship\.$/)).toBeVisible();
+  await expect(toastOf(page, /is ready to ship\.View$/)).toBeVisible();
   await expect(rows(page)).toHaveCount(2);
-  await expect(rows(page).first()).toContainText(MUG.name);
+  // Oldest first (spec 0020), so the new one is at the end.
+  await expect(rows(page).last()).toContainText(MUG.name);
   // All orders is A's only too: B's waiting one is not there.
   await page.getByRole("link", { name: "All orders" }).click();
   await expect(rows(page)).toHaveCount(4);
@@ -552,7 +553,7 @@ for (const theme of ["light", "dark"] as const) {
       const photo = rows(page).first().locator("[data-slot=product-photo]");
       for (const part of [store, photo]) await expect(part).toBeVisible({ visible: width > 390 });
       for (const text of [JANE.Name, MUG.name]) {
-        const whole = rows(page).first().getByText(text, { exact: true });
+        const whole = rows(page).last().getByText(text, { exact: true });
         expect(await whole.evaluate((el) => el.scrollWidth <= el.clientWidth), text).toBe(true);
       }
       // On a phone the second part of a cell sits under the first, else beside it.
@@ -774,7 +775,7 @@ test("adding a product on an ended session keeps the form and what was typed", a
   await page.getByRole("combobox", { name: "Search products" }).fill(TEE.code);
   await page.getByRole("option", { name: TEE.name }).click();
   await createButton(page).click();
-  await expect(toastOf(page, /is ready to ship\.$/)).toBeVisible();
+  await expect(toastOf(page, /is ready to ship\.View$/)).toBeVisible();
 });
 
 test("a list refused behind the form is read again when the form closes", async ({ page }) => {
@@ -836,7 +837,7 @@ test("a reconnect on an ended session keeps the open form and what was typed", a
   await expect(form(page).getByLabel("City")).toHaveValue("Austin");
   await signInAgain(page);
   await createButton(page).click();
-  await expect(toastOf(page, /is ready to ship\.$/)).toBeVisible();
+  await expect(toastOf(page, /is ready to ship\.View$/)).toBeVisible();
 });
 
 test("a reconnect keeps an unclear order too, and Check again finds it", async ({ page }) => {
@@ -981,7 +982,7 @@ test.describe("a save under trouble (AC-19, AC-20)", () => {
     // The next opening is another order, with a key of its own.
     await completeForm(page);
     await createButton(page).click();
-    await expect(toastOf(page, /is ready to ship\.$/)).toBeVisible();
+    await expect(toastOf(page, /is ready to ship\.View$/)).toBeVisible();
     expect(seen[3]!.key).not.toBe(seen[0]!.key);
   });
 
@@ -1032,7 +1033,7 @@ test.describe("a save under trouble (AC-19, AC-20)", () => {
     await completeForm(page);
     await createButton(page).click();
     await form(page).getByRole("button", { name: "Check again" }).click();
-    await expect(toastOf(page, /is ready to ship\.$/)).toBeVisible();
+    await expect(toastOf(page, /is ready to ship\.View$/)).toBeVisible();
     expect(seen).toHaveLength(2);
   });
 
@@ -1128,7 +1129,7 @@ test("View goes to the saved order, also when the sidebar is on another client",
   await completeForm(page);
   await createButton(page).click();
   await expect(toastOf(page, /is ready to ship\./).last()).toBeVisible();
-  await expect(toastOf(page, /is ready to ship\.$/)).toHaveCount(1);
+  await expect(toastOf(page, /is ready to ship\.View$/)).toHaveCount(1);
 });
 
 test("View goes by the sidebar as it is when pressed, not as it was at the save", async ({
@@ -1220,7 +1221,7 @@ test("a product taken off is asked for again: it may be active by now", async ({
     .click();
   await addProduct(page, TEE.code, TEE.name);
   await createButton(page).click();
-  await expect(toastOf(page, /is ready to ship\.$/)).toBeVisible();
+  await expect(toastOf(page, /is ready to ship\.View$/)).toBeVisible();
   expect(posts).toBe(2);
 });
 
