@@ -1,6 +1,5 @@
 "use client";
 
-import { SHIP_TO_REGIONS } from "@pns/domain/browser";
 import { PlusIcon, XIcon } from "@phosphor-icons/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
@@ -9,13 +8,6 @@ import { flushSync } from "react-dom";
 import { toast } from "sonner";
 import { useClientPick } from "@/components/shell/use-client-pick";
 import { Button } from "@/components/ui/button";
-import {
-  Command,
-  CommandGroup,
-  CommandInput,
-  CommandItem,
-  CommandList,
-} from "@/components/ui/command";
 import {
   Dialog,
   DialogClose,
@@ -44,7 +36,6 @@ import { useOpenForm } from "@/lib/use-open-form";
 import {
   clientOf,
   describedLine,
-  DESCRIPTION_MAX,
   EMPTY_ORDER_DRAFT,
   inactiveProducts,
   leavesOut,
@@ -58,28 +49,18 @@ import {
   orderErrors,
   orderKeys,
   type OrderLine,
-  pickerChoices,
   productLine,
   readOrder,
   savedToast,
   saveUnclear,
-  SHIP_TO_MAX,
-  type ShipToField,
   unclearText,
   withoutErrors,
 } from "@/lib/orders";
-import { searchText, skuKeys, skuListSchema, skusUrl } from "@/lib/skus";
 import { cn } from "@/lib/utils";
+import { AddressFields } from "./address-fields";
 import { Combobox } from "./combobox";
 import { ProductPhoto } from "./product-photo";
-
-/** How long typing rests before the product search runs. */
-const SEARCH_DELAY_MS = 250;
-
-const STATES = SHIP_TO_REGIONS.map(({ code, name }) => ({
-  value: code,
-  label: `${name} (${code})`,
-}));
+import { ProductPicker } from "./product-picker";
 
 function Group({ title, children }: { title: string; children: ReactNode }) {
   const id = useId();
@@ -90,98 +71,6 @@ function Group({ title, children }: { title: string; children: ReactNode }) {
       </h3>
       {children}
     </section>
-  );
-}
-
-/**
- * The search and its results, and last the typed text itself, for something the catalog does
- * not hold. Mounted per opening, so each one starts empty.
- */
-function ProductSearch({
-  clientId,
-  taken,
-  onPick,
-}: {
-  clientId: string;
-  taken: ReadonlySet<string>;
-  onPick: (line: OrderLine) => void;
-}) {
-  const [text, setText] = useState("");
-  const [q, setQ] = useState("");
-  const typed = searchText(text);
-  const description = text.trim();
-  useEffect(() => {
-    const timer = setTimeout(() => setQ(typed), SEARCH_DELAY_MS);
-    return () => clearTimeout(timer);
-  }, [typed]);
-  const filter = { q, clientId };
-  const found = useQuery({
-    // The Products page's first page of the same search, so both share one answer.
-    queryKey: [...skuKeys.list(filter), null],
-    queryFn: () => api(skusUrl(null, filter), { schema: skuListSchema }),
-  });
-  // Never the results of an earlier text: Enter right after typing would pick a wrong product.
-  const ready = q === typed && !found.isPending;
-  const choices = pickerChoices({
-    found: ready ? (found.data?.items ?? []) : [],
-    onOrder: taken,
-    more: Boolean(found.data?.nextCursor),
-    text,
-  });
-  const { products } = choices;
-  // An answer from before, shown while it is asked again, may lack a product added since.
-  const settled = ready && !found.isFetching;
-  const unanswered = !ready || (products.length === 0 && !settled);
-  const note = unanswered ? "Searching…" : found.isError ? messageOf(found.error) : choices.note;
-  return (
-    <Command shouldFilter={false}>
-      <CommandInput
-        aria-label="Search products"
-        placeholder="SKU, name or barcode…"
-        // A description may be longer than a search, which reads the first part.
-        maxLength={DESCRIPTION_MAX}
-        value={text}
-        onValueChange={setText}
-      />
-      <CommandList aria-busy={!settled}>
-        <CommandGroup>
-          {products.map((p) => (
-            <CommandItem key={p.id} value={p.id} onSelect={() => onPick(productLine(p))}>
-              <ProductPhoto src={p.imageUrl} alt="" />
-              <span className="min-w-0 flex-1">
-                <span className="block truncate">{p.name}</span>
-                <span className="block truncate text-xs text-muted-foreground">{p.sku}</span>
-              </span>
-            </CommandItem>
-          ))}
-          {/* Only once the search has answered, and never when it failed: Enter right after
-              typing, or a scan, must not describe a product that is in the catalog after all. */}
-          {settled && !found.isError && choices.describe ? (
-            <CommandItem
-              // A new item for each text, so one from before never stays the chosen one.
-              key={`text:${description}`}
-              value={`text:${description}`}
-              onSelect={() => onPick(describedLine(crypto.randomUUID(), description))}
-            >
-              <PlusIcon aria-hidden />
-              <span className="min-w-0 flex-1">
-                <span className="line-clamp-2 wrap-anywhere">
-                  Use “{description}” as a description
-                </span>
-                <span className="block text-xs text-muted-foreground">
-                  Describe the product. No customer details.
-                </span>
-              </span>
-            </CommandItem>
-          ) : null}
-        </CommandGroup>
-      </CommandList>
-      {note ? (
-        <p role="status" className="px-3 py-2 text-sm text-muted-foreground">
-          {note}
-        </p>
-      ) : null}
-    </Command>
   );
 }
 
@@ -203,6 +92,10 @@ function Lines({
   const add = useRef<HTMLButtonElement>(null);
   const taken = useMemo(() => new Set(lines.flatMap((l) => l.product?.id ?? [])), [lines]);
   const note = clientId === null ? "Choose a client first." : errors.lines;
+  const addLine = (line: OrderLine) => {
+    onChange([...lines, line], "lines");
+    setOpen(false);
+  };
   return (
     <div className="grid gap-3">
       {lines.length > 0 ? (
@@ -292,13 +185,11 @@ function Lines({
         </PopoverTrigger>
         <PopoverContent className="w-80 p-0">
           {clientId ? (
-            <ProductSearch
+            <ProductPicker
               clientId={clientId}
               taken={taken}
-              onPick={(line) => {
-                onChange([...lines, line], "lines");
-                setOpen(false);
-              }}
+              onPick={(product) => addLine(productLine(product))}
+              onDescribe={(text) => addLine(describedLine(crypto.randomUUID(), text))}
             />
           ) : null}
         </PopoverContent>
@@ -396,18 +287,6 @@ function OrderForm({
     if (warned && readOrder({ ...draft, clientId, ...next }, inactive).kind === "complete") {
       setWarned(false);
     }
-  }
-
-  function text(field: ShipToField) {
-    return {
-      name: field,
-      // The person's own address book is not the customer's address.
-      autoComplete: "off",
-      maxLength: SHIP_TO_MAX,
-      value: draft.shipTo[field],
-      onChange: (e: { target: { value: string } }) =>
-        change({ shipTo: { ...draft.shipTo, [field]: e.target.value } }, `shipTo.${field}`),
-    };
   }
 
   /** Warns, or stops warning: "Save anyway" and why the order can't ship. */
@@ -596,50 +475,13 @@ function OrderForm({
         </Group>
 
         <Group title="Ship to">
-          <div className="grid gap-4 md:grid-cols-2">
-            <Field label="Name" error={errors["shipTo.name"]}>
-              {(control) => <Input {...control} {...text("name")} />}
-            </Field>
-            <Field label="Company" error={errors["shipTo.company"]}>
-              {(control) => <Input {...control} {...text("company")} />}
-            </Field>
-          </div>
-          <Field label="Address line 1" error={errors["shipTo.address1"]}>
-            {(control) => <Input {...control} {...text("address1")} />}
-          </Field>
-          <Field label="Address line 2" error={errors["shipTo.address2"]}>
-            {(control) => <Input {...control} {...text("address2")} />}
-          </Field>
-          <Field label="City" error={errors["shipTo.city"]}>
-            {(control) => <Input {...control} {...text("city")} />}
-          </Field>
-          <div className="grid gap-4 md:grid-cols-2">
-            <Field label="State" error={errors["shipTo.region"]}>
-              {(control) => (
-                <Combobox
-                  {...control}
-                  options={STATES}
-                  value={draft.shipTo.region || null}
-                  onChange={(code) =>
-                    change({ shipTo: { ...draft.shipTo, region: code ?? "" } }, "shipTo.region")
-                  }
-                  placeholder="Choose a state"
-                  searchLabel="Search states"
-                />
-              )}
-            </Field>
-            <Field label="ZIP" error={errors["shipTo.postalCode"]}>
-              {(control) => <Input {...control} {...text("postalCode")} inputMode="numeric" />}
-            </Field>
-          </div>
-          <div className="grid gap-4 md:grid-cols-2">
-            <Field label="Phone" error={errors["shipTo.phone"]}>
-              {(control) => <Input {...control} {...text("phone")} type="tel" />}
-            </Field>
-            <Field label="Email" error={errors["shipTo.email"]}>
-              {(control) => <Input {...control} {...text("email")} type="email" />}
-            </Field>
-          </div>
+          <AddressFields
+            values={draft.shipTo}
+            errors={errors}
+            onChange={(field, value) =>
+              change({ shipTo: { ...draft.shipTo, [field]: value } }, `shipTo.${field}`)
+            }
+          />
         </Group>
       </div>
       <div className="grid gap-3 border-t border-border px-6 py-4">

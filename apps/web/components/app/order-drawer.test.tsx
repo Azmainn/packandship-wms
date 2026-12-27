@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { OrderDetail } from "@/lib/order-detail";
@@ -48,9 +49,17 @@ const order: OrderDetail = {
 const text = (
   over: Partial<OrderDetail> = {},
   role: "operator" | "client_admin" | "finance" = "operator",
+  canEdit?: boolean,
 ) =>
   renderToStaticMarkup(
-    <OrderDetailBody order={{ ...order, ...over }} role={role} masked={role === "finance"} />,
+    <QueryClientProvider client={new QueryClient()}>
+      <OrderDetailBody
+        order={{ ...order, ...over }}
+        role={role}
+        masked={role === "finance"}
+        {...(canEdit === undefined ? {} : { canEdit })}
+      />
+    </QueryClientProvider>,
   )
     .replace(/<[^>]+>/g, "|")
     .replace(/\|+/g, "|");
@@ -136,10 +145,34 @@ describe("OrderDetailBody (spec 0018 AC-19, AC-20)", () => {
     });
     expect(out).toContain("On hold: Stock problem");
     expect(out).toContain("Kim (client)");
-    expect(out).toContain("|TEE|Product archived|");
+    expect(out).toContain("|TEE · Tee|Product archived|");
     expect(out).toContain("Paid on the store|No|");
     expect(out).toContain("|vip|");
     expect(out).toContain("Service promise|2 day|");
+  });
+});
+
+describe("completing an order in the drawer (spec 0019 AC-12, AC-16)", () => {
+  it("offers each gap at its place to a person who may complete it, and to nobody else", () => {
+    const out = text({}, "client_admin", true);
+    expect(out).toContain("|Not in catalog|Match product|× 3|");
+    expect(out).toContain("|ZIP code is missing|Fix address|");
+    expect(text()).not.toMatch(/Match product|Fix address/);
+    expect(text({ status: "READY_TO_SHIP" }, "client_admin", true)).not.toMatch(/Match|Fix/);
+  });
+
+  it("a matched line keeps its typed title, and says which product it is", () => {
+    const sku = {
+      id: order.id,
+      sku: "STK",
+      name: "Round sticker",
+      imageUrl: null,
+      status: "active" as const,
+    };
+    const line = order.lines[0]!;
+    expect(text({ lines: [{ ...line, sku }] })).toContain("|Sticker|STK · Round sticker|× 3|");
+    const same = { ...sku, name: "Sticker" };
+    expect(text({ lines: [{ ...line, sku: same }] })).toContain("|Sticker|STK|× 3|");
   });
 });
 

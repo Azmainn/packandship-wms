@@ -332,7 +332,9 @@ test("an order with gaps is saved after a warning, and waits under All orders", 
   await expect(warning).toContainText(
     "This order can't ship yet: Address incomplete, Product not matched",
   );
-  await expect(warning).toContainText("Once saved it can't be changed or cancelled yet.");
+  await expect(warning).toContainText(
+    "You can complete it later from the order. It can't be cancelled yet.",
+  );
   await expect(dialog.getByText("ZIP code is missing")).toBeVisible();
   await expect(dialog.getByText(/Can't ship until it is matched/)).toBeVisible();
   // The line comes before the address, so it takes focus, with its message in view.

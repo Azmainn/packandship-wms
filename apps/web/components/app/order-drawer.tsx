@@ -2,7 +2,15 @@
 
 import type { Role } from "@pns/domain";
 import { useQueryClient } from "@tanstack/react-query";
-import type { ReactNode } from "react";
+import {
+  type ComponentProps,
+  createContext,
+  type ReactNode,
+  useContext,
+  useEffect,
+  useRef,
+} from "react";
+import { Button } from "@/components/ui/button";
 import { Tag } from "@/components/ui/tag";
 import type { useDrawerParam } from "@/lib/drawer-param";
 import {
@@ -16,50 +24,97 @@ import {
   waitText,
 } from "@/lib/order-detail";
 import { isSavingNote } from "@/lib/note-state";
+import { editOpeners, type EditPart } from "@/lib/order-edit";
+import { isSavingEdit, type OrderEdit, useOrderEdit } from "@/lib/order-edit-state";
 import { useOrderDetail } from "@/lib/order-detail-query";
 import { ADDRESS_UNREADABLE, NO_ADDRESS, NOT_IN_CATALOG, SHOWN_IN_PART } from "@/lib/orders";
 import { DetailDrawer } from "./detail-drawer";
 import { LocalDate } from "./local-date";
+import { OrderAddressForm } from "./order-address-form";
 import { OrderHistory } from "./order-history";
+import { OrderLineMatch } from "./order-line-match";
 import { OrderNotes } from "./order-notes";
 import { DrawerSection } from "./order-part";
 import { ProductPhoto } from "./product-photo";
 import { OrderStatusPill } from "./status-pill";
 
-function Items({ lines }: Pick<OrderDetail, "lines">) {
+type Line = OrderDetail["lines"][number];
+
+/** A button that opens a form in place of the part it stands in (spec 0019 AC-12). */
+function Opener({ part, children }: { part: EditPart; children: string }) {
+  const edit = useContext(EditContext);
+  return (
+    <Button
+      size="sm"
+      data-edit-part={part.kind === "line" ? part.lineId : part.kind}
+      onClick={() => edit?.open(part)}
+    >
+      {children}
+    </Button>
+  );
+}
+
+function Item({ line, canMatch }: { line: Line; canMatch: boolean }) {
+  const { id, title, quantity, sku, externalSku } = line;
+  // The typed words stay the title, so a product with another name says which one it is.
+  const code = sku
+    ? [sku.sku, sku.name === title ? null : sku.name].filter(Boolean).join(" · ")
+    : externalSku;
+  return (
+    <>
+      <ProductPhoto src={sku?.imageUrl ?? null} alt="" />
+      <span className="grid min-w-0 flex-1 justify-items-start gap-1">
+        <span className="font-medium wrap-anywhere">{title}</span>
+        {code ? <span className="text-xs wrap-anywhere text-muted-foreground">{code}</span> : null}
+        {sku === null ? <Tag>{NOT_IN_CATALOG}</Tag> : null}
+        {sku?.status === "archived" ? <Tag>Product archived</Tag> : null}
+        {canMatch ? <Opener part={{ kind: "line", lineId: id }}>Match product</Opener> : null}
+      </span>
+      <span className="shrink-0 whitespace-nowrap tabular-nums">× {quantity}</span>
+    </>
+  );
+}
+
+function Items({ order, openers }: { order: OrderDetail; openers: Openers }) {
+  const edit = useContext(EditContext);
+  const part = edit?.state?.part;
   return (
     <DrawerSection title="Items">
       <ul className="grid gap-3">
-        {lines.map(({ id, title, quantity, sku, externalSku }) => {
-          const code = sku?.sku ?? externalSku;
-          return (
-            <li key={id} className="flex items-start gap-3">
-              <ProductPhoto src={sku?.imageUrl ?? null} alt="" />
-              <span className="grid min-w-0 flex-1 justify-items-start gap-1">
-                <span className="font-medium wrap-anywhere">{title}</span>
-                {code ? (
-                  <span className="text-xs wrap-anywhere text-muted-foreground">{code}</span>
-                ) : null}
-                {sku === null ? <Tag>{NOT_IN_CATALOG}</Tag> : null}
-                {sku?.status === "archived" ? <Tag>Product archived</Tag> : null}
-              </span>
-              <span className="shrink-0 whitespace-nowrap tabular-nums">× {quantity}</span>
-            </li>
-          );
-        })}
+        {order.lines.map((line) => (
+          <li key={line.id} className="flex items-start gap-3">
+            {edit?.state && part?.kind === "line" && part.lineId === line.id ? (
+              <div className="min-w-0 flex-1">
+                <OrderLineMatch edit={edit} state={edit.state} order={order} line={line} />
+              </div>
+            ) : (
+              <Item line={line} canMatch={openers.lines.has(line.id)} />
+            )}
+          </li>
+        ))}
       </ul>
     </DrawerSection>
   );
 }
 
-function ShipTo({ order, masked }: { order: OrderDetail; masked: boolean }) {
+function ShipTo({
+  order,
+  masked,
+  openers,
+}: {
+  order: OrderDetail;
+  masked: boolean;
+  openers: Openers;
+}) {
+  const edit = useContext(EditContext);
   const { shipTo } = order;
   const lines = shipToLines(shipTo);
   const contact = [shipTo.phone, shipTo.email].filter(Boolean);
   const problems = problemTexts(order);
+  const form = edit?.state?.part.kind === "address" ? edit.state : null;
   return (
     <DrawerSection title="Ship to">
-      {shipTo.unreadable ? (
+      {form ? null : shipTo.unreadable ? (
         <p>{ADDRESS_UNREADABLE}</p>
       ) : lines.length + contact.length === 0 ? (
         <p className="text-muted-foreground">{NO_ADDRESS}</p>
@@ -83,6 +138,14 @@ function ShipTo({ order, masked }: { order: OrderDetail; masked: boolean }) {
               <li key={problem}>{problem}</li>
             ))}
           </ul>
+        </div>
+      ) : null}
+      {edit && form ? (
+        <OrderAddressForm edit={edit} state={form} orderVersion={order.orderVersion} />
+      ) : null}
+      {openers.address ? (
+        <div>
+          <Opener part={{ kind: "address" }}>{openers.address}</Opener>
         </div>
       ) : null}
     </DrawerSection>
@@ -134,19 +197,22 @@ function Details({ order }: { order: OrderDetail }) {
   );
 }
 
-/** Everything of the order but its notes and history, which load by themselves. */
-export function OrderDetailBody({
-  order,
-  role,
-  masked,
-}: {
-  order: OrderDetail;
-  role: Role;
-  /** This person sees customer details in part only. */
-  masked: boolean;
-}) {
+/** The open form of the order on screen; null for a person who may not complete one. */
+const EditContext = createContext<OrderEdit | null>(null);
+type Openers = ReturnType<typeof editOpeners>;
+
+function Body({ order, role, masked }: { order: OrderDetail; role: Role; masked: boolean }) {
+  const edit = useContext(EditContext);
   const wait = waitText(order);
   const { hold } = order;
+  const part = edit?.state?.part;
+  const openers = editOpeners(order, {
+    canEdit: edit !== null,
+    // The form of a line that is gone has no place to show, and must not hide the others.
+    formIsOpen:
+      part?.kind === "address" ||
+      (part?.kind === "line" && order.lines.some((line) => line.id === part.lineId)),
+  });
   return (
     <>
       <div className="grid gap-2">
@@ -162,16 +228,52 @@ export function OrderDetailBody({
           </div>
         ) : null}
       </div>
-      <Items lines={order.lines} />
-      <ShipTo order={order} masked={masked} />
+      <Items order={order} openers={openers} />
+      <ShipTo order={order} masked={masked} openers={openers} />
       <Details order={order} />
     </>
   );
 }
 
+function EditableBody(props: ComponentProps<typeof Body>) {
+  const edit = useOrderEdit(props.order);
+  // A form that goes away held the focus: it goes back to the button that opened it, or, once
+  // the part is complete, to the drawer.
+  const part = edit.state?.part;
+  const last = useRef(part);
+  useEffect(() => {
+    const was = last.current;
+    last.current = part;
+    if (part || !was) return;
+    const drawer = document.querySelector<HTMLElement>("[data-slot=detail-drawer]"); // token-exempt: selector, not a class
+    const active = document.activeElement;
+    if (active !== document.body && active !== drawer) return;
+    const buttons = drawer?.querySelectorAll<HTMLElement>("[data-edit-part]"); // token-exempt: selector, not a class
+    const at = was.kind === "line" ? was.lineId : was.kind;
+    const opener = [...(buttons ?? [])].find((button) => button.dataset.editPart === at);
+    (opener ?? drawer)?.focus();
+  }, [part]);
+  return (
+    <EditContext value={edit}>
+      <Body {...props} />
+    </EditContext>
+  );
+}
+
+/** Everything of the order but its notes and history, which load by themselves. */
+export function OrderDetailBody({
+  canEdit = false,
+  ...props
+}: ComponentProps<typeof Body> & {
+  /** The caller holds `orders.edit`: what is incomplete can be completed here (spec 0019). */
+  canEdit?: boolean;
+}) {
+  return canEdit ? <EditableBody {...props} /> : <Body {...props} />;
+}
+
 /**
- * The order drawer (spec 0018 AC-19), opened by `?order=<id>` on both tabs. Read only but for
- * the note form. An id out of the caller's scope, of another org, missing or not a UUID all
+ * The order drawer (spec 0018 AC-19), opened by `?order=<id>` on every tab. Read only but for
+ * the note form and the two that complete an incomplete order (spec 0019). An id out of the caller's scope, of another org, missing or not a UUID all
  * show "Not available". Each name shows once: the number as the title, the client under it,
  * the store in Order details and the customer in Ship to.
  */
@@ -180,12 +282,14 @@ export function OrderDrawer({
   role,
   masked,
   canNote,
+  canEdit = false,
 }: {
   drawer: ReturnType<typeof useDrawerParam>;
   role: Role;
   /** This person sees customer details in part only. */
   masked: boolean;
   canNote: boolean;
+  canEdit?: boolean;
 }) {
   const { id, query, state } = useOrderDetail(drawer.value);
   const order = state === "ready" ? query.data : undefined;
@@ -194,8 +298,10 @@ export function OrderDrawer({
     <DetailDrawer
       open={state !== "closed"}
       onClose={() => {
-        // A note of this very order on its way may still land: closing must not seem to stop it.
-        if (id === null || !isSavingNote(queryClient, id)) drawer.close();
+        // A save of this very order on its way may still land: closing must not seem to stop it.
+        const saving =
+          id !== null && (isSavingNote(queryClient, id) || isSavingEdit(queryClient, id));
+        if (!saving) drawer.close();
       }}
       wide
       title={order ? order.number : "Order"}
@@ -206,7 +312,13 @@ export function OrderDrawer({
     >
       {order && id ? (
         <>
-          <OrderDetailBody order={order} role={role} masked={masked} />
+          <OrderDetailBody
+            key={`body-${id}`}
+            order={order}
+            role={role}
+            masked={masked}
+            canEdit={canEdit}
+          />
           <OrderNotes key={id} orderId={id} role={role} canNote={canNote} />
           <OrderHistory key={`history-${id}`} orderId={id} role={role} />
         </>

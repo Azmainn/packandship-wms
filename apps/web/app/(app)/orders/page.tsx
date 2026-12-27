@@ -31,6 +31,7 @@ export default async function OrdersPage() {
           role={me.role}
           masked={me.visibility.customer === "masked"}
           canNote={meCan(me, "orders.notes")}
+          canEdit={meCan(me, "orders.edit")}
         />
       </Suspense>
     </AppPage>

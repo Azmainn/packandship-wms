@@ -262,7 +262,8 @@ function textAt(path: string): string | undefined {
   return undefined;
 }
 
-function errorsAt(paths: readonly string[]): OrderErrors {
+/** The errors of the broken rules the server or the shared schema names, at their fields. */
+export function orderErrorsAt(paths: readonly string[]): OrderErrors {
   return Object.fromEntries(
     paths.flatMap((path) => {
       const text = textAt(path);
@@ -290,9 +291,11 @@ const FORM_LABELS: Record<AddressProblem, string> = {
   postal_code_invalid: "Enter a 5 digit ZIP, or ZIP+4",
 };
 
-function addressErrors(problems: readonly AddressProblem[]): OrderErrors {
+/** Each address problem at its field. A code this page does not know is left out. */
+export function addressErrors(problems: readonly string[]): OrderErrors {
+  const known = problems.filter((p): p is AddressProblem => Object.hasOwn(PROBLEM_FIELD, p));
   return Object.fromEntries(
-    problems.map((problem) => {
+    known.map((problem) => {
       const field = PROBLEM_FIELD[problem];
       return [field ? `shipTo.${field}` : "form", FORM_LABELS[problem]];
     }),
@@ -355,7 +358,7 @@ export function readOrder(d: OrderDraft, inactive: ReadonlySet<string> = new Set
   );
   const errors = { ...addressErrors(addressProblems), ...unmatchedErrors(d.lines, unmatched) };
   if (!parsed.success) {
-    const broken = errorsAt(parsed.error.issues.map((i) => i.path.join(".")));
+    const broken = orderErrorsAt(parsed.error.issues.map((i) => i.path.join(".")));
     return { kind: "refused", errors: { ...errors, ...broken } };
   }
   if (addressProblems.length + unmatched.length === 0) {
@@ -368,9 +371,9 @@ export function readOrder(d: OrderDraft, inactive: ReadonlySet<string> = new Set
   return { kind: "incomplete", body: parsed.data, errors, reasons };
 }
 
-/** Shown with "Save anyway". The last sentence goes when an order can be completed or cancelled. */
+/** Shown with "Save anyway". The last sentence goes when an order can be cancelled (feature 20). */
 export const INCOMPLETE_WARNING =
-  "Fix it and choose Create order, or save it as it is. A saved order waits in New and can't ship. Once saved it can't be changed or cancelled yet.";
+  "Fix it and choose Create order, or save it as it is. A saved order waits in New and can't ship. You can complete it later from the order. It can't be cancelled yet.";
 
 const issuesSchema = z.object({ issues: z.array(z.object({ path: z.string() })) });
 const incompleteSchema = z.object({
@@ -397,16 +400,13 @@ export function orderErrors(error: unknown, lines: readonly OrderLine[]): OrderE
   let errors: OrderErrors = {};
   if (error.code === "VALIDATION_FAILED") {
     const parsed = issuesSchema.safeParse(error.details);
-    errors = errorsAt(parsed.success ? parsed.data.issues.map((i) => i.path) : []);
+    errors = orderErrorsAt(parsed.success ? parsed.data.issues.map((i) => i.path) : []);
   }
   if (error.code === "ORDER_INCOMPLETE") {
     const parsed = incompleteSchema.safeParse(error.details);
     if (parsed.success) {
-      const known = parsed.data.addressProblems.filter((p): p is AddressProblem =>
-        Object.hasOwn(PROBLEM_FIELD, p),
-      );
       errors = {
-        ...addressErrors(known),
+        ...addressErrors(parsed.data.addressProblems),
         ...unmatchedErrors(lines, parsed.data.unmatchedLines),
       };
     }

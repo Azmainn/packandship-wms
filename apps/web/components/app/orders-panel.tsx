@@ -81,19 +81,27 @@ export function OrdersPanel({
   role,
   masked,
   canNote,
+  canEdit,
 }: {
   canCreate: boolean;
   role: Role;
   /** This person sees customer details in part only. */
   masked: boolean;
   canNote: boolean;
+  canEdit: boolean;
 }) {
   const drawer = useDrawerParam(ORDER_PARAM);
   const { tab } = queueStateOf(useSearchParams());
   return (
     <>
       <PickedList tab={tab} canCreate={canCreate} drawer={drawer} masked={masked} />
-      <OrderDrawer drawer={drawer} role={role} masked={masked} canNote={canNote} />
+      <OrderDrawer
+        drawer={drawer}
+        role={role}
+        masked={masked}
+        canNote={canNote}
+        canEdit={canEdit}
+      />
     </>
   );
 }
