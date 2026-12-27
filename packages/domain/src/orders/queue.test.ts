@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ORDER_TAB_DIRECTIONS, ORDER_TAB_STATUSES } from "./queue";
+import { ORDER_TAB_DIRECTIONS, ORDER_TAB_STATUSES, orderNumberCandidates } from "./queue";
 import { ORDER_STATUSES } from "./statuses";
 
 describe("the tabs of the Orders queue (spec 0020 AC-1, AC-2)", () => {
@@ -29,5 +29,21 @@ describe("the tabs of the Orders queue (spec 0020 AC-1, AC-2)", () => {
       shipped: "desc",
       all: "desc",
     });
+  });
+});
+
+describe("the order numbers a search text may mean (AC-11)", () => {
+  it.each([
+    ["12", ["12", "#12", "PS-000012"]],
+    [" #12 ", ["#12", "12", "PS-000012"]],
+    ["ps-12", ["ps-12", "PS-12", "#ps-12", "PS-000012"]],
+    ["PS-000012", ["PS-000012", "#PS-000012"]],
+    ["#PS-000012", ["#PS-000012", "PS-000012"]],
+    ["1234567", ["1234567", "#1234567", "PS-1234567"]],
+    // Ten digits are a phone number, and a word is no number of ours.
+    ["5125550100", ["5125550100", "#5125550100"]],
+    ["smith", ["smith", "SMITH", "#smith"]],
+  ])("%s", (typed, expected) => {
+    expect(orderNumberCandidates(typed)).toEqual(expected);
   });
 });

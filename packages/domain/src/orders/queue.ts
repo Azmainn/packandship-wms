@@ -21,3 +21,35 @@ export const ORDER_TAB_DIRECTIONS = {
   shipped: "desc",
   all: "desc",
 } as const satisfies Record<keyof typeof ORDER_TAB_STATUSES, "asc" | "desc">;
+
+/**
+ * How far back a list may go (AC-7), and the calendar period each one starts with. A list with
+ * no range holds every time.
+ */
+export const ORDER_TIME_RANGES = {
+  today: "day",
+  week: "week",
+  month: "month",
+  quarter: "quarter",
+} as const;
+export type OrderTimeRange = keyof typeof ORDER_TIME_RANGES;
+
+/**
+ * The order numbers a search text may mean (spec 0020, "What a search text matches"): as
+ * typed, in capitals, with and without a leading `#`, and a bare number as one of ours, so
+ * "12", "#12" and "ps-12" all find PS-000012.
+ */
+export function orderNumberCandidates(text: string): string[] {
+  const typed = text.trim();
+  const bare = typed.replace(/^#/, "");
+  const digits = /^(?:#|PS-)?(\d{1,9})$/i.exec(typed)?.[1];
+  return [
+    ...new Set([
+      typed,
+      typed.toUpperCase(),
+      bare,
+      `#${bare}`,
+      ...(digits ? [`PS-${digits.padStart(6, "0")}`] : []),
+    ]),
+  ];
+}

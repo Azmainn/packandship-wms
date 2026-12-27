@@ -17,9 +17,11 @@ import {
   ORDER_TAB_STATUSES,
   type ReadinessBlocker,
   type Role,
+  visibilityFor,
 } from "@pns/domain";
 import {
   type ManualOrderInput,
+  ORDER_STORES_MAX,
   type OrderCounts,
   orderCountsSchema,
   type OrderCreateResult,
@@ -27,13 +29,22 @@ import {
   type OrderList,
   type OrderListItem,
   orderListSchema,
+  type OrderStores,
+  orderStoresSchema,
 } from "@pns/shared";
 import { and, eq, inArray, type SQL, sql } from "drizzle-orm";
 import type { RequestAuth } from "../auth/request-auth";
 import { exactTime, toPage } from "../common/cursor";
 import { ApiError } from "../common/errors";
 import { DATA_PROTECTION, DATABASE } from "../infra.module";
-import { inScope, inTab, type QueueFilter, queuePage, queueWhere } from "./order-list-query";
+import {
+  inScope,
+  inTab,
+  type QueueFilter,
+  queuePage,
+  queueWhere,
+  searchWhere,
+} from "./order-list-query";
 import {
   audienceOf,
   readShipTo,
@@ -234,17 +245,25 @@ export class OrdersService {
   }
 
   /**
-   * `GET /orders` (AC-11, AC-12; spec 0020 AC-1, AC-2): one tab in its own order, archived
-   * clients' orders too.
+   * `GET /orders` and `POST /orders/search` (AC-11, AC-12; spec 0020 AC-1, AC-2, AC-6, AC-12):
+   * one tab in its own order, narrowed by the filters and by `searched`. Archived clients'
+   * orders too. The words are never logged.
    */
   async list(
     actor: RequestAuth,
     { cursor, limit, ...filter }: QueueFilter & { cursor?: string | undefined; limit: number },
+    searched?: string,
   ): Promise<OrderList> {
+    const found =
+      searched === undefined
+        ? undefined
+        : searchWhere(this.dp, actor.scope.orgId, searched, {
+            customers: visibilityFor(actor.role).customer !== "masked",
+          });
     const { after, orderBy } = queuePage(filter.tab, cursor);
     const { page, nextCursor, notes } = await this.db.withScope(actor.scope, async (tx) => {
       const rows = await items(tx)
-        .where(and(queueWhere(actor.scope, filter), after))
+        .where(and(queueWhere(actor.scope, filter, new Date()), found, after))
         .orderBy(...orderBy)
         .limit(limit + 1);
       const { page, nextCursor } = toPage(rows, limit);
@@ -274,6 +293,32 @@ export class OrdersService {
         ),
     );
     return orderCountsSchema.parse(row);
+  }
+
+  /**
+   * `GET /orders/stores` (spec 0020 AC-8): every store the caller's orders can come from,
+   * archived ones and those of archived clients too, because their orders stay in the list.
+   */
+  async stores(actor: RequestAuth, clientId?: string): Promise<OrderStores> {
+    const rows = await this.db.withScope(actor.scope, (tx) =>
+      tx
+        .select({
+          id: s.stores.id,
+          name: s.stores.name,
+          channel: s.stores.channel,
+          status: s.stores.status,
+          client: { id: s.clients.id, code: s.clients.code, name: s.clients.name },
+        })
+        .from(s.stores)
+        .innerJoin(s.clients, eq(s.clients.id, s.stores.clientId))
+        .where(clientId ? eq(s.stores.clientId, clientId) : undefined)
+        .orderBy(s.clients.name, s.clients.code, s.stores.name, s.stores.id)
+        .limit(ORDER_STORES_MAX + 1),
+    );
+    return orderStoresSchema.parse({
+      items: rows.slice(0, ORDER_STORES_MAX),
+      truncated: rows.length > ORDER_STORES_MAX,
+    });
   }
 
   /** The products the body names that are this client's, by id. */
