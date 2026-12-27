@@ -256,7 +256,10 @@ describe.skipIf(!baseUrl && !process.env.CI)("complete an incomplete order (spec
 
     it("AC-4: an address that is complete can't be replaced", async () => {
       const { id } = await unmatched(only);
-      await refused(id, () => save(id), { code: "ADDRESS_ALREADY_COMPLETE" });
+      // Said first, also when the new address has a gap.
+      for (const shipTo of [COMPLETE, FULL]) {
+        await refused(id, () => save(id, { shipTo }), { code: "ADDRESS_ALREADY_COMPLETE" });
+      }
     });
 
     it("AC-4: a new address with a gap is refused with its codes and no value", async () => {
@@ -283,6 +286,17 @@ describe.skipIf(!baseUrl && !process.env.CI)("complete an incomplete order (spec
         addressProblems: [],
         readinessBlockers: ["sku_unmapped"],
       });
+    });
+
+    it("AC-9: for a client whose stock we hold, the save asks for stock once", async () => {
+      const { id } = await noZip(stocked);
+      expect((await read(id)).asks).toEqual([]);
+      expect((await save(id)).order).toMatchObject({
+        status: "NEW",
+        stockState: "pending",
+        readinessBlockers: ["stock_pending"],
+      });
+      expect((await read(id)).asks).toHaveLength(1);
     });
 
     it("AC-7: an order of a sales channel is accepted too", async () => {
@@ -349,6 +363,11 @@ describe.skipIf(!baseUrl && !process.env.CI)("complete an incomplete order (spec
       await refused(id, () => match(id, only.mug), { code: "LINE_ALREADY_MATCHED" });
       const shop = await fromShop(only, { lines: [TYPED] });
       await refused(shop.id, () => match(shop.id, only.mug), { code: "LINE_MATCH_NOT_ALLOWED" });
+      // The source is said before the product the line already has.
+      const matched = await fromShop(only, { shipTo: NO_ZIP, lines: tee(only) });
+      await refused(matched.id, () => match(matched.id, only.mug), {
+        code: "LINE_MATCH_NOT_ALLOWED",
+      });
       // The line comes first, then the source.
       await refused(shop.id, () => match(shop.id, only.mug, { lineId: foreign }), {
         code: "LINE_NOT_FOUND",
@@ -448,8 +467,12 @@ describe.skipIf(!baseUrl && !process.env.CI)("complete an incomplete order (spec
       const { id } = await newOrder(only, { shipTo: NO_ZIP, lines: [TYPED] });
       const requestKey = randomUUID();
       await save(id, { requestKey });
-      expect((await match(id, only.mug, { requestKey })).repeated).toBe(false);
-      const { events, lines } = await read(id);
+      const { lines } = await read(id);
+      // An id in capitals names the same line and makes the same key.
+      const lineId = lines[0]!.id.toUpperCase();
+      expect((await match(id, only.mug, { requestKey, lineId })).repeated).toBe(false);
+      expect((await match(id, only.mug, { requestKey })).repeated).toBe(true);
+      const { events } = await read(id);
       expect(events.map((e) => e.requestKey)).toEqual([
         null,
         `edit:address:${requestKey}`,
