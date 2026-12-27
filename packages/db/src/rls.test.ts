@@ -851,6 +851,14 @@ describe.skipIf(!baseUrl && !process.env.CI)("tenancy and row level security", (
     );
     expect(givenAway.message).toMatch(RLS_VIOLATION);
 
+    // The person must belong to the org, also where the policy would let the row pass.
+    const wrongOrg = await failure(
+      app.withScope(as(f.orgB.id, admin.id), (tx) =>
+        tx.insert(s.savedViews).values(view(f.orgB.id, admin.id, "Elsewhere")),
+      ),
+    );
+    expect(wrongOrg.code).toBe("23503");
+
     // One name per person, whatever the letter case; a colleague may use it too.
     const again = await failure(
       app.withScope(mine, (tx) =>
@@ -889,7 +897,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("tenancy and row level security", (
     await insert({ name: "x".repeat(40) });
   });
 
-  it("spec 0020 AC-21: the search by name words finds only orders in scope, by the index", async () => {
+  it("spec 0020 AC-21: the search by name words finds the same orders as the policy", async () => {
     // Every order of the fixtures has the same made up name; its hash differs per org.
     const keys = (orgId: string) => customerSearchKeys(dp, orgId, "jane smith").nameWords;
     const search = (scope: Omit<TenantScope, "userId">, words: string[]) =>

@@ -5,8 +5,10 @@
 -- 0. Every writer locks its order before its lines, so this takes `orders` first too (see
 -- migration 0013). ACCESS EXCLUSIVE from the start, because DROP INDEX below needs it: taking
 -- a weaker lock first and raising it later deadlocks with a session that has read an order and
--- is about to lock it. Reads of orders wait while the indexes build, which is well under a
--- second at today's size. It gives up after 10 seconds: then nothing is applied, the old
+-- is about to lock it. That holds when 0014 runs alone: in one batch with 0013, which takes the
+-- weaker lock, the deadlock can still happen; then nothing is applied and the deploy runs again.
+-- Reads of orders wait too, while this waits for its lock and while the indexes build (short at
+-- today's few orders). It gives up after 10 seconds: then nothing is applied, the old
 -- version keeps serving, and the deploy can run again.
 SET LOCAL lock_timeout = '10s';--> statement-breakpoint
 LOCK TABLE orders IN ACCESS EXCLUSIVE MODE;--> statement-breakpoint
@@ -45,7 +47,8 @@ CREATE POLICY saved_views_app ON saved_views FOR ALL TO pns_app
 -- 3. Search by name. Row level security lets an index only answer with operators marked
 -- leakproof, and the array operator is not, so as pns_app this search reads every order. This
 -- runs as the owner, like app.author_side, and applies the rule of the `orders_app` policy
--- itself: change both together. It answers ids only, and nothing for an empty list. It relies on
+-- itself: change both together. Use its ids only to filter a read of `orders` under row level
+-- security, never as the answer. It answers ids only, and nothing for an empty list. It relies on
 -- `orders` NOT using FORCE ROW LEVEL SECURITY (rls.test.ts checks it).
 CREATE FUNCTION app.orders_by_name_words(words text[]) RETURNS SETOF uuid
   LANGUAGE sql STABLE PARALLEL SAFE SECURITY DEFINER

@@ -357,7 +357,7 @@ Owns (new): `apps/web/components/app/orders-filters.tsx`. Edits: `packages/domai
 10. The four view routes with the name, limit and ownership rules, and two lines in `orders.module.ts`, satisfies **AC-17**, **AC-18**, **AC-22**.
 11. The Views button: apply, save, rename, update, delete, the current view's name, the client that is gone, satisfies **AC-19**.
 12. The selection rules and `bulkActionsFor`, wired into `OrdersPanel`, satisfies **AC-20**.
-13. The speed test at pilot size, satisfies **AC-21**.
+13. The speed test at pilot size, with a search for a common and a rare name word (a plan does not show what happens inside `app.orders_by_name_words`, so its time is the proof), satisfies **AC-21**.
 14. The role table test on every route, the browser test with axe and the phone widths, and a last check: knip clean, the policy snapshot unchanged, no new variable, audit action, event or queue, satisfies **AC-22**, **AC-23**, **AC-24**, **AC-25**.
 
 Owns (new): `apps/api/src/orders/order-views.controller.ts`, `order-views.service.ts`, `order-views.e2e.test.ts`, `orders-queue.perf.test.ts`; `apps/web/components/app/order-views-menu.tsx`; `apps/web/e2e/orders-queue.spec.ts`. Edits: `apps/api/src/orders/orders.module.ts`; `packages/shared/src/order-queue.ts`; `apps/web/components/app/orders-panel.tsx`, `orders-filters.tsx`; `apps/web/lib/order-queue.ts`, `order-queue.test.ts`.
