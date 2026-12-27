@@ -6,7 +6,7 @@ const MAX_LENGTH = 20_000;
 // Drizzle's DrizzleQueryError message is "Failed query: <sql>\nparams: <values>". The
 // values can be anything (an address, a note of several lines), so text alone cannot tell
 // where they end: a line of a value may look like a line of the stack. Everything after them
-// goes, the stack too. An error that is still an object keeps its stack: `query-error.ts`.
+// goes, the stack too. An error that is still an object keeps its stack: `@pns/db`, `query-error.ts`.
 const QUERY_PARAMS = /\nparams: [\s\S]*$/;
 
 /**

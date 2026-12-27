@@ -326,7 +326,7 @@ Tracer Bullet: first the thread from a saved order to Ready to ship or Awaiting 
 
 1. Move the cleaner to `@pns/db`, wrap every handler, add the two tests. Satisfies **AC-1**.
 
-Owns (new): `packages/db/src/query-error.ts`, `query-error.test.ts`, `apps/worker/src/clean-handler.ts`, `clean-handler.test.ts`. Edits: `packages/db/src/index.ts`, `apps/worker/src/worker.ts`, `apps/api/src/observability/sentry.ts`, `redact.ts`, `scrub.ts`, `logging.ts`, `apps/api/src/common/error.filter.ts` (imports only). Removes: `apps/api/src/observability/query-error.ts` and its test. Two key paths: `packages/db/`, `apps/worker/`.
+Owns (new): `packages/db/src/query-error.ts`, `query-error.test.ts`, `apps/worker/src/clean-handler.ts`, `clean-handler.test.ts`. Edits: `packages/db/src/index.ts`, `apps/worker/src/worker.ts`, `apps/api/src/observability/sentry.ts`, `redact.ts`, `scrub.ts`, `logging.ts`, `apps/api/src/common/error.filter.ts` (imports only). Removes: `apps/api/src/observability/query-error.ts`. Its test is split: what tests the cleaner itself moved, and what reads the log, the error filter and Sentry stays in `apps/api/src/observability/query-error.test.ts`, because `@pns/db` has none of the three. Two key paths: `packages/db/`, `apps/worker/`.
 
 **Slice 1, the thread (two key; holds the migration):**
 

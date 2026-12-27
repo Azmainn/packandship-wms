@@ -5,7 +5,7 @@ import type { ConfigService } from "@nestjs/config";
 import { releaseOf } from "@pns/shared";
 import type { Params } from "nestjs-pino";
 import type { ApiEnv } from "../config/env";
-import { chainOf, sqlStateOf, withoutQueryValues } from "./query-error";
+import { chainOf, sqlStateOf, withoutQueryValues } from "@pns/db";
 import { redact, redactText } from "./redact";
 import { scrubText } from "./scrub";
 import type { LoggerOptions } from "pino";

@@ -7,7 +7,7 @@ import {
 } from "@nestjs/common";
 import { SentryGlobalFilter } from "@sentry/nestjs/setup";
 import type { Response } from "express";
-import { withoutQueryValues } from "../observability/query-error";
+import { withoutQueryValues } from "@pns/db";
 import { ApiError } from "./errors";
 
 const ANSWERS: Record<number, [code: string, message: string]> = {

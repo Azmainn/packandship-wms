@@ -1,7 +1,7 @@
 import * as Sentry from "@sentry/nestjs";
 import type { ErrorEvent, EventHint, NodeOptions } from "@sentry/nestjs";
 import { releaseOf, type DeployEnv } from "@pns/shared";
-import { chainOf, quotesQueryValues, withoutQueryValues } from "./query-error";
+import { chainOf, quotesQueryValues, withoutQueryValues } from "@pns/db";
 import { isSensitiveKey, redactText } from "./redact";
 
 /**

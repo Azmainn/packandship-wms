@@ -12,10 +12,10 @@ import request from "supertest";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { ApiErrorFilter } from "../common/error.filter";
 import { pinoHttpOptions, scrubbedDestination } from "./logging";
-import { dropQueryValues } from "./query-error";
 import { redact } from "./redact";
 import { initSentry, scrubEvent } from "./sentry";
 
+// What reaches the log and Sentry; the cleaner itself is tested in `@pns/db`.
 // CLAUDE.md rule 12, found in the review of spec 0017 slice 2: a value may hold line breaks,
 // and a line of it may look like a line of a stack, so no pattern can tell where values end.
 const VALUES = {
@@ -137,20 +137,6 @@ describe.each(Object.entries(VALUES))("a query error whose value is %s", (_name,
     expect(text()).toContain("insert into t");
     expect(text()).not.toContain("HIDE");
   });
-
-  it("is cleaned in place, through every cause, once and for all", () => {
-    const inner = queryError(value);
-    const outer = new Error("outer", { cause: inner });
-    dropQueryValues(outer);
-    dropQueryValues(outer);
-    for (const error of [inner, inner.cause as Error]) {
-      expect(`${error.message}\n${error.stack}`).not.toContain("HIDE");
-      expect(JSON.stringify(error)).not.toContain("HIDE");
-      expect(error.stack).toContain("query-error.test.ts");
-    }
-    // What the code reads to tell errors apart is still there.
-    expect(inner.cause).toMatchObject({ code: "22P02", constraint: "stock_movements_qty_check" });
-  });
 });
 
 it("names the SQLSTATE in the log line, also where Postgres' message stays", async () => {
@@ -170,36 +156,16 @@ it("names the SQLSTATE in the log line, also where Postgres' message stays", asy
   expect(second).not.toHaveProperty("code");
 });
 
-it("takes only a code shaped like a SQLSTATE for an error of Postgres", () => {
+it("redacts by the shape of a query or of Postgres' error, and nothing that only looks like it", () => {
   const other = { severity: "high", code: "OUT_OF_PAPER", detail: "tray 2" };
   expect(redact(other)).toEqual(other);
-  const error = Object.assign(new Error("22 left"), other);
-  dropQueryValues(error);
-  expect([error.message, error.detail]).toEqual(["22 left", "tray 2"]);
   expect(redact({ severity: "ERROR", code: "23505", detail: "HIDE" })).toMatchObject({
     detail: "[redacted]",
   });
-});
-
-it("keeps Postgres' message when it can hold no value, and any other error as it is", () => {
-  const cause = Object.assign(new Error('null value in column "sku_id" violates a constraint'), {
-    code: "23502",
-  });
-  const error = new DrizzleQueryError("select 1", [], cause);
-  dropQueryValues(error);
-  expect(cause.message).toContain('column "sku_id"');
-  const plain = Object.assign(new Error("params: kept"), { params: ["kept"] });
-  dropQueryValues(plain);
-  expect([plain.message, plain.params]).toEqual(["params: kept", ["kept"]]);
   expect(redact({ params: ["kept"], query: { a: 1 } })).toEqual({
     params: ["kept"],
     query: { a: 1 },
   });
-  // A cause that points back does not hang it.
-  const a = new Error("a");
-  a.cause = new Error("b", { cause: a });
-  dropQueryValues(a);
-  for (const other of [null, undefined, "text", 5]) dropQueryValues(other);
 });
 
 @Controller()
