@@ -1,4 +1,4 @@
-import { isPostgresError, isQueryError } from "./query-error";
+import { isPostgresError, isQueryError } from "@pns/db";
 import { scrubText } from "./scrub";
 
 const CENSORED = "[redacted]";

@@ -455,7 +455,7 @@ Slice 2 (26 Dec 2026):
 
 ## Follow-up
 
-- [ ] Before feature 18's consumer: pg-boss keeps the error of a failed job in `pgboss.job.output` for 7 days, with a query's values. Clean it like the API's log.
+- [x] (Done with PR 0 of spec 0021.) Before feature 18's consumer: pg-boss keeps the error of a failed job in `pgboss.job.output` for 7 days, with a query's values. Clean it like the API's log.
 - [x] Slice 2: a wrong first count and leftover stock can be removed only then, so until it ships a client with any stock can't be archived or switched to shipping only. Also two small wordings on the opening page (last section of `docs/reviews/2026-12-26-stock-1.md`), and one shared product search for the Products and Stock tabs.
 - [ ] Owner: AC-19 adds a refusal to two commands of the approved spec 0015 (`archive`, and `PATCH` when it turns shipping only on). It is written here as this feature's own task, the last of slice 1, built after spec 0015's client slice merges. `/sync` then adds a note to spec 0015 (AC-3, AC-5).
 - [x] Owner: the one way reasons ("Stock received" and "Found" only add; "Damaged", "Lost" and "Returned to client" only remove) were shown to the owner, who raised no objection (25 Dec 2026). The other calls are in [rationale.md](rationale.md), "Added while writing".

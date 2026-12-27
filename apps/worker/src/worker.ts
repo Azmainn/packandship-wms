@@ -1,11 +1,12 @@
 import { Client } from "pg";
-import { PgBoss } from "pg-boss";
+import { PgBoss, type JobWithMetadata } from "pg-boss";
 import { Database, handleEventOnce } from "@pns/db";
 import { jobs, type ErrorReporter, type JobQueue } from "@pns/shared";
 import { DEAD_LETTER_QUEUE, PGBOSS_SCHEMA, queueDefinitions } from "./queues";
 import { startRelay, type RunningRelay } from "./relay";
 import { allQueueNames } from "./setup";
 import { runAuthCleanup } from "./auth-cleanup";
+import { cleanHandler } from "./clean-handler";
 import { recheckClientOrders } from "./orders-recheck";
 import { runStockCheck } from "./stock-check";
 
@@ -116,74 +117,93 @@ export async function startWorker(options: StartWorkerOptions): Promise<RunningW
     const consumers = db;
     // pg-boss takes one job every 2 seconds unless told otherwise: fine for these test and
     // daily queues. A queue with real traffic sets `batchSize` and `burstWhenBatchFull`.
-    await boss.work(jobs.eventProbe.name, async (batch) => {
-      for (const job of batch) {
-        const ev = jobs.eventProbe.payload.parse(job.data);
-        const scope = {
-          orgId: ev.orgId,
-          clientIds: ev.clientId ? [ev.clientId] : ("all" as const),
-          userId: null,
-        };
-        const first = await consumers.withScope(scope, (tx) =>
-          handleEventOnce(tx, jobs.eventProbe.name, ev, () => Promise.resolve()),
-        );
-        logger.info("event probe handled", { eventId: ev.eventId, first });
-      }
-    });
-    await boss.work(jobs.ordersRecheckClient.name, async (batch) => {
-      for (const job of batch) await recheckClientOrders(consumers, job.data, logger, job.signal);
-    });
+    await boss.work(
+      jobs.eventProbe.name,
+      cleanHandler(async (batch) => {
+        for (const job of batch) {
+          const ev = jobs.eventProbe.payload.parse(job.data);
+          const scope = {
+            orgId: ev.orgId,
+            clientIds: ev.clientId ? [ev.clientId] : ("all" as const),
+            userId: null,
+          };
+          const first = await consumers.withScope(scope, (tx) =>
+            handleEventOnce(tx, jobs.eventProbe.name, ev, () => Promise.resolve()),
+          );
+          logger.info("event probe handled", { eventId: ev.eventId, first });
+        }
+      }),
+    );
+    await boss.work(
+      jobs.ordersRecheckClient.name,
+      cleanHandler(async (batch) => {
+        for (const job of batch) await recheckClientOrders(consumers, job.data, logger, job.signal);
+      }),
+    );
     // Spec 0006 AC-10: a job out of retries lands here; say so loudly, without payload values.
     // pg-boss keeps the source queue and original job id on the dead letter copy
     // (metadata), so every queue reports its name, even jobs with no data.
-    await boss.work(DEAD_LETTER_QUEUE, { includeMetadata: true }, (batch) => {
-      for (const job of batch) {
-        const data = (job.data ?? {}) as { eventId?: unknown; queue?: unknown };
-        reporter.report("job dead lettered", {
-          jobId: job.sourceId ?? job.id,
-          queue: job.sourceName ?? (typeof data.queue === "string" ? data.queue : null),
-          eventId: typeof data.eventId === "string" ? data.eventId : null,
-        });
-      }
-      return Promise.resolve();
-    });
-    await boss.work(jobs.noop.name, (batch) => {
-      for (const job of batch) {
-        const payload = jobs.noop.payload.parse(job.data);
-        logger.info("noop job handled", { jobId: job.id, note: payload.note });
-      }
-      return Promise.resolve();
-    });
+    await boss.work(
+      DEAD_LETTER_QUEUE,
+      { includeMetadata: true },
+      cleanHandler((batch: JobWithMetadata<unknown>[]) => {
+        for (const job of batch) {
+          const data = (job.data ?? {}) as { eventId?: unknown; queue?: unknown };
+          reporter.report("job dead lettered", {
+            jobId: job.sourceId ?? job.id,
+            queue: job.sourceName ?? (typeof data.queue === "string" ? data.queue : null),
+            eventId: typeof data.eventId === "string" ? data.eventId : null,
+          });
+        }
+        return Promise.resolve();
+      }),
+    );
+    await boss.work(
+      jobs.noop.name,
+      cleanHandler((batch) => {
+        for (const job of batch) {
+          const payload = jobs.noop.payload.parse(job.data);
+          logger.info("noop job handled", { jobId: job.id, note: payload.note });
+        }
+        return Promise.resolve();
+      }),
+    );
     const authUrl = options.authConnectionString!;
-    await boss.work(jobs.authCleanup.name, async () => {
-      // Its own connection as pns_auth, only for the job, so no pool stays open for a
-      // daily sweep (spec 0009, connection budget).
-      const client = new Client({
-        connectionString: authUrl,
-        application_name: "pns-auth-cleanup",
-        connectionTimeoutMillis: 5_000,
-      });
-      // A socket error mid sweep must fail the job, not end the process (the worker
-      // can run inside the API).
-      client.on("error", (err) =>
-        logger.error("auth cleanup connection error", { error: err.message }),
-      );
-      await client.connect();
-      try {
-        const [sessions, verifications, lockouts, rateLimits] = await runAuthCleanup({
-          executeSql: (text, values) => client.query(text, values),
+    await boss.work(
+      jobs.authCleanup.name,
+      cleanHandler(async () => {
+        // Its own connection as pns_auth, only for the job, so no pool stays open for a
+        // daily sweep (spec 0009, connection budget).
+        const client = new Client({
+          connectionString: authUrl,
+          application_name: "pns-auth-cleanup",
+          connectionTimeoutMillis: 5_000,
         });
-        logger.info("auth cleanup done", { sessions, verifications, lockouts, rateLimits });
-      } finally {
-        await client.end();
-      }
-    });
+        // A socket error mid sweep must fail the job, not end the process (the worker
+        // can run inside the API).
+        client.on("error", (err) =>
+          logger.error("auth cleanup connection error", { error: err.message }),
+        );
+        await client.connect();
+        try {
+          const [sessions, verifications, lockouts, rateLimits] = await runAuthCleanup({
+            executeSql: (text, values) => client.query(text, values),
+          });
+          logger.info("auth cleanup done", { sessions, verifications, lockouts, rateLimits });
+        } finally {
+          await client.end();
+        }
+      }),
+    );
     const relayUrl = options.relayConnectionString!;
-    await boss.work(jobs.stockCheckLedger.name, async (batch) => {
-      for (const job of batch) {
-        await runStockCheck(relayUrl, logger, reporter, { signal: job.signal });
-      }
-    });
+    await boss.work(
+      jobs.stockCheckLedger.name,
+      cleanHandler(async (batch) => {
+        for (const job of batch) {
+          await runStockCheck(relayUrl, logger, reporter, { signal: job.signal });
+        }
+      }),
+    );
     relay = startRelay(relayUrl, boss, logger);
     logger.info("worker started", { queues: queueDefinitions.map((q) => q.name) });
   }
