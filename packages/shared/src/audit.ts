@@ -87,6 +87,12 @@ export const auditActions = {
     targetType: "order",
     details: z.strictObject({ type: z.enum(ORDER_NOTE_TYPES), visibleToClient: z.boolean() }),
   },
+  // Spec 0019 AC-10: an incomplete order was completed. Never a field of the address or a title.
+  "order.address_replaced": { targetType: "order", details: none },
+  "order.line_matched": {
+    targetType: "order",
+    details: z.strictObject({ lineId: z.uuid(), skuId: z.uuid() }),
+  },
   "sku.created": { targetType: "sku", details: z.strictObject({ barcodeCount: count }) },
   "sku.updated": {
     targetType: "sku",

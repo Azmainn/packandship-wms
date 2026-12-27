@@ -129,13 +129,13 @@ Hold and release with reason, owner and time; cancel before a label (release sto
 **Done when:** a held order cannot buy a label and shows in the exception queue; every hold and cancel writes an `order_notes` row; a cancel releases its reservation exactly once.
 - [ ] Design it (spec): `/architect holds, cancellations & exception queue`
 
-### 21a. Complete an incomplete order · planned · first in wave 3 · two key (slice 1)
+### 21a. Complete an incomplete order · in-progress · first in wave 3 · two key (slice 1)
 Split from 21 (Ayaz, 25 Dec 2026), because a manual order may be saved incomplete: fill in a missing address, or match a typed line to a product. Only on an order that is incomplete, both through `writeOrderFact`. No migration expected.
 **Done when:** an order that waits for its address or a product can be completed in the drawer, its checks run again, and it moves on when nothing else fails; an order that is complete can't be changed here.
 spec [0019](../specs/0019-complete-incomplete-order.md) (approved by Ayaz, 27 Dec 2026) · [wave 3 plan](../reviews/2026-12-27-wave-3-plan.md)
 - [x] Design it (spec): `/architect complete an incomplete order`
 - [ ] Build it: `/develop complete an incomplete order`
-  - [ ] Slice 1: the two routes and the guarded writer (two key)
+  - [x] Slice 1: the two routes and the guarded writer (two key); code in `packages/db/src/orders/edits.ts`, `apps/api/src/orders/order-edit.*.ts`
   - [ ] Slice 2: the two forms in the drawer
 - [ ] Verify it: `/check verify complete an incomplete order`
 - [ ] Test it: `/test complete an incomplete order`

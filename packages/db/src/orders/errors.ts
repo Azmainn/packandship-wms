@@ -1,3 +1,5 @@
+import type { AddressProblem } from "@pns/domain";
+
 /** Bad input to `importOrder`: it can never succeed as sent. Names field paths, never values. */
 export class ImportInputError extends Error {
   readonly code = "ORDER_INPUT_INVALID";
@@ -78,5 +80,28 @@ export class NoteRequestKeyConflictError extends Error {
   constructor() {
     super("This request key was used for another note");
     this.name = "NoteRequestKeyConflictError";
+  }
+}
+
+export type OrderEditRefusal =
+  | "ORDER_NOT_EDITABLE"
+  | "ADDRESS_ALREADY_COMPLETE"
+  | "ADDRESS_INCOMPLETE"
+  | "LINE_NOT_FOUND"
+  | "LINE_MATCH_NOT_ALLOWED"
+  | "LINE_ALREADY_MATCHED"
+  | "SKU_NOT_FOUND"
+  | "SKU_NOT_ACTIVE"
+  | "SKU_ON_ORDER";
+
+/** An order could not be completed this way (spec 0019). Nothing was written. */
+export class OrderEditRefusedError extends Error {
+  constructor(
+    readonly code: OrderEditRefusal,
+    /** What the new address still lacks: codes, never values. Of `ADDRESS_INCOMPLETE` only. */
+    readonly problems: readonly AddressProblem[] = [],
+  ) {
+    super(`Order edit refused: ${code}`);
+    this.name = "OrderEditRefusedError";
   }
 }

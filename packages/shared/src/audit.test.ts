@@ -96,6 +96,17 @@ describe("audit and event registries", () => {
     expect(added.safeParse({ storeId, channel: "shopify", name: "x" }).success).toBe(false);
   });
 
+  it("take only the known keys of the order edits (spec 0019 AC-10)", () => {
+    const [lineId, skuId] = [1, 2].map((n) => `${n}1111111-2222-4333-8444-555555555555`);
+    const replaced = auditActions["order.address_replaced"].details;
+    expect(replaced.safeParse({}).success).toBe(true);
+    expect(replaced.safeParse({ city: "Austin" }).success).toBe(false);
+    const matched = auditActions["order.line_matched"].details;
+    expect(matched.safeParse({ lineId, skuId }).success).toBe(true);
+    expect(matched.safeParse({ lineId, skuId: "TEE" }).success).toBe(false);
+    expect(matched.safeParse({ lineId, skuId, title: "Tee" }).success).toBe(false);
+  });
+
   it("refuse an id inside a route pattern", () => {
     const route = auditActions["authz.denied"].details.shape.route;
     expect(route.safeParse("POST /api/v1/invites/:id/resend").success).toBe(true);

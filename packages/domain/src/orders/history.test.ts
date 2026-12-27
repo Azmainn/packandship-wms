@@ -59,7 +59,7 @@ describe("an order's history in words (spec 0018 AC-16, AC-17)", () => {
         blockers: ["client_inactive", "address_incomplete"],
       }),
     ).toEqual([
-      "Moved back to New. Can't ship yet: Client not active, Address incomplete.",
+      "Order updated. Moved back to New. Can't ship yet: Client not active, Address incomplete.",
       "Back to New. Can't ship yet: Client not active, Address incomplete.",
     ]);
     const hold = { command: "hold", toStatus: "ON_HOLD" } as const;
@@ -89,12 +89,32 @@ describe("an order's history in words (spec 0018 AC-16, AC-17)", () => {
     expect(say({ cause: "client_change", blockers: ["unpaid"] })).toBe(
       "Checked again (client status changed). Can't ship yet: Not paid on the store.",
     );
-    expect(say({ cause: "edited" })).toBe("Checked again (order edited). Nothing is failing.");
     expect(say({ command: "stock_reserved" })).toBe("Stock reserved.");
     expect(say({ command: "stock_short" })).toBe("Not enough stock.");
     expect(both({ command: "claim", fromStatus: "READY_TO_SHIP", toStatus: "PROCESSING" })).toEqual(
       ["Ready to ship to Processing.", "Processing."],
     );
+  });
+
+  it("tells staff that the order was updated, then the result; a client reads as before (spec 0019 AC-10)", () => {
+    const edited = { cause: "edited" } as const;
+    expect(both({ ...edited, toStatus: "READY_TO_SHIP" })).toEqual([
+      "Order updated. All checks passed. Ready to ship.",
+      "Ready to ship.",
+    ]);
+    expect(both({ ...edited, toStatus: "AWAITING_STOCK" })).toEqual([
+      "Order updated. Not enough stock. Awaiting stock.",
+      "Awaiting stock.",
+    ]);
+    expect(both({ ...edited, blockers: ["sku_unmapped"] })).toEqual([
+      "Order updated. Can't ship yet: Product not matched.",
+      "Checked again (order edited). Can't ship yet: Product not matched.",
+    ]);
+    const held = { fromStatus: "ON_HOLD", toStatus: "ON_HOLD" } as const;
+    expect(both({ ...edited, ...held })).toEqual([
+      "Order updated. Nothing is failing.",
+      "Checked again (order edited). Nothing is failing.",
+    ]);
   });
 
   it("names every hold reason with the label staff see, for a client too", () => {
