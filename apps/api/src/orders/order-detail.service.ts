@@ -294,7 +294,7 @@ export class OrderDetailService {
         const { page, nextCursor } = toPage(rows, query.limit);
         this.reports.report({
           notes: page.flatMap(({ id, unreadable }) =>
-            unreadable ? [{ id, code: unreadable }] : [],
+            unreadable ? [{ id, orderId: order.id, code: unreadable }] : [],
           ),
         });
         const actorOf = await actorsFor(tx, actor);

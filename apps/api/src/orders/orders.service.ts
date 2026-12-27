@@ -114,8 +114,8 @@ const listed = (shipTo: ReturnType<typeof tryShipTo>["shipTo"]): OrderListItem["
   unreadable: shipTo.unreadable,
 });
 const unreadableNotes = (notes: Awaited<ReturnType<typeof latestNotesFor>>): Unreadable[] =>
-  [...notes.values()].flatMap(({ id, unreadable }) =>
-    unreadable ? [{ id, code: unreadable }] : [],
+  [...notes].flatMap(([orderId, { id, unreadable }]) =>
+    unreadable ? [{ id, orderId, code: unreadable }] : [],
   );
 
 const hasAddress = (row: ItemRow): boolean =>
