@@ -1271,7 +1271,8 @@ test("an address that can't be read shows on its own row, and the list still loa
     for (const theme of ["light", "dark"]) {
       await page.evaluate((t) => window.localStorage.setItem("theme", t), theme);
       for (const width of [1280, 390]) {
-        await page.setViewportSize({ width, height: 844 });
+        // Tall enough for the newest order, which is the last one on Ready to ship.
+        await page.setViewportSize({ width, height: 1600 });
         for (const [tab, url] of [
           ["ready", "/orders"],
           ["all", "/orders?tab=all"],

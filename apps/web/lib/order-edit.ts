@@ -99,7 +99,7 @@ export const matchQuestion = (title: string, product: Pick<OrderProduct, "sku" |
 export const ORDER_CHANGED = "This order changed. Check it and save again.";
 /** Said when it moved on and there is nothing left to complete here. */
 export const CHANGED_BY_OTHER = "This order was changed by someone else. Nothing was saved.";
-export const PRODUCT_REFUSED = "This product can't be used. Pick another.";
+const PRODUCT_REFUSED = "This product can't be used. Pick another.";
 
 /**
  * What a failed save means (AC-15). `unclear`: it may be saved, and only "Check again" is left.

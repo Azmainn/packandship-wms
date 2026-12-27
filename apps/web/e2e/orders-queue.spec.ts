@@ -10,8 +10,8 @@ import { ADMIN } from "./users";
 // makes its own two clients through the API and leaves the seeded ones alone. Made up people only.
 test.describe.configure({ mode: "serial" });
 
-const A = { id: "", code: "CEDAR", name: "Cedar Queue" };
-const B = { id: "", code: "BIRCH", name: "Birch Queue" };
+const A = { id: "", code: "QCEDAR", name: "Cedar Queue" };
+const B = { id: "", code: "QBIRCH", name: "Birch Queue" };
 const FINANCE = "queue.finance@example.com";
 const PASSWORD = "cedar queue long passphrase 5";
 /** Client A's products. */
