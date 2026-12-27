@@ -59,3 +59,15 @@ One import pipeline serves all three sources. It ends by emitting `order.importe
 - **Small changes:** "Show more" on short lists that are cut off, Previous and Next on the big tables; "Shown in part" where finance sees a masked address; an old tab reloads when someone else signs in.
 - **How agents work (all of Phase 1 from here):** save tokens. Fable 5.2 advises: hard decisions, spec checks, and one review of a risky PR (stock, money, sign in, tenant isolation, worker, migrations). Opus and Sonnet do the building. Small screen, text and docs PRs get no separate review; CI still runs on all. No agent waits on standby. This replaces the two reviews per PR and "never Sonnet" for building.
 - **Tests where they matter:** a PR with documents only skips the long CI jobs and keeps the secret scan and the format check. Everything with code still runs all of them.
+
+## Finishing Phase 1 faster (Ayaz, 27 Dec 2026)
+
+For Phase 1 only:
+
+1. **Fewer, bigger PRs.** One or two per feature, with the spec inside the first one. Slices already planned are combined too.
+2. **Short specs:** two or three pages with the decisions, the data model and the acceptance criteria.
+3. **Questions at once.** The owner questions of all features not started (12, 20, 21, 22, 23, 24 and 25) are asked in one sitting, Shopify (23 and 24) first.
+4. **Standing approval for two key PRs.** An agent may merge one without asking Ayaz when all of this holds: its review found no blocker or major, CI is green on the head commit, and nothing differs from the approved spec. Any difference from the spec: ask first. The agent tells Ayaz after each merge and adds the PR to the list under "Owed" for Alif.
+5. **Faster CI.** The browser tests, about 10 of the 14 minutes, run in four parts at once. No test is dropped.
+
+What does not change: the tests, and the one review of a risky PR.

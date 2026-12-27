@@ -19,7 +19,7 @@ env:
 
 jobs:
   changes:
-    # A pull request with documents only skips the two long jobs (Ayaz, 27 Dec 2026, ADR 0006).
+    # A pull request with documents only skips the long jobs (Ayaz, 27 Dec 2026, ADR 0006).
     # A push to main always runs them. If this job fails, they don't run and CI is red.
     name: What changed
     runs-on: ubuntu-latest
@@ -106,10 +106,50 @@ jobs:
         run: node scripts/check-migrations.mjs "${{ github.event.pull_request.base.sha || github.event.before }}"
       - name: Dependency audit (production, high and above)
         run: pnpm audit --prod --audit-level high
+
+  e2e:
+    # The browser tests in four parts at once, each on its own runner with its own database
+    # and apps (ADR 0006). Playwright deals out the spec files, so a new one is always in
+    # exactly one part. The auth story runs in every part: the other files need its users.
+    name: Browser tests (${{ matrix.part }} of 4)
+    needs: changes
+    if: needs.changes.outputs.docs_only != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false # one failure must not hide the others
+      matrix:
+        part: [1, 2, 3, 4] # as many as the 4 in the name above and in --shard below
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: packandship
+          POSTGRES_PASSWORD: packandship
+          POSTGRES_DB: packandship
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U packandship"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      # The run makes, migrates and seeds its own database (apps/web/e2e/global-setup.ts).
+      DATABASE_MIGRATOR_URL: postgres://packandship:packandship@localhost:5432/packandship
+      DATABASE_APP_PASSWORD: pns-app-ci-only-password
+      DATABASE_RELAY_PASSWORD: pns-relay-ci-only-password
+      DATABASE_AUTH_PASSWORD: pns-auth-ci-only-password
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
       - name: Install the Playwright browser
         run: pnpm --filter @pns/web exec playwright install --with-deps chromium
-      - name: Browser tests (sign in flows, spec 0004)
-        run: pnpm e2e
+      - name: Browser tests
+        run: pnpm e2e --shard=${{ matrix.part }}/4
 
   images:
     # Spec 0007, AC-1 and AC-3: the Render Blueprint matches Render's schema, and both
