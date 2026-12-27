@@ -2,6 +2,7 @@ import type { Action } from "@pns/domain";
 import type { Me } from "@pns/shared";
 import { z } from "zod";
 import { formIsOpen } from "./open-form";
+import { drawnFor, SIGNED_IN_AS, SIGNED_IN_AS_ANOTHER, startAfresh } from "./signed-in-as";
 
 /** Every API error body, ours and Better Auth's: `{ code, message }`. */
 const errorSchema = z.object({
@@ -92,7 +93,8 @@ const ENDED_DURING_READ =
  * CSRF guard checks. Returns the parsed body, or throws `ApiFailure` or `ApiTimeout`.
  * When the session has ended, a read opens the sign in page (no Retry could work); a
  * write stays, so what the user typed is not lost, and so does a read while a form is open
- * (`useOpenForm`), whoever started it.
+ * (`useOpenForm`), whoever started it. When someone else has signed in meanwhile, the server
+ * refuses the call and the page starts afresh (`signed-in-as.ts`): it then never settles.
  */
 export async function api<T>(path: string, init: ApiCall<T>): Promise<T> {
   const method = init.method ?? (init.body === undefined ? "GET" : "POST");
@@ -130,9 +132,11 @@ async function call<T>(path: string, method: string, write: boolean, init: ApiCa
       throw new ApiTimeout(write, init.unsure);
     throw error;
   };
+  const person = drawnFor();
   const res = await fetch(path, {
     method,
     headers: {
+      ...(person ? { [SIGNED_IN_AS]: person } : {}),
       ...(init.body === undefined ? {} : { "content-type": "application/json" }),
       ...(init.idempotencyKey ? { "idempotency-key": init.idempotencyKey } : {}),
     },
@@ -147,6 +151,11 @@ async function call<T>(path: string, method: string, write: boolean, init: ApiCa
     .catch((error: unknown) => (error instanceof SyntaxError ? null : orTimeout(error)));
   if (!res.ok) {
     const e = errorSchema.safeParse(raw);
+    if (e.success && e.data.code === SIGNED_IN_AS_ANOTHER) {
+      startAfresh();
+      // The page is leaving. Nobody is told that this failed: it is not theirs to know.
+      return new Promise<never>(() => undefined);
+    }
     const signedOut = res.status === 401 && e.success && SIGNED_OUT.has(e.data.code ?? "");
     const afterUnclear = write && unclearWrites.has(writeKey(method, path, init.idempotencyKey));
     const stays = signedOut && !write && (formWasOpen || formIsOpen());

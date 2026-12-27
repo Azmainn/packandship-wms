@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Sheet, SheetTitle } from "@/components/app/sheet";
 import { requireMe } from "@/lib/server-api";
 import { SessionRefresh } from "../../session-refresh";
+import { SignedInAs } from "../../signed-in-as";
 import { SignOutButton } from "../../sign-out-button";
 import { ChangePassword, SecuritySection, TwoFactor } from "./security-forms";
 
@@ -39,6 +40,7 @@ export default async function SecurityPage() {
           </SecuritySection>
         </div>
         <SessionRefresh />
+        <SignedInAs id={me.id} />
       </Sheet>
     </main>
   );

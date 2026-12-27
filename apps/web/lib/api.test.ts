@@ -86,6 +86,36 @@ describe("api", () => {
     }
   });
 
+  it("says whom the page was drawn for, and starts afresh when it is someone else now", async () => {
+    const sent: Headers[] = [];
+    const stub = (status: number, body: unknown) =>
+      vi.stubGlobal("fetch", (_: string, init: RequestInit) => {
+        sent.push(new Headers(init.headers));
+        return Promise.resolve(Response.json(body, { status }));
+      });
+    const setItem = vi.fn();
+    vi.stubGlobal("window", {
+      location: { replace, pathname: "/orders", search: "?q=typed" },
+      sessionStorage: { setItem },
+    });
+    stub(200, {});
+    await api("/api/v1/things", { schema: z.unknown() });
+    vi.stubGlobal("document", { querySelector: () => ({ getAttribute: () => "person-1" }) });
+    await api("/api/v1/things", { schema: z.unknown() });
+    await api("/api/v1/things", { body: {}, schema: z.unknown() });
+    expect(sent.map((h) => h.get("x-signed-in-as"))).toEqual([null, "person-1", "person-1"]);
+    expect(replace).not.toHaveBeenCalled();
+
+    stub(409, { code: "SIGNED_IN_AS_ANOTHER", message: "x" });
+    const settled = vi.fn();
+    void api("/api/v1/things", { body: {}, schema: z.unknown() }).then(settled, settled);
+    await vi.waitFor(() => expect(replace).toHaveBeenCalledExactlyOnceWith("/orders"));
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    // No form says that anything failed, and nothing of either person is kept.
+    expect(settled).not.toHaveBeenCalled();
+    expect(setItem.mock.calls).toEqual([["pns_someone_else", "1"]]);
+  });
+
   it("a write with a key is remembered by its key, so another record is not mistaken for it", async () => {
     const send = (idempotencyKey: string) =>
       thrown(api("/api/v1/things", { body: {}, schema: z.unknown(), idempotencyKey }));

@@ -5,6 +5,7 @@ import { UserQueryScope } from "@/components/shell/user-query-scope";
 import { SIDEBAR_COOKIE } from "@/lib/shell";
 import { requireReadyMe } from "@/lib/server-api";
 import { SessionRefresh } from "../session-refresh";
+import { SignedInAs } from "../signed-in-as";
 
 /**
  * Every page behind sign in, inside the shell. Signed out goes to /sign-in; missing
@@ -25,6 +26,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
       >
         {children}
         <SessionRefresh />
+        <SignedInAs id={me.id} />
       </AppShell>
     </UserQueryScope>
   );
