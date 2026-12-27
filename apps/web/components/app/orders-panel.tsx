@@ -12,12 +12,20 @@ import {
   type OrderFilter,
   orderKeys,
   orderListSchema,
-  type OrderTab,
-  ordersUrl,
+  ordersCall,
+  wordsRefused,
 } from "@/lib/orders";
-import { queueEmpty, queueHref, queueStateOf } from "@/lib/order-queue";
+import {
+  isFiltered,
+  plainTab,
+  queueEmpty,
+  queueHref,
+  type QueueState,
+  queueStateOf,
+} from "@/lib/order-queue";
 import { usePagedList } from "@/lib/paged-list";
 import { OrderDrawer } from "./order-drawer";
+import { clearFilters, OrdersFilters, useOrderFilters, useOrderSearch } from "./orders-filters";
 import { OrdersTable } from "./orders-table";
 import { useClientFilter } from "./use-client-filter";
 
@@ -31,45 +39,90 @@ function useNow(): number {
   return now;
 }
 
-function emptyOf(tab: OrderTab, canCreate: boolean, client: string | null) {
-  const { title, description, action } = queueEmpty(tab, { client, canCreate });
+/** An empty list's words, and its buttons. */
+function emptyOf(
+  state: QueueState,
+  at: Parameters<typeof queueEmpty>[1],
+  /** Not given while nothing can be cleared yet. */
+  onClear?: () => void,
+) {
+  const { title, description, actions = [] } = queueEmpty(state.tab, at);
+  const buttons = {
+    openAll: (
+      <Button key="openAll" asChild>
+        <Link href={queueHref(plainTab("all"))}>Open All orders</Link>
+      </Button>
+    ),
+    searchAll: (
+      <Button key="searchAll" asChild>
+        <Link href={queueHref({ ...state, tab: "all" })}>Search all orders</Link>
+      </Button>
+    ),
+    clear: (
+      <Button key="clear" onClick={onClear}>
+        Clear all
+      </Button>
+    ),
+  };
   return {
     title,
     description,
     action:
-      action === "openAll" ? (
-        <Button asChild>
-          <Link href={queueHref({ tab: "all" })}>Open All orders</Link>
-        </Button>
+      actions.length > 0 ? (
+        <div className="flex flex-wrap justify-center gap-2">
+          {actions.map((action) => buttons[action])}
+        </div>
       ) : undefined,
   };
 }
 
 function OrdersList({
   filter,
+  checking,
   oneClient,
-  empty,
+  emptyAt,
+  onClear,
   drawer,
   masked,
 }: {
   masked: boolean;
   filter: OrderFilter;
+  /** A filter of the URL may not fit: an empty list says nothing yet. */
+  checking: boolean;
   oneClient: boolean;
   drawer: ReturnType<typeof useDrawerParam>;
-  empty: ReturnType<typeof emptyOf>;
+  emptyAt: { client: string | null; canCreate: boolean };
+  onClear: () => void;
 }) {
   const { list } = usePagedList({
     queryKey: orderKeys.list(filter),
-    load: (cursor) => api(ordersUrl(cursor, filter), { schema: orderListSchema }),
+    load: (cursor) => {
+      const { path, ...call } = ordersCall(cursor, filter);
+      return api(path, { schema: orderListSchema, ...call });
+    },
   });
+  const tooLong = wordsRefused(list.error);
+  const shown = tooLong
+    ? ({ ...list, rows: [], state: "empty", error: null } as const)
+    : checking && list.state === "empty"
+      ? ({ ...list, rows: undefined, state: "loading" } as const)
+      : list;
   return (
     <OrdersTable
-      {...list}
+      {...shown}
       tab={filter.tab}
       oneClient={oneClient}
       masked={masked}
       now={useNow()}
-      empty={empty}
+      empty={emptyOf(
+        filter,
+        {
+          ...emptyAt,
+          filtered: isFiltered(filter),
+          search: filter.words ? { masked, tooLong } : null,
+        },
+        onClear,
+      )}
       drawer={drawer}
     />
   );
@@ -91,10 +144,10 @@ export function OrdersPanel({
   canEdit: boolean;
 }) {
   const drawer = useDrawerParam(ORDER_PARAM);
-  const { tab } = queueStateOf(useSearchParams());
+  const state = queueStateOf(useSearchParams());
   return (
     <>
-      <PickedList tab={tab} canCreate={canCreate} drawer={drawer} masked={masked} />
+      <PickedList state={state} canCreate={canCreate} drawer={drawer} masked={masked} />
       <OrderDrawer
         drawer={drawer}
         role={role}
@@ -111,30 +164,49 @@ export function OrdersPanel({
  * filter, the server decides what the caller may see.
  */
 function PickedList({
-  tab,
+  state,
   canCreate,
   drawer,
   masked,
 }: {
-  tab: OrderTab;
+  state: QueueState;
   canCreate: boolean;
   drawer: ReturnType<typeof useDrawerParam>;
   masked: boolean;
 }) {
   const { context, clients, stored, clientId } = useClientFilter();
+  const search = useOrderSearch();
+  // The caller's one client is in effect without a pick.
+  const inEffect = clientId ?? (clients.length === 1 ? clients[0]!.id : null);
+  const known = useOrderFilters(state, { clientId: inEffect, enabled: !context.isPending });
+  const onClear = () => clearFilters(state, search);
+  const filters = (
+    <OrdersFilters
+      state={state}
+      search={search}
+      known={known}
+      clientId={inEffect}
+      severalClients={clients.length > 1}
+      masked={masked}
+      onClearAll={onClear}
+    />
+  );
   if (context.isPending) {
     // Until the clients are known, the pick is not: asking now would show, for a moment,
     // the orders of every client.
     return (
-      <OrdersTable
-        tab={tab}
-        rows={undefined}
-        state="loading"
-        oneClient={false}
-        masked={masked}
-        now={0}
-        empty={emptyOf(tab, canCreate, null)}
-      />
+      <>
+        {filters}
+        <OrdersTable
+          tab={state.tab}
+          rows={undefined}
+          state="loading"
+          oneClient={false}
+          masked={masked}
+          now={0}
+          empty={{ title: "" }}
+        />
+      </>
     );
   }
   // The caller's one client is no narrowing: there is nothing else to choose.
@@ -142,6 +214,7 @@ function PickedList({
     clients.length > 1 ? (clients.find((c) => c.id === clientId)?.name ?? null) : null;
   return (
     <>
+      {filters}
       {context.isError && !context.data && stored !== null ? (
         // Without the client list the pick cannot be checked, so it is not used: say so.
         <div role="status" className="flex flex-wrap items-center gap-3 px-4 py-3 text-sm">
@@ -152,10 +225,12 @@ function PickedList({
         </div>
       ) : null}
       <OrdersList
-        filter={{ tab, clientId }}
+        filter={{ ...state, clientId, words: search.words }}
+        checking={known.checking}
         oneClient={clients.length === 1}
         masked={masked}
-        empty={emptyOf(tab, canCreate, narrowedTo)}
+        emptyAt={{ client: narrowedTo, canCreate }}
+        onClear={onClear}
         drawer={drawer}
       />
     </>

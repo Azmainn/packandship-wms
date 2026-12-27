@@ -20,6 +20,7 @@ import {
 import { z } from "zod";
 import { ApiFailure, messageOf } from "./api";
 import { selectedClientId } from "./context";
+import type { QueueState } from "./order-queue";
 import { pageUrl } from "./paged-list";
 import { outcomeUnknown, type Sku } from "./skus";
 
@@ -43,25 +44,64 @@ export const ADDRESS_UNREADABLE = "Address can't be read";
 /** Under a masked address, so nobody takes it for a broken one (Ayaz, 27 Dec 2026). */
 export const SHOWN_IN_PART = "Shown in part";
 
-export interface OrderFilter {
-  tab: OrderTab;
+export interface OrderFilter extends QueueState {
   /** The sidebar's client pick; null is every client the caller has. */
   clientId: string | null;
+  /** The search words, trimmed; empty is no search. */
+  words: string;
 }
 
 /** Query keys, all under the per user cache (`UserQueryScope`). */
 export const orderKeys = {
   lists: ["orders", "list"] as const,
-  list: (f: OrderFilter) => ["orders", "list", f.tab, f.clientId] as const,
+  list: (f: OrderFilter) => ["orders", "list", f] as const,
   /** Under the lists, so whatever makes them read again makes the numbers read again too. */
   counts: (clientId: string | null) => ["orders", "list", "counts", clientId] as const,
+  /** What the Store filter offers. */
+  stores: (clientId: string | null) => ["orders", "stores", clientId] as const,
 };
 
-/** The URL of one page of a tab. */
-export const ordersUrl = (cursor: string | null, { tab, clientId }: OrderFilter): string => {
-  const extra = new URLSearchParams({ tab, ...(clientId ? { clientId } : {}) });
-  return `${pageUrl("/api/v1/orders", cursor)}&${extra.toString()}`;
-};
+/**
+ * The call for one page of a tab. A search is a POST that only reads: its words are a
+ * customer's own, and in a body they reach no URL, history or log (spec 0020 AC-13).
+ */
+export function ordersCall(
+  cursor: string | null,
+  { tab, clientId, storeId, range, status, skuId, words }: OrderFilter,
+): { path: string; body?: Record<string, unknown>; readOnly?: true } {
+  const filters = {
+    tab,
+    ...(clientId ? { clientId } : {}),
+    ...(storeId ? { storeId } : {}),
+    ...(range ? { range } : {}),
+    ...(skuId ? { skuId } : {}),
+  };
+  if (words) {
+    return {
+      path: "/api/v1/orders/search",
+      body: {
+        ...filters,
+        ...(status.length > 0 ? { status } : {}),
+        text: words,
+        limit: 50,
+        ...(cursor ? { cursor } : {}),
+      },
+      readOnly: true,
+    };
+  }
+  const query = new URLSearchParams({
+    ...filters,
+    ...(status.length > 0 ? { status: status.join(",") } : {}),
+  });
+  return { path: `${pageUrl("/api/v1/orders", cursor)}&${query.toString()}` };
+}
+
+/** True when the server refused the words themselves: there were too many to be a name. */
+export function wordsRefused(error: unknown): boolean {
+  if (!(error instanceof ApiFailure) || error.code !== "VALIDATION_FAILED") return false;
+  const parsed = issuesSchema.safeParse(error.details);
+  return parsed.success && parsed.data.issues.some(({ path }) => path === "text");
+}
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;

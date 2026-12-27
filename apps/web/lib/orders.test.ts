@@ -12,7 +12,7 @@ import {
   type OrderDraft,
   orderErrors,
   type OrderListItem,
-  ordersUrl,
+  ordersCall,
   leavesOut,
   lineName,
   pickerChoices,
@@ -25,7 +25,9 @@ import {
   saveUnclear,
   unclearText,
   withoutErrors,
+  wordsRefused,
 } from "./orders";
+import { plainTab } from "./order-queue";
 
 const CLIENT = "0b9a8c7d-6e5f-4a3b-8c2d-1e0f9a8b7c6d";
 const TEE = {
@@ -58,12 +60,50 @@ const refusal = (status: number, code: string, details?: unknown) =>
 
 describe("the list's texts", () => {
   it("asks for its tab, and for the picked client when there is one", () => {
-    expect(ordersUrl(null, { tab: "ready", clientId: null })).toBe(
-      "/api/v1/orders?limit=50&tab=ready",
+    const plain = { ...plainTab("ready"), clientId: null, words: "" };
+    expect(ordersCall(null, plain)).toEqual({ path: "/api/v1/orders?limit=50&tab=ready" });
+    expect(ordersCall("abc", { ...plain, tab: "all", clientId: CLIENT })).toEqual({
+      path: `/api/v1/orders?limit=50&cursor=abc&tab=all&clientId=${CLIENT}`,
+    });
+  });
+
+  it("asks with every filter, and sends search words in a body only (spec 0020 AC-13)", () => {
+    const filter = {
+      ...plainTab("all"),
+      clientId: CLIENT,
+      storeId: "s-1",
+      range: "week",
+      status: ["NEW", "ON_HOLD"],
+      skuId: "p-1",
+      words: "",
+    } as const;
+    expect(ordersCall(null, filter).path).toBe(
+      `/api/v1/orders?limit=50&tab=all&clientId=${CLIENT}&storeId=s-1&range=week&skuId=p-1&status=NEW%2CON_HOLD`,
     );
-    expect(ordersUrl("abc", { tab: "all", clientId: CLIENT })).toBe(
-      `/api/v1/orders?limit=50&cursor=abc&tab=all&clientId=${CLIENT}`,
-    );
+    expect(ordersCall("abc", { ...filter, words: "jane doe" })).toEqual({
+      path: "/api/v1/orders/search",
+      readOnly: true,
+      body: {
+        text: "jane doe",
+        tab: "all",
+        clientId: CLIENT,
+        storeId: "s-1",
+        range: "week",
+        status: ["NEW", "ON_HOLD"],
+        skuId: "p-1",
+        limit: 50,
+        cursor: "abc",
+      },
+    });
+  });
+
+  it("knows a refusal of the words from any other", () => {
+    const at = (path: string) => refusal(422, "VALIDATION_FAILED", { issues: [{ path }] });
+    expect([at("text"), at("cursor"), new Error("x")].map(wordsRefused)).toEqual([
+      true,
+      false,
+      false,
+    ]);
   });
 
   it.each([
