@@ -86,6 +86,29 @@ describe("api", () => {
     }
   });
 
+  it("a write with a key is remembered by its key, so another record is not mistaken for it", async () => {
+    const send = (idempotencyKey: string) =>
+      thrown(api("/api/v1/things", { body: {}, schema: z.unknown(), idempotencyKey }));
+    fails(new TypeError("fetch failed"));
+    await send("first");
+    answer(401, { code: "SESSION_EXPIRED", message: "x" });
+    expect(endedAfterUnclear(await send("second"))).toBe(false);
+    expect(endedAfterUnclear(await send("first"))).toBe(true);
+    // Nor does the second one's save settle the first.
+    answer(200, {});
+    await send("second");
+    answer(401, { code: "SESSION_EXPIRED", message: "x" });
+    expect(endedAfterUnclear(await send("first"))).toBe(true);
+  });
+
+  it("knows it by a flag, not by the words", () => {
+    const words = "Your session has ended.";
+    expect(endedAfterUnclear(new ApiFailure(401, "SESSION_EXPIRED", words, undefined, true))).toBe(
+      true,
+    );
+    expect(endedAfterUnclear(new ApiFailure(401, "SESSION_EXPIRED", words))).toBe(false);
+  });
+
   it("sends the idempotency key only when it is given one", async () => {
     const sent = vi.fn((_path: string, _init: RequestInit) => Promise.resolve(Response.json({})));
     vi.stubGlobal("fetch", sent);

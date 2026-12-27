@@ -31,7 +31,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Tag } from "@/components/ui/tag";
-import { api, messageOf } from "@/lib/api";
+import { api, endedAfterUnclear, messageOf } from "@/lib/api";
 import {
   CLIENT_COOKIE,
   ME_CONTEXT_KEY,
@@ -470,7 +470,11 @@ function OrderForm({
       unsettled.current = unclear;
       if (unclear) void refreshLists();
       if (!mounted.current) {
-        toast.error(unclear ? MAY_EXIST : `Order not saved. ${messageOf(error)}`);
+        // An ended session after an unclear try says all there is to say.
+        const refused = endedAfterUnclear(error)
+          ? messageOf(error)
+          : `Order not saved. ${messageOf(error)}`;
+        toast.error(unclear ? MAY_EXIST : refused);
       } else if (unclear) {
         show({ form: unclearText(error) }, "unclear");
       } else {
