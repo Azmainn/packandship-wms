@@ -1,7 +1,7 @@
 # 0022. Shopify connect, product matching and backfill, with the area rule
 
 **Date**: 2026-12-27
-**Status**: Proposed
+**Status**: Accepted (Ayaz, 27 Dec 2026)
 
 ## Summary
 

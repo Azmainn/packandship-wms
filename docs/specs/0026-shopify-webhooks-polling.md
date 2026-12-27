@@ -1,7 +1,7 @@
 # 0026. Shopify webhooks, polling and reconciliation
 
 **Date**: 2026-12-27
-**Status**: Proposed
+**Status**: Accepted (Ayaz, 27 Dec 2026)
 
 ## Summary
 

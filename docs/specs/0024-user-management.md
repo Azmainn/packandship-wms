@@ -1,7 +1,7 @@
 # 0024. User management: deactivate, reactivate, change role and access
 
 **Date**: 2026-12-27
-**Status**: Proposed
+**Status**: Accepted (Ayaz, 27 Dec 2026)
 
 ## Summary
 

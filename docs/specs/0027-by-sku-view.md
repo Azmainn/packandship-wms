@@ -1,7 +1,7 @@
 # 0027. By SKU view of the Orders queue (groups only)
 
 **Date**: 2026-12-27
-**Status**: Proposed
+**Status**: Accepted (Ayaz, 27 Dec 2026)
 
 ## Summary
 

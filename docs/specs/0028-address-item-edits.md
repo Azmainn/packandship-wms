@@ -1,7 +1,7 @@
 # 0028. Address and item edits before a label
 
 **Date**: 2026-12-27
-**Status**: Proposed
+**Status**: Accepted (Ayaz, 27 Dec 2026)
 
 ## Summary
 

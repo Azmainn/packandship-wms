@@ -19,10 +19,11 @@ spec [0015](../specs/0015-client-store-management/index.md) (approved by Ayaz, 2
 - [x] Review it (fresh model): `/check review client & store management`
 - [ ] Document it: `/document client & store management`
 
-### 12. User management & invites · planned · needs a decision · Alif
+### 12. User management & invites · planned · Alif
 Invite staff and client users, assign a role and its warehouse or client scope, deactivate users.
 **Done when:** an invited user can accept and sign in with the right role and scope, MFA is enforced for privileged roles, and deactivating a user ends their sessions.
-- [ ] Design it (spec): `/architect user management & invites`
+spec [0024](../specs/0024-user-management.md) (approved by Ayaz, 27 Dec 2026)
+- [x] Design it (spec): `/architect user management & invites`
 
 ### 13. Product catalog (SKUs) · done · Ayaz · two key
 SKUs per client: SKU code unique per client, name, barcodes, weight, dimensions, handling flags, reorder level and safety stock. Photos arrive with the sales channel connection (23), package presets with 30, archive after 14.
@@ -124,10 +125,11 @@ spec [0018](../specs/0018-order-drawer-notes/index.md) (approved by Ayaz, 26 Dec
 - [x] Review it (fresh model): `/check review order detail drawer & order notes`
 - [ ] Document it: `/document order detail drawer & order notes`
 
-### 20. Holds, cancellations & exception queue · planned · needs a decision
+### 20. Holds, cancellations & exception queue · planned
 Hold and release with reason, owner and time; cancel before a label (release stock, cancel tasks); client cancellation requests that staff confirm; an exception queue with owner, reason and SLA that later phases also feed.
 **Done when:** a held order cannot buy a label and shows in the exception queue; every hold and cancel writes an `order_notes` row; a cancel releases its reservation exactly once.
-- [ ] Design it (spec): `/architect holds, cancellations & exception queue`
+spec [0023](../specs/0023-holds-cancels-exceptions.md) (approved by Ayaz, 27 Dec 2026)
+- [x] Design it (spec): `/architect holds, cancellations & exception queue`
 
 ### 21a. Complete an incomplete order · in-progress · first in wave 3 · two key (slice 1)
 Split from 21 (Ayaz, 25 Dec 2026), because a manual order may be saved incomplete: fill in a missing address, or match a typed line to a product. Only on an order that is incomplete, both through `writeOrderFact`. No migration expected.
@@ -142,27 +144,32 @@ spec [0019](../specs/0019-complete-incomplete-order.md) (approved by Ayaz, 27 De
 - [ ] Review it (fresh model): `/check review complete an incomplete order`
 - [ ] Document it: `/document complete an incomplete order`
 
-### 21. Address & item edits · planned · needs a decision
+### 21. Address & item edits · planned
 Edit the ship to address or items before a label: bump the order version, release and reserve again the affected items, invalidate quotes; blocked while a label is active.
 **Done when:** an edit creates a new order version with its event, stock reservations match the new lines, and an edit on an order with an active label is refused with a clear message.
-- [ ] Design it (spec): `/architect address & item edits`
+spec [0028](../specs/0028-address-item-edits.md) (approved by Ayaz, 27 Dec 2026)
+- [x] Design it (spec): `/architect address & item edits`
 
-### 22. CSV order import · planned · needs a decision · Alif
+### 22. CSV order import · planned · Alif
 Upload a CSV, preview the column mapping and row errors, create draft or ready orders with a unique import key, download an error file. No row is ever silently dropped.
 **Done when:** the same file imported 5 times creates each order once; bad rows appear in the preview and the error file; good rows reach Ready to Ship.
-- [ ] Design it (spec): `/architect csv order import`
+spec [0025](../specs/0025-csv-order-import.md) (approved by Ayaz, 27 Dec 2026)
+- [x] Design it (spec): `/architect csv order import`
 
-### 23. Shopify connect, SKU mapping & backfill · planned · needs a decision · Ayaz
+### 23. Shopify connect, SKU mapping & backfill · planned · Ayaz
 Connect a client's Shopify store (credentials encrypted, server side), map Shopify variants to SKUs (with product photos), and backfill orders by date into the canonical order.
 **Done when:** a dev store connects, unmapped variants are listed for mapping, a backfill imports each order once with its note as the first order note, and the storefront status never drives an internal state.
-- [ ] Design it (spec): `/architect shopify connect & backfill`
+spec [0022](../specs/0022-shopify-connect-backfill.md) (approved by Ayaz, 27 Dec 2026)
+- [x] Design it (spec): `/architect shopify connect & backfill`
 
-### 24. Shopify webhooks, polling & reconciliation · planned · needs a decision · Ayaz
+### 24. Shopify webhooks, polling & reconciliation · planned · Ayaz
 Signature verified webhooks on the raw body into a deduped inbox, processed in the worker with retries and a dead letter queue; periodic polling with cursors; a Sync orders button; cancel and edit events reconciled before fulfillment; failed syncs in the exception queue.
 **Done when:** the same webhook delivered 5 times gives one order, a forged signature is rejected, a missed webhook is caught by polling, and a failed sync shows last successful sync time.
-- [ ] Design it (spec): `/architect shopify webhooks & reconciliation`
+spec [0026](../specs/0026-shopify-webhooks-polling.md) (approved by Ayaz, 27 Dec 2026)
+- [x] Design it (spec): `/architect shopify webhooks & reconciliation`
 
-### 25. By SKU view (groups only) · planned · needs a decision · Alif
+### 25. By SKU view (groups only) · planned · Alif
 The By SKU view of the Orders queue: one card per SKU with photo, order count, units, and single vs multi unit split. Listing only; Phase 4 adds batches.
 **Done when:** cards group eligible orders by SKU per client, counts match the list view, and mixed SKU orders are not counted in a single SKU card.
-- [ ] Design it (spec): `/architect by sku view`
+spec [0027](../specs/0027-by-sku-view.md) (approved by Ayaz, 27 Dec 2026)
+- [x] Design it (spec): `/architect by sku view`
