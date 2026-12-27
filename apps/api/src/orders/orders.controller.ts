@@ -9,9 +9,10 @@ import { parseInput } from "../common/errors";
 import { IDEMPOTENCY_KEY_HEADER, idempotencyKey } from "../common/idempotency-key";
 import { OrdersService } from "./orders.service";
 
+const clientQuerySchema = z.object({ clientId: z.uuid().optional() });
 const listQuerySchema = pageQuerySchema.extend({
+  ...clientQuerySchema.shape,
   tab: z.enum(ORDER_TABS).default("ready"),
-  clientId: z.uuid().optional(),
 });
 
 /** Orders (spec 0016): admins, supervisors and client admins enter them, every role reads. */
@@ -41,5 +42,12 @@ export class OrdersController {
   @Can("orders.read")
   list(@CurrentAuth() auth: RequestAuth, @Query() query: unknown) {
     return this.orders.list(auth, parseInput(listQuerySchema, query));
+  }
+
+  /** How many orders wait on Ready to ship and on On hold (spec 0020 AC-5). */
+  @Get("counts")
+  @Can("orders.read")
+  counts(@CurrentAuth() auth: RequestAuth, @Query() query: unknown) {
+    return this.orders.counts(auth, parseInput(clientQuerySchema, query).clientId);
   }
 }

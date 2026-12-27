@@ -65,6 +65,7 @@ export {
   type OrderStatus,
 } from "./orders/statuses";
 export { HOLD_REASON_LABELS, HOLD_REASONS } from "./orders/holds";
+export { ORDER_TAB_DIRECTIONS, ORDER_TAB_STATUSES } from "./orders/queue";
 export {
   ADDRESS_PROBLEM_LABELS,
   ADDRESS_PROBLEMS,

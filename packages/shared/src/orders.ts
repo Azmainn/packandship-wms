@@ -6,6 +6,7 @@ import {
   ORDER_NOTE_TYPES,
   ORDER_SOURCES,
   ORDER_STATUSES,
+  type ORDER_TAB_STATUSES,
   READINESS_BLOCKERS,
   SKU_STATUSES,
   skuCreateInputSchema,
@@ -147,8 +148,13 @@ export const manualOrderInputSchema = z.strictObject({
 });
 export type ManualOrderInput = z.output<typeof manualOrderInputSchema>;
 
-/** The lists of `GET /api/v1/orders`: only what can ship, or every status (AC-10). */
-export const ORDER_TABS = ["ready", "all"] as const;
+/** The lists of `GET /api/v1/orders`; `ORDER_TAB_STATUSES` says what each holds (spec 0020). */
+export const ORDER_TABS = [
+  "ready",
+  "hold",
+  "shipped",
+  "all",
+] as const satisfies readonly (keyof typeof ORDER_TAB_STATUSES)[];
 export type OrderTab = (typeof ORDER_TABS)[number];
 
 /**
@@ -202,6 +208,11 @@ export const orderListItemSchema = z.object({
       text: z.string().nullable(),
       createdAt: z.iso.datetime(),
     })
+    .nullable()
+    .default(null),
+  /** Why and since when it is on hold (spec 0020 AC-4), the same for every role; else null. */
+  hold: z
+    .object({ reason: z.enum(HOLD_REASONS), heldAt: z.iso.datetime() })
     .nullable()
     .default(null),
 });

@@ -3,7 +3,7 @@ import { z } from "zod";
 import { ApiError } from "./errors";
 
 /**
- * Keyset paging cursors for newest first lists. The cursor carries the row's
+ * Keyset paging cursors, for lists that are newest first or oldest first. The cursor carries the row's
  * `created_at` at full Postgres precision (microseconds) plus its id, so rows that
  * share a timestamp are neither skipped nor repeated.
  */
@@ -60,11 +60,19 @@ export function decodeCursor(cursor: string): [string, string] {
 /** `created_at` as exact text, for the next cursor. */
 export const exactTime = (createdAt: AnyColumn) => sql<string>`${createdAt}::text`;
 
-/** Rows strictly after the cursor in `created_at desc, id desc` order. */
-export function afterCursor(createdAt: AnyColumn, id: AnyColumn, cursor?: string): SQL | undefined {
+export type PageDirection = "asc" | "desc";
+
+/** Rows strictly after the cursor when both columns run in `direction`. */
+export function afterCursor(
+  createdAt: AnyColumn,
+  id: AnyColumn,
+  cursor?: string,
+  direction: PageDirection = "desc",
+): SQL | undefined {
   if (!cursor) return undefined;
   const [at, rowId] = decodeCursor(cursor);
-  return sql`(${createdAt}, ${id}) < (${at}::timestamptz, ${rowId}::uuid)`;
+  const after = direction === "asc" ? sql`>` : sql`<`;
+  return sql`(${createdAt}, ${id}) ${after} (${at}::timestamptz, ${rowId}::uuid)`;
 }
 
 /**

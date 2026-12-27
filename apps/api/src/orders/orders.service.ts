@@ -14,23 +14,26 @@ import {
   type AddressProblem,
   checkAddress,
   normalizeShipTo,
+  ORDER_TAB_STATUSES,
   type ReadinessBlocker,
   type Role,
 } from "@pns/domain";
 import {
   type ManualOrderInput,
+  type OrderCounts,
+  orderCountsSchema,
   type OrderCreateResult,
   orderCreateResultSchema,
   type OrderList,
   type OrderListItem,
   orderListSchema,
-  type OrderTab,
 } from "@pns/shared";
-import { and, desc, eq, inArray, type SQL, sql } from "drizzle-orm";
+import { and, eq, inArray, type SQL, sql } from "drizzle-orm";
 import type { RequestAuth } from "../auth/request-auth";
-import { afterCursor, exactTime, toPage } from "../common/cursor";
+import { exactTime, toPage } from "../common/cursor";
 import { ApiError } from "../common/errors";
 import { DATA_PROTECTION, DATABASE } from "../infra.module";
+import { inScope, inTab, type QueueFilter, queuePage, queueWhere } from "./order-list-query";
 import {
   audienceOf,
   readShipTo,
@@ -71,6 +74,8 @@ const itemColumns = {
   status: s.orders.status,
   blockers: s.orders.readinessBlockers,
   placedAt: s.orders.placedAt,
+  holdReason: s.orders.holdReason,
+  heldAt: s.orders.heldAt,
   client: { id: s.clients.id, code: s.clients.code, name: s.clients.name },
   store: { id: s.stores.id, name: s.stores.name, channel: s.stores.channel },
   // The three details the list shows and nothing else of the address.
@@ -228,28 +233,21 @@ export class OrdersService {
     return result;
   }
 
-  /** `GET /orders` (AC-10 to AC-12): one tab, newest placed first, archived clients' too. */
+  /**
+   * `GET /orders` (AC-11, AC-12; spec 0020 AC-1, AC-2): one tab in its own order, archived
+   * clients' orders too.
+   */
   async list(
     actor: RequestAuth,
-    query: {
-      tab: OrderTab;
-      cursor?: string | undefined;
-      limit: number;
-      clientId?: string | undefined;
-    },
+    { cursor, limit, ...filter }: QueueFilter & { cursor?: string | undefined; limit: number },
   ): Promise<OrderList> {
+    const { after, orderBy } = queuePage(filter.tab, cursor);
     const { page, nextCursor, notes } = await this.db.withScope(actor.scope, async (tx) => {
       const rows = await items(tx)
-        .where(
-          and(
-            query.tab === "ready" ? eq(s.orders.status, "READY_TO_SHIP") : undefined,
-            query.clientId ? eq(s.orders.clientId, query.clientId) : undefined,
-            afterCursor(s.orders.placedAt, s.orders.id, query.cursor),
-          ),
-        )
-        .orderBy(desc(s.orders.placedAt), desc(s.orders.id))
-        .limit(query.limit + 1);
-      const { page, nextCursor } = toPage(rows, query.limit);
+        .where(and(queueWhere(actor.scope, filter), after))
+        .orderBy(...orderBy)
+        .limit(limit + 1);
+      const { page, nextCursor } = toPage(rows, limit);
       return { page, nextCursor, notes: await this.#latestNotes(tx, page, actor.role) };
     });
     const shipTos = this.#listedShipTos(page, actor.role, unreadableNotes(notes));
@@ -257,6 +255,25 @@ export class OrdersService {
       items: page.map((row, i) => this.#toItem(row, shipTos[i]!, notes.get(row.id))),
       nextCursor,
     });
+  }
+
+  /** `GET /orders/counts` (spec 0020 AC-5): what waits on the two work tabs. */
+  async counts(actor: RequestAuth, clientId?: string): Promise<OrderCounts> {
+    const counted = (tab: "ready" | "hold") =>
+      sql<number>`(count(*) filter (where ${inTab(tab)}))::int`;
+    const [row] = await this.db.withScope(actor.scope, (tx) =>
+      tx
+        .select({ ready: counted("ready"), hold: counted("hold") })
+        .from(s.orders)
+        .where(
+          and(
+            inScope(actor.scope),
+            inArray(s.orders.status, [...ORDER_TAB_STATUSES.ready, ...ORDER_TAB_STATUSES.hold]),
+            clientId ? eq(s.orders.clientId, clientId) : undefined,
+          ),
+        ),
+    );
+    return orderCountsSchema.parse(row);
   }
 
   /** The products the body names that are this client's, by id. */
@@ -337,6 +354,10 @@ export class OrdersService {
       },
       weightOz: toNumber(row.weightOz),
       latestNote: note ? { ...note, createdAt: note.createdAt.toISOString() } : null,
+      hold:
+        row.holdReason && row.heldAt
+          ? { reason: row.holdReason, heldAt: row.heldAt.toISOString() }
+          : null,
     };
   }
 }

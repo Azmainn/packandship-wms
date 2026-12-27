@@ -26,6 +26,8 @@ it("lets exactly these reach the browser", () => {
     "ORDER_SOURCE_LABELS",
     "ORDER_STATUSES",
     "ORDER_STATUS_LABELS",
+    "ORDER_TAB_DIRECTIONS",
+    "ORDER_TAB_STATUSES",
     "READINESS_BLOCKERS",
     "READINESS_BLOCKER_LABELS",
     "RECHECK_CAUSES",
