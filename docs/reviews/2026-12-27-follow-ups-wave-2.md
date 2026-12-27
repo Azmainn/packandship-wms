@@ -10,3 +10,5 @@ Reviewed 27 Dec 2026 by the main session (Opus 5.6), which did not write the cod
 - **Order notes that can't be read:** counted as reported only once Sentry has heard of them, and logged with the order id.
 
 Evidence: the last browser run before this review, 118 passed (order drawer, stock and related files). The full suite runs in CI on the PR. Screenshots: `evidence/2026-12-27-follow-ups/`.
+
+**First CI run: 2 failures, both in the tests.** (1) `order-drawer.spec.ts` expected the "can't tell" text before any refusal. (2) `signInAs` changed the person in a tab whose page was still open, so that page reloaded itself, as built, and cut off the next one (23 of 40 repeats). It now leaves the page first: 40 of 40 pass, and 72 of 72 in `new-light`, `order-drawer` and `another-person`.

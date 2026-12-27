@@ -579,8 +579,11 @@ test.describe("a note under trouble (AC-21)", () => {
     await noteText(page).fill("Patient snickerdoodle");
     await addNote(page).click();
     for (let i = 0; i < 3; i++) {
+      // The lost first try may still be told; after a refusal no try can tell.
       await expect(form(page).getByRole("alert")).toHaveText(
-        "The note may not be saved. Check again can't tell right now. Reload the page and look at the notes before you add it again.",
+        i === 0
+          ? "The note may not be saved. Check again asks once more and never adds it twice."
+          : "The note may not be saved. Check again can't tell right now. Reload the page and look at the notes before you add it again.",
       );
       await checkAgain(page).click();
       await expect.poll(() => seen.length).toBe(i + 2);
