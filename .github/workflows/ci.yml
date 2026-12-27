@@ -18,8 +18,40 @@ env:
   DO_NOT_TRACK: "1"
 
 jobs:
+  changes:
+    # A pull request with documents only skips the two long jobs (Ayaz, 27 Dec 2026, ADR 0006).
+    # A push to main always runs them. If this job fails, they don't run and CI is red.
+    name: What changed
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      docs_only: ${{ steps.files.outputs.docs_only }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+      - name: Only documents?
+        id: files
+        if: github.event_name == 'pull_request'
+        # A pull request is checked out as its merge into main, whose first parent is main.
+        run: |
+          answer=$(node scripts/docs-only.mjs HEAD^1)
+          echo "$answer" | tee -a "$GITHUB_OUTPUT"
+      - name: Format of the documents
+        if: steps.files.outputs.docs_only == 'true'
+        run: |
+          corepack enable
+          pnpm install --frozen-lockfile --ignore-scripts
+          pnpm run format:check
+
   checks:
     name: Typecheck, lint, tests
+    needs: changes
+    if: needs.changes.outputs.docs_only != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     services:
@@ -84,6 +116,8 @@ jobs:
     # images build and run the way Render runs them (pre deploy step, then the
     # launcher, against Postgres 16), so a broken deploy file fails here, before merge.
     name: Docker images and Render Blueprint
+    needs: changes
+    if: needs.changes.outputs.docs_only != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     services:
