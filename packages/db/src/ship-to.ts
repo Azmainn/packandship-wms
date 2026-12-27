@@ -60,6 +60,12 @@ export interface ShipToOwner {
 const shipToContext = ({ orgId, orderId }: ShipToOwner, field: string) =>
   `${orgId}:orders:${orderId}:ship_to.${field}`;
 
+/** The search key of every different word, for a name, a company or a search text. */
+const nameWordKeys = (dp: DataProtection, orgId: string, words: string) =>
+  nameTokens(words)
+    .map((word) => dp.blindIndex(orgId, "ship_to_name", word))
+    .filter((key): key is string => key !== null);
+
 /**
  * The only way order code writes ship to fields: every `_enc` value and its `_bidx`
  * hashes come from the same input, so search never drifts from what is stored.
@@ -81,13 +87,8 @@ export function encryptShipTo(
   return {
     ...columns,
     shipToCountry: country,
-    shipToNameBidx: [
-      ...new Set(
-        nameTokens(shipTo.name ?? "")
-          .map((t) => dp.blindIndex(orgId, "ship_to_name", t))
-          .filter((h): h is string => h !== null),
-      ),
-    ],
+    // The company's words sit with the name's, so a word of either finds the order (spec 0020).
+    shipToNameBidx: nameWordKeys(dp, orgId, `${shipTo.name ?? ""} ${shipTo.company ?? ""}`),
     shipToEmailBidx: dp.blindIndex(orgId, "ship_to_email", normalizeText(shipTo.email ?? "")),
     shipToPhoneBidx: dp.blindIndex(orgId, "ship_to_phone", normalizePhone(shipTo.phone ?? "")),
     shipToPostalCodeBidx: dp.blindIndex(
@@ -125,3 +126,41 @@ export const shipToSearch = {
   city: (dp: DataProtection, orgId: string, city: string) =>
     dp.blindIndex(orgId, "ship_to_city", normalizeText(city)),
 };
+
+/** The keys of one search text; null or an empty list for a kind whose shape it does not fit. */
+export interface CustomerSearchKeys {
+  email: string | null;
+  phone: string | null;
+  postalCode: string | null;
+  city: string | null;
+  /** Every one of them must be in `ship_to_name_bidx`. */
+  nameWords: string[];
+}
+
+/** The most words a search text is read as a name with (spec 0020). */
+const NAME_WORDS_MAX = 8;
+
+/**
+ * What one search text looks for in the customer details (spec 0020, "What a search text
+ * matches"): an order is found when any kind matches. Whole words and whole values only.
+ */
+export function customerSearchKeys(
+  dp: DataProtection,
+  orgId: string,
+  text: string,
+): CustomerSearchKeys {
+  const t = text.trim();
+  const digits = t.replace(/\D/g, "").length;
+  const isWords = /\p{L}/u.test(t) && !t.includes("@");
+  const nameWords = isWords ? nameWordKeys(dp, orgId, t) : [];
+  return {
+    email: t.includes("@") && !/\s/.test(t) ? shipToSearch.email(dp, orgId, t) : null,
+    phone:
+      /^[\d\s+().-]+$/.test(t) && digits >= 7 && digits <= 15
+        ? shipToSearch.phone(dp, orgId, t)
+        : null,
+    postalCode: /^\d{5}(?:[-\s]?\d{4})?$/.test(t) ? shipToSearch.postalCode(dp, orgId, t) : null,
+    city: isWords ? shipToSearch.city(dp, orgId, t) : null,
+    nameWords: nameWords.length <= NAME_WORDS_MAX ? nameWords : [],
+  };
+}

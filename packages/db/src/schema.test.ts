@@ -36,6 +36,7 @@ const TABLE_CLASSES: Record<string, "global" | "org" | "client"> = {
   audit_log: "org",
   locations: "org",
   invites: "org",
+  saved_views: "org",
   stores: "client",
   skus: "client",
   sku_barcodes: "client",

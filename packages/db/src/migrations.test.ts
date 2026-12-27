@@ -453,6 +453,32 @@ describe.skipIf(!baseUrl && !process.env.CI)("migrations on a database that hold
     });
   });
 
+  // It drops an index, which needs the strongest lock: with a weaker one first, it and a
+  // session that has read an order and then locks it wait for each other (40P01).
+  it("the queue migration waits for a session that has read an order, and both go through", async () => {
+    const { url, pg } = await stoppedAt(indexOf("_orders_queue") - 1, ["ACME"]);
+    await pg.query("begin");
+    await pg.query("select 1 from orders");
+    const migrating = migrateTo(url, MIGRATIONS_FOLDER).then(() => "applied", String);
+    const other = new Client({ connectionString: url });
+    await other.connect();
+    try {
+      const waiting = async () =>
+        (
+          await other.query(
+            `select 1 from pg_locks where not granted and relation = 'orders'::regclass
+                and mode = 'AccessExclusiveLock'`,
+          )
+        ).rowCount;
+      await expect.poll(waiting, { timeout: 9_000 }).toBe(1);
+    } finally {
+      await other.end();
+    }
+    await pg.query("select 1 from orders for update");
+    await pg.query("commit");
+    expect(await migrating).toBe("applied");
+  });
+
   // Spec 0015 AC-12: rows made before the client and store rules.
   describe("the client and store rules", () => {
     /** Stopped just before them, with one client per code. */
