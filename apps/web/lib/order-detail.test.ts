@@ -241,7 +241,7 @@ describe("the note form (spec 0018 AC-21)", () => {
     // asking again never tells: the form must not keep somebody waiting.
     for (const status of [403, 404, 422]) {
       expect(noteUnclearText(new ApiFailure(status, "X", "x")), String(status)).toBe(
-        "The note may not be saved, and Check again can't tell now. Reload the page and look at the notes before you add it again.",
+        "The note may not be saved. Check again can't tell right now. Reload the page and look at the notes before you add it again.",
       );
     }
     expect(noteUnclearText(new ApiFailure(429, "X", "x"))).toContain("Check again asks once more");
