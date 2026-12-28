@@ -42,6 +42,16 @@ export const events = {
     }),
     routes: [],
   },
+  /** Someone connected a store or asked for its products again (spec 0022 AC-12). */
+  "store.products_requested": {
+    payload: z.strictObject({ storeId: z.uuid(), runId: z.uuid() }),
+    routes: [jobs.channelsRefreshProducts.name],
+  },
+  /** A store's variant was matched to a product by hand (spec 0022 AC-13). */
+  "sku_mapping.matched": {
+    payload: z.strictObject({ mappingId: z.uuid(), storeId: z.uuid(), skuId: z.uuid() }),
+    routes: [jobs.channelsApplyMapping.name],
+  },
   /** Once per new order (spec 0013 AC-18). The stock module answers it (spec 0021). */
   "order.imported": {
     payload: z.strictObject({

@@ -22,6 +22,7 @@
     "@pns/db": "workspace:*",
     "@pns/domain": "workspace:*",
     "@pns/integrations-email": "workspace:*",
+    "@pns/integrations-shopify": "workspace:*",
     "@pns/shared": "workspace:*",
     "@pns/worker": "workspace:*",
     "@sentry/nestjs": "^11.28.0",

@@ -49,6 +49,15 @@ export const jobs = {
     name: "stock.check-ledger",
     payload: z.object({}),
   },
+  /** Reads a store's variants and matches them to products (spec 0022 AC-12). */
+  channelsRefreshProducts: { name: "channels.refresh-products", payload: eventJob },
+  /** Gives a product matched by hand to the open orders of its store (spec 0022 AC-13). */
+  channelsApplyMapping: { name: "channels.apply-mapping", payload: eventJob },
+  /** Once a day: store tokens that would end within 30 days (spec 0022 AC-10). */
+  channelsRenewTokens: {
+    name: "channels.renew-tokens",
+    payload: z.object({}),
+  },
 } as const;
 
 /**

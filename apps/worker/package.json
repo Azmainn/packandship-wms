@@ -14,6 +14,7 @@
   },
   "dependencies": {
     "@pns/db": "workspace:*",
+    "@pns/integrations-shopify": "workspace:*",
     "@pns/shared": "workspace:*",
     "pg": "8.23.1",
     "pg-boss": "12.43.0",

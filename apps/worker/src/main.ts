@@ -1,4 +1,5 @@
-import { assertAuthLogin, assertRestrictedLogin, Database } from "@pns/db";
+import { assertAuthLogin, assertRestrictedLogin, createDataProtection, Database } from "@pns/db";
+import { createShopifyConnector } from "@pns/integrations-shopify";
 import { parseEnv } from "@pns/shared";
 import { workerEnvSchema } from "./env";
 import { startWorker } from "./worker";
@@ -28,6 +29,13 @@ async function main() {
     poolMax: env.DATABASE_POOL_MAX,
     relayConnectionString: env.DATABASE_RELAY_URL,
     authConnectionString: env.DATABASE_AUTH_URL,
+    channels: {
+      protection: createDataProtection({
+        encryptionKeys: env.DATA_ENCRYPTION_KEYS,
+        indexKey: env.DATA_INDEX_KEY,
+      }),
+      connector: createShopifyConnector(),
+    },
     logger: { info: log("info"), error: log("error") },
   });
   const shutdown = async () => {

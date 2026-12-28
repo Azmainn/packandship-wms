@@ -6,6 +6,9 @@ import { DEAD_LETTER_QUEUE, PGBOSS_SCHEMA, queueDefinitions } from "./queues";
 import { startRelay, type RunningRelay } from "./relay";
 import { allQueueNames } from "./setup";
 import { runAuthCleanup } from "./auth-cleanup";
+import type { ChannelWork } from "./channel-connection";
+import { applyMapping, refreshProducts } from "./channel-products";
+import { renewStoreTokens } from "./channel-tokens";
 import { cleanHandler } from "./clean-handler";
 import { recheckClientOrders } from "./orders-recheck";
 import { runStockCheck } from "./stock-check";
@@ -36,6 +39,11 @@ export interface StartWorkerOptions {
    * opens one short lived connection with it and closes it after the job.
    */
   authConnectionString?: string | undefined;
+  /**
+   * The data keys and the sales channel connector (spec 0022). Without them the channel queues
+   * are not read; both real processes give them.
+   */
+  channels?: ChannelWork;
   /** Where dead letters are reported; defaults to an error log line. */
   reporter?: ErrorReporter;
 }
@@ -242,6 +250,34 @@ export async function startWorker(options: StartWorkerOptions): Promise<RunningW
         }
       }),
     );
+    if (options.channels) {
+      const channels = { db: consumers, ...options.channels };
+      await boss.work(
+        jobs.channelsRefreshProducts.name,
+        { includeMetadata: true },
+        cleanHandler(async (batch: JobWithMetadata<unknown>[]) => {
+          for (const job of batch) {
+            await refreshProducts(channels, job.data, logger, {
+              signal: job.signal,
+              lastTry: job.retryCount >= job.retryLimit,
+            });
+          }
+        }),
+      );
+      await boss.work(
+        jobs.channelsApplyMapping.name,
+        { burstWhenBatchFull: true },
+        cleanHandler(async (batch) => {
+          for (const job of batch) await applyMapping(channels, job.data, logger, job.signal);
+        }),
+      );
+      await boss.work(
+        jobs.channelsRenewTokens.name,
+        cleanHandler(async (batch) => {
+          for (const job of batch) await renewStoreTokens(channels, relayUrl, logger, job.signal);
+        }),
+      );
+    }
     relay = startRelay(relayUrl, boss, logger);
     logger.info("worker started", { queues: queueDefinitions.map((q) => q.name) });
   }
