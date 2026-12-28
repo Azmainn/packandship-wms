@@ -50,6 +50,18 @@ const uncounted = sql`not exists (
   select 1 from ${s.stockMovements} m where m.sku_id = ${s.skus.id}
 )`;
 
+const reserved = sql`coalesce((
+  select sum(r.qty) from ${s.reservations} r
+  where r.sku_id = ${s.skus.id} and r.status = 'active'
+), 0)`.mapWith(Number);
+/** `availableUnits` of the domain, in SQL so that a page is one query; a test compares the two. */
+const available = sql`greatest(0, coalesce((
+  select sum(b.on_hand) from ${s.stockBalances} b
+  join ${s.locations} l on l.id = b.location_id
+  where b.sku_id = ${s.skus.id} and l.warehouse_id = ${s.clients.warehouseId}
+    and l.type = 'sellable'
+), 0) - ${reserved} - ${s.skus.safetyStock})`.mapWith(Number);
+
 const itemColumns = {
   id: s.skus.id,
   sku: s.skus.sku,
@@ -64,6 +76,9 @@ const itemColumns = {
   onHand: sql`coalesce((
     select sum(b.on_hand) from ${s.stockBalances} b where b.sku_id = ${s.skus.id}
   ), 0)`.mapWith(Number),
+  reserved,
+  available,
+  safetyStock: s.skus.safetyStock,
   counted,
 };
 
@@ -78,6 +93,9 @@ const toItem = (r: Awaited<ReturnType<typeof items>>[number]): StockItem => ({
   sku: { id: r.id, sku: r.sku, name: r.name, imageUrl: r.imageUrl },
   client: r.client,
   onHand: r.onHand,
+  reserved: r.reserved,
+  available: r.available,
+  safetyStock: r.safetyStock,
   counted: r.counted,
   // The same rule as a post's refusal. Archived means either mark.
   postable:
@@ -134,7 +152,7 @@ async function readItem(tx: Tx, skuId: string): Promise<StockItem> {
 }
 
 /**
- * Stock (spec 0017): on hand per product, the first count, corrections and the history. Every query runs in the
+ * Stock (spec 0017): on hand, reserved and available (spec 0021) per product, the first count, corrections and the history. Every query runs in the
  * caller's scope, so row level security decides which products exist for them. Writes go
  * through `postStock` only. Logs carry ids and counts, never a code, a name or a note.
  */

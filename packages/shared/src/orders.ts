@@ -335,6 +335,18 @@ export const orderDetailSchema = z.object({
           status: z.enum(SKU_STATUSES),
         })
         .nullable(),
+      /**
+       * The line's stock (spec 0021 AC-22): what it holds, what the whole order needs of its
+       * product, and what a new reservation could take now. Null for a client that is shipping
+       * only and for a line with no product.
+       */
+      stock: z
+        .object({
+          reserved: z.number().int().min(0),
+          needed: z.number().int().min(1),
+          available: z.number().int().min(0),
+        })
+        .nullable(),
     }),
   ),
 });

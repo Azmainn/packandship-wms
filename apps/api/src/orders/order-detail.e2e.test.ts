@@ -5,7 +5,14 @@ import {
   type DataProtection,
   type TenantScope,
 } from "@pns/db";
-import { createTestOrder, testBaseUrl, testKey } from "@pns/db/testing";
+import {
+  createTestOrder,
+  ensureTestStockLocation,
+  expectLedgerMatches,
+  expectReservationsMatch,
+  testBaseUrl,
+  testKey,
+} from "@pns/db/testing";
 import { ORDER_NOTE_TYPES, type OrderNoteType, ROLES, type Role } from "@pns/domain";
 import {
   type OrderDetail,
@@ -662,6 +669,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("order notes API and isolation (spe
               imageUrl: "https://img.example/tee.webp",
               status: "active",
             },
+            stock: { reserved: 0, needed: 2, available: 0 },
           },
           {
             id: expect.any(String) as string,
@@ -670,6 +678,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("order notes API and isolation (spe
             quantity: 1,
             externalSku: "STK-1",
             sku: null,
+            stock: null,
           },
         ],
       });
@@ -1179,6 +1188,113 @@ describe.skipIf(!baseUrl && !process.env.CI)("order notes API and isolation (spe
       for (const table of ["audit_log", "outbox", "order_events", "order_notes"]) {
         expect(JSON.stringify(await sql1(`select * from ${table}`)), table).not.toContain(word);
       }
+    });
+  });
+
+  describe("spec 0021 AC-22 and AC-26: the stock of each line", () => {
+    const product = async (org: Org, clientId: string, sku: string) =>
+      (
+        await sql1<{ id: string }>(
+          "insert into skus (org_id, client_id, sku, name) values ($1, $2, $3, 'Tee') returning id",
+          [org.org.id, clientId, sku],
+        )
+      )[0]!.id;
+    const count = async (cookie: string, clientId: string, skuId: string, quantity: number) => {
+      const body = { clientId, lines: [{ skuId, quantity }] };
+      const req = api(h, cookie).post("/api/v1/stock/opening", body);
+      expect((await req.set("idempotency-key", crypto.randomUUID())).status).toBe(201);
+    };
+    const stockOf = async (cookie: string, orderId: string) =>
+      (await detail(cookie, orderId)).lines.map((line) => line.stock);
+
+    beforeAll(async () => {
+      await h.owner.transaction(async (tx) => {
+        for (const wh of [a.w1, a.w2, b.w1]) await ensureTestStockLocation(tx, wh);
+      });
+      await sql1("update clients set status = 'active' where id = any($1)", [
+        [a.c1.id, a.c2.id, b.c1.id],
+      ]);
+    });
+
+    it("every role reads what a line holds, what the order needs and what is available", async () => {
+      const skuId = await product(a, a.c1.id, "HELD-TEE");
+      await count(cookies.admin, a.c1.id, skuId, 5);
+      // One product on two lines: each holds its own units, and the order needs the sum.
+      const ready = await newOrder(a, a.c1.id, {
+        status: "READY_TO_SHIP",
+        order: {
+          lines: [
+            { title: "Tee", quantity: 2, skuId },
+            { title: "Tee again", quantity: 1, skuId },
+          ],
+        },
+      });
+      const short = await newOrder(a, a.c1.id, {
+        status: "AWAITING_STOCK",
+        order: { lines: [{ title: "Tee", quantity: 8, skuId }] },
+      });
+      for (const role of ROLES) {
+        expect(await stockOf(cookies[role], ready.id), role).toEqual([
+          { reserved: 2, needed: 3, available: 5 },
+          { reserved: 1, needed: 3, available: 5 },
+        ]);
+        expect(await stockOf(cookies[role], short.id), role).toEqual([
+          { reserved: 0, needed: 8, available: 5 },
+        ]);
+      }
+      // Another client's and another org's order, with stock of their own, stay a 404.
+      for (const [org, client, cookie] of [
+        [a, a.c2, cookies.admin],
+        [b, b.c1, adminB],
+      ] as const) {
+        const other = await product(org, client.id, "FAR-TEE");
+        await count(cookie, client.id, other, 1);
+        const far = await newOrder(org, client.id, {
+          status: "READY_TO_SHIP",
+          order: { lines: [{ title: "Tee", quantity: 1, skuId: other }] },
+        });
+        for (const role of ROLES) {
+          if (org === a && (role === "admin" || role === "finance")) continue;
+          const res = await at(far.id, cookies[role]);
+          expect([res.status, res.body], role).toEqual([404, NOT_FOUND]);
+        }
+      }
+    });
+
+    it("no product or no stock control is null, also in the answer of a match", async () => {
+      const skuId = await product(a, a.c1.id, "MATCH-TEE");
+      const order = await newOrder(a, a.c1.id, {
+        order: {
+          lines: [
+            { title: "Blue shirt", quantity: 2 },
+            { title: "Sticker", quantity: 1 },
+          ],
+        },
+      });
+      const { lines, orderVersion } = await detail(cookies.operator, order.id);
+      expect(lines.map((line) => line.stock)).toEqual([null, null]);
+      const res = await api(h, cookies.admin)
+        .put(`/api/v1/orders/${order.id}/lines/${lines[0]!.id}/sku`, {
+          expectedVersion: orderVersion,
+          skuId,
+        })
+        .set("idempotency-key", crypto.randomUUID());
+      expect(res.status, JSON.stringify(res.body)).toBe(200);
+      expect(orderDetailSchema.parse(res.body).lines.map((line) => line.stock)).toEqual([
+        { reserved: 0, needed: 2, available: 0 },
+        null,
+      ]);
+      await sql1("update clients set shipping_only = true where id = $1", [a.c1.id]);
+      try {
+        expect(await stockOf(cookies.client_viewer, order.id)).toEqual([null, null]);
+      } finally {
+        await sql1("update clients set shipping_only = false where id = $1", [a.c1.id]);
+      }
+    });
+
+    afterAll(async () => {
+      await expectLedgerMatches(h.owner);
+      await expectReservationsMatch(h.owner);
     });
   });
 });

@@ -1,6 +1,13 @@
-import { schema as s } from "@pns/db";
-import { ensureTestStockLocation, expectLedgerMatches, testBaseUrl } from "@pns/db/testing";
+import { type DataProtection, schema as s } from "@pns/db";
 import {
+  createTestOrder,
+  ensureTestStockLocation,
+  expectLedgerMatches,
+  expectReservationsMatch,
+  testBaseUrl,
+} from "@pns/db/testing";
+import {
+  availableUnits,
   ROLES,
   type Role,
   STOCK_REASON_CODES,
@@ -484,6 +491,9 @@ describe.skipIf(!baseUrl && !process.env.CI)("stock API and isolation (spec 0017
         sku: { id: skuIds[1], sku: row!.sku, name: "Product", imageUrl: null },
         client: { id: a.c1.id, code: "C1", name: "C1" },
         onHand: 2000,
+        reserved: 0,
+        available: 2000,
+        safetyStock: 0,
         counted: true,
         postable: true,
       });
@@ -1180,6 +1190,100 @@ describe.skipIf(!baseUrl && !process.env.CI)("stock API and isolation (spec 0017
       expect((await list(cookies.admin, "?cursor=nonsense")).status).toBe(422);
       expect((await list(cookies.admin, "?limit=101")).status).toBe(422);
       expect((await getOne(cookies.admin, "not-an-id")).status).toBeGreaterThanOrEqual(400);
+    });
+  });
+
+  describe("spec 0021 AC-21 and AC-26: reserved, available and safety stock", () => {
+    it("every role reads the numbers of the products in its scope, as availableUnits gives them", async () => {
+      const { DATA_PROTECTION } = await import("../infra.module.js");
+      const dp = h.app.get<DataProtection>(DATA_PROTECTION);
+      const numbers: Record<string, { reserved: number; available: number }> = {};
+      const products: Record<string, string> = {};
+      for (const [org, client, wh, cookie] of [
+        [a, a.c1, a.w1, cookies.admin],
+        [a, a.c2, a.w2, cookies.admin],
+        [b, b.c1, b.w1, adminB],
+      ] as const) {
+        const clientId = client.id;
+        await setClient(clientId, { status: "active" });
+        const skuId = await product(org, clientId);
+        products[clientId] = skuId;
+        const opened = await open(cookie, { clientId, lines: [{ skuId, quantity: 10 }] });
+        expect(opened.status).toBe(201);
+        const [store] = await rows<{ id: string }>(
+          `insert into stores (org_id, client_id, channel, name)
+           values ($1, $2, 'manual', 'Manual and CSV') returning id`,
+          [org.org.id, clientId],
+        );
+        // Two reservations: each order's own units go on the shelf and are set aside.
+        for (const quantity of [3, 2]) {
+          await h.owner.transaction((tx) =>
+            createTestOrder(tx, dp, {
+              storeId: store!.id,
+              status: "READY_TO_SHIP",
+              order: { lines: [{ title: "Tee", quantity, skuId }] },
+            }),
+          );
+        }
+        // Four more that no order can take.
+        const [quarantine] = await rows<{ id: string }>(
+          `insert into locations (org_id, warehouse_id, code, name, type)
+           values ($1, $2, $3, 'Q', 'quarantine') returning id`,
+          [org.org.id, wh.id, `Q${++n}`],
+        );
+        await rows(
+          `insert into stock_movements (org_id, client_id, sku_id, type, to_location_id, qty,
+                                        reason_code, scan_id, created_at)
+           values ($1, $2, $3, 'adjustment', $4, 4, 'count_correction', $5, now())`,
+          [org.org.id, clientId, skuId, quarantine!.id, `request:${crypto.randomUUID()}`],
+        );
+        await rows("update skus set safety_stock = 2 where id = $1", [skuId]);
+        numbers[skuId] = { reserved: 5, available: availableUnits(15, 5, 2) };
+      }
+      expect(numbers[products[a.c1.id]!]).toEqual({ reserved: 5, available: 8 });
+
+      const scope: Record<Role, string[]> = {
+        admin: [a.c1.id, a.c2.id],
+        finance: [a.c1.id, a.c2.id],
+        supervisor: [a.c1.id],
+        operator: [a.c1.id],
+        client_admin: [a.c1.id],
+        client_viewer: [a.c2.id],
+      };
+      for (const role of ROLES) {
+        const items = await listed(cookies[role]);
+        for (const [clientId, skuId] of Object.entries(products)) {
+          const res = await getOne(cookies[role], skuId);
+          const inList = items.find((i) => i.sku.id === skuId);
+          if (scope[role].includes(clientId)) {
+            const expected = { onHand: 19, safetyStock: 2, ...numbers[skuId] };
+            expect(stockItemSchema.parse(res.body), role).toMatchObject(expected);
+            expect(inList, role).toMatchObject(expected);
+          } else {
+            expect([res.status, res.body], role).toEqual([404, PRODUCT_NOT_FOUND]);
+            expect(inList, role).toBeUndefined();
+          }
+        }
+      }
+
+      // A correction answers with the numbers after it.
+      const skuId = products[a.c1.id]!;
+      const taken = await correct(cookies.supervisor, {
+        skuId,
+        direction: "remove",
+        quantity: 1,
+        reason: "damaged",
+      });
+      expect(taken.body.item).toMatchObject({ onHand: 18, reserved: 5, available: 7 });
+      // More held back than there is: none available, and never less than none.
+      await rows("update skus set safety_stock = 50 where id = $1", [skuId]);
+      expect(await item(skuId)).toMatchObject({
+        reserved: 5,
+        safetyStock: 50,
+        available: availableUnits(14, 5, 50),
+      });
+      expect((await item(skuId)).available).toBe(0);
+      await expectReservationsMatch(h.owner);
     });
   });
 });
