@@ -1,3 +1,4 @@
+export { CancellationRefusedError, cancelOrder, declineCancellation } from "./cancellation";
 export { csvSourceId, manualSourceId, nextOrderNumber, type OrderRow } from "./create";
 export { applyOrderCommand } from "./command";
 export { matchOrderLine, replaceOrderAddress } from "./edits";
