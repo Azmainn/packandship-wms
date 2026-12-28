@@ -6,13 +6,23 @@ import { Sheet } from "@/components/app/sheet";
  * caller's scope, with the same table and read only drawer as Store management. It
  * ignores the client switcher, which is only a browser filter.
  */
-export function YourClients({ canInvite }: { canInvite: boolean }) {
+export function YourClients({
+  canInvite,
+  whenEmpty,
+}: {
+  canInvite: boolean;
+  /** What to do about an empty list, for someone who can't add a client. */
+  whenEmpty?: string | undefined;
+}) {
   return (
     <Sheet aria-labelledby="your-clients-h" data-testid="your-clients" className="p-0 pb-4">
       <h2 id="your-clients-h" className="p-4 text-md font-semibold">
         Your clients
       </h2>
-      <ClientsPanel canInvite={canInvite} empty={{ title: "No clients yet" }} />
+      <ClientsPanel
+        canInvite={canInvite}
+        empty={{ title: "No clients yet", description: whenEmpty }}
+      />
     </Sheet>
   );
 }

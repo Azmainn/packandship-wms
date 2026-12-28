@@ -45,6 +45,7 @@ describe("permission table (spec 0005 AC-1)", () => {
         "stock.approve": "admin - supervisor - - -",
         "stock.read": "admin finance supervisor operator client_admin client_viewer",
         "stock.work": "admin - supervisor operator - -",
+        "users.manage": "admin - - - client_admin -",
         "users.read": "admin - - - client_admin -",
         "users.reset_two_factor": "admin - - - - -",
         "wallet.top_up": "admin finance - - client_admin -",

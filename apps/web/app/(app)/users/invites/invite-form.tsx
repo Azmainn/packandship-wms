@@ -1,29 +1,19 @@
 "use client";
 
-import { CLIENT_ROLES, type Role, roleKind, ROLES } from "@pns/domain/browser";
-import { inviteOptionsSchema } from "@pns/shared/users";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { CLIENT_ROLES, type Role, ROLES } from "@pns/domain/browser";
+import { useQueryClient } from "@tanstack/react-query";
 import { useSearchParams } from "next/navigation";
-import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 import { z } from "zod";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
 import { Field, FormError } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { api, formText, messageOf } from "@/lib/api";
 import { useHydrated } from "@/lib/hydrated";
 import { invitePrefill, invitesKey, inviteSelection, picksAfterRole } from "@/lib/invites";
-import { roleLabel } from "@/lib/nav";
 import { useOpenForm } from "@/lib/use-open-form";
+import { AccessFields, accessChoices, useAccessOptions } from "../access-fields";
 
 /** True while the email or the name holds something. */
 function hasTypedText(form: HTMLFormElement): boolean {
@@ -60,14 +50,10 @@ export function InviteForm({ canInviteStaff }: { canInviteStaff: boolean }) {
     return () => cancelAnimationFrame(frame);
   }, []);
   const hydrated = useHydrated();
-  const roleId = useId();
   const params = useSearchParams();
   const queryClient = useQueryClient();
 
-  const options = useQuery({
-    queryKey: ["invite-options"],
-    queryFn: () => api("/api/v1/invites/options", { schema: inviteOptionsSchema }),
-  });
+  const options = useAccessOptions();
   // Derived, not copied in an effect: the URL's pick holds until the person chooses.
   const prefill = options.data
     ? invitePrefill(
@@ -81,17 +67,10 @@ export function InviteForm({ canInviteStaff }: { canInviteStaff: boolean }) {
     defaultRole,
   );
 
-  const needsClients = roleKind(role) === "client";
-  const needsWarehouses = roleKind(role) === "warehouse";
-  const choices = needsClients
-    ? (options.data?.clients ?? [])
-    : needsWarehouses
-      ? (options.data?.warehouses ?? [])
-      : [];
+  const { of, choices } = accessChoices(role, options.data);
   // Roles that are scoped to clients or warehouses cannot be invited until the
   // choices have loaded: an empty pick would only be refused by the API.
-  const needsChoices = needsClients || needsWarehouses;
-  const choicesReady = !needsChoices || options.data !== undefined;
+  const choicesReady = of === null || options.data !== undefined;
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -106,8 +85,8 @@ export function InviteForm({ canInviteStaff }: { canInviteStaff: boolean }) {
           email: data.get("email"),
           name: data.get("name"),
           role,
-          ...(needsClients ? { clientIds: ids } : {}),
-          ...(needsWarehouses ? { warehouseIds: ids } : {}),
+          ...(of === "clients" ? { clientIds: ids } : {}),
+          ...(of === "warehouses" ? { warehouseIds: ids } : {}),
         },
         schema: z.unknown(),
       });
@@ -140,68 +119,21 @@ export function InviteForm({ canInviteStaff }: { canInviteStaff: boolean }) {
       <Field label="Name">
         {(control) => <Input {...control} name="name" required maxLength={60} />}
       </Field>
-      <div className="grid gap-2">
-        <Label htmlFor={roleId}>Role</Label>
-        <Select
-          value={role}
-          onValueChange={(value) => {
-            const r = roles.find((x) => x === value);
-            if (!r) return;
-            setRole(r);
-            setChosen(true);
-            setPicked(picksAfterRole(role, r, picked));
-          }}
-        >
-          <SelectTrigger id={roleId}>
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {roles.map((r) => (
-              <SelectItem key={r} value={r}>
-                {roleLabel(r)}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </div>
-      {needsChoices && options.isPending ? (
-        <p className="text-sm text-muted-foreground" role="status">
-          Loading {needsClients ? "clients" : "warehouses"}…
-        </p>
-      ) : null}
-      {needsChoices && options.isError && !options.data ? (
-        <div className="grid justify-items-start gap-2">
-          <FormError>
-            The {needsClients ? "clients" : "warehouses"} could not be loaded.{" "}
-            {messageOf(options.error)}
-          </FormError>
-          <Button size="sm" onClick={() => void options.refetch()}>
-            Retry
-          </Button>
-        </div>
-      ) : null}
-      {choices.length > 0 && (
-        <fieldset className="grid gap-2">
-          <legend className="mb-2 text-xs text-muted-foreground">
-            {needsClients ? "Clients" : "Warehouses"}
-          </legend>
-          {choices.map((c) => (
-            <Label key={c.id} className="flex items-center gap-2 font-normal">
-              <Checkbox
-                checked={picked.has(c.id)}
-                onCheckedChange={(on) => {
-                  const next = new Set(picked);
-                  if (on === true) next.add(c.id);
-                  else next.delete(c.id);
-                  setPicked(next);
-                  setChosen(true);
-                }}
-              />
-              {c.code} · {c.name}
-            </Label>
-          ))}
-        </fieldset>
-      )}
+      <AccessFields
+        roles={roles}
+        role={role}
+        onRole={(r) => {
+          setRole(r);
+          setChosen(true);
+          setPicked(picksAfterRole(role, r, picked));
+        }}
+        picked={picked}
+        onPicked={(next) => {
+          setPicked(next);
+          setChosen(true);
+        }}
+        options={options}
+      />
       <div>
         <Button
           variant="primary"

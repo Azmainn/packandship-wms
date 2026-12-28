@@ -125,6 +125,8 @@ export class InviteAcceptService {
             details: {
               clientCount: invite.clientIds.length,
               warehouseCount: invite.warehouseIds.length,
+              clientsAdded: invite.clientIds,
+              warehousesAdded: invite.warehouseIds,
             },
           });
         }

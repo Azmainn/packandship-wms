@@ -53,7 +53,8 @@ const GRANTS: Record<string, { app: Priv[]; relay: Priv[] }> = {
   // UPDATE on named columns only (migration 0007): pinned below.
   clients: { app: ["SELECT", "INSERT"], relay: [] },
   users: { app: SIU, relay: [] },
-  user_scopes: { app: SIU, relay: [] },
+  // Deletable, but only from a scope that covers every client (spec 0024).
+  user_scopes: { app: ALL_PRIVS, relay: [] },
   // UPDATE on named columns only (migration of spec 0015): pinned below.
   stores: { app: ["SELECT", "INSERT"], relay: [] },
   // UPDATE on named columns only (migration of spec 0014): pinned below.
@@ -746,7 +747,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("tenancy and row level security", (
     expect((await rename(scopeA1())).rowCount).toBe(0);
   });
 
-  it("AC-7: the app login deletes nothing but expired idempotency keys and a person's own saved views", async () => {
+  it("AC-7: the app login deletes nothing but expired idempotency keys, a person's own saved views and (all clients) scope rows", async () => {
     const all: TenantScope = { orgId: f.orgA.id, clientIds: "all", userId: null };
     for (const table of [
       s.orders,
@@ -1102,6 +1103,30 @@ describe.skipIf(!baseUrl && !process.env.CI)("tenancy and row level security", (
         ),
       );
       expect(err.message).toMatch(RLS_VIOLATION);
+    });
+
+    it("spec 0024: deletes no scope row, not even its own user's", async () => {
+      const left = () =>
+        owner.transaction((tx) =>
+          tx.select({ id: s.userScopes.id }).from(s.userScopes).orderBy(s.userScopes.id),
+        );
+      const before = await left();
+      expect(before.length).toBeGreaterThan(0);
+      const none: TenantScope = { orgId: f.orgA.id, clientIds: [], userId: null };
+      const orgB: TenantScope = { orgId: f.orgB.id, clientIds: "all", userId: null };
+      const mine = eq(s.userScopes.userId, f.users.clientAdmin.id);
+      for (const scope of [scopeA1(), none, orgB]) {
+        // The row it asks for is there to be found, so only the policy keeps it.
+        const gone = await app.withScope(scope, (tx) =>
+          tx.delete(s.userScopes).where(mine).returning(),
+        );
+        expect(gone, JSON.stringify(scope)).toHaveLength(0);
+      }
+      expect(await left()).toEqual(before);
+      const all: TenantScope = { orgId: f.orgA.id, clientIds: "all", userId: null };
+      expect(
+        await tryIn(all, (tx) => tx.delete(s.userScopes).where(mine).returning()),
+      ).not.toHaveLength(0);
     });
 
     it("may switch its own user between client roles", async () => {

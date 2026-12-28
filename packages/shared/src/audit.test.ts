@@ -7,6 +7,14 @@ import { events } from "./events";
 // A free text field would let personal data in, so each one must be listed here on purpose.
 const FREE_TEXT_ALLOWED = new Set(["authz.denied.route", "system.noop.note"]);
 
+// A list of ids is refused too, unless it is listed here on purpose: which clients and
+// warehouses a person gained or lost (spec 0024 AC-9; Ayaz, 28 Dec 2026).
+const ID_LISTS_ALLOWED = new Set(
+  ["clientsAdded", "clientsRemoved", "warehousesAdded", "warehousesRemoved"].map(
+    (k) => `user.scopes_changed.${k}`,
+  ),
+);
+
 type FieldDef = {
   type: string;
   format?: string;
@@ -26,6 +34,7 @@ const kinds = (shape: Record<string, { def: FieldDef }>, prefix: string) =>
       // A list of enum values is as safe as one; a list of anything else stays an "array".
       type: def.type === "array" && def.element?.def.type === "enum" ? "enum" : def.type,
       format: def.format,
+      idList: def.type === "array" && def.element?.def.format === "uuid",
     };
   });
 
@@ -40,6 +49,7 @@ describe("audit and event registries", () => {
     for (const f of fields) {
       // A UUID is an id, not free text.
       if (f.type === "string" && f.format === "uuid") continue;
+      if (f.idList && ID_LISTS_ALLOWED.has(f.key)) continue;
       if (f.type === "string") expect(FREE_TEXT_ALLOWED.has(f.key), f.key).toBe(true);
       else expect(SAFE_TYPES, f.key).toContain(f.type);
     }

@@ -23,7 +23,10 @@ import {
  */
 const none = z.strictObject({});
 const role = z.enum(ROLES);
-const count = z.number().int().min(0).max(10_000);
+const COUNT_MAX = 10_000;
+const count = z.number().int().min(0).max(COUNT_MAX);
+/** As long as a count may say, so a list never refuses what its count allows. */
+const ids = z.array(z.uuid()).max(COUNT_MAX);
 
 /**
  * `METHOD /api/...` with path parameters as `:name`, never the URL's own ids, or
@@ -124,10 +127,25 @@ export const auditActions = {
   // Spec 0010: another client's open invite stopped this one. The target is the invited
   // person and `clientId` the client that tried; one row per client the invite named.
   "invite.blocked": { targetType: "user", details: z.strictObject({ role }) },
+  // Spec 0024 AC-9. The counts are of the access after the change; the ones before are left
+  // out when an accepted invite grants the first access. Which clients and warehouses came and
+  // went, by id only (Ayaz, 28 Dec 2026); older rows have none.
   "user.scopes_changed": {
     targetType: "user",
-    details: z.strictObject({ clientCount: count, warehouseCount: count }),
+    details: z.strictObject({
+      clientCount: count,
+      warehouseCount: count,
+      clientCountBefore: count.optional(),
+      warehouseCountBefore: count.optional(),
+      clientsAdded: ids.optional(),
+      clientsRemoved: ids.optional(),
+      warehousesAdded: ids.optional(),
+      warehousesRemoved: ids.optional(),
+    }),
   },
+  "user.role_changed": { targetType: "user", details: z.strictObject({ from: role, to: role }) },
+  "user.deactivated": { targetType: "user", details: none },
+  "user.reactivated": { targetType: "user", details: none },
   "user.two_factor_reset": { targetType: "user", details: none },
   "user.two_factor_enabled": { targetType: "user", details: none },
   "user.two_factor_disabled": { targetType: "user", details: none },
