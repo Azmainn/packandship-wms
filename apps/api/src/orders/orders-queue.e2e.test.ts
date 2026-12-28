@@ -1,7 +1,7 @@
 import { Logger } from "@nestjs/common";
 import type { Database, DataProtection } from "@pns/db";
 import { schema as s } from "@pns/db";
-import { createTestOrder, testBaseUrl } from "@pns/db/testing";
+import { createTestOrder, ensureTestStockLocation, testBaseUrl } from "@pns/db/testing";
 import {
   type HoldReason,
   ORDER_STATUSES,
@@ -167,6 +167,8 @@ describe.skipIf(!baseUrl && !process.env.CI)("the Orders queue over HTTP (spec 0
     ] as const) {
       await setUp(org.org.id, client.id);
     }
+    // An order of a client with stock control is Ready only with real stock (spec 0021).
+    await h.owner.transaction((tx) => ensureTestStockLocation(tx, a.w1));
     ({ cookies } = await makeRoles(h, await makeAdmin(h, a.org.id, "admin@que-a.test"), {
       supervisor: { warehouseIds: [a.w1.id] },
       operator: { warehouseIds: [a.w1.id] },
