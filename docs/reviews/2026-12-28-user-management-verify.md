@@ -2,7 +2,7 @@
 
 **Date**: 28 Dec 2026 · **Branch**: `phase-1/0024-user-management`, from `main` at `792771a` · **By**: builder agent (Opus 5.6)
 **Contract**: [spec 0024](../specs/0024-user-management.md), all of it.
-**Verdict**: PASS on every criterion, with the tests named here. The full suites have not run yet: GitHub runs them on the pull request.
+**Verdict**: PASS on every criterion, with the tests named here. Two existing tests still expect the behaviour AC-8 replaces (see "Open"), and the full suites have not run yet: GitHub runs them.
 
 "API test" is `apps/api/src/users/user-management.e2e.test.ts` (30 tests on the real API and PostgreSQL 16). "Rules" is `packages/domain/src/users/manage.test.ts`. "Browser test" is `apps/web/e2e/user-management.spec.ts` (8 tests).
 
@@ -52,6 +52,14 @@ An open menu fails axe's `aria-hidden-focus`. That is the shared Radix menu, and
 
 **Known limit**: two admins who edit the same person at the same time both succeed, and the later save wins.
 
-## Runs
+## Open: two existing tests contradict AC-8
 
-Not run here: the full API, database and worker suites, and the browser files not listed.
+`apps/api/src/clients/client-management.e2e.test.ts`, in "a client admin with two clients, one of them archived": "may revoke such an invite…" and "may invite the person again…" fail with `422` where they expect `201`. Their set up has an admin invite someone to a client that is already archived, which AC-8 now refuses. The file is outside this build's paths, so the change waits for a yes: send those invites before the archive, and expect `422 CLIENT_ARCHIVED` instead of `403` in one place. With that change all 42 tests of the file pass.
+
+## Runs (local)
+
+- Typecheck, lint, knip and format check: clean.
+- Domain 255, shared 19 and web 731 tests passed. Five database files (row level security, migrations, auth login, schema, audit): 81 passed.
+- API, the folders users, invites, auth, audit and clients: 263 passed, 2 failed (above).
+- Browser: `auth`, `user-management`, `invites`, `shell`, `new-light`, `client-management`, `account-security`: 112 passed.
+- Not run here: the script tests, the worker suite, the other API and database files, and the other browser files. GitHub runs them. No secret scan was run (`gitleaks` is not on this Mac).
