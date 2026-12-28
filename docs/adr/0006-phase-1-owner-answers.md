@@ -109,3 +109,6 @@ Migrations, one open at a time: 0015 (spec 0024, one missing right), 0016 (spec 
 ## Answers for wave 4 (Ayaz, 28 Dec 2026)
 
 - **Declined cancellation request (0023, AC-7):** the client's note is type "Customer issue", shown to the client, with the body "Cancellation declined: (reason)". No new note type. Plan: `docs/reviews/2026-12-28-wave-4-plan.md`, which also holds the spec text fixes C1 to C3 and C5 to C7 that Ayaz approved.
+- **Q2, release while a cancellation is pending (0023, AC-3):** the server refuses it, for one order and in bulk, with `ORDER_CANCELLATION_PENDING`. Staff confirm or decline the request, so the client always gets an answer and an earlier hold is never lost.
+- **Q3, a hold that comes back after a decline (0023, AC-7):** it keeps its first time and the person who placed it, so "Overdue" does not start again.
+- **Q4, a repeated request (0023, AC-11):** the same key answers the order as it is now, as spec 0013 AC-11 says, not the first answer.

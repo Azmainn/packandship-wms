@@ -30,15 +30,15 @@ Three things were left to this feature by those specs: the permission change for
 
 - **AC-1 (permissions)**: The permission table holds `orders.hold` (admin, supervisor, operator), `orders.release` (admin, supervisor), `orders.cancel` (admin, supervisor) and `orders.request_cancel` (client admin). Client admin leaves `orders.hold`. The snapshot test changes on purpose.
 - **AC-2 (hold)**: A hold takes a reason from `HOLD_REASONS` except `cancellation_requested`, an optional note (required for `other`) and "Show to client" (off to start). It works from New, Awaiting stock and Ready to ship. The order moves to On hold with its `hold_reason` note in the same transaction. A held order keeps its reserved stock (spec 0021).
-- **AC-3 (release)**: A release needs the version the person saw. The order goes where its checks send it (Ready to ship, Awaiting stock or New). It may carry an "OK to dispatch" note. On `ORDER_VERSION_CONFLICT` the screen reads the order again and asks the person.
+- **AC-3 (release)**: A release needs the version the person saw. The order goes where its checks send it (Ready to ship, Awaiting stock or New). It may carry an "OK to dispatch" note. An order with an open cancellation request is never released, alone or in bulk: `409 ORDER_CANCELLATION_PENDING`; staff confirm or decline it (Ayaz, 28 Dec 2026). On `ORDER_VERSION_CONFLICT` the screen reads the order again and asks the person.
 - **AC-4 (cancel)**: A cancel needs a written reason (1 to 2,000 characters) and the version the person saw, and works from New, Awaiting stock, Ready to ship and On hold. It writes the `cancellation` note and emits `order.cancelled`, which releases the reservation exactly once (spec 0021 AC-11). Cancelled is final: no route reopens it.
 - **AC-5 (request)**: A client admin asks for a cancellation of an order of their own client with a message (1 to 2,000 characters), from New, Awaiting stock, Ready to ship or On hold. The order goes On hold with reason `cancellation_requested` (over an earlier reason, spec 0013 AC-6) and a `cancellation_request` note that holds the client's words and that the client can read. A second request answers `409 ALREADY_REQUESTED`.
 - **AC-6 (confirm)**: Confirming a request is a cancel of that order. When staff type no reason, the client's words are the reason.
-- **AC-7 (decline)**: Declining needs a reason and the version the person saw. The client sees a note "Cancellation declined" with that reason. If the request replaced an earlier hold, that hold comes back with its reason; if not, the order is released. The dialog shows the earlier reason before the person decides.
+- **AC-7 (decline)**: Declining needs a reason and the version the person saw. The client sees a note "Cancellation declined" with that reason. If the request replaced an earlier hold, that hold comes back with its reason, its time and the person who placed it, so "Overdue" does not start again (Ayaz, 28 Dec 2026); if not, the order is released. The dialog shows the earlier reason before the person decides.
 - **AC-8 (a held order can't ship)**: An order On hold is never Ready to ship, is left out of the By SKU view, and a later label purchase refuses it. A test names the three.
 - **AC-9 (the queue)**: The On hold tab shows per order the reason, who placed the hold (or "System"), how long ago, and "Overdue" when `held_at` is more than 24 hours old (`HOLD_OVERDUE_HOURS` in `packages/domain`). The order of the tab stays as spec 0020 built it.
 - **AC-10 (bulk)**: Selecting rows shows the bulk bar (spec 0020's `bulkActionsFor`): Hold on Ready to ship and All orders, Release on On hold, for up to 100 orders. Each order is its own transaction and its result is reported by itself ("47 held, 3 could not be held", with the reasons). Cancel is one order at a time.
-- **AC-11 (repeats)**: Every route takes an `idempotency-key`; the request key starts with the action's name. The same key sent again answers the first result and changes nothing.
+- **AC-11 (repeats)**: Every route takes an `idempotency-key`; the request key starts with the action's name. The same key sent again changes nothing and answers the order as it is now, as spec 0013 AC-11 says (Ayaz, 28 Dec 2026).
 - **AC-12 (the drawer)**: The drawer's footer shows the actions the person may use for the order's status: Hold, Release, Cancel, and on a request "Confirm cancellation" and "Decline". The cancel dialog of a store order says "This does not cancel the order in the store". The warning of spec 0016 loses its last sentence.
 - **AC-13 (roles and isolation)**: Each route answers `403` to a role without its action and `404` for an order outside the caller's scope. A client viewer can't request. Finance can do none of it.
 
@@ -101,7 +101,7 @@ Bringing the earlier hold back on a decline is the safe reading of spec 0013, wh
 | --- | --- | --- |
 | hold | New, Awaiting stock, Ready to ship | On hold |
 | request | New, Awaiting stock, Ready to ship, On hold (other reason) | On hold, reason `cancellation_requested` |
-| release | On hold | what the checks give |
+| release | On hold, not as `cancellation_requested` (Ayaz, 28 Dec 2026) | what the checks give |
 | decline | On hold as `cancellation_requested` | On hold with the earlier reason, or what the checks give |
 | cancel, confirm | New, Awaiting stock, Ready to ship, On hold | Cancelled |
 
@@ -110,7 +110,7 @@ Bringing the earlier hold back on a decline is the safe reading of spec 0013, wh
 | Endpoint | Key inputs | Auth | Key errors |
 | --- | --- | --- | --- |
 | `/:id/hold` | `reason`, `note?`, `showToClient?`, `expectedVersion?` | `orders.hold` | `409 ILLEGAL_TRANSITION`; `422 NOTE_REQUIRED` |
-| `/:id/release` | `expectedVersion`, `note?`, `showToClient?` | `orders.release` | `409 ORDER_VERSION_CONFLICT`, `ILLEGAL_TRANSITION` |
+| `/:id/release` | `expectedVersion`, `note?`, `showToClient?` | `orders.release` | `409 ORDER_VERSION_CONFLICT`, `ILLEGAL_TRANSITION`, `ORDER_CANCELLATION_PENDING` |
 | `/:id/cancel` | `expectedVersion`, `reason?` (required unless a request is open), `showToClient?` | `orders.cancel` | `409`; `422 REASON_REQUIRED` |
 | `/:id/cancellation-request` | `message` | `orders.request_cancel` | `409 ALREADY_REQUESTED`, `ILLEGAL_TRANSITION` |
 | `/:id/cancellation-request/decline` | `expectedVersion`, `reason` | `orders.cancel` | `409 NO_OPEN_REQUEST`, `ORDER_VERSION_CONFLICT` |
@@ -125,7 +125,7 @@ The bulk controller is registered before the `:id` controllers in `apps/api/src/
 
 | Action | Value | Source |
 | --- | --- | --- |
-| decline | the earlier hold | the newest `hold` event of the order before the request's event with no `release` between them; its `reason_code` |
+| decline | the earlier hold | the newest `hold` event of the order before the request's event with no `release` between them; its `reason_code`, `occurred_at` and `actor_user_id`. When a decline put that hold back, the time and the person of the hold before it (Ayaz, 28 Dec 2026) |
 | decline | the returning hold's note | fixed text "Hold put back after a declined cancellation request", type `hold_reason`, not shown to the client |
 | decline | the client's note | written with `addOrderNote` in the same transaction: type `customer_issue`, shown to the client, body "Cancellation declined: " followed by the staff reason. Type `internal` can never be shown to a client (`resolveNoteVisibility`, `addOrderNote` and the check `order_notes_internal_is_hidden` refuse it), and a new type would need a migration (Ayaz, 28 Dec 2026, wave 4 plan Q1) |
 | confirm | the reason | `reason` when sent, else the body of the open `cancellation_request` note |
@@ -137,7 +137,7 @@ The bulk controller is registered before the `:id` controllers in `apps/api/src/
 
 - No route changes a status by itself; each calls `applyOrderCommand` with its note (rule 3, rule 4).
 - Several orders are locked in id order; each bulk row is its own transaction.
-- A release never clears a request it did not see (the version).
+- A release never clears a request (Ayaz, 28 Dec 2026): under the order's lock, after the repeat and the version, it is refused. `transition()` does not change; `releaseOrder` checks it.
 - A retry sends the same note as the first try.
 
 **Security model**: actions as in AC-1; client admins act only inside their own clients (row level security); "Show to client" decides what a client reads; a hold by an operator needs no supervisor. Audit rows are those of spec 0013 AC-20.
