@@ -28,7 +28,7 @@ Three tests are red on this Windows laptop. See "Red here".
 | 13 | db, jobs, API, browser | waiting ones first; match and unmatch with who did it; a picture only where there was none; only orders whose lines change get a write; a supervisor does it from Overview |
 | Roles, isolation | API "who may do it", `rls.test.ts`, `auth-schema.test.ts` | all 7 routes: signed out `401`, no two factor `403`, every other role `403`, another org or client `404` |
 
-Screens looked at: the drawer, the product list and the picker, light and dark, at 1280 and 390 px, with no serious axe issue.
+The browser test finds no serious axe issue in the drawer, the product list and the picker, light and dark, at 1280 and 390 px. Looked at by eye: only three of those twelve, the drawer and the product list (light, 1280 px) and the picker (dark, 390 px).
 
 ## Results
 
