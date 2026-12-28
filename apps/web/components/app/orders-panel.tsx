@@ -1,9 +1,10 @@
 "use client";
 
 import type { Role } from "@pns/domain";
+import type { Me } from "@pns/shared";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useEffect, useState } from "react";
+import { type ComponentProps, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
 import { useDrawerParam } from "@/lib/drawer-param";
@@ -16,12 +17,16 @@ import {
   wordsRefused,
 } from "@/lib/orders";
 import {
+  bulkActionsFor,
   isFiltered,
+  ORDER_SELECTION_MAX,
+  type OrderBulkAction,
   plainTab,
   queueEmpty,
   queueHref,
   type QueueState,
   queueStateOf,
+  selectionOn,
 } from "@/lib/order-queue";
 import { usePagedList } from "@/lib/paged-list";
 import { OrderDrawer } from "./order-drawer";
@@ -76,7 +81,29 @@ function emptyOf(
   };
 }
 
+/**
+ * The checkboxes and the bulk bar of the table, only for someone who has a bulk action here
+ * (spec 0020 AC-20): a checkbox that leads nowhere is not drawn.
+ */
+export function bulkProps(
+  actions: readonly OrderBulkAction[],
+  selectedIds: ReadonlySet<string>,
+  onChange: (ids: ReadonlySet<string>) => void,
+): Pick<ComponentProps<typeof OrdersTable>, "selection" | "bulkActions" | "rowLabel"> {
+  if (actions.length === 0) return {};
+  return {
+    selection: { selectedIds, onChange, max: ORDER_SELECTION_MAX, noun: ["order", "orders"] },
+    rowLabel: ({ number }) => `order ${number}`,
+    bulkActions: actions.map(({ id, label, run }) => (
+      <Button key={id} onClick={() => run([...selectedIds])}>
+        {label}
+      </Button>
+    )),
+  };
+}
+
 function OrdersList({
+  me,
   filter,
   checking,
   oneClient,
@@ -85,6 +112,7 @@ function OrdersList({
   drawer,
   masked,
 }: {
+  me: Pick<Me, "permissions">;
   masked: boolean;
   filter: OrderFilter;
   /** A filter of the URL may not fit: an empty list says nothing yet. */
@@ -101,6 +129,10 @@ function OrdersList({
       return api(path, { schema: orderListSchema, ...call });
     },
   });
+  const [held, setHeld] = useState(() => selectionOn({ list: "", ids: new Set() }, filter));
+  // Another list starts with nothing picked: put right while rendering, like the list's pages.
+  const picked = selectionOn(held, filter);
+  if (picked !== held) setHeld(picked);
   const tooLong = wordsRefused(list.error);
   const shown = tooLong
     ? ({ ...list, rows: [], state: "empty", error: null } as const)
@@ -110,6 +142,9 @@ function OrdersList({
   return (
     <OrdersTable
       {...shown}
+      {...bulkProps(bulkActionsFor(me, filter.tab), picked.ids, (ids) =>
+        setHeld({ ...picked, ids }),
+      )}
       tab={filter.tab}
       oneClient={oneClient}
       masked={masked}
@@ -132,12 +167,14 @@ function OrdersList({
 export function OrdersPanel({
   canCreate,
   role,
+  permissions,
   masked,
   canNote,
   canEdit,
 }: {
   canCreate: boolean;
   role: Role;
+  permissions: Me["permissions"];
   /** This person sees customer details in part only. */
   masked: boolean;
   canNote: boolean;
@@ -147,7 +184,13 @@ export function OrdersPanel({
   const state = queueStateOf(useSearchParams());
   return (
     <>
-      <PickedList state={state} canCreate={canCreate} drawer={drawer} masked={masked} />
+      <PickedList
+        me={{ permissions }}
+        state={state}
+        canCreate={canCreate}
+        drawer={drawer}
+        masked={masked}
+      />
       <OrderDrawer
         drawer={drawer}
         role={role}
@@ -164,11 +207,13 @@ export function OrdersPanel({
  * filter, the server decides what the caller may see.
  */
 function PickedList({
+  me,
   state,
   canCreate,
   drawer,
   masked,
 }: {
+  me: Pick<Me, "permissions">;
   state: QueueState;
   canCreate: boolean;
   drawer: ReturnType<typeof useDrawerParam>;
@@ -186,7 +231,7 @@ function PickedList({
       search={search}
       known={known}
       clientId={inEffect}
-      severalClients={clients.length > 1}
+      clients={context.data?.clients}
       masked={masked}
       onClearAll={onClear}
     />
@@ -225,6 +270,7 @@ function PickedList({
         </div>
       ) : null}
       <OrdersList
+        me={me}
         filter={{ ...state, clientId, words: search.words }}
         checking={known.checking}
         oneClient={clients.length === 1}

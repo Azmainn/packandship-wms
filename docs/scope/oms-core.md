@@ -86,13 +86,13 @@ The full Orders queue: tabs Ready to ship, On hold, Shipped, All orders; the 5 d
 **Done when:** each tab shows the right orders, filters and the time range are reflected in the URL, a saved view reloads exactly, status shows only on All orders, and the grid stays paginated on the server.
 spec [0020](../specs/0020-orders-queue/index.md) (approved by Ayaz, 27 Dec 2026) · [wave 3 plan](../reviews/2026-12-27-wave-3-plan.md)
 - [x] Design it (spec): `/architect orders queue`
-- [ ] Build it: `/develop orders queue`
+- [x] Build it: `/develop orders queue`
   - [x] Slice 1: the four tabs in their order, with counts; [verify ledger](../reviews/2026-12-27-orders-queue-13-and-completion-verify.md) PASS
   - [x] Slice 2: the database, migration 0014 (two key), PR #139
   - [x] Slice 3: filters and search (same PR and ledger as slice 1)
-  - [ ] Slice 4: saved views and the proofs
-- [ ] Verify it: `/check verify orders queue`
-- [ ] Test it: `/test orders queue`
+  - [x] Slice 4: saved views and the proofs; [verify ledger](../reviews/2026-12-28-orders-queue-4-verify.md) PASS
+- [x] Verify it: `/check verify orders queue`
+- [x] Test it: `/test orders queue`
 - [ ] Review it (fresh model): `/check review orders queue`
 - [ ] Document it: `/document orders queue`
 

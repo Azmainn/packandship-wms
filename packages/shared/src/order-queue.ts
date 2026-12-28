@@ -93,3 +93,69 @@ export const orderStoresSchema = z.object({
   truncated: z.boolean(),
 });
 export type OrderStores = z.infer<typeof orderStoresSchema>;
+
+/** The most views one person holds, and the longest name (AC-17). */
+export const SAVED_VIEWS_MAX = 20;
+export const SAVED_VIEW_NAME_MAX = 40;
+
+/**
+ * What a saved view holds (AC-18): the tab, the sidebar's client (null is every client) and the
+ * filters. Strict, so the words of a search can never be stored. The ids are only filters.
+ */
+const orderViewParamsSchema = z
+  .strictObject({
+    tab: z.enum(ORDER_TABS),
+    clientId: z.uuid().nullable(),
+    storeId: filters.storeId,
+    range: filters.range,
+    status: statusList.optional(),
+    skuId: filters.skuId,
+  })
+  .refine(statusFits, atStatus);
+
+/** The body of `POST /api/v1/orders/views`. The name is one line of visible text. */
+export const savedViewInputSchema = z.strictObject({
+  name: z
+    .string()
+    .trim()
+    .min(1)
+    .max(SAVED_VIEW_NAME_MAX)
+    .regex(/^[^\p{C}\p{Zl}\p{Zp}]*$/u, "Use visible characters on one line"),
+  params: orderViewParamsSchema,
+});
+export type SavedViewInput = z.infer<typeof savedViewInputSchema>;
+
+/** The body of `PATCH /api/v1/orders/views/:id`: a new name, new filters or both. */
+export const savedViewEditSchema = savedViewInputSchema
+  .partial()
+  .refine(({ name, params }) => name !== undefined || params !== undefined, "Changes nothing");
+export type SavedViewEdit = z.infer<typeof savedViewEditSchema>;
+
+/**
+ * A view as it is read. A stored part that no longer parses (a status or a tab that is gone) is
+ * dropped and the rest stays, for the API and for the page: a view never fails a list.
+ */
+const savedViewSchema = z.object({
+  id: z.uuid(),
+  name: z.string(),
+  params: z
+    .object({
+      tab: z.enum(ORDER_TABS).catch("ready"),
+      clientId: z.uuid().nullable().catch(null),
+      storeId: filters.storeId.catch(undefined),
+      range: filters.range.catch(undefined),
+      status: statusList.optional().catch(undefined),
+      skuId: filters.skuId.catch(undefined),
+    })
+    .transform(({ status, ...rest }) => ({
+      ...rest,
+      ...(status && statusFits({ ...rest, status }) ? { status } : {}),
+    })),
+  updatedAt: z.iso.datetime({ offset: true }),
+});
+export type SavedView = z.infer<typeof savedViewSchema>;
+
+/** `GET /api/v1/orders/views`: the caller's own, by name. */
+export const savedViewListSchema = z.object({ items: z.array(savedViewSchema) });
+/** What a save and a change of one answer. */
+export const savedViewResultSchema = z.object({ view: savedViewSchema });

@@ -4,14 +4,26 @@ import {
   type OrderStatus,
   type OrderTimeRange,
 } from "@pns/domain/browser";
-import type { OrderStores } from "@pns/shared/order-queue";
+import type { Me } from "@pns/shared";
+import {
+  type OrderStores,
+  type SavedView,
+  savedViewInputSchema,
+  savedViewListSchema,
+  savedViewResultSchema,
+  SAVED_VIEWS_MAX,
+} from "@pns/shared/order-queue";
 import { ORDER_TABS, type OrderTab } from "@pns/shared/orders";
 import { z } from "zod";
+import { ApiFailure, messageOf } from "./api";
+import { outcomeUnknown } from "./skus";
 
 /**
  * The Orders queue's pure parts (spec 0020): what the URL says, the links to a tab, which
- * filters still fit, and the empty states. The list itself is in `orders.ts`.
+ * filters still fit, the empty states, the saved views and the selection. The list itself is in
+ * `orders.ts`.
  */
+export { type SavedView, savedViewListSchema, savedViewResultSchema, SAVED_VIEWS_MAX };
 
 /** The tabs in the order they show. */
 export const ORDER_TAB_LABELS: Record<OrderTab, string> = {
@@ -191,4 +203,111 @@ export function queueEmpty(
               : "Every order shows here, also one that can't ship yet.",
           };
   }
+}
+
+/** The caller's saved views in the query cache. */
+export const ORDER_VIEWS_KEY = ["orders", "views"] as const;
+export type SavedViewParams = SavedView["params"];
+
+/** What "Save current view" stores (AC-18). The words of a search are never part of it. */
+export const viewParamsOf = (
+  { tab, storeId, range, status, skuId }: QueueState,
+  /** The sidebar's pick; null for every client, and for a caller who has only one. */
+  clientId: string | null,
+): SavedViewParams => ({
+  tab,
+  clientId,
+  ...(storeId ? { storeId } : {}),
+  ...(range ? { range } : {}),
+  ...(tab === "all" && status.length > 0 ? { status: [...status] } : {}),
+  ...(skuId ? { skuId } : {}),
+});
+
+/** The clients the caller can pick from. With one there is no pick. */
+type Clients = readonly { id: string }[];
+export const pickOf = (clients: Clients, clientId: string | null): string | null =>
+  clients.length > 1 ? clientId : null;
+
+/**
+ * What choosing a view opens (AC-19): its URL and its client pick. A client that is no longer
+ * the caller's is left out, and with it the store and the product, which were that client's.
+ */
+export function openView({ clientId, ...params }: SavedViewParams, clients: Clients) {
+  const gone = clientId !== null && !clients.some(({ id }) => id === clientId);
+  const { tab, range = null, status = [], storeId = null, skuId = null } = params;
+  const state = { tab, range, status, storeId, skuId };
+  return {
+    href: queueHref(gone ? { ...state, storeId: null, skuId: null } : state),
+    clientId: gone ? null : pickOf(clients, clientId),
+    gone,
+  };
+}
+
+/** Said when a view opens without its client. */
+export const VIEW_CLIENT_GONE =
+  "This view's client is no longer in your list. It opened for all your clients, without its store and product.";
+
+/** The first view that is exactly what the page shows, for the name on the button. */
+export const currentView = (
+  views: readonly SavedView[],
+  state: QueueState,
+  clientId: string | null,
+  clients: Clients,
+): SavedView | undefined =>
+  views.find((view) => {
+    const opened = openView(view.params, clients);
+    return !opened.gone && opened.href === queueHref(state) && opened.clientId === clientId;
+  });
+
+/** A typed name read with the API's own rule. */
+export function readViewName(
+  raw: string,
+): { ok: true; name: string } | { ok: false; error: string } {
+  const read = savedViewInputSchema.shape.name.safeParse(raw);
+  if (read.success) return { ok: true, name: read.data };
+  return { ok: false, error: raw.trim() === "" ? "Enter a name" : NAME_RULE };
+}
+const NAME_RULE = "Use up to 40 visible characters on one line";
+
+/** What to say of a view that was not saved or not deleted, or may have been (AC-19). */
+export function viewFailure(error: unknown, done: "saved" | "deleted"): string {
+  if (error instanceof ApiFailure && error.code === "VALIDATION_FAILED") return `${NAME_RULE}.`;
+  if (outcomeUnknown(error)) return `The view may not be ${done}.`;
+  return messageOf(error);
+}
+
+/** How many orders one bulk action takes: a batch holds 100 (AC-20). */
+export const ORDER_SELECTION_MAX = 100;
+
+/** One action of the bulk bar. */
+export interface OrderBulkAction {
+  id: string;
+  label: string;
+  run: (orderIds: readonly string[]) => void;
+}
+
+/**
+ * The bulk actions this person has on a tab. None yet: no checkbox shows until a feature adds
+ * its action here (holds and cancels, spec 0023, are the first).
+ */
+export function bulkActionsFor(
+  _me: Pick<Me, "permissions">,
+  _tab: OrderTab,
+): readonly OrderBulkAction[] {
+  return [];
+}
+
+/** The picked orders, and the list they were picked on. */
+export interface OrderSelection {
+  list: string;
+  ids: ReadonlySet<string>;
+}
+
+/**
+ * The selection for the list on screen: kept over its pages, and empty again once the tab, a
+ * filter, the search words or the client pick make it another list. The same object when it stays.
+ */
+export function selectionOn(held: OrderSelection, filter: object): OrderSelection {
+  const list = JSON.stringify(filter);
+  return held.list === list ? held : { list, ids: new Set() };
 }

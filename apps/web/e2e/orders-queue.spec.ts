@@ -6,7 +6,7 @@ import { acceptInvite, signInAs } from "./session";
 import { readState } from "./stack";
 import { ADMIN } from "./users";
 
-// Spec 0020, slices 1 and 3: the four tabs, the filters and the search of the Orders queue. It
+// Spec 0020: the four tabs, the filters, the search and the saved views of the Orders queue. It
 // makes its own two clients through the API and leaves the seeded ones alone. Made up people only.
 test.describe.configure({ mode: "serial" });
 
@@ -77,6 +77,31 @@ const more = (page: Page) => page.getByRole("button", { name: /^More filters/ })
 const moreFilters = (page: Page) => page.getByRole("dialog", { name: "More filters" });
 const clearAll = (page: Page) =>
   page.getByRole("group", { name: "Filters" }).getByRole("button", { name: "Clear all" });
+const views = (page: Page) => page.getByRole("button", { name: /^Views/ });
+const viewsMenu = (page: Page) => page.getByRole("dialog", { name: "Views" });
+/** The rows of the open menu, by name. */
+const viewNames = (page: Page) =>
+  viewsMenu(page).getByRole("list", { name: "Your views" }).getByRole("listitem");
+const chooseView = async (page: Page, name: string) => {
+  await views(page).click();
+  await viewsMenu(page).getByRole("button", { name, exact: true }).click();
+};
+const viewAction = async (page: Page, name: string, action: string) => {
+  await views(page).click();
+  await viewsMenu(page)
+    .getByRole("button", { name: `Actions for ${name}` })
+    .click();
+  await page.getByRole("menuitem", { name: action }).click();
+};
+const saveView = async (page: Page, name: string) => {
+  await views(page).click();
+  await viewsMenu(page).getByRole("button", { name: "Save current view" }).click();
+  const form = page.getByRole("dialog", { name: "Save current view" });
+  await form.getByLabel("Name").fill(name);
+  await form.getByRole("button", { name: "Save view" }).click();
+  return form;
+};
+const switcher = (page: Page) => page.locator("[data-slot=sidebar] [data-slot=client-switcher]");
 const query = (page: Page) => Object.fromEntries(new URL(page.url()).searchParams);
 
 /** Opens the queue as this person, the sidebar on `client` or on all of them. */
@@ -89,7 +114,7 @@ async function open(page: Page, email: string, path = "/orders", client: typeof 
   await expect(page.locator("[data-shell-ready]")).toHaveCount(1);
 }
 async function pickClient(page: Page, name: string) {
-  await page.locator("[data-slot=sidebar] [data-slot=client-switcher]").click();
+  await switcher(page).click();
   await page.getByRole("menuitem", { name }).click();
 }
 
@@ -322,6 +347,150 @@ test("AC-13: finance finds an order by its number and by nothing else", async ({
   await expect(table(page)).not.toContainText("Vandermeer");
 });
 
+test("AC-19: a saved view brings back the URL, the pick and the rows, and can be changed", async ({
+  page,
+}) => {
+  await open(page, ADMIN, `/orders?tab=all&range=month&status=READY_TO_SHIP&sku=${MUG.id}`);
+  await page.getByRole("combobox", { name: "Store" }).click();
+  await page.getByRole("option", { name: "Manual and CSV" }).click();
+  await expect.poll(() => Object.keys(query(page))).toContain("store");
+  await lists(page, made.mug);
+  const saved = page.url();
+  await views(page).click();
+  await expect(viewsMenu(page)).toContainText("No views yet");
+  await page.keyboard.press("Escape");
+  await searchField(page).fill("bram");
+  // The words are typed but no part of the view.
+  const posted = page.waitForRequest(
+    (request) => request.method() === "POST" && request.url().endsWith("/orders/views"),
+  );
+  await expect(await saveView(page, "Morning mugs")).toHaveCount(0);
+  expect((await posted).postData()).not.toMatch(/bram/i);
+  await expect(page.getByText("View saved")).toBeVisible();
+  await expect(views(page)).toHaveText("Views, Morning mugs");
+  await expect(views(page)).toBeFocused();
+
+  // Every part changes: the pick, the tab, each filter and the words.
+  await searchField(page).fill("");
+  await tab(page, "Ready to ship").click();
+  await clearAll(page).click();
+  await pickClient(page, B.name);
+  await lists(page, made.other);
+  await page.getByRole("combobox", { name: "Store" }).click();
+  await page.getByRole("option", { name: "Manual and CSV" }).click();
+  await expect.poll(() => Object.keys(query(page))).toEqual(["store"]);
+  await searchField(page).fill("ottilie");
+  await expect(views(page)).toHaveText("Views");
+
+  await chooseView(page, "Morning mugs");
+  await lists(page, made.mug);
+  await expect.poll(() => page.url()).toBe(saved);
+  await expect(switcher(page)).toContainText(A.name);
+  await expect(searchField(page)).toHaveValue("");
+  await expect(views(page)).toHaveText("Views, Morning mugs");
+  // It stays so: no filter of the client before is written over it.
+  await page.reload();
+  await lists(page, made.mug);
+  expect(page.url()).toBe(saved);
+  await expect(views(page)).toHaveText("Views, Morning mugs");
+
+  // A second one for all clients.
+  await clearAll(page).click();
+  await pickClient(page, "All clients");
+  await tab(page, "On hold").click();
+  await saveView(page, "Alle on hold");
+  await expect(views(page)).toHaveText("Views, Alle on hold");
+  await chooseView(page, "Morning mugs");
+  await lists(page, made.mug);
+  await chooseView(page, "Alle on hold");
+  await expect(switcher(page)).toContainText("All clients");
+  await expect.poll(() => query(page)).toEqual({ tab: "hold" });
+
+  // Renamed: a name of another view and an empty one stay in the form.
+  await viewAction(page, "Alle on hold", "Rename");
+  const form = page.getByRole("dialog", { name: "Rename view" });
+  await expect(form.getByLabel("Name")).toHaveValue("Alle on hold");
+  await form.getByLabel("Name").fill(" ");
+  await form.getByRole("button", { name: "Save name" }).click();
+  await expect(form).toContainText("Enter a name");
+  await form.getByLabel("Name").fill("MORNING mugs");
+  await form.getByRole("button", { name: "Save name" }).click();
+  await expect(form).toContainText("You already have a view with this name");
+  await form.getByLabel("Name").fill("All on hold");
+  await form.getByRole("button", { name: "Save name" }).click();
+  await expect(form).toHaveCount(0);
+  await expect(views(page)).toHaveText("Views, All on hold");
+
+  // Updated to what shows now, it opens that.
+  await tab(page, "Shipped").click();
+  await expect(views(page)).toHaveText("Views");
+  await viewAction(page, "All on hold", "Update to current filters");
+  await expect(page.getByText("View updated")).toBeVisible();
+  await expect(viewNames(page)).toHaveText(["All on hold", "Morning mugs"]);
+  await page.keyboard.press("Escape");
+  await expect(views(page)).toHaveText("Views, All on hold");
+
+  // Deleted after a question; Cancel keeps it.
+  await viewAction(page, "All on hold", "Delete");
+  const ask = page.getByRole("alertdialog", { name: "Delete All on hold?" });
+  await ask.getByRole("button", { name: "Cancel" }).click();
+  await expect(views(page)).toBeFocused();
+  await viewAction(page, "All on hold", "Delete");
+  await ask.getByRole("button", { name: "Delete view" }).click();
+  await expect(ask).toHaveCount(0);
+  await expect(views(page)).toHaveText("Views");
+  await views(page).click();
+  await expect(viewNames(page)).toHaveText(["Morning mugs"]);
+});
+
+test("AC-19: another person sees none of the views", async ({ page }) => {
+  await open(page, FINANCE);
+  await views(page).click();
+  await expect(viewsMenu(page)).toContainText("No views yet");
+});
+
+test("AC-19: a client that is gone, a save with no answer, and 20 views", async ({ page }) => {
+  await open(page, ADMIN);
+  const params = {
+    tab: "all",
+    clientId: crypto.randomUUID(),
+    storeId: crypto.randomUUID(),
+    range: "month",
+  };
+  await call(page, "POST", "/api/v1/orders/views", { name: "Gone client", params });
+  await page.reload();
+  await chooseView(page, "Gone client");
+  await expect(page.getByText("This view's client is no longer in your list.")).toBeVisible();
+  await expect(switcher(page)).toContainText("All clients");
+  await expect.poll(() => query(page)).toEqual({ tab: "all", range: "month" });
+
+  // The save lands and its answer is lost: the page says so and sends nothing by itself.
+  let sent = 0;
+  await page.route("**/api/v1/orders/views", async (route) => {
+    if (route.request().method() !== "POST") return route.continue();
+    sent += 1;
+    await route.fetch();
+    await route.abort();
+  });
+  const form = await saveView(page, "Lost answer");
+  await expect(form.getByRole("alert")).toHaveText("The view may not be saved.");
+  await expect(form.getByLabel("Name")).toHaveValue("Lost answer");
+  await form.getByRole("button", { name: "Cancel" }).click();
+  await expect(views(page)).toHaveText("Views, Lost answer");
+  expect(sent).toBe(1);
+  await page.unroute("**/api/v1/orders/views");
+
+  for (let n = 1; n <= 17; n++) {
+    const plain = { tab: "ready", clientId: null };
+    await call(page, "POST", "/api/v1/orders/views", { name: `Extra ${n}`, params: plain });
+  }
+  await page.reload();
+  await views(page).click();
+  await expect(viewNames(page)).toHaveCount(20);
+  await expect(viewsMenu(page).getByRole("button", { name: "Save current view" })).toBeDisabled();
+  await expect(viewsMenu(page)).toContainText("Delete one first");
+});
+
 for (const theme of ["light", "dark"] as const) {
   for (const width of [1280, 768, 390]) {
     test(`AC-23: ${theme} at ${width} px: no serious axe issue, nothing cut off`, async ({
@@ -351,6 +520,20 @@ for (const theme of ["light", "dark"] as const) {
       await more(page).click();
       await expect(moreFilters(page)).toContainText(MUG.code);
       await check("more");
+      await page.keyboard.press("Escape");
+      await views(page).click();
+      await expect(viewNames(page)).toHaveCount(20);
+      if (width === 390) {
+        for (const target of await viewsMenu(page).getByRole("button").all()) {
+          expect((await target.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+        }
+      }
+      await check("views");
+      await page.keyboard.press("Escape");
+      await chooseView(page, "Morning mugs");
+      await viewAction(page, "Morning mugs", "Rename");
+      await expect(page.getByRole("dialog", { name: "Rename view" })).toBeVisible();
+      await check("name");
       await page.keyboard.press("Escape");
       await searchField(page).fill("vander");
       await expect(table(page)).toContainText("No orders found");
