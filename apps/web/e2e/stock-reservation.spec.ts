@@ -234,6 +234,8 @@ test("a removal below what is reserved warns, and the newest order waits again",
   await form.getByLabel("Quantity").fill("4");
   await saveCorrection(page);
   await untilOrderSays(page, orders.second, "Awaiting stock");
+  // Two are left, so the older order's three no longer fit either, and nothing stays set aside.
+  await untilOrderSays(page, orders.first, "Awaiting stock");
 });
 
 test("the drawer alone finds the answer of an order that was saved elsewhere, with no toast", async ({
@@ -261,9 +263,7 @@ test("the client admin sees the client's numbers and nobody else's", async ({ pa
   await go(page, "/inventory/stock");
   const stock = page.getByRole("table", { name: "Stock" });
   await expect(stock.locator("[data-row-id]")).toHaveCount(2);
-  const numbers = row(page, TEE.id).locator("td:nth-last-child(-n+3)");
-  await expect(numbers.first()).toHaveText("2");
-  await expect(numbers).toHaveText(["2", /^[03]$/, /^[02]$/]);
+  await expect(row(page, TEE.id).locator("td:nth-last-child(-n+3)")).toHaveText(["2", "0", "2"]);
   await expect(page.getByText(LAMP.name)).toHaveCount(0);
   await expect(page.getByText("777")).toHaveCount(0);
   const status = await page.evaluate(
@@ -273,7 +273,7 @@ test("the client admin sees the client's numbers and nobody else's", async ({ pa
   expect(status).toBe(404);
   await go(page, "/orders?tab=all");
   await openOrder(page, orders.second);
-  await expect(items(page)).toContainText(/Needs 3, \d available/);
+  await expect(items(page)).toContainText("Needs 3, 2 available");
   expect(await seriousAxe(page)).toEqual([]);
 });
 
@@ -286,7 +286,7 @@ for (const theme of ["light", "dark"] as const) {
     await page.addInitScript((t) => window.localStorage.setItem("theme", t), theme);
     await signInAs(page, SUPERVISOR);
     await go(page, "/inventory/stock?q=HAZ-");
-    await expect(row(page, TEE.id)).toContainText(/2 on hand · \d available/);
+    await expect(row(page, TEE.id)).toContainText("2 on hand · 2 available");
     const shot = async (name: string) => {
       expect(await seriousAxe(page), name).toEqual([]);
       const wide = await page.evaluate(() => document.documentElement.scrollWidth);
@@ -300,7 +300,7 @@ for (const theme of ["light", "dark"] as const) {
     await shot("stock-drawer");
     await go(page, "/orders?tab=all");
     await openOrder(page, orders.second);
-    await expect(items(page)).toContainText(/Needs 3, \d available/);
+    await expect(items(page)).toContainText("Needs 3, 2 available");
     await shot("order-drawer");
   });
 }
