@@ -7,7 +7,7 @@ import { readState } from "./stack";
 import { ADMIN, OPERATOR } from "./users";
 
 // Spec 0016 AC-22: the admin enters a complete order for client A and sees it under Ready to
-// ship; one for B waits for its stock check, and one with gaps is saved after a warning, both
+// ship; one for B is checked for stock and waits for it, and one with gaps is saved after a warning, both
 // under All orders with their reasons. The operator reads them, finance reads them masked, A's
 // client admin sees only A's orders and enters one. Then a save under trouble (AC-19, AC-20). It makes its own two
 // clients through the API and leaves the seeded ones alone. Made up people only.
@@ -298,6 +298,11 @@ test("an order for B waits for a stock check: the toast says so, and it is not R
     toastOf(page, /^Order PS-\d{6} saved\. It waits in New: Waiting for stock check\.View$/),
   ).toBeVisible();
   await expect(rows(page)).toHaveCount(1);
+  // The worker answers a moment later (spec 0021): B has none on the shelf.
+  await expect(async () => {
+    await page.goto("/orders?tab=all");
+    await expect(rows(page).first()).toContainText("Not enough stock", { timeout: 1_000 });
+  }).toPass({ timeout: 30_000 });
 });
 
 test("an order with gaps is saved after a warning, and waits under All orders", async ({
@@ -390,7 +395,9 @@ test("an order with gaps is saved after a warning, and waits under All orders", 
       .nth(0)
       .getByTitle(/^Address incomplete, Product not matched$/),
   ).toBeVisible();
-  await expect(rows(page).nth(1).getByRole("cell").nth(1)).toHaveText("NewWaiting for stock check");
+  await expect(rows(page).nth(1).getByRole("cell").nth(1)).toHaveText(
+    "Awaiting stockNot enough stock",
+  );
   await expect(rows(page).nth(2).getByRole("cell").nth(1)).toHaveText("Ready to ship");
 });
 
@@ -475,7 +482,7 @@ test("the sidebar's client narrows the list, and a new order starts on it", asyn
   await table(page).getByRole("link", { name: "Open All orders" }).click();
   await expect(page).toHaveURL(/\/orders\?tab=all$/);
   await expect(rows(page)).toHaveCount(1);
-  await expect(rows(page).first()).toContainText("Waiting for stock check");
+  await expect(rows(page).first()).toContainText("Not enough stock");
 });
 
 test("the operator sees the order and no New order; finance sees a masked name", async ({
@@ -525,7 +532,7 @@ test("A's client admin sees A's orders only, and enters one", async ({ page }) =
   // All orders is A's only too: B's waiting one is not there.
   await page.getByRole("link", { name: "All orders" }).click();
   await expect(rows(page)).toHaveCount(4);
-  await expect(table(page).getByText("Waiting for stock check")).toHaveCount(0);
+  await expect(table(page).getByText("Not enough stock")).toHaveCount(0);
 });
 
 for (const theme of ["light", "dark"] as const) {

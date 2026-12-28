@@ -1,11 +1,14 @@
 import { randomUUID } from "node:crypto";
-import { MigratorDatabase, schema as s } from "@pns/db";
+import { createDataProtection, MigratorDatabase, schema as s } from "@pns/db";
 import {
   createTestDatabase,
+  createTestOrder,
   ensureTestStockLocation,
   expectLedgerMatches,
+  expectReservationsMatch,
   testBaseUrl,
   type TestDatabase,
+  testKey,
 } from "@pns/db/testing";
 import { jobs } from "@pns/shared";
 import { Client } from "pg";
@@ -188,6 +191,73 @@ describe.skipIf(!baseUrl && !process.env.CI)("stock.check-ledger", () => {
     } finally {
       await pg.query("delete from stock_balances where on_hand = 7");
     }
+  });
+
+  it("spec 0021 AC-19: reports reservations that differ from their orders, by kind and id", async () => {
+    const dp = createDataProtection({ encryptionKeys: `k1:${testKey()}`, indexKey: testKey() });
+    const { orgId, skuId } = ids;
+    const { rows: made } = await pg.query<{ id: string }>(
+      `insert into stores (org_id, client_id, channel, name)
+       select org_id, id, 'manual', 'Manual and CSV' from clients where org_id = $1 returning id`,
+      [orgId],
+    );
+    const order = (status: "READY_TO_SHIP" | "NEW", quantity: number) =>
+      owner.transaction(async (tx) => {
+        const { id } = await createTestOrder(tx, dp, {
+          storeId: made[0]!.id,
+          status,
+          order: { lines: [{ title: "Tee", quantity, skuId }] },
+        });
+        return id;
+      });
+    const run = (statement: string, id: string) => pg.query(statement, [id]);
+    await pg.query("alter table orders disable trigger orders_set_updated_at");
+    await pg.query("alter table stock_balances disable trigger stock_balances_set_updated_at");
+    const old = "updated_at = now() - interval '16 minutes'";
+
+    const empty = await order("NEW", 1);
+    await run(`update orders set stock_state = 'reserved', ${old} where id = $1`, empty);
+    const lost = await order("READY_TO_SHIP", 2);
+    await run(
+      `update orders set stock_state = 'pending', status = 'NEW', ${old} where id = $1`,
+      lost,
+    );
+    const fits = await order("READY_TO_SHIP", 1);
+    await run(`update orders set ${old} where id = $1`, fits);
+    await run(`update stock_balances set on_hand = 2, ${old} where sku_id = $1`, skuId);
+    const row = { orgId, orderId: null, skuId: null };
+    const wrong = "stock reservation difference";
+    const found = await check();
+    expect(found.reports[1]).toEqual([
+      "stock reservations differ from orders",
+      { orderWithoutStock: 1, stockWithoutOrder: 1, reservedAboveShelf: 1, orgs: 1 },
+    ]);
+    expect(found.errors.slice(1)).toEqual([
+      [wrong, { ...row, kind: "order_without_stock", orderId: empty }],
+      [wrong, { ...row, kind: "reserved_above_shelf", skuId }],
+      [wrong, { ...row, kind: "stock_without_order", orderId: lost, skuId }],
+    ]);
+
+    // Put right again, but for one row whose quantity is not its line's.
+    await run("update orders set stock_state = 'pending' where id = $1", empty);
+    await run(
+      "update orders set stock_state = 'reserved', status = 'READY_TO_SHIP' where id = $1",
+      lost,
+    );
+    await run("update stock_balances set on_hand = 8 where sku_id = $1", skuId);
+    await run("update reservations set qty = 2 where order_id = $1", fits);
+    expect((await check()).reports).toMatchObject([
+      [expect.any(String), { orderWithoutStock: 1, stockWithoutOrder: 0, reservedAboveShelf: 0 }],
+    ]);
+    // What changed just now is not judged yet; the tests' own helper never waits.
+    await run("update orders set updated_at = now() where id = $1", fits);
+    expect((await check()).infos).toEqual(["stock ledger checked", "stock reservations checked"]);
+    await expect(expectReservationsMatch(owner)).rejects.toThrow("order_without_stock");
+    await run("update reservations set qty = 1 where order_id = $1", fits);
+    await pg.query("alter table orders enable trigger orders_set_updated_at");
+    await pg.query("alter table stock_balances enable trigger stock_balances_set_updated_at");
+    await expectReservationsMatch(owner);
+    await expectLedgerMatches(owner);
   });
 
   describe("a check that can't go on", () => {
