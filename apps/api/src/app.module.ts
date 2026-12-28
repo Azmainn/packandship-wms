@@ -10,6 +10,7 @@ import { ClientsModule } from "./clients/clients.module";
 import { ApiErrorFilter } from "./common/error.filter";
 import { validateApiEnv, type ApiEnv } from "./config/env";
 import { HealthController } from "./health/health.controller";
+import { ImportsModule } from "./imports/imports.module";
 import { InfraModule } from "./infra.module";
 import { InvitesModule } from "./invites/invites.module";
 import { logSettings, loggerParams } from "./observability/logging";
@@ -35,6 +36,7 @@ import { UsersModule } from "./users/users.module";
     ChannelsModule,
     SkusModule,
     OrdersModule,
+    ImportsModule,
     StockModule,
     TerminusModule.forRoot({ logger: false }),
   ],
