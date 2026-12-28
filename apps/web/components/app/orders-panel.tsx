@@ -20,7 +20,8 @@ import {
   bulkActionsFor,
   isFiltered,
   ORDER_SELECTION_MAX,
-  type OrderBulkAction,
+  NOTHING_PICKED,
+  pickedOrders,
   plainTab,
   queueEmpty,
   queueHref,
@@ -28,7 +29,9 @@ import {
   queueStateOf,
   selectionOn,
 } from "@/lib/order-queue";
+import { ACTION_LABELS, type BulkAction, type PickedOrder } from "@/lib/order-actions";
 import { usePagedList } from "@/lib/paged-list";
+import { OrderBulkDialog } from "./order-action-bulk";
 import { OrderDrawer } from "./order-drawer";
 import { clearFilters, OrdersFilters, useOrderFilters, useOrderSearch } from "./orders-filters";
 import { OrdersTable } from "./orders-table";
@@ -83,20 +86,21 @@ function emptyOf(
 
 /**
  * The checkboxes and the bulk bar of the table, only for someone who has a bulk action here
- * (spec 0020 AC-20): a checkbox that leads nowhere is not drawn.
+ * (spec 0020 AC-20, spec 0023 AC-10): a checkbox that leads nowhere is not drawn.
  */
 export function bulkProps(
-  actions: readonly OrderBulkAction[],
+  actions: readonly BulkAction[],
   selectedIds: ReadonlySet<string>,
   onChange: (ids: ReadonlySet<string>) => void,
+  onRun: (action: BulkAction) => void,
 ): Pick<ComponentProps<typeof OrdersTable>, "selection" | "bulkActions" | "rowLabel"> {
   if (actions.length === 0) return {};
   return {
     selection: { selectedIds, onChange, max: ORDER_SELECTION_MAX, noun: ["order", "orders"] },
     rowLabel: ({ number }) => `order ${number}`,
-    bulkActions: actions.map(({ id, label, run }) => (
-      <Button key={id} onClick={() => run([...selectedIds])}>
-        {label}
+    bulkActions: actions.map((action) => (
+      <Button key={action} data-bulk-action={action} onClick={() => onRun(action)}>
+        {ACTION_LABELS[action]}
       </Button>
     )),
   };
@@ -129,10 +133,16 @@ function OrdersList({
       return api(path, { schema: orderListSchema, ...call });
     },
   });
-  const [held, setHeld] = useState(() => selectionOn({ list: "", ids: new Set() }, filter));
+  const [held, setHeld] = useState(() => selectionOn(NOTHING_PICKED, filter));
+  /** The open bulk action, with the orders as the person saw them. */
+  const [bulk, setBulk] = useState<{ action: BulkAction; orders: PickedOrder[] } | null>(null);
   // Another list starts with nothing picked: put right while rendering, like the list's pages.
   const picked = selectionOn(held, filter);
-  if (picked !== held) setHeld(picked);
+  if (picked !== held) {
+    setHeld(picked);
+    setBulk(null);
+  }
+  const pick = (ids: Iterable<string>) => pickedOrders(picked.orders, ids, list.rows);
   const tooLong = wordsRefused(list.error);
   const shown = tooLong
     ? ({ ...list, rows: [], state: "empty", error: null } as const)
@@ -140,26 +150,38 @@ function OrdersList({
       ? ({ ...list, rows: undefined, state: "loading" } as const)
       : list;
   return (
-    <OrdersTable
-      {...shown}
-      {...bulkProps(bulkActionsFor(me, filter.tab), picked.ids, (ids) =>
-        setHeld({ ...picked, ids }),
-      )}
-      tab={filter.tab}
-      oneClient={oneClient}
-      masked={masked}
-      now={useNow()}
-      empty={emptyOf(
-        filter,
-        {
-          ...emptyAt,
-          filtered: isFiltered(filter),
-          search: filter.words ? { masked, tooLong } : null,
-        },
-        onClear,
-      )}
-      drawer={drawer}
-    />
+    <>
+      <OrdersTable
+        {...shown}
+        {...bulkProps(
+          bulkActionsFor(me, filter.tab),
+          new Set(picked.orders.keys()),
+          (ids) => setHeld({ ...picked, orders: pick(ids) }),
+          (action) => setBulk({ action, orders: [...pick(picked.orders.keys()).values()] }),
+        )}
+        tab={filter.tab}
+        oneClient={oneClient}
+        masked={masked}
+        now={useNow()}
+        empty={emptyOf(
+          filter,
+          {
+            ...emptyAt,
+            filtered: isFiltered(filter),
+            search: filter.words ? { masked, tooLong } : null,
+          },
+          onClear,
+        )}
+        drawer={drawer}
+      />
+      {bulk ? (
+        <OrderBulkDialog
+          {...bulk}
+          onSettled={(leftIds) => setHeld({ ...picked, orders: pick(leftIds) })}
+          onClose={() => setBulk(null)}
+        />
+      ) : null}
+    </>
   );
 }
 
@@ -197,6 +219,7 @@ export function OrdersPanel({
         masked={masked}
         canNote={canNote}
         canEdit={canEdit}
+        permissions={permissions}
       />
     </>
   );

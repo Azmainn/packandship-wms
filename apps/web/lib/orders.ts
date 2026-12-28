@@ -413,9 +413,9 @@ export function readOrder(d: OrderDraft, inactive: ReadonlySet<string> = new Set
   return { kind: "incomplete", body: parsed.data, errors, reasons };
 }
 
-/** Shown with "Save anyway". The last sentence goes when an order can be cancelled (feature 20). */
+/** Shown with "Save anyway". */
 export const INCOMPLETE_WARNING =
-  "Fix it and choose Create order, or save it as it is. A saved order waits in New and can't ship. You can complete it later from the order. It can't be cancelled yet.";
+  "Fix it and choose Create order, or save it as it is. A saved order waits in New and can't ship. You can complete it later from the order.";
 
 const issuesSchema = z.object({ issues: z.array(z.object({ path: z.string() })) });
 const incompleteSchema = z.object({

@@ -1,8 +1,12 @@
-import { ORDER_TABS } from "@pns/shared/orders";
+import type { Action } from "@pns/domain";
+import { type OrderListItem, ORDER_TABS } from "@pns/shared/orders";
 import { describe, expect, it } from "vitest";
 import { ApiFailure, ApiTimeout } from "./api";
+import type { PickedOrder } from "./order-actions";
 import {
   bulkActionsFor,
+  NOTHING_PICKED,
+  pickedOrders,
   currentView,
   fittingState,
   isFiltered,
@@ -256,9 +260,13 @@ describe("saved views (AC-18, AC-19)", () => {
 });
 
 describe("the selection (AC-20)", () => {
+  const seen = (id: string, orderVersion: number) => ({ id, number: `PS-${id}`, orderVersion });
+  const pickedOf = (...orders: PickedOrder[]) => new Map(orders.map((o) => [o.id, o]));
+
   it("is kept over the pages of one list and empty on any other", () => {
     const filter = { ...stateOf("tab=all"), clientId: null, words: "" };
-    const held = { ...selectionOn({ list: "", ids: new Set() }, filter), ids: new Set(["a", "b"]) };
+    const orders = pickedOf(seen("a", 1), seen("b", 1));
+    const held = { ...selectionOn(NOTHING_PICKED, filter), orders };
     expect(selectionOn(held, { ...filter })).toBe(held);
     for (const change of [
       { tab: "ready" },
@@ -271,16 +279,40 @@ describe("the selection (AC-20)", () => {
       { clientId: "c1" },
     ]) {
       const next = selectionOn(held, { ...filter, ...change });
-      expect([...next.ids], JSON.stringify(change)).toEqual([]);
+      expect([...next.orders], JSON.stringify(change)).toEqual([]);
       // And it stays empty on the way back.
-      expect([...selectionOn(next, filter).ids]).toEqual([]);
+      expect([...selectionOn(next, filter).orders]).toEqual([]);
     }
   });
 
-  it("holds one batch, and nobody has a bulk action yet", () => {
+  it("spec 0023 AC-10: keeps each order as the person last saw it", () => {
+    const row = (id: string, orderVersion: number) =>
+      ({ ...seen(id, orderVersion), status: "ON_HOLD" }) as OrderListItem;
+    const first = pickedOrders(new Map(), ["a"], [row("a", 3), row("b", 5)]);
+    expect([...first.values()]).toEqual([seen("a", 3)]);
+    // On the next page "a" is not on screen, so it stays as it was seen.
+    const second = pickedOrders(first, ["a", "c"], [row("c", 1)]);
+    expect([...second.values()]).toEqual([seen("a", 3), seen("c", 1)]);
+    // Read again on screen it is another version, and that is what is seen now.
+    expect(pickedOrders(second, ["a", "c"], [row("a", 4)]).get("a")).toEqual(seen("a", 4));
+    expect([...pickedOrders(second, ["c"]).keys()]).toEqual(["c"]);
+    // An id nobody has seen has no version to send.
+    expect(pickedOrders(second, ["x"], undefined).size).toBe(0);
+  });
+
+  it("spec 0023 AC-10: who has which bulk action on which tab; up to 100 orders", () => {
     expect(ORDER_SELECTION_MAX).toBe(100);
-    for (const tab of ORDER_TABS) {
-      expect(bulkActionsFor({ permissions: ["orders.read", "orders.edit"] }, tab)).toEqual([]);
-    }
+    const of = (...permissions: Action[]) =>
+      Object.fromEntries(ORDER_TABS.map((tab) => [tab, bulkActionsFor({ permissions }, tab)]));
+    const none = { ready: [], hold: [], shipped: [], all: [] };
+    expect(of("orders.hold")).toEqual({ ...none, ready: ["hold"], all: ["hold"] });
+    expect(of("orders.hold", "orders.release", "orders.cancel")).toEqual({
+      ready: ["hold"],
+      hold: ["release"],
+      shipped: [],
+      all: ["hold"],
+    });
+    // A client admin asks for one order at a time; finance does nothing.
+    expect(of("orders.read", "orders.edit", "orders.request_cancel")).toEqual(none);
   });
 });

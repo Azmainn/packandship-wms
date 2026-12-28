@@ -218,7 +218,5 @@ it("the texts and the URLs of the two forms", () => {
   );
   expect(editUrl("o-1", { kind: "address" })).toBe("/api/v1/orders/o-1/ship-to");
   expect(editUrl("o-1", { kind: "line", lineId: "l-2" })).toBe("/api/v1/orders/o-1/lines/l-2/sku");
-  expect(INCOMPLETE_WARNING).toMatch(
-    /You can complete it later from the order\. It can't be cancelled yet\.$/,
-  );
+  expect(INCOMPLETE_WARNING).toMatch(/You can complete it later from the order\.$/);
 });

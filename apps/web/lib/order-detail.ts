@@ -162,17 +162,20 @@ export const canShow = (type: NoteType): boolean => type !== "internal";
 /** Who will read the note, said before it is saved, because it can't be taken back. */
 export function audienceText(draft: Pick<NoteDraft, "type" | "show">, role: Role): string {
   if (isClientRole(role)) return "The warehouse team and everyone on your account will see this.";
-  return draft.show && canShow(draft.type)
+  return staffAudience(draft.show && canShow(draft.type));
+}
+/** The same for staff, once it is known whether the client reads it. */
+export const staffAudience = (shown: boolean): string =>
+  shown
     ? "The client will see this, and it can't be taken back."
     : "Only our team will see this. The client won't.";
-}
 
 const COUNTER_FROM = 1_800;
 /** Shown once the end is near; past it, by how much. */
-export function counterText(text: string): string | null {
+export function counterText(text: string, max = NOTE_BODY_MAX): string | null {
   const { length } = text.trim();
   if (length < COUNTER_FROM) return null;
-  return `${length.toLocaleString("en-US")} of ${NOTE_BODY_MAX.toLocaleString("en-US")} characters`;
+  return `${length.toLocaleString("en-US")} of ${max.toLocaleString("en-US")} characters`;
 }
 
 export type NoteErrors = {

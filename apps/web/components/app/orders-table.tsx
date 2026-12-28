@@ -1,6 +1,6 @@
 "use client";
 
-import { HOLD_REASON_LABELS } from "@pns/domain/browser";
+import { HOLD_REASON_LABELS, isHoldOverdue } from "@pns/domain/browser";
 import { type ComponentProps, type ReactNode, useMemo } from "react";
 import {
   ADDRESS_UNREADABLE,
@@ -115,14 +115,24 @@ function UnreadableOnPhone({ shipTo }: Pick<OrderListItem, "shipTo">) {
   ) : null;
 }
 
-/** Why an order is on hold, and under it since when (spec 0020 AC-3). */
+/**
+ * Why an order is on hold, and under it since when and by whom (spec 0023 AC-9). The server names
+ * a person as the reader may see one: a client reads the organization.
+ */
 const holdColumn = (now: number): DataTableColumn<OrderListItem> => ({
   id: "hold",
   header: "Hold",
   cell: ({ hold, shipTo }) => (
     <>
       {hold ? (
-        <Parts stacked first={HOLD_REASON_LABELS[hold.reason]} second={ageText(hold.heldAt, now)} />
+        <span className="flex flex-wrap items-center gap-2">
+          <Parts
+            stacked
+            first={HOLD_REASON_LABELS[hold.reason]}
+            second={`${ageText(hold.heldAt, now)} · ${hold.by.name ?? "System"}`}
+          />
+          {isHoldOverdue(new Date(hold.heldAt), new Date(now)) ? <Tag>Overdue</Tag> : null}
+        </span>
       ) : null}
       <UnreadableOnPhone shipTo={shipTo} />
     </>
