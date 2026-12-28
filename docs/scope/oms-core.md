@@ -106,11 +106,11 @@ Reserve stock atomically when an order is validated; orders without enough avail
 **Done when:** two orders competing for the last unit give one reservation and one Awaiting stock; arriving stock releases waiting orders in order; shipping only clients skip reservation.
 spec [0021](../specs/0021-stock-reservation-awaiting-stock/index.md) (approved by Ayaz, 27 Dec 2026) · [wave 3 plan](../reviews/2026-12-27-wave-3-plan.md)
 - [x] Design it (spec): `/architect stock reservation`
-- [ ] Build it: `/develop stock reservation`
+- [x] Build it: `/develop stock reservation`
   - [x] PR 0: the worker's error cleaning (may start first)
   - [x] Slice 1: reserve when an order arrives, migration 0016; [verify ledger](../reviews/2026-12-28-stock-reservation-12-verify.md)
   - [x] Slice 2: arriving stock, cancels, corrections, sweeps and the nightly check; the same ledger
-  - [ ] Slice 3: the numbers on screen
+  - [x] Slice 3: the numbers on screen (#150); [verify ledger](../reviews/2026-12-28-stock-reservation-3-verify.md)
 - [ ] Verify it: `/check verify stock reservation`
 - [ ] Test it: `/test stock reservation`
 - [ ] Review it (fresh model): `/check review stock reservation`
@@ -130,11 +130,14 @@ spec [0018](../specs/0018-order-drawer-notes/index.md) (approved by Ayaz, 26 Dec
 - [x] Review it (fresh model): `/check review order detail drawer & order notes`
 - [ ] Document it: `/document order detail drawer & order notes`
 
-### 20. Holds, cancellations & exception queue · planned
+### 20. Holds, cancellations & exception queue · in-progress · two key (PR 1)
 Hold and release with reason, owner and time; cancel before a label (release stock, cancel tasks); client cancellation requests that staff confirm; an exception queue with owner, reason and SLA that later phases also feed.
 **Done when:** a held order cannot buy a label and shows in the exception queue; every hold and cancel writes an `order_notes` row; a cancel releases its reservation exactly once.
 spec [0023](../specs/0023-holds-cancels-exceptions.md) (approved by Ayaz, 27 Dec 2026)
 - [x] Design it (spec): `/architect holds, cancellations & exception queue`
+- [ ] Build it: `/develop holds, cancellations & exception queue`
+  - [x] PR 1: the permissions, the seven routes and the decline writer (#151); code in `packages/db/src/orders/cancellation.ts`, `apps/api/src/orders/order-actions.*.ts`, `apps/api/src/orders/order-bulk.controller.ts`; [verify ledger](../reviews/2026-12-28-holds-cancels-1-verify.md), [Fable review](../reviews/2026-12-28-holds-cancels-1.md) (fixes landed in #151)
+  - [ ] PR 2: the screens, the list item's `orderVersion` and `hold.by`, the Overdue mark
 
 ### 21a. Complete an incomplete order · in-progress · first in wave 3 · two key (slice 1)
 Split from 21 (Ayaz, 25 Dec 2026), because a manual order may be saved incomplete: fill in a missing address, or match a typed line to a product. Only on an order that is incomplete, both through `writeOrderFact`. No migration expected.
@@ -161,11 +164,14 @@ Upload a CSV, preview the column mapping and row errors, create draft or ready o
 spec [0025](../specs/0025-csv-order-import.md) (approved by Ayaz, 27 Dec 2026)
 - [x] Design it (spec): `/architect csv order import`
 
-### 23. Shopify connect, SKU mapping & backfill · planned · Ayaz
+### 23. Shopify connect, SKU mapping & backfill · in-progress · Ayaz · two key
 Connect a client's Shopify store (credentials encrypted, server side), map Shopify variants to SKUs (with product photos), and backfill orders by date into the canonical order.
 **Done when:** a dev store connects, unmapped variants are listed for mapping, a backfill imports each order once with its note as the first order note, and the storefront status never drives an internal state.
 spec [0022](../specs/0022-shopify-connect-backfill.md) (approved by Ayaz, 27 Dec 2026)
 - [x] Design it (spec): `/architect shopify connect & backfill`
+- [ ] Build it: `/develop shopify connect & backfill`
+  - [x] PR 1: connect, products and matching, outside our area, migration 0017 (#152); code in `packages/integrations/shopify/`, `packages/db/src/channels/`, `apps/api/src/channels/`, `apps/worker/src/channel-*.ts`; [verify ledger](../reviews/2026-12-28-shopify-connect-1-verify.md), [Fable review](../reviews/2026-12-28-shopify-connect-1.md) (fixes landed in #152)
+  - [ ] PR 2: the backfill; merges only after the check against the real test store passes (Ayaz, 28 Dec 2026)
 
 ### 24. Shopify webhooks, polling & reconciliation · planned · Ayaz
 Signature verified webhooks on the raw body into a deduped inbox, processed in the worker with retries and a dead letter queue; periodic polling with cursors; a Sync orders button; cancel and edit events reconciled before fulfillment; failed syncs in the exception queue.

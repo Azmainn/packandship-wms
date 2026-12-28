@@ -113,3 +113,11 @@ Migrations, one open at a time: 0015 (spec 0024, one missing right), 0016 (spec 
 - **Q3, a hold that comes back after a decline (0023, AC-7):** it keeps its first time and the person who placed it, so "Overdue" does not start again.
 - **Q4, a repeated request (0023, AC-11):** the same key answers the order as it is now, as spec 0013 AC-11 says, not the first answer.
 - **Q5, a manual unmatch (0022, AC-12):** a manual unmatch sticks across refreshes. Only a match by hand turns matching by code on again for that variant.
+
+## Answers for wave 5 (Ayaz, 28 Dec 2026)
+
+- **Q1, the text of the new refusals (0023, PR 2):** as recommended. One order: "The client asked to cancel this order. Confirm or decline the request first.", and an order with an open request shows only "Confirm cancellation" and "Decline". Bulk: "47 released, 3 could not be released", then one line per reason, with the button "Try the rest again" for the orders not tried. Rows with an open request may be selected; the server's answer is shown. Every line is in spec 0023.
+- **Q2, a long store note (0022, AC-17):** it is cut to 2,000 characters, ending with "…"; the order arrives.
+- **Q3, the real test store (0022, PR 2):** wait for the real app. PR 2 is built and tested against the fake, and merges only after the check against the real test store passes. That check needs the Dev Dashboard app and a redeployed staging, both owed by Ayaz.
+- **Q4, the purge finder (0025, migration 0018):** yes to one new SECURITY DEFINER function, `app.imports_to_purge`, built like `app.store_tokens_to_renew`: ids only, `pns_relay` only, pinned `search_path`, limit capped at 1,000, with its catalog test.
+- **Q5, the spec edits:** yes to the moderator's edits C1 to C11 and S1 to S10 of specs 0022, 0023 and 0025, as one batch. Plan: `docs/reviews/2026-12-28-wave-5-plan.md`.
