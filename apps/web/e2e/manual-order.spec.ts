@@ -1243,6 +1243,11 @@ test("a cancelled order gives no reason to wait, and its quantity follows its na
   await page.getByRole("link", { name: "All orders" }).click();
   await expect(cell.nth(1)).toHaveText("NewAddress incomplete +1");
   await sql("update orders set status = 'CANCELLED' where id = $1", [line!.id!]);
+  // Long enough to wrap on a phone however wide the other columns leave this one.
+  await sql(
+    `update order_lines set title = 'Hand painted sign for the garden gate' where order_id = $1 and ${sign}`,
+    [line!.id!],
+  );
   await page.reload();
   await expect(cell.nth(1)).toHaveText("Cancelled");
 
