@@ -55,4 +55,4 @@ Not run: the full browser and integration suites, `orders-queue.perf.test.ts`, `
 6. A hold by the system reads "System" in the queue, as AC-9 says, and "Automatic" in the drawer, as before.
 7. `orderVersion` and `hold.by` are required in the list item, so this web app needs an API of this version or later: deploy the API first.
 8. On a phone "Overdue" stands under the hold, and tables with checkboxes have narrower cells.
-9. Admins and supervisors now have checkboxes on the Orders table, so `manual-order.spec.ts`, `order-drawer.spec.ts` and `orders-queue.spec.ts` count one column more. One old check that there are no checkboxes is gone, because there now are. In `manual-order.spec.ts` this goes beyond line 343, which the plan names.
+9. Admins, supervisors and operators now have checkboxes on the Orders table, so `manual-order.spec.ts`, `order-drawer.spec.ts` and `orders-queue.spec.ts` count one column more. One old check that there are no checkboxes is gone, because there now are. In `manual-order.spec.ts` this goes beyond line 343, which the plan names.
