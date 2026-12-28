@@ -79,6 +79,22 @@ export const auditActions = {
       unmatched: z.number().int().min(0),
     }),
   },
+  // `resumed`: it goes on where an earlier one of the same day failed.
+  "store.backfill_requested": {
+    targetType: "store",
+    details: z.strictObject({ resumed: z.boolean() }),
+  },
+  // The counts of this run. Each new order has its own `order.imported` row.
+  "store.backfill_done": {
+    targetType: "store",
+    details: z.strictObject({
+      seen: z.number().int().min(0),
+      created: z.number().int().min(0),
+      alreadyThere: z.number().int().min(0),
+      skipped: z.number().int().min(0),
+      unreadable: z.number().int().min(0),
+    }),
+  },
   // A variant of a store and the client's product it stands for.
   "sku_mapping.matched": {
     targetType: "sku_mapping",

@@ -32,6 +32,7 @@ export const queueDefinitions = [
   { name: jobs.stockSettleSku.name, options: patient },
   { name: jobs.channelsRefreshProducts.name, options: patient },
   { name: jobs.channelsApplyMapping.name, options: patient },
+  { name: jobs.channelsBackfillOrders.name, options: patient },
   { name: jobs.channelsRenewTokens.name, options: { ...options, retryLimit: 2, retryDelay: 60 } },
   // The next run of a sweep does what this one did not.
   { name: jobs.stockSweepPending.name, options: { ...options, retryLimit: 1, retryDelay: 60 } },

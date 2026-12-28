@@ -1,4 +1,13 @@
 export {
+  type BackfillCounts,
+  importStoreOrder,
+  NO_COUNTS,
+  readBackfill,
+  saveBackfillProgress,
+  startBackfillRun,
+  type StoreOrderInput,
+} from "./backfill";
+export {
   type AcceptedReturn,
   acceptReturn,
   connectStore,
@@ -16,5 +25,5 @@ export {
   saveVariantPage,
   setMapping,
 } from "./mappings";
-export { failRun, lockRunningRun, startProductsRun } from "./runs";
+export { failRun, lockRunningRun, startProductsRun, type SyncRunRow } from "./runs";
 export { storeAccess, StoreTokenRefusedError, type TokenRenewal } from "./tokens";

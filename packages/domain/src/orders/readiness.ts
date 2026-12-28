@@ -11,6 +11,8 @@ export interface OrderFacts {
   /** One of `ORDER_SOURCES`. Any value that is not direct is gated on payment. */
   source: string;
   channelPaid: boolean;
+  /** The store itself holds the order back (spec 0022 AC-16). A direct source has no such hold. */
+  channelHold: boolean;
   /** The address is in the country of the order's warehouse (`isInsideArea`, spec 0022). */
   insideArea: boolean;
   addressComplete: boolean;
@@ -39,6 +41,7 @@ export function readiness(
   const blockers: ReadinessBlocker[] = [];
   if (!facts.insideArea) blockers.push("outside_area");
   if (!isDirectOrderSource(facts.source) && !facts.channelPaid) blockers.push("unpaid");
+  if (facts.channelHold) blockers.push("channel_hold");
   if (!facts.addressComplete) blockers.push("address_incomplete");
   if (!facts.allLinesMapped) blockers.push("sku_unmapped");
   if (!facts.clientActive && (from === "NEW" || from === "ON_HOLD")) {

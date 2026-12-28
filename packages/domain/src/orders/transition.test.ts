@@ -21,6 +21,7 @@ type Facts = OrderFacts & { stockState: StockState };
 const ready: Facts = {
   source: "shopify",
   channelPaid: true,
+  channelHold: false,
   insideArea: true,
   addressComplete: true,
   allLinesMapped: true,
@@ -29,14 +30,11 @@ const ready: Facts = {
   stockState: "reserved",
 };
 
-/** Every gate that can fail today. The store's hold gets its fact with the backfill (spec 0022). */
-type Gate = Exclude<ReadinessBlocker, "channel_hold">;
-const GATES = READINESS_BLOCKERS.filter((gate): gate is Gate => gate !== "channel_hold");
-
 /** The one fact that makes each gate fail. */
-const FAILS: Record<Gate, Partial<Facts>> = {
+const FAILS: Record<ReadinessBlocker, Partial<Facts>> = {
   outside_area: { insideArea: false },
   unpaid: { channelPaid: false },
+  channel_hold: { channelHold: true },
   address_incomplete: { addressComplete: false },
   sku_unmapped: { allLinesMapped: false },
   client_inactive: { clientActive: false },
@@ -49,7 +47,7 @@ describe("readiness (spec 0013 AC-3)", () => {
     expect(readiness(ready, "NEW")).toEqual({ blockers: [], target: "READY_TO_SHIP" });
   });
 
-  it.each(GATES)("%s alone", (gate) => {
+  it.each(READINESS_BLOCKERS)("%s alone", (gate) => {
     expect(readiness({ ...ready, ...FAILS[gate] }, "NEW")).toEqual({
       blockers: [gate],
       target: gate === "stock_short" ? "AWAITING_STOCK" : "NEW",
@@ -57,8 +55,8 @@ describe("readiness (spec 0013 AC-3)", () => {
   });
 
   it("every pair fails both gates in the fixed order and stays New", () => {
-    for (const [i, a] of GATES.entries()) {
-      for (const b of GATES.slice(i + 1)) {
+    for (const [i, a] of READINESS_BLOCKERS.entries()) {
+      for (const b of READINESS_BLOCKERS.slice(i + 1)) {
         if (a === "stock_pending" && b === "stock_short") continue; // one stored answer
         expect(readiness({ ...ready, ...FAILS[b], ...FAILS[a] }, "NEW"), `${a} ${b}`).toEqual({
           blockers: [a, b],
