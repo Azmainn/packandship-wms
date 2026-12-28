@@ -62,7 +62,7 @@ export function StoreBackfillDialog({
       setBusy(false);
       setErrors(next);
     });
-    form.current?.querySelector<HTMLElement>("[aria-invalid=true]")?.focus();
+    form.current?.querySelector<HTMLElement>("[aria-invalid=true]")?.focus(); // token-exempt: selector, not a class
   }
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
