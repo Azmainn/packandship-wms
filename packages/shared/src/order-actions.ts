@@ -101,7 +101,7 @@ export const orderBulkReleaseInputSchema = z.strictObject({
 export type OrderBulkReleaseInput = z.output<typeof orderBulkReleaseInputSchema>;
 
 /** How one order of a bulk action ended. Everything but `ok` changed nothing. */
-export const ORDER_BULK_RESULTS = [
+const ORDER_BULK_RESULTS = [
   "ok",
   "NOT_FOUND",
   "ILLEGAL_TRANSITION",

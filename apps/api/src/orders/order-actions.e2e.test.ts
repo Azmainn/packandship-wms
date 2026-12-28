@@ -15,6 +15,7 @@ import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   api,
+  enrollTwoFactor,
   type Harness,
   invitePerson,
   makeAdmin,
@@ -436,7 +437,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("order actions over the API (spec 0
       expect(await notesOf("admin", id)).toEqual([["hold_reason", null]]);
     });
 
-    it("works from Awaiting stock too, and only on the version the person names", async () => {
+    it("AC-2, AC-4, AC-5: Awaiting stock works too; a hold may name the version the person saw", async () => {
       await sql1("update clients set shipping_only = false where id = $1", [a.c2.id]);
       await h.owner.transaction((tx) =>
         ensureTestStockLocation(tx, { id: a.w2.id, orgId: a.org.id }),
@@ -453,6 +454,18 @@ describe.skipIf(!baseUrl && !process.env.CI)("order actions over the API (spec 0
       expect(ok(await hold(expectedVersion)).status).toBe("ON_HOLD");
       const again = await post(cookies.admin, `${id}/hold`, { reason: "stock_problem" });
       expect([again.status, again.body.code]).toEqual([409, "ILLEGAL_TRANSITION"]);
+
+      const other = await make({ status: "AWAITING_STOCK" }, a.c2.id);
+      const body = { expectedVersion: other.expectedVersion, reason: WORDS };
+      expect(ok(await post(cookies.admin, `${other.id}/cancel`, body)).status).toBe("CANCELLED");
+      const third = await make({ status: "AWAITING_STOCK" }, a.c2.id);
+      const { cookie } = await enrollTwoFactor(
+        h,
+        (await invitePerson(h, cookies.admin, { role: "client_admin", clientIds: [a.c2.id] }))
+          .cookie,
+      );
+      const asked = await post(cookie, `${third.id}/cancellation-request`, { message: WORDS });
+      expect(ok(asked).hold!.reason).toBe("cancellation_requested");
       await sql1("update clients set shipping_only = true where id = $1", [a.c2.id]);
     });
   });
