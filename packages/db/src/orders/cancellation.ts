@@ -1,9 +1,8 @@
-import type { HoldReason } from "@pns/domain";
 import { DECLINED_NOTE_PREFIX } from "@pns/shared";
-import { and, desc, eq, inArray, lt } from "drizzle-orm";
+import { and, desc, eq, inArray, lt, sql } from "drizzle-orm";
 import type { Tx } from "../database";
 import type { DataProtection } from "../protection";
-import { orderEvents } from "../schema";
+import { orderEvents, orders } from "../schema";
 import { applyOrderCommand } from "./command";
 import type { OrderRow } from "./create";
 import {
@@ -12,14 +11,15 @@ import {
   OrderVersionConflictError,
 } from "./errors";
 import { lockOrder } from "./facts";
-import { addOrderNote, readOrderNotes } from "./notes";
+import { addOrderNote, type CommandNote, readOrderNotes } from "./notes";
 
-/** The staff answer to a client's cancellation request can't be written as sent (spec 0023). */
+/** What staff asked of an order does not fit its cancellation request (spec 0023). */
 export class CancellationRefusedError extends Error {
   constructor(
     readonly code:
       | "REASON_REQUIRED" // No reason typed, and no open request whose words can be read.
-      | "NO_OPEN_REQUEST",
+      | "NO_OPEN_REQUEST"
+      | "ORDER_CANCELLATION_PENDING", // Only a confirm or a decline ends an open request.
   ) {
     super(`Cancellation refused: ${code}`);
     this.name = "CancellationRefusedError";
@@ -40,10 +40,20 @@ const NOTES_PAGE = 100;
 /**
  * The newest hold when no release came after it, and the hold it took the place of, both before
  * `beforeVersion` when given. Only a cancellation request ever replaces a hold.
+ *
+ * A hold that a decline put back is still the hold it was before the request, so `replaced` is
+ * the first one of such a row: its time and its person count (Ayaz, 28 Dec 2026). The decline
+ * wrote it in one transaction with its release, which nothing else does.
  */
 async function standingHold(tx: Tx, orderId: string, beforeVersion?: number) {
-  const [newest, earlier] = await tx
-    .select({ command: orderEvents.command, reason: orderEvents.reasonCode })
+  const events = await tx
+    .select({
+      id: orderEvents.id,
+      command: orderEvents.command,
+      reason: orderEvents.reasonCode,
+      by: orderEvents.actorUserId,
+      xactId: orderEvents.xactId,
+    })
     .from(orderEvents)
     .where(
       and(
@@ -52,11 +62,17 @@ async function standingHold(tx: Tx, orderId: string, beforeVersion?: number) {
         beforeVersion === undefined ? undefined : lt(orderEvents.orderVersion, beforeVersion),
       ),
     )
-    .orderBy(desc(orderEvents.orderVersion))
-    .limit(2);
-  const reasonOf = (event: typeof newest): HoldReason | null =>
-    event?.command === "hold" ? event.reason : null;
-  return { reason: reasonOf(newest), replaced: reasonOf(earlier) };
+    .orderBy(desc(orderEvents.orderVersion));
+  const holdAt = (i: number) => {
+    const event = events[i];
+    return event?.command === "hold" && event.reason !== null
+      ? { id: event.id, reason: event.reason, by: event.by }
+      : null;
+  };
+  // Behind a hold that was put back stand its release, the declined request and the hold before.
+  let first = 1;
+  while (holdAt(first) && events[first + 1]?.xactId === events[first]!.xactId) first += 3;
+  return { reason: holdAt(0)?.reason ?? null, replaced: holdAt(first) };
 }
 
 /** The words of the order's newest request; undefined when they can't be read. */
@@ -83,6 +99,32 @@ const findByKey = async (tx: Tx, orderId: string, requestKey: string) => {
     .where(and(eq(orderEvents.orderId, orderId), eq(orderEvents.requestKey, requestKey)));
   return event;
 };
+
+/**
+ * Releases an order from hold (spec 0023 AC-3), never one with an open cancellation request: the
+ * client is owed an answer, and an earlier hold would be lost (Ayaz, 28 Dec 2026). A repeat and
+ * an old version answer first. The caller checks `orders.release`.
+ */
+export async function releaseOrder(
+  tx: Tx,
+  dp: DataProtection,
+  input: AnswerInput & { note?: CommandNote | undefined },
+): Promise<{ order: OrderRow; repeated: boolean }> {
+  const { orderId, expectedVersion, requestKey, note } = input;
+  const locked = await lockOrder(tx, orderId);
+  if (
+    locked?.holdReason === "cancellation_requested" &&
+    expectedVersion === locked.orderVersion &&
+    !(await findByKey(tx, locked.id, requestKey))
+  ) {
+    throw new CancellationRefusedError("ORDER_CANCELLATION_PENDING");
+  }
+  return applyOrderCommand(
+    tx,
+    { orderId, command: { type: "release" }, expectedVersion, requestKey, note },
+    dp,
+  );
+}
 
 /**
  * Cancels an order (spec 0023 AC-4), and so confirms a client's request (AC-6): with no `reason`
@@ -129,8 +171,8 @@ export async function cancelOrder(
 /**
  * Declines a client's cancellation request (spec 0023 AC-7), in the caller's transaction. The
  * order is released, and held again for its earlier reason when the request had taken the place
- * of one: a problem no check sees, such as a fraud check, may still be open. The client reads
- * why. A repeated key writes nothing. The caller checks `orders.cancel`.
+ * of one: a problem no check sees, such as a fraud check, may still be open. That hold keeps its
+ * time and the person who placed it; the history says who declined. The client reads why. A repeated key writes nothing. The caller checks `orders.cancel`.
  */
 export async function declineCancellation(
   tx: Tx,
@@ -167,15 +209,26 @@ export async function declineCancellation(
     requestKey,
   });
   if (replaced !== null) {
-    ({ order } = await applyOrderCommand(
+    await applyOrderCommand(
       tx,
       {
         orderId: locked.id,
-        command: { type: "hold", reason: replaced },
+        command: { type: "hold", reason: replaced.reason },
         note: { body: RETURNED_HOLD_NOTE, visibleToClient: false },
       },
       dp,
-    ));
+    );
+    // Copied by the database: a `Date` drops the microseconds.
+    const [kept] = await tx
+      .update(orders)
+      .set({
+        heldAt: sql`(select e.occurred_at from order_events e where e.id = ${replaced.id})`,
+        heldBy: replaced.by,
+      })
+      .where(eq(orders.id, locked.id))
+      .returning();
+    if (!kept) throw new Error("order update returned no row");
+    order = kept;
   }
   await tellClient();
   return { order, repeated: false };

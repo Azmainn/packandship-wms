@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { HOLD_REASONS, type HoldReason } from "@pns/domain";
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   addOrderNote,
@@ -11,6 +11,7 @@ import {
   declineCancellation,
   MigratorDatabase,
   readOrderNotes,
+  releaseOrder,
   schema as s,
   settleOrderStock,
   type TenantScope,
@@ -79,6 +80,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("cancellation requests (spec 0023)"
       return {
         storeId: store!.id,
         staff: await user("supervisor"),
+        other: await user("supervisor"),
         client: await user("client_admin"),
         system: { orgId, clientIds: [clientId], userId: null } satisfies TenantScope,
       };
@@ -230,6 +232,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("cancellation requests (spec 0023)"
           status: "ON_HOLD",
           holdReason: reason,
           heldBy: t.staff.userId,
+          heldAt: before.events.find(({ command }) => command === "hold")!.occurredAt,
         });
         const after = await stored(id);
         expect(after.events.slice(before.events.length)).toMatchObject([
@@ -257,15 +260,54 @@ describe.skipIf(!baseUrl && !process.env.CI)("cancellation requests (spec 0023)"
       expect((await decline(id)).order).toMatchObject({ status: "NEW", holdReason: null });
     });
 
-    it("a second request over the hold that came back, declined too, brings it back again", async () => {
-      const { id } = await newOrder({
-        status: "ON_HOLD",
-        holdReason: "payment_or_fraud_check",
-      });
-      for (let i = 0; i < 2; i++) {
-        await request(id);
-        expect((await decline(id)).order.holdReason).toBe("payment_or_fraud_check");
+    it("an old hold keeps its time and its person, also after two declined requests", async () => {
+      for (const by of [t.staff, t.system]) {
+        const { id } = await newOrder();
+        await hold(by, id, "payment_or_fraud_check");
+        // 30 hours old, with microseconds, as only the owner login can write it.
+        await owner.transaction(async (tx) => {
+          const old = sql`now() - interval '30 hours 1.234567 seconds'`;
+          await tx
+            .update(s.orderEvents)
+            .set({ occurredAt: old })
+            .where(and(eq(s.orderEvents.orderId, id), eq(s.orderEvents.command, "hold")));
+          await tx.update(s.orders).set({ heldAt: old }).where(eq(s.orders.id, id));
+        });
+        const placed = () =>
+          owner.transaction(async (tx) => {
+            const [row] = await tx
+              .select({
+                at: sql<string>`${s.orders.heldAt}::text`,
+                by: s.orders.heldBy,
+                reason: s.orders.holdReason,
+              })
+              .from(s.orders)
+              .where(eq(s.orders.id, id));
+            return row!;
+          });
+        const first = await placed();
+        expect(first).toMatchObject({ by: by.userId, reason: "payment_or_fraud_check" });
+        for (let i = 0; i < 2; i++) {
+          await request(id);
+          expect(await placed()).toMatchObject({ by: t.client.userId });
+          // By someone else than the person who placed it.
+          const { order } = await decline(id, {}, t.other);
+          expect(await placed()).toEqual(first);
+          const { events, order: now } = await stored(id);
+          expect(order).toEqual(now);
+          expect(events.at(-1)).toMatchObject({ command: "hold", actorUserId: t.other.userId });
+        }
       }
+    });
+
+    it("a new hold after a release starts its own clock", async () => {
+      const { id } = await newOrder({ status: "ON_HOLD", holdReason: "stock_problem" });
+      await release(id);
+      await hold(t.other, id, "stock_problem");
+      const before = (await stored(id)).order;
+      await request(id);
+      const { order } = await decline(id);
+      expect([order.heldAt, order.heldBy]).toEqual([before.heldAt, t.other.userId]);
     });
 
     it("needs an open request and the version the person saw", async () => {
@@ -401,26 +443,50 @@ describe.skipIf(!baseUrl && !process.env.CI)("cancellation requests (spec 0023)"
       await refused(id, () => cancel(id, sent), { code: "ORDER_REQUEST_KEY_CONFLICT" });
     });
 
-    it("frees the stock of a Ready order once, also when the event comes five times", async () => {
-      const { id } = await newOrder({ status: "READY_TO_SHIP" });
-      await cancel(id, { reason: "Not wanted" });
-      const asked = await owner.transaction((tx) =>
-        tx
-          .select({ payload: s.outbox.payload })
-          .from(s.outbox)
-          .where(and(eq(s.outbox.type, "order.cancelled"), eq(s.outbox.orgId, t.staff.orgId))),
+    it.each([
+      ["Ready", false],
+      ["On hold", true],
+    ])(
+      "frees the stock of a %s order once, also when the event comes five times",
+      async (_, held) => {
+        const { id } = await newOrder({ status: "READY_TO_SHIP" });
+        if (held) await hold(t.staff, id, "stock_problem");
+        expect((await stored(id)).reservations).toMatchObject([{ status: "active" }]);
+        await cancel(id, { reason: "Not wanted" });
+        const asked = await owner.transaction((tx) =>
+          tx
+            .select({ payload: s.outbox.payload })
+            .from(s.outbox)
+            .where(and(eq(s.outbox.type, "order.cancelled"), eq(s.outbox.orgId, t.staff.orgId))),
+        );
+        expect(
+          asked.filter(({ payload }) => (payload as { orderId: string }).orderId === id),
+        ).toHaveLength(1);
+        for (let i = 0; i < 5; i++) {
+          await app.withScope(t.system, (tx) => settleOrderStock(tx, id));
+        }
+        const { reservations } = await stored(id);
+        expect(reservations).toMatchObject([
+          { status: "released", releaseReason: "order_cancelled" },
+        ]);
+      },
+    );
+  });
+
+  it("AC-3: a release never ends an open request; a repeat and an old version answer first", async () => {
+    const { id } = await newOrder({ status: "ON_HOLD" });
+    const send = (requestKey: string, expectedVersion: number) =>
+      app.withScope(t.staff, (tx) =>
+        releaseOrder(tx, dp, { orderId: id, requestKey, expectedVersion }),
       );
-      expect(
-        asked.filter(({ payload }) => (payload as { orderId: string }).orderId === id),
-      ).toHaveLength(1);
-      for (let i = 0; i < 5; i++) {
-        await app.withScope(t.system, (tx) => settleOrderStock(tx, id));
-      }
-      const { reservations } = await stored(id);
-      expect(reservations).toMatchObject([
-        { status: "released", releaseReason: "order_cancelled" },
-      ]);
-    });
+    const first = await send("release:one", await version(id));
+    expect(first).toMatchObject({ repeated: false, order: { status: "NEW" } });
+    await request(id);
+    const now = await version(id);
+    await refused(id, () => send("release:two", now), { code: "ORDER_CANCELLATION_PENDING" });
+    await refused(id, () => send("release:two", now - 1), { code: "ORDER_VERSION_CONFLICT" });
+    expect(await send("release:one", now)).toMatchObject({ repeated: true });
+    expect((await stored(id)).order).toMatchObject({ holdReason: "cancellation_requested" });
   });
 
   it("AC-13: an order of another org is not found", async () => {
@@ -430,6 +496,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("cancellation requests (spec 0023)"
     const answers: ((tx: Tx) => Promise<unknown>)[] = [
       (tx) => cancelOrder(tx, dp, input),
       (tx) => cancelOrder(tx, dp, { ...input, reason: "Mine now" }),
+      (tx) => releaseOrder(tx, dp, input),
       (tx) => declineCancellation(tx, dp, { ...input, reason: "Mine now" }),
     ];
     for (const answer of answers) {

@@ -7,10 +7,13 @@ import {
   type DataProtection,
   declineCancellation,
   IllegalTransitionError,
+  NoteInputError,
   NoteRequestKeyConflictError,
+  OrderCommandInputError,
   OrderNotFoundError,
   OrderRequestKeyConflictError,
   OrderVersionConflictError,
+  releaseOrder,
   sqlStateOf,
   type Tx,
   withoutQueryValues,
@@ -56,9 +59,19 @@ function toApiError(error: unknown): unknown {
     return new ApiError(409, error.code, "This order's status does not allow that");
   }
   if (error instanceof CancellationRefusedError) {
-    return error.code === "NO_OPEN_REQUEST"
-      ? new ApiError(409, error.code, "This order has no open cancellation request")
-      : new ApiError(422, error.code, "Say why the order is cancelled");
+    switch (error.code) {
+      case "NO_OPEN_REQUEST":
+        return new ApiError(409, error.code, "This order has no open cancellation request");
+      case "ORDER_CANCELLATION_PENDING":
+        return new ApiError(409, error.code, "Confirm or decline the cancellation request first");
+      case "REASON_REQUIRED":
+        return new ApiError(422, error.code, "Say why the order is cancelled");
+    }
+  }
+  if (error instanceof OrderCommandInputError || error instanceof NoteInputError) {
+    return new ApiError(422, "VALIDATION_FAILED", "Some fields are missing or invalid", {
+      issues: error.fields.map((path) => ({ path, code: "custom" })),
+    });
   }
   return error;
 }
@@ -69,8 +82,14 @@ function refusalOf(error: unknown): OrderBulkResultCode | null {
   if (error instanceof OrderVersionConflictError) return error.code;
   if (error instanceof OrderRequestKeyConflictError) return error.code;
   if (error instanceof IllegalTransitionError) return "ILLEGAL_TRANSITION";
+  if (error instanceof CancellationRefusedError && error.code === "ORDER_CANCELLATION_PENDING") {
+    return error.code;
+  }
   return null;
 }
+
+/** After this many `INTERNAL_ERROR` results in a row the fault is not about one order. */
+const BULK_FAILURES_MAX = 3;
 
 type HoldFields = Pick<OrderHoldInput, "reason" | "note" | "showToClient">;
 
@@ -108,17 +127,12 @@ export class OrderActionsService {
   release(auth: RequestAuth, orderId: string, key: string, input: OrderReleaseInput) {
     const { expectedVersion, note, showToClient } = input;
     return this.#act(auth, orderId, (tx) =>
-      applyOrderCommand(
-        tx,
-        {
-          orderId,
-          command: { type: "release" },
-          expectedVersion,
-          requestKey: `release:${key}`,
-          ...(note !== undefined && { note: { body: note, visibleToClient: showToClient } }),
-        },
-        this.dp,
-      ),
+      releaseOrder(tx, this.dp, {
+        orderId,
+        expectedVersion,
+        requestKey: `release:${key}`,
+        ...(note !== undefined && { note: { body: note, visibleToClient: showToClient } }),
+      }),
     );
   }
 
@@ -182,9 +196,8 @@ export class OrderActionsService {
   bulkRelease(auth: RequestAuth, key: string, { orders }: OrderBulkReleaseInput) {
     const seen = new Map(orders.map(({ id, expectedVersion }) => [id, expectedVersion]));
     return this.#bulk(auth, [...seen.keys()], (tx, orderId) =>
-      applyOrderCommand(tx, {
+      releaseOrder(tx, this.dp, {
         orderId,
-        command: { type: "release" },
         expectedVersion: seen.get(orderId)!,
         requestKey: `release:${key}:${orderId}`,
       }),
@@ -225,15 +238,22 @@ export class OrderActionsService {
   /**
    * Each order in its own transaction, one after the other in id order, so one that fails takes
    * no other with it. An error of the database about one order is logged and told as its result;
-   * when the database can't be reached at all the request fails, and may be sent again.
+   * after three in a row the rest are not tried. When the database can't be reached at all the
+   * request fails. The same request may always be sent again.
    */
   async #bulk(
     auth: RequestAuth,
     orderIds: readonly string[],
     write: (tx: Tx, orderId: string) => Promise<unknown>,
   ): Promise<OrderBulkResult> {
+    const { orgId } = auth.scope;
     const results = new Map<string, OrderBulkResultCode>();
+    let failures = 0;
     for (const orderId of [...orderIds].sort()) {
+      if (failures === BULK_FAILURES_MAX) {
+        results.set(orderId, "NOT_TRIED");
+        continue;
+      }
       const result = await this.db
         .withScope(auth.scope, (tx) => write(tx, orderId))
         .then(
@@ -241,13 +261,15 @@ export class OrderActionsService {
           (error: unknown) => {
             const refusal = refusalOf(error);
             if (refusal !== null) return refusal;
-            if (sqlStateOf(error) === undefined) throw error;
-            const cleaned = withoutQueryValues(error);
-            this.#log.error(cleaned);
-            Sentry.captureException(cleaned);
+            const sqlState = sqlStateOf(error);
+            if (sqlState === undefined) throw error;
+            const err = withoutQueryValues(error);
+            this.#log.error({ event: "order.bulk_failed", orgId, orderId, sqlState, err });
+            Sentry.captureException(err, { tags: { orgId, orderId, sqlState } });
             return "INTERNAL_ERROR" as const;
           },
         );
+      failures = result === "INTERNAL_ERROR" ? failures + 1 : 0;
       results.set(orderId, result);
     }
     return orderBulkResultSchema.parse({

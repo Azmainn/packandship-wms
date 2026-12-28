@@ -106,9 +106,13 @@ const ORDER_BULK_RESULTS = [
   "NOT_FOUND",
   "ILLEGAL_TRANSITION",
   "ORDER_VERSION_CONFLICT",
+  /** An open cancellation request is confirmed or declined, never released. */
+  "ORDER_CANCELLATION_PENDING",
   "ORDER_REQUEST_KEY_CONFLICT",
   /** Something failed on our side; the same request may be sent again. */
   "INTERNAL_ERROR",
+  /** Left alone after too many failures in a row; the same request finishes the job. */
+  "NOT_TRIED",
 ] as const;
 export type OrderBulkResultCode = (typeof ORDER_BULK_RESULTS)[number];
 

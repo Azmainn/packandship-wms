@@ -1,5 +1,6 @@
+import { inspect } from "node:util";
 import { Logger } from "@nestjs/common";
-import type { DataProtection } from "@pns/db";
+import type { Database, DataProtection } from "@pns/db";
 import { createTestOrder, ensureTestStockLocation, testBaseUrl } from "@pns/db/testing";
 import { can, type HoldReason, ROLES, type Role } from "@pns/domain";
 import {
@@ -13,6 +14,7 @@ import {
 } from "@pns/shared";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import type { RequestAuth } from "../auth/request-auth";
 import {
   api,
   enrollTwoFactor,
@@ -515,6 +517,21 @@ describe.skipIf(!baseUrl && !process.env.CI)("order actions over the API (spec 0
     });
   });
 
+  it("AC-3: an open request is confirmed or declined, never released", async () => {
+    const [order, plain] = [await requested(), await make({ status: "ON_HOLD" })];
+    const before = await written(order.id);
+    const { expectedVersion } = order;
+    const res = await post(cookies.admin, `${order.id}/release`, { expectedVersion, note: WORDS });
+    expect([res.status, res.body.code]).toEqual([409, "ORDER_CANCELLATION_PENDING"]);
+    expect(
+      results(await post(cookies.supervisor, "bulk/release", { orders: [order, plain] })),
+    ).toEqual([
+      { orderId: order.id, result: "ORDER_CANCELLATION_PENDING" },
+      { orderId: plain.id, result: "ok" },
+    ]);
+    expect(await written(order.id)).toEqual(before);
+  });
+
   describe("AC-4: cancel", () => {
     it("needs a reason in words, tells the stock module once, and is final", async () => {
       for (const status of ["NEW", "READY_TO_SHIP", "ON_HOLD"] as const) {
@@ -723,31 +740,127 @@ describe.skipIf(!baseUrl && !process.env.CI)("order actions over the API (spec 0
       ]);
     });
 
-    it("one order the database refuses takes no other with it", async () => {
+    /** Makes the database refuse the note of these orders while `during` runs. */
+    const refusing = async (orderIds: string[], during: () => Promise<void>) => {
+      await sql1(`create function public.refuse_some() returns trigger language plpgsql as
+        $$ begin raise exception 'made up failure'; end $$`);
+      await sql1(`create trigger refuse_some before insert on order_notes for each row
+        when (new.order_id in ('${orderIds.join("','")}')) execute function public.refuse_some()`);
+      try {
+        await during();
+      } finally {
+        await sql1("drop trigger refuse_some on order_notes");
+        await sql1("drop function public.refuse_some()");
+      }
+    };
+
+    it("one order the database refuses takes no other with it, and its log line has no value", async () => {
       const orders = [await make(), await make(), await make()];
       const orderIds = orders.map(({ id }) => id).sort();
       const bad = orderIds[1]!;
-      await sql1(`create function public.refuse_one() returns trigger language plpgsql as
-        $$ begin raise exception 'made up failure'; end $$`);
-      await sql1(`create trigger refuse_one before update on orders for each row
-        when (old.id = '${bad}') execute function public.refuse_one()`);
+      const log = vi.spyOn(Logger.prototype, "error").mockImplementation(() => undefined);
+      const encrypt = vi.spyOn(dp, "encryptField");
+      const key = crypto.randomUUID();
+      const send = () =>
+        post(cookies.admin, "bulk/hold", { orderIds, reason: "other", note: WORDS }, key);
+      try {
+        await refusing([bad], async () => {
+          expect(results(await send()).map(({ result }) => result)).toEqual([
+            "ok",
+            "INTERNAL_ERROR",
+            "ok",
+          ]);
+        });
+        expect(log.mock.calls).toEqual([
+          [
+            {
+              event: "order.bulk_failed",
+              orgId: a.org.id,
+              orderId: bad,
+              sqlState: "P0001",
+              err: expect.any(Error) as Error,
+            },
+          ],
+        ]);
+        const logged = inspect(log.mock.calls, { depth: null });
+        expect(logged).toContain("order_notes"); // The query that carried the note.
+        expect(logged).not.toMatch(PRIVATE);
+        const texts = encrypt.mock.results.map(({ value }) => value as string);
+        expect(texts).toHaveLength(3);
+        for (const text of texts) expect(logged).not.toContain(text);
+      } finally {
+        log.mockRestore();
+        encrypt.mockRestore();
+      }
+      // The same request finishes the job.
+      expect(results(await send()).map(({ result }) => result)).toEqual(["ok", "ok", "ok"]);
+    });
+
+    it("stops after three failures in a row; the same request finishes the job", async () => {
+      const orders: Target[] = [];
+      for (let i = 0; i < 7; i++) orders.push(await make());
+      const orderIds = orders.map(({ id }) => id).sort();
       const log = vi.spyOn(Logger.prototype, "error").mockImplementation(() => undefined);
       const key = crypto.randomUUID();
       const send = () =>
         post(cookies.admin, "bulk/hold", { orderIds, reason: "stock_problem" }, key);
       try {
-        expect(results(await send()).map(({ result }) => result)).toEqual([
-          "ok",
-          "INTERNAL_ERROR",
-          "ok",
-        ]);
-        expect(log).toHaveBeenCalledTimes(1);
+        // Two failures, one that works, then three in a row.
+        const [, , works, , , , last] = orderIds;
+        await refusing(
+          orderIds.filter((id) => id !== works && id !== last),
+          async () => {
+            const failed = "INTERNAL_ERROR";
+            expect(results(await send()).map(({ result }) => result)).toEqual([
+              failed,
+              failed,
+              "ok",
+              failed,
+              failed,
+              failed,
+              "NOT_TRIED",
+            ]);
+          },
+        );
+        expect(log).toHaveBeenCalledTimes(5);
+        expect((await written(last!)).events).toHaveLength(1);
       } finally {
         log.mockRestore();
-        await sql1("drop trigger refuse_one on orders");
       }
-      // The same request finishes the job.
-      expect(results(await send()).map(({ result }) => result)).toEqual(["ok", "ok", "ok"]);
+      expect(results(await send()).every(({ result }) => result === "ok")).toBe(true);
+    });
+
+    it("fails as a whole when the database is gone; the same request finishes the job", async () => {
+      const orders = [await make(), await make(), await make()];
+      const orderIds = orders.map(({ id }) => id).sort();
+      const { DATABASE } = await import("../infra.module.js");
+      const { OrderActionsService } = await import("./order-actions.service.js");
+      const db = h.app.get<Database>(DATABASE);
+      const auth = {
+        role: "admin",
+        scope: { orgId: a.org.id, clientIds: "all", userId: ids.admin },
+      } as unknown as RequestAuth;
+      const key = crypto.randomUUID();
+      const input = { orderIds, reason: "stock_problem" } as const;
+      const real = db.withScope.bind(db);
+      const spy = vi
+        .spyOn(db, "withScope")
+        .mockImplementationOnce(real)
+        .mockRejectedValueOnce(new Error("Connection terminated"));
+      try {
+        await expect(h.app.get(OrderActionsService).bulkHold(auth, key, input)).rejects.toThrow(
+          "Connection terminated",
+        );
+      } finally {
+        spy.mockRestore();
+      }
+      const held = await sql1("select id from orders where id = any($1) and status = 'ON_HOLD'", [
+        orderIds,
+      ]);
+      expect(held).toEqual([{ id: orderIds[0] }]);
+      expect(results(await post(cookies.admin, "bulk/hold", input, key))).toEqual(
+        orderIds.map((orderId) => ({ orderId, result: "ok" })),
+      );
     });
   });
 
