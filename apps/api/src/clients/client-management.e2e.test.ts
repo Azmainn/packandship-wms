@@ -830,14 +830,16 @@ describe.skipIf(!baseUrl && !process.env.CI)("client management API (spec 0015)"
         });
         await invite(key, [...clientIds]);
       }
+      // Sent while both clients are live: nobody is invited to an archived one (spec 0024 AC-8).
+      for (const key of ["spare", "again"]) await invite(key, both);
       expect(await usersSeen()).toEqual(userIds("both", "live", "gone"));
-      expect(await invitesSeen()).toEqual(idsOf(invites, "both", "live", "gone"));
+      expect(await invitesSeen()).toEqual(idsOf(invites, "both", "live", "gone", "spare", "again"));
       ok(await command(cookies.admin, gone.id, "archive"));
     }, 60_000);
 
     it("still sees the people and invites of the live client, and nothing it did not see before", async () => {
       expect(await usersSeen()).toEqual(userIds("both", "live"));
-      expect(await invitesSeen()).toEqual(idsOf(invites, "both", "live"));
+      expect(await invitesSeen()).toEqual(idsOf(invites, "both", "live", "spare", "again"));
       expect((await getOne(boss.cookie, gone.id)).status).toBe(404);
     });
 
@@ -855,7 +857,6 @@ describe.skipIf(!baseUrl && !process.env.CI)("client management API (spec 0015)"
         status: 409,
         body: { code: "CLIENT_ARCHIVED" },
       });
-      await invite("spare", [live.id, gone.id]);
       expect((await act("spare", "revoke")).status).toBe(200);
       expect(
         await count("invites where id = $1 and revoked_at is not null", [invites.spare!.id]),
@@ -867,11 +868,10 @@ describe.skipIf(!baseUrl && !process.env.CI)("client management API (spec 0015)"
         role: "client_viewer",
         clientIds: [live.id, gone.id],
       })) as unknown as Res;
-      expect(sent.status).toBe(403);
+      expect(sent).toMatchObject({ status: 422, body: { code: "CLIENT_ARCHIVED" } });
     });
 
     it("may invite the person again for the live client: the old link stops working", async () => {
-      await invite("again", [live.id, gone.id]);
       const old = invites.again!;
       await api(h, boss.cookie)
         .post("/api/v1/invites", {
