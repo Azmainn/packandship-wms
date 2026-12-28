@@ -140,7 +140,7 @@ const holdColumn = (now: number): DataTableColumn<OrderListItem> => ({
   ),
 });
 
-/** The status, and under it why the order waits. Always two lines, so the row stays narrow. */
+/** The status, and under it why the order waits; on a phone a long reason wraps. */
 const STATUS: DataTableColumn<OrderListItem> = {
   id: "status",
   header: "Status",
@@ -150,7 +150,10 @@ const STATUS: DataTableColumn<OrderListItem> = {
       <span className="block">
         <OrderStatusPill status={status} />
         {reasons ? (
-          <span className="block text-xs text-muted-foreground" title={reasons.all}>
+          <span
+            className="block max-w-28 text-xs whitespace-normal text-muted-foreground md:max-w-none md:whitespace-nowrap"
+            title={reasons.all}
+          >
             {reasons.short}
           </span>
         ) : null}

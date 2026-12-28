@@ -61,6 +61,12 @@ const NO_ROWS: never[] = [];
 const CELL = "px-3 first:pl-4 last:pr-4";
 
 /**
+ * With the checkbox column, which takes the start of the row: 8 px on a phone, so the columns that
+ * fitted beside each other without the checkboxes still do.
+ */
+const CELL_BESIDE_CHECKBOX = "px-2 last:pr-4 md:px-3";
+
+/**
  * The list table (spec 0008, AC-7), built on TanStack Table in server paged mode:
  * the page fetches one page at a time and passes it in; Previous and Next run over
  * the cursor (`usePagedList`). Four states: loading, ready, empty, error.
@@ -108,6 +114,7 @@ function DataTable<T extends RowData>({
   loadingRows?: number;
 }) {
   const capId = useId();
+  const cell = selection ? CELL_BESIDE_CHECKBOX : CELL;
   const { ref: boxRef, scrolls } = useScrollsX();
   const headerBox = useRef<HTMLButtonElement>(null);
   const data = state === "ready" && rows ? (rows as T[]) : (NO_ROWS as T[]);
@@ -183,7 +190,7 @@ function DataTable<T extends RowData>({
             {table.getHeaderGroups().map((group) => (
               <tr key={group.id} className="h-8 border-b border-border">
                 {selection ? (
-                  <th scope="col" className="w-10 pr-1 pl-3 text-left">
+                  <th scope="col" className="w-8 pr-1 pl-3 text-left md:w-10">
                     <Checkbox
                       ref={headerBox}
                       aria-label={`Select all ${noun[1]} on this page`}
@@ -202,7 +209,7 @@ function DataTable<T extends RowData>({
                     key={h.id}
                     scope="col"
                     className={cn(
-                      CELL,
+                      cell,
                       "text-xs font-normal whitespace-nowrap text-muted-foreground",
                       byId.get(h.column.id)?.wideOnly && "hidden md:table-cell",
                       byId.get(h.column.id)?.align === "end" ? "text-right" : "text-left",
@@ -222,7 +229,7 @@ function DataTable<T extends RowData>({
                       <td
                         key={j}
                         className={cn(
-                          CELL,
+                          cell,
                           columns[j - (selection ? 1 : 0)]?.wideOnly && "hidden md:table-cell",
                         )}
                       >
@@ -276,7 +283,7 @@ function DataTable<T extends RowData>({
                   )}
                 >
                   {selection ? (
-                    <td className="w-10 pr-1 pl-3" onClick={(e) => e.stopPropagation()}>
+                    <td className="w-8 pr-1 pl-3 md:w-10" onClick={(e) => e.stopPropagation()}>
                       <Checkbox
                         aria-label={`Select ${rowLabel ? rowLabel(row.original) : row.id}`}
                         checked={picked}
@@ -291,14 +298,14 @@ function DataTable<T extends RowData>({
                       />
                     </td>
                   ) : null}
-                  {row.getAllCells().map((cell, i) => (
+                  {row.getAllCells().map((c, i) => (
                     <td
-                      key={cell.id}
+                      key={c.id}
                       className={cn(
-                        CELL,
+                        cell,
                         "align-middle whitespace-nowrap",
-                        byId.get(cell.column.id)?.wideOnly && "hidden md:table-cell",
-                        byId.get(cell.column.id)?.align === "end"
+                        byId.get(c.column.id)?.wideOnly && "hidden md:table-cell",
+                        byId.get(c.column.id)?.align === "end"
                           ? "text-right tabular-nums"
                           : "text-left",
                       )}
@@ -316,10 +323,10 @@ function DataTable<T extends RowData>({
                           }}
                           className="inline-flex min-h-6 min-w-6 items-center rounded-control focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                         >
-                          {byId.get(cell.column.id)?.cell(row.original)}
+                          {byId.get(c.column.id)?.cell(row.original)}
                         </Link>
                       ) : (
-                        byId.get(cell.column.id)?.cell(row.original)
+                        byId.get(c.column.id)?.cell(row.original)
                       )}
                     </td>
                   ))}
