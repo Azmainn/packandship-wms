@@ -15,6 +15,7 @@ import {
   STORE_STATUSES,
   type Action,
 } from "@pns/domain";
+import { IMPORT_ROWS_MAX } from "./imports";
 
 /**
  * Every audit action and the only detail keys it may carry (spec 0006 AC-3). Details
@@ -92,6 +93,12 @@ export const auditActions = {
     targetType: "order",
     details: z.strictObject({ source: z.enum(ORDER_SOURCES) }),
   },
+  // Spec 0025: a file of orders was read. Never a cell, a column name or the file's name.
+  "import.created": {
+    targetType: "import",
+    details: z.strictObject({ rowCount: z.number().int().min(0).max(IMPORT_ROWS_MAX) }),
+  },
+  "import.mapping_changed": { targetType: "import", details: none },
   // Also when a cancellation request takes the place of another reason.
   "order.held": {
     targetType: "order",
