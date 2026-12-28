@@ -21,14 +21,14 @@ Test files, named by their short names below: **D** `packages/domain/src/stock/r
 | AC-12 | R: hold and release keep the same rows and ask nothing. R and S: an order held without stock gets none until its release asks |
 | AC-13 | R: a Ready order that loses its product frees the units for another order; one that still wants stock gets rows for its new lines or the answer short; one that falls back for its payment keeps its rows. O: the new event |
 | AC-14 | S: 5 units for 8, 3 and 3; 250 orders and 250 units; a paused client; safety stock lowered; a change of another field does nothing. R: oldest first, page by page |
-| AC-15 | S: 6 on hand, 3 and 3 promised, 2 damaged: the newer order waits again, 1 unit is free; on hold stays on hold. R: a raised safety stock takes nothing back |
-| AC-16 | R: `reserved` without rows, and rows for another quantity, both repaired |
+| AC-15 | S: when the newest order is locked, no older one gives back in its place. 6 on hand, 3 and 3 promised, 2 damaged: the newer order waits again, 1 unit is free; on hold stays on hold. R: a raised safety stock takes nothing back |
+| AC-16 | R: an order with a line without a product is answered short; `reserved` without rows, and rows for another quantity, both repaired |
 | AC-17 | S: one failing order among five in each job; a locked order fails after 3 seconds and blocks nothing; the dead letter names its queue |
 | AC-18 | SW: see "Lost messages"; the app login can't run the function; the limit per run; more orders than one page |
 | AC-19 | C: each of the three kinds made as the migrator, and the report holds counts only. `expectReservationsMatch` and `expectLedgerMatches` run after the tests of R, S and SW |
 | AC-20 | S and SW: queue settings and schedules, the whole way from the outbox, no private value in a log line or a report. No audit action added |
 | AC-26, database part | R: a client scope reads, settles, releases and inserts only its own; another client's and another org's order is "not found"; an empty scope sees nothing. S: an event of one org or client reaches nothing of another. A warehouse user's scope is the list of clients of that person's warehouses, so the same list of client ids carries it; there is no separate warehouse test |
-| AC-28 | R: a Ready test order has real units and rows; the error names `ensureTestStockLocation`. M-E2E and C-E2E wait for the stock answer; the API tests give their warehouse a stock location |
+| AC-28 | R: a Ready test order has real units and rows; the error names `ensureTestStockLocation`. M-E2E and C-E2E wait for the stock answer; the API tests give their warehouse a stock location. One test of M-E2E, "a cancelled order gives no reason to wait", got a longer product name, because its line wrapped or not by the status text beside it |
 
 ## Races (AC-8)
 
@@ -58,6 +58,7 @@ Run on the builder's machine; none was skipped.
 | `packages/shared`, all | 19 passed |
 | `apps/worker`, all | 93 passed |
 | `apps/api`: orders (list, queue, drawer, completing) and stock | 168 passed, twice in a row |
+| Browser: `manual-order.spec.ts` again at bd1fea4 (run by the coordinator) | 53 passed |
 | Browser: manual order, completing an order, orders queue | 80 passed |
 | Typecheck, lint, format check, knip, migration check | clean |
 
@@ -65,6 +66,6 @@ Not run here: the whole of `pnpm run ci` and `pnpm e2e`. GitHub runs them on the
 
 ## Worth knowing
 
-- `stock.settle-sku` works off waiting jobs back to back, one at a time, and looks once a second when none waits (Ayaz, 28 Dec 2026; the spec first had one job a second, which made the jobs behind a count of 200 lines wait over 3 minutes). S: 30 waiting jobs take less than half a second each.
+- `stock.settle-sku` works off waiting jobs back to back, one at a time, and looks once a second when none waits (Ayaz, 28 Dec 2026; the spec first had one job a second, which made the jobs behind a count of 200 lines wait over 3 minutes). S reads when each waiting job started: without the setting a second lies between every two.
 - `stock.settle-order` takes up to 20 orders at a time. When one fails, all of its batch is delivered again, as AC-17 says; those already done write nothing the second time.
 - Until slice 3, no screen shows what is reserved: an order only moves to Ready to ship or Awaiting stock.
