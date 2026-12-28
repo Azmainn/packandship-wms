@@ -165,7 +165,7 @@ Jobs and queues:
 | Job | Payload | Queue settings | `boss.work` options |
 | --- | --- | --- | --- |
 | `stock.settle-order` | the relay's event job | shared options, `retryLimit: 12`, `retryDelayMax` 15 minutes (as `orders.recheck-client`) | `batchSize: 20`, `pollingIntervalSeconds: 0.5`, `burstWhenBatchFull: true` |
-| `stock.settle-sku` | the relay's event job | the same | `pollingIntervalSeconds: 1` |
+| `stock.settle-sku` | the relay's event job | the same | `pollingIntervalSeconds: 1`, `burstWhenBatchFull: true`: still one job at a time, the next at once while jobs wait (Ayaz, 28 Dec 2026) |
 | `stock.sweep-pending` | empty | shared options, `retryLimit: 1`, `retryDelay: 60`; schedule `*/5 * * * *` | defaults |
 | `stock.sweep-nightly` | empty | the same; schedule `7 8 * * *` (UTC) | defaults |
 

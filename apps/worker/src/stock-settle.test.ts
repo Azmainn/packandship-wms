@@ -493,11 +493,10 @@ describe.skipIf(!baseUrl && !process.env.CI)("the stock settle jobs (spec 0021)"
     });
   });
 
-  it("from the outbox to the orders: reserve, cancel, hand on, take back, dead letter", async () => {
-    const t = await makeTenant();
-    // What the tests above left behind would run first: this queue takes one job a second.
-    await pg.query("update outbox set sent_at = now() where sent_at is null");
-    const worker = await startWorker({
+  /** What the tests before left in the outbox would run first. */
+  const clearOutbox = () => pg.query("update outbox set sent_at = now() where sent_at is null");
+  const runWorker = () =>
+    startWorker({
       connectionString: tdb.appUrl,
       poolMax: 4,
       relayConnectionString: tdb.relayUrl,
@@ -505,6 +504,38 @@ describe.skipIf(!baseUrl && !process.env.CI)("the stock settle jobs (spec 0021)"
       logger,
       reporter,
     });
+
+  it("a backlog of products is worked off back to back, not one a second", async () => {
+    const t = await makeTenant();
+    await clearOutbox();
+    const count = 30;
+    await app.withScope(t.scope, async (tx) => {
+      for (let i = 0; i < count; i++) {
+        await emitEvent(tx, {
+          type: "stock.released",
+          orgId: t.orgId,
+          clientId: t.clientId,
+          payload: { skuId: t.x },
+        });
+      }
+    });
+    const done = () => logs.filter((l) => l.message === "product stock settled").length;
+    const worker = await runWorker();
+    try {
+      await expect.poll(done, { timeout: 60_000, interval: 50 }).toBeGreaterThan(0);
+      const [from, before] = [performance.now(), done()];
+      await expect.poll(done, { timeout: 60_000, interval: 50 }).toBe(count);
+      // With a pause of a second between them it would take a second for each job.
+      expect((performance.now() - from) / 1000).toBeLessThan((count - before) / 2);
+    } finally {
+      await worker.stop();
+    }
+  }, 150_000);
+
+  it("from the outbox to the orders: reserve, cancel, hand on, take back, dead letter", async () => {
+    const t = await makeTenant();
+    await clearOutbox();
+    const worker = await runWorker();
     const becomes = (ids: string[], expected: unknown[]) =>
       expect.poll(() => statuses(ids), { timeout: 20_000, interval: 200 }).toEqual(expected);
     try {

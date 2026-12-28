@@ -149,9 +149,11 @@ export async function startWorker(options: StartWorkerOptions): Promise<RunningW
       { batchSize: 20, pollingIntervalSeconds: 0.5, burstWhenBatchFull: true },
       cleanHandler((batch) => settleOrders(consumers, batch, logger)),
     );
+    // One product at a time, and the next at once while any wait: a count of stock sends one
+    // job for each line.
     await boss.work(
       jobs.stockSettleSku.name,
-      { pollingIntervalSeconds: 1 },
+      { pollingIntervalSeconds: 1, burstWhenBatchFull: true },
       cleanHandler(async (batch) => {
         for (const job of batch) await settleSku(consumers, job.data, logger, reporter, job.signal);
       }),

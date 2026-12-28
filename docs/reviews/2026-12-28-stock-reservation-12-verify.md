@@ -56,7 +56,7 @@ Run on the builder's machine; none was skipped.
 | Domain, stock | 32 passed |
 | `packages/db`: stock, orders and the catalog tests | 288 passed |
 | `packages/shared`, all | 19 passed |
-| `apps/worker`, all | 92 passed |
+| `apps/worker`, all | 93 passed |
 | `apps/api`: orders (list, queue, drawer, completing) and stock | 168 passed, twice in a row |
 | Browser: manual order, completing an order, orders queue | 80 passed |
 | Typecheck, lint, format check, knip, migration check | clean |
@@ -65,6 +65,6 @@ Not run here: the whole of `pnpm run ci` and `pnpm e2e`. GitHub runs them on the
 
 ## Worth knowing
 
-- `stock.settle-sku` takes one job a second, as the spec sets it. Each line of an opening count is one job, so after a count of 200 lines the jobs behind it wait over 3 minutes. The orders are answered, only later.
+- `stock.settle-sku` works off waiting jobs back to back, one at a time, and looks once a second when none waits (Ayaz, 28 Dec 2026; the spec first had one job a second, which made the jobs behind a count of 200 lines wait over 3 minutes). S: 30 waiting jobs take less than half a second each.
 - `stock.settle-order` takes up to 20 orders at a time. When one fails, all of its batch is delivered again, as AC-17 says; those already done write nothing the second time.
 - Until slice 3, no screen shows what is reserved: an order only moves to Ready to ship or Awaiting stock.
