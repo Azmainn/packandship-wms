@@ -7,6 +7,8 @@ import { ApiError } from "../common/errors";
 /** A file this wide is no order file; the names are stored and shown with every answer. */
 const COLUMNS_MAX = 500;
 const COLUMN_NAME_MAX = 200;
+/** Also counts blank ones. Reading this many keeps the API busy for less than a second. */
+const UNEVEN_ROWS_MAX = 2 * IMPORT_ROWS_MAX;
 
 export interface CsvFile {
   header: string[];
@@ -24,6 +26,7 @@ const noHeader = () =>
     "NO_HEADER",
     `The first row must hold the column names, at most ${COLUMNS_MAX} of up to ${COLUMN_NAME_MAX} characters`,
   );
+const tooWide = () => refuse("NOT_CSV", `A row of the file has more than ${COLUMNS_MAX} cells`);
 const tooManyRows = () =>
   refuse(
     "TOO_MANY_ROWS",
@@ -47,10 +50,12 @@ function toText(file: Buffer): string {
   }
 }
 
-/** The names of the columns, without the empty ones a spreadsheet leaves at the end. */
+/** A row without the empty cells a spreadsheet leaves at its end. */
+const withoutEmptyEnd = (cells: readonly string[]) =>
+  cells.slice(0, cells.findLastIndex((cell) => cell.trim() !== "") + 1);
+
 function toHeader(cells: readonly string[]): string[] {
-  const last = cells.findLastIndex((cell) => cell.trim() !== "");
-  const header = cells.slice(0, last + 1).map((cell) => cell.trim());
+  const header = cells.map((cell) => cell.trim());
   const count = (mark: string) => header.join("").split(mark).length - 1;
   if (Math.max(count(";"), count("\t")) > header.length - 1) throw wrongSeparator();
   if (
@@ -66,7 +71,8 @@ function toHeader(cells: readonly string[]): string[] {
 /** Reads a whole order file or refuses it whole (spec 0025 AC-1). No message holds a cell. */
 export function readCsvFile(file: Buffer): CsvFile {
   let header: string[] | undefined;
-  let rowNo = 0;
+  let width: number | undefined;
+  let uneven = 0;
   const rows: CsvFile["rows"] = [];
   try {
     parse(toText(file), {
@@ -76,12 +82,19 @@ export function readCsvFile(file: Buffer): CsvFile {
       relax_quotes: true,
       // Judged row by row in the preview, never here: no row is dropped.
       relax_column_count: true,
-      on_record: (cells: string[]) => {
-        rowNo += 1;
-        if (cells.every((cell) => cell.trim() === "")) return null;
+      // A line with nothing at all costs the parser far more when it is handed over as a row.
+      skip_empty_lines: true,
+      on_record: (record: string[], { records, empty_lines }) => {
+        // So does a row of another width, and lines of only spaces have no other limit.
+        width ??= record.length;
+        if (record.length !== width) uneven += 1;
+        if (uneven > UNEVEN_ROWS_MAX) throw tooManyRows();
+        const cells = withoutEmptyEnd(record);
+        if (cells.length === 0) return null;
         if (!header) header = toHeader(cells);
+        else if (cells.length > COLUMNS_MAX) throw tooWide();
         else if (rows.length === IMPORT_ROWS_MAX) throw tooManyRows();
-        else rows.push({ rowNo, cells });
+        else rows.push({ rowNo: records + empty_lines, cells });
         return null;
       },
     });
