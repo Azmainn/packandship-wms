@@ -1,0 +1,479 @@
+{
+  "numTotalTestSuites": 9,
+  "numPassedTestSuites": 9,
+  "numFailedTestSuites": 0,
+  "numPendingTestSuites": 0,
+  "numTotalTests": 38,
+  "numPassedTests": 38,
+  "numFailedTests": 0,
+  "numPendingTests": 0,
+  "numTodoTests": 0,
+  "snapshot": {
+    "added": 0,
+    "failure": false,
+    "filesAdded": 0,
+    "filesRemoved": 0,
+    "filesRemovedList": [],
+    "filesUnmatched": 0,
+    "filesUpdated": 0,
+    "matched": 0,
+    "total": 0,
+    "unchecked": 0,
+    "uncheckedKeysByFile": [],
+    "unmatched": 0,
+    "updated": 0,
+    "didUpdate": false
+  },
+  "startTime": 1798500678966,
+  "success": true,
+  "testResults": [
+    {
+      "assertionResults": [
+        {
+          "ancestorTitles": ["readCsvFile"],
+          "fullName": "readCsvFile reads quotes, commas and line breaks in a value, with any line ending",
+          "status": "passed",
+          "title": "reads quotes, commas and line breaks in a value, with any line ending",
+          "duration": 6.645200000000045,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["readCsvFile"],
+          "fullName": "readCsvFile takes a byte order mark off and the empty columns at the end",
+          "status": "passed",
+          "title": "takes a byte order mark off and the empty columns at the end",
+          "duration": 0.6822000000000799,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["readCsvFile"],
+          "fullName": "readCsvFile counts empty lines for the row number and keeps every other row, short or long",
+          "status": "passed",
+          "title": "counts empty lines for the row number and keeps every other row, short or long",
+          "duration": 1.7145999999999049,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["readCsvFile"],
+          "fullName": "readCsvFile holds 5,000 rows, and one more is refused whole",
+          "status": "passed",
+          "title": "holds 5,000 rows, and one more is refused whole",
+          "duration": 28.27170000000001,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["readCsvFile"],
+          "fullName": "readCsvFile is quick with a file of blank lines, commas or quotes",
+          "status": "passed",
+          "title": "is quick with a file of blank lines, commas or quotes",
+          "duration": 2704.5685000000003,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["readCsvFile"],
+          "fullName": "readCsvFile TOO_MANY_ROWS",
+          "status": "passed",
+          "title": "TOO_MANY_ROWS",
+          "duration": 303.3901000000001,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["readCsvFile"],
+          "fullName": "readCsvFile NOT_UTF8",
+          "status": "passed",
+          "title": "NOT_UTF8",
+          "duration": 0.3245999999999185,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["readCsvFile"],
+          "fullName": "readCsvFile NOT_UTF8",
+          "status": "passed",
+          "title": "NOT_UTF8",
+          "duration": 0.14669999999978245,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["readCsvFile"],
+          "fullName": "readCsvFile NOT_CSV",
+          "status": "passed",
+          "title": "NOT_CSV",
+          "duration": 0.18499999999994543,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["readCsvFile"],
+          "fullName": "readCsvFile NOT_CSV",
+          "status": "passed",
+          "title": "NOT_CSV",
+          "duration": 0.20780000000013388,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["readCsvFile"],
+          "fullName": "readCsvFile NOT_CSV",
+          "status": "passed",
+          "title": "NOT_CSV",
+          "duration": 0.4636999999997897,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["readCsvFile"],
+          "fullName": "readCsvFile WRONG_SEPARATOR",
+          "status": "passed",
+          "title": "WRONG_SEPARATOR",
+          "duration": 0.21900000000005093,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["readCsvFile"],
+          "fullName": "readCsvFile WRONG_SEPARATOR",
+          "status": "passed",
+          "title": "WRONG_SEPARATOR",
+          "duration": 0.29759999999987485,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["readCsvFile"],
+          "fullName": "readCsvFile NO_HEADER",
+          "status": "passed",
+          "title": "NO_HEADER",
+          "duration": 0.30310000000008586,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["readCsvFile"],
+          "fullName": "readCsvFile NO_HEADER",
+          "status": "passed",
+          "title": "NO_HEADER",
+          "duration": 0.21520000000009532,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["readCsvFile"],
+          "fullName": "readCsvFile NO_HEADER",
+          "status": "passed",
+          "title": "NO_HEADER",
+          "duration": 0.23640000000023065,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["readCsvFile"],
+          "fullName": "readCsvFile NO_HEADER",
+          "status": "passed",
+          "title": "NO_HEADER",
+          "duration": 0.47679999999991196,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["readCsvFile"],
+          "fullName": "readCsvFile NO_HEADER",
+          "status": "passed",
+          "title": "NO_HEADER",
+          "duration": 0.2671999999997752,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["readCsvFile"],
+          "fullName": "readCsvFile a quote that never closes is refused with its line, and quotes no cell",
+          "status": "passed",
+          "title": "a quote that never closes is refused with its line, and quotes no cell",
+          "duration": 0.8407000000001972,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        }
+      ],
+      "startTime": 1798500679978,
+      "endTime": 1798500683028.8408,
+      "status": "passed",
+      "message": "",
+      "name": "F:/ClaudeCode master folder/PackandshipWMS/.claude/worktrees/agent-a6e54095dbe9a204c/apps/api/src/imports/csv-file.test.ts"
+    },
+    {
+      "assertionResults": [
+        {
+          "ancestorTitles": ["order files over HTTP (spec 0025)", "AC-11: who may do it"],
+          "fullName": "order files over HTTP (spec 0025) AC-11: who may do it signed out is 401; operators, finance and client viewers get 403",
+          "status": "passed",
+          "title": "signed out is 401; operators, finance and client viewers get 403",
+          "duration": 228.65430000000015,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["order files over HTTP (spec 0025)", "AC-11: who may do it"],
+          "fullName": "order files over HTTP (spec 0025) AC-11: who may do it admins, supervisors and client admins may do all of it for their client",
+          "status": "passed",
+          "title": "admins, supervisors and client admins may do all of it for their client",
+          "duration": 236.02750000000015,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["order files over HTTP (spec 0025)", "AC-11: who may do it"],
+          "fullName": "order files over HTTP (spec 0025) AC-11: who may do it another client's or org's import, and a client outside the scope, is 404",
+          "status": "passed",
+          "title": "another client's or org's import, and a client outside the scope, is 404",
+          "duration": 219.09820000000036,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["order files over HTTP (spec 0025)", "AC-1: the upload"],
+          "fullName": "order files over HTTP (spec 0025) AC-1: the upload reads the file, keeps its rows encrypted and says who did it",
+          "status": "passed",
+          "title": "reads the file, keeps its rows encrypted and says who did it",
+          "duration": 16.101300000000265,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["order files over HTTP (spec 0025)", "AC-1: the upload"],
+          "fullName": "order files over HTTP (spec 0025) AC-1: the upload refuses a wrong file whole and stores nothing",
+          "status": "passed",
+          "title": "refuses a wrong file whole and stores nothing",
+          "duration": 121.26239999999962,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["order files over HTTP (spec 0025)", "AC-1: the upload"],
+          "fullName": "order files over HTTP (spec 0025) AC-1: the upload a file of exactly 5 MB and one of 5,000 rows are read",
+          "status": "passed",
+          "title": "a file of exactly 5 MB and one of 5,000 rows are read",
+          "duration": 1168.2859999999991,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["order files over HTTP (spec 0025)", "AC-1: the upload"],
+          "fullName": "order files over HTTP (spec 0025) AC-1: the upload needs a file and a client id, and nothing else",
+          "status": "passed",
+          "title": "needs a file and a client id, and nothing else",
+          "duration": 36.94850000000042,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["order files over HTTP (spec 0025)", "AC-1: the upload"],
+          "fullName": "order files over HTTP (spec 0025) AC-1: the upload an archived client is 409",
+          "status": "passed",
+          "title": "an archived client is 409",
+          "duration": 11.367799999999988,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["order files over HTTP (spec 0025)", "AC-2: the columns"],
+          "fullName": "order files over HTTP (spec 0025) AC-2: the columns the template route is not taken for an import, and reads back whole",
+          "status": "passed",
+          "title": "the template route is not taken for an import, and reads back whole",
+          "duration": 18.03360000000066,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["order files over HTTP (spec 0025)", "AC-2: the columns"],
+          "fullName": "order files over HTTP (spec 0025) AC-2: the columns a new choice works the preview out again, is remembered and is audited once",
+          "status": "passed",
+          "title": "a new choice works the preview out again, is remembered and is audited once",
+          "duration": 122.01119999999901,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["order files over HTTP (spec 0025)", "AC-2: the columns"],
+          "fullName": "order files over HTTP (spec 0025) AC-2: the columns refuses a wrong mapping, and any once the import has started",
+          "status": "passed",
+          "title": "refuses a wrong mapping, and any once the import has started",
+          "duration": 57.14579999999842,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [
+            "order files over HTTP (spec 0025)",
+            "AC-3 to AC-5: what each row will do"
+          ],
+          "fullName": "order files over HTTP (spec 0025) AC-3 to AC-5: what each row will do gives every row of a mixed file one outcome, and the counts add up",
+          "status": "passed",
+          "title": "gives every row of a mixed file one outcome, and the counts add up",
+          "duration": 101.81260000000111,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [
+            "order files over HTTP (spec 0025)",
+            "AC-3 to AC-5: what each row will do"
+          ],
+          "fullName": "order files over HTTP (spec 0025) AC-3 to AC-5: what each row will do an order of 500 lines is read, one of 501 is not",
+          "status": "passed",
+          "title": "an order of 500 lines is read, one of 501 is not",
+          "duration": 124.05189999999857,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [
+            "order files over HTTP (spec 0025)",
+            "AC-3 to AC-5: what each row will do"
+          ],
+          "fullName": "order files over HTTP (spec 0025) AC-3 to AC-5: what each row will do a client that is not active waits, and an unreadable date is an error",
+          "status": "passed",
+          "title": "a client that is not active waits, and an unreadable date is an error",
+          "duration": 16.734199999998964,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": [
+            "order files over HTTP (spec 0025)",
+            "AC-3 to AC-5: what each row will do"
+          ],
+          "fullName": "order files over HTTP (spec 0025) AC-3 to AC-5: what each row will do pages in the file's order, and shows one outcome alone",
+          "status": "passed",
+          "title": "pages in the file's order, and shows one outcome alone",
+          "duration": 48.31039999999848,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["order files over HTTP (spec 0025)", "AC-8: the error file"],
+          "fullName": "order files over HTTP (spec 0025) AC-8: the error file holds exactly the rows that can't be read, defused, and reads back",
+          "status": "passed",
+          "title": "holds exactly the rows that can't be read, defused, and reads back",
+          "duration": 32.0070999999989,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["order files over HTTP (spec 0025)", "AC-8: the error file"],
+          "fullName": "order files over HTTP (spec 0025) AC-8: the error file is only the header when every row can be read",
+          "status": "passed",
+          "title": "is only the header when every row can be read",
+          "duration": 16.990700000000288,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["order files over HTTP (spec 0025)"],
+          "fullName": "order files over HTTP (spec 0025) AC-9: after the purge the counts stay and the rows are gone (410)",
+          "status": "passed",
+          "title": "AC-9: after the purge the counts stay and the rows are gone (410)",
+          "duration": 40.6260999999995,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        },
+        {
+          "ancestorTitles": ["order files over HTTP (spec 0025)"],
+          "fullName": "order files over HTTP (spec 0025) AC-9: no log line holds a cell, a column name or a file name",
+          "status": "passed",
+          "title": "AC-9: no log line holds a cell, a column name or a file name",
+          "duration": 21.474100000001272,
+          "failureMessages": [],
+          "meta": {},
+          "tags": [],
+          "benchmarks": []
+        }
+      ],
+      "startTime": 1798500685663,
+      "endTime": 1798500688301.474,
+      "status": "passed",
+      "message": "",
+      "name": "F:/ClaudeCode master folder/PackandshipWMS/.claude/worktrees/agent-a6e54095dbe9a204c/apps/api/src/imports/imports.e2e.test.ts"
+    }
+  ]
+}

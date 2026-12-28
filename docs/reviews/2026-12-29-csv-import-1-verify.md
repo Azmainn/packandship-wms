@@ -4,7 +4,7 @@
 **Contract**: [spec 0025](../specs/0025-csv-order-import.md), the server side: AC-1 to AC-5, AC-8, AC-11, and the storage half of AC-9. Migration 0018.
 **Verdict**: every criterion of PR 1 has a passing test over HTTP on PostgreSQL 16, as the app login. Nothing was driven through the web app: there is no screen yet (PR 2).
 
-"API" is `apps/api/src/imports/imports.e2e.test.ts` (18), "file" `apps/api/src/imports/csv-file.test.ts` (19), "db" `packages/db/src/imports/imports.test.ts` (5), "domain" `packages/domain/src/imports/imports.test.ts`.
+"API" is `apps/api/src/imports/imports.e2e.test.ts` (19), "file" `apps/api/src/imports/csv-file.test.ts` (19), "db" `packages/db/src/imports/imports.test.ts` (5), "domain" `packages/domain/src/imports/imports.test.ts` (54).
 
 ## Evidence
 
