@@ -1,4 +1,4 @@
-import { expect, test, type Page, type Request } from "@playwright/test";
+import { expect, test, type Locator, type Page, type Request } from "@playwright/test";
 import { seriousAxe } from "./axe";
 import { acceptInvite, invite, reconnectRefused, signInAs } from "./session";
 import { ADMIN, CLIENT_ADMIN, OPERATOR } from "./users";
@@ -21,6 +21,8 @@ const UNCOUNTED = /\/api\/v1\/stock\?.*filter=uncounted/;
 const stock = (page: Page) => page.getByRole("table", { name: "Stock" });
 const toCount = (page: Page) => page.getByRole("table", { name: "Products to count" });
 const row = (page: Page, sku: string) => page.locator(`[data-row-id="${ids[sku]}"]`);
+/** On hand, then Reserved and Available (spec 0021), are the last three columns. */
+const onHandCell = (of: Locator) => of.locator("td:nth-last-child(3)");
 const quantity = (page: Page, sku: string) => row(page, sku).getByRole("textbox");
 const totals = (page: Page) => page.locator("[data-slot=opening-totals]");
 const review = (page: Page) => page.getByRole("button", { name: "Review and save" });
@@ -122,6 +124,8 @@ test("products that nobody counted say so on the Stock tab", async ({ page }) =>
     "SKU",
     "Client",
     "On hand",
+    "Reserved",
+    "Available",
   ]);
   await expect(stock(page).locator("[data-row-id]")).toHaveCount(10);
   // Newest first.
@@ -129,7 +133,14 @@ test("products that nobody counted say so on the Stock tab", async ({ page }) =>
     "data-row-id",
     ids[`${PREFIX}-B1`]!,
   );
-  await expect(row(page, `${PREFIX}-A1`).locator("td").last()).toHaveText("Not counted");
+  await expect(row(page, `${PREFIX}-A1`).locator("td").filter({ visible: true })).toHaveText([
+    new RegExp(`Mug ${PREFIX}-A1`),
+    `${PREFIX}-A1`,
+    A,
+    "Not counted",
+    "0",
+    "0",
+  ]);
   await search(page, "nothing like this");
   await expect(page.getByText("No products match your search")).toBeVisible();
 });
@@ -177,9 +188,9 @@ test("the operator counts two products of client A and sees both numbers", async
   expect(request.headers()["idempotency-key"]).toMatch(/^[0-9a-f-]{36}$/);
   await postedAndBack(page);
   await search(page, PREFIX);
-  await expect(row(page, `${PREFIX}-A2`).locator("td").last()).toHaveText("1,200");
-  await expect(row(page, `${PREFIX}-A1`).locator("td").last()).toHaveText("40");
-  await expect(row(page, `${PREFIX}-A3`).locator("td").last()).toHaveText("Not counted");
+  await expect(onHandCell(row(page, `${PREFIX}-A2`))).toHaveText("1,200");
+  await expect(onHandCell(row(page, `${PREFIX}-A1`))).toHaveText("40");
+  await expect(onHandCell(row(page, `${PREFIX}-A3`))).toHaveText("Not counted");
   // Counted products are not offered again.
   await openCount(page);
   await expect(toCount(page).locator("[data-row-id]")).toHaveCount(7);
@@ -212,8 +223,8 @@ test("a product counted in the meantime is refused at its row, and can be left o
   await confirm(page).click();
   await postedAndBack(page);
   await search(page, PREFIX);
-  await expect(row(page, `${PREFIX}-A3`).locator("td").last()).toHaveText("3");
-  await expect(row(page, `${PREFIX}-A4`).locator("td").last()).toHaveText("44");
+  await expect(onHandCell(row(page, `${PREFIX}-A3`))).toHaveText("3");
+  await expect(onHandCell(row(page, `${PREFIX}-A4`))).toHaveText("44");
 });
 
 test("a post with no answer keeps the dialog; trying again sends the same key and posts once", async ({
@@ -254,7 +265,7 @@ test("a post with no answer keeps the dialog; trying again sends the same key an
   ]);
   expect(second).toEqual(first);
   await search(page, `${PREFIX}-A5`);
-  await expect(row(page, `${PREFIX}-A5`).locator("td").last()).toHaveText("5");
+  await expect(onHandCell(row(page, `${PREFIX}-A5`))).toHaveText("5");
 });
 
 test("someone who left before the answer stays where they went, and is told", async ({ page }) => {
@@ -414,7 +425,7 @@ test("the admin can neither archive A nor make it shipping only while it has sto
 test("the client admin of A sees A's numbers and can't count", async ({ page }) => {
   await signInAs(page, CLIENT_ADMIN);
   await go(page, `/inventory/stock?q=${PREFIX}`);
-  await expect(row(page, `${PREFIX}-A2`).locator("td").last()).toHaveText("1,200");
+  await expect(onHandCell(row(page, `${PREFIX}-A2`))).toHaveText("1,200");
   await expect(stock(page).locator("[data-row-id]")).toHaveCount(9);
   await expect(row(page, `${PREFIX}-B1`)).toHaveCount(0);
   await expect(stock(page).getByRole("columnheader", { name: "Client" })).toHaveCount(0);
@@ -441,7 +452,7 @@ for (const theme of ["light", "dark"] as const) {
       await fits();
       if (width === 390) {
         // The number is what this page is for: on a phone it sits under the name.
-        const under = row(page, `${PREFIX}-A2`).getByText(/1,200 on hand/);
+        const under = row(page, `${PREFIX}-A2`).getByText("1,200 on hand · 1,200 available");
         await expect(under).toBeInViewport({ ratio: 1 });
         expect(await under.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
         // What sits there has no column of its own, so nothing is cut off at the edge.
@@ -476,7 +487,7 @@ test.describe("what the reviews of 26 Dec 2026 found", () => {
   };
   const onHand = async (page: Page, sku: string, text: string) => {
     await search(page, `${F}-${sku}`);
-    await expect(row(page, `${F}-${sku}`).locator("td").last()).toHaveText(text);
+    await expect(onHandCell(row(page, `${F}-${sku}`))).toHaveText(text);
   };
 
   test("setup: products of their own", async ({ page }) => {
@@ -785,7 +796,7 @@ test.describe("what the reviews of 26 Dec 2026 found", () => {
     // The last one: now the Stock tab opens.
     await expect(page).toHaveURL(/\/inventory\/stock$/);
     await search(page, `${PREFIX}-B1`);
-    await expect(row(page, `${PREFIX}-B1`).locator("td").last()).toHaveText("4");
+    await expect(onHandCell(row(page, `${PREFIX}-B1`))).toHaveText("4");
   });
 });
 
@@ -928,7 +939,7 @@ test.describe("corrections and the history", () => {
     await expect(history(page).first()).toContainText("Damaged-3");
     await expect(history(page).first()).toContainText("Crushed box");
     await page.keyboard.press("Escape");
-    await expect(row(page, code("1")).locator("td").last()).toHaveText("37");
+    await expect(onHandCell(row(page, code("1")))).toHaveText("37");
   });
 
   test("removing too many is told how many there are, by the form and by the server", async ({
