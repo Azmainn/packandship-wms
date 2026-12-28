@@ -1,12 +1,12 @@
 # Verify: Shopify connect, PR 1 (spec 0022, tasks 1 to 4)
 
-**Date**: 28 Dec 2026 · **Branch**: `phase-1/0022-shopify-connect-1`, from `main` at `35a116f` · **By**: builder B (Opus 5.6)
+**Date**: 28 Dec 2026 · **Branch**: `phase-1/0022-shopify-connect-1`, first from `main` at `35a116f`, now on `1e0e9d1` (#150 and #151) · **By**: builder B (Opus 5.6)
 **Contract**: [spec 0022](../specs/0022-shopify-connect-backfill.md), AC-1 to AC-13. AC-14 on is PR 2.
 **Verdict**: every criterion has a passing test against made up stores. No real shop was ever called, so the first connection of a real shop is still to be checked by a person.
 
 Three tests are red on this Windows laptop. See "Red here".
 
-"db" is `packages/db/src/channels/channels.test.ts` (29), "jobs" `apps/worker/src/channel-jobs.test.ts` (11), "API" `apps/api/src/channels/channels.e2e.test.ts` (17), "connector" `packages/integrations/shopify/src/connector.test.ts` (25), "browser" `apps/web/e2e/store-connect.spec.ts`. All database tests ran on PostgreSQL 16.
+"db" is `packages/db/src/channels/channels.test.ts` (33), "jobs" `apps/worker/src/channel-jobs.test.ts` (13), "API" `apps/api/src/channels/channels.e2e.test.ts` (19), "connector" `packages/integrations/shopify/src/connector.test.ts` (32), "browser" `apps/web/e2e/store-connect.spec.ts`. All database tests ran on PostgreSQL 16.
 
 ## Evidence
 
@@ -21,7 +21,7 @@ Three tests are red on this Windows laptop. See "Red here".
 | 6, index | `orders-queue.perf.test.ts`, 200,000 orders under row level security | `orders_outside_area_idx` serves the filter for an admin (14 to 17 ms) and a supervisor of 20 clients (25 to 28 ms), 101 orders read. For a small client Postgres takes that client's own index (4 to 6 ms) |
 | 7 | `migrations.test.ts` | rows from before are fixed, no status changes |
 | 8 | db, API, browser | the secret is ciphertext in the table, in no answer, no audit row and no log line of the whole API file; the browser lands on the approval page |
-| 9 | db, API, connector | wrong state, signature, shop, code, extra parameter, colleague or other org: `400`, nothing written, no exchange; good once and for 10 minutes; missing access keeps the store disconnected and the drawer names it |
+| 9 | db, API, connector | wrong state, signature, shop, code, extra parameter, colleague or other org: back to the stores page with the reason, nothing written, no exchange; good once and for 10 minutes; missing access keeps the store disconnected and the drawer names it |
 | 10 | db (three workers, one renewal), jobs (daily job over several orgs) | the renewed pair is saved under the lock; a refusal disconnects, stores the code and writes one exception; a store that can't be reached keeps its tokens |
 | 11 | db, API, browser | tokens wiped, orders untouched, a repeat writes nothing more |
 | 12 | db, jobs, API, browser | page by page with a place to go on from; an exact active code matches, other letter case or an archived product does not; no product is made; one run at a time |
@@ -32,11 +32,15 @@ The browser test finds no serious axe issue in the drawer, the product list and 
 
 ## Results
 
+After the review fixes and the rebase:
+
 - Typecheck, lint, format check, knip and `db:check`: clean.
-- Domain 281, shared 19, connector 25, web 762, worker 105: all pass.
-- API (channels, orders, clients, audit, policy): 280 pass, with 3 workers. The first run, with all workers, ran out of database connections and skipped 103 tests; it is not counted.
-- db: 445 pass, 2 fail (444 in the full run, and one test for AC-1 added after it, run with its whole file).
-- Browser: `store-connect`, `orders-queue` and `client-management`, with the sign in setup: 76 pass.
+- Connector 32, web 788, worker 107: all pass.
+- API (channels, clients, audit, users management, and the orders, queue and views files): 264 pass, with 3 workers.
+- db: 467 pass, 2 fail.
+- Browser: `store-connect` and `client-management`, with the sign in setup: 59 pass.
+
+Before them, not run again since: domain 281, shared 19, the browser file `orders-queue`, and `orders-queue.perf.test.ts`.
 
 ### Red here
 
@@ -51,12 +55,12 @@ Not run: the other browser files, the other API folders, and any call to Shopify
 
 1. `app.store_tokens_to_renew`, a cross-org read of ids only, `pns_relay` only, like `orders_to_settle`. The spec never named a `SECURITY DEFINER` function. `auth-schema.test.ts` lists it and checks its owner, search path, answer and who may run it.
 2. A match by hand reaches the open orders through a job (`channels.apply-mapping`), not inside the request. "Open" is New, Awaiting stock, Ready to ship and On hold: a product is never changed under a batch or a label. Matching again to another product replaces the earlier one on those lines.
-3. A variant unmatched by hand is matched again by the next refresh when its code equals a product. That is what AC-12 says to the letter. Worth a question to the owner.
-4. A token refused while reading products, not only at a renewal, disconnects the store too.
+3. An unmatch by hand sticks through every refresh, with `sku_mappings.auto_match` (Ayaz, 28 Dec 2026; the spec is updated).
+4. A token refused while reading products is renewed once. Only a renewal that is refused too (`401`) disconnects the store.
 
 **Routes**
 
-5. When the exchange fails or access is missing, the return goes to the client's stores, where the store says why, not to a `400`. A refused return is `400 CONNECT_REFUSED` with a `reason`, shown by the browser as plain JSON.
+5. When the exchange fails, access is missing or the return is refused, the browser goes to the client's stores, which say why. It never sees a `400`.
 6. Shopify's advice to check the age of `timestamp` is not applied: the state ends after 10 minutes.
 7. `GET connection` adds `missingScopes`. `GET mappings` adds `lastRead`, `product` and `matchedByHand`. Refresh answers `202 {}`. New refusals: `STORE_NOT_CONNECTED`, `MANUAL_STORE_FIXED`, and `404` for an unknown product.
 
@@ -79,3 +83,35 @@ Not run: the other browser files, the other API folders, and any call to Shopify
 ## A corrected assertion
 
 My own first test of AC-5 expected a move from Canada to Mexico to leave no event. Wrong: every write to an early order leaves a recheck event. It now checks what AC-5 is about: that order stays New, outside the area, and takes no stock, and a move within the US keeps its reservation.
+
+## Review
+
+[Fable's review](2026-12-28-shopify-connect-1.md) of `48c0521`: no blocker, 2 major, 6 minor, 7 nits.
+
+| Finding | What was done |
+| --- | --- |
+| M1 | Only `401` is a refusal, for a renewal and for a call. A call that gets it renews once and asks again. `403` is `BLOCKED`, `400` and `404` are `BAD_ANSWER`: the run fails with a `store_sync_failed` exception and the tokens stay. A `400` to the approval's code still reads as wrong keys: there is no token yet to lose |
+| M2 | An unmatch sticks (difference 3) |
+| m1 | A run is locked after its store, as in every writer of `stores`, and `external_shop_id` is written only when it differs. A test holds a page open while a disconnect waits. The product job's transactions about a run now have the scope of the whole org, because a scope that lists clients can't lock a store |
+| m2 | Archiving a store goes through `disconnectStore`. The daily job leaves out archived clients, and only an active or paused store is read |
+| m3 | A refused return redirects with `connect=<reason>`, shown as a toast |
+| m4 | A refused renewal takes the pair another worker saved meanwhile |
+| m5 | New keys clear the last error and the granted access |
+| m6 | No change: there is no production yet. **Before the first production deploy**, count `orders` with `ship_to_country` in `PR`, `GU`, `VI`, `AS`, `MP`, and ask the owner if there are any |
+
+Nits fixed: only `hmac` leaves the signed text, `p_limit` is at most 1,000, the wrong comment in the migration, a refused reading no longer fails a connect, and "needed by" counts the statuses that a match reaches.
+
+Nits kept:
+
+- A space is signed as `%20`. No parameter of a real return holds one, and a wrong guess refuses.
+- A product's picture is written without `sku.updated` (difference 12).
+- A disconnect keeps `app_secret_enc`, so late webhooks can still be checked (spec 0026). The connect form still asks for both keys each time.
+
+## Two tests that failed once in CI
+
+Both passed on the second run of the same commit.
+
+1. `orders.e2e.test.ts`, "refused first, then saved with the flag": one of five requests got `500`, because Postgres had no connection left ("remaining connection slots are reserved", 16 times in that run). It failed while reading the session, before any order code. It can happen on `main` too, though no other run looked at had such a line. The three new queues keep about one more connection open in each running API or worker (11.0 instead of 9.9 on average, the same peak of 12). Two of them now poll less often.
+2. `user-management.e2e.test.ts`, "waiting for the sessions holds no tenant transaction": it expects no busy `pns_app` connection, but the job queue polls with that login too. Such a poll was seen in about 7 of 100 looks, with and without the new queues, so it can fail on `main` just the same.
+
+"DataProtectionError: not an encrypted value" in that log is a test that damages an address on purpose.
