@@ -32,7 +32,7 @@ Screens looked at: the drawer, the product list and the picker, light and dark, 
 
 ## Results
 
-- Typecheck, lint, format check, knip and `drizzle-kit check`: clean.
+- Typecheck, lint, format check, knip and `db:check`: clean.
 - Domain 281, shared 19, connector 25, web 762, worker 105: all pass.
 - API (channels, orders, clients, audit, policy): 280 pass, with 3 workers. The first run, with all workers, ran out of database connections and skipped 103 tests; it is not counted.
 - db: 444 pass, 2 fail.
