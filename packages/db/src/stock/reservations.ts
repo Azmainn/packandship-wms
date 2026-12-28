@@ -5,11 +5,11 @@ import {
   planReservation,
   type ReservationReleaseReason,
 } from "@pns/domain";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, exists, inArray, sql } from "drizzle-orm";
 import { emitEvent } from "../audit";
 import type { Tx } from "../database";
-import { applyOrderCommand, readOrderForStock } from "../orders/index";
-import { clients, reservations, skus } from "../schema";
+import { applyOrderCommand, readOrderForStock, type RecheckCursor } from "../orders/index";
+import { clients, orderLines, orders, reservations, skus } from "../schema";
 import { lockSkusForStock, readSellableOnHand } from "./reads";
 
 type LockedOrder = NonNullable<Awaited<ReturnType<typeof readOrderForStock>>>;
@@ -193,4 +193,120 @@ async function isShippingOnly(tx: Tx, order: LockedOrder["order"]): Promise<bool
     .from(clients)
     .where(eq(clients.id, order.clientId));
   return client?.shippingOnly ?? false;
+}
+
+/**
+ * Takes all its stock back from one order that holds the product, when the product's
+ * reservations are above what its shelf holds (spec 0021 AC-15). The order then waits, or stays
+ * on hold. Safety stock plays no part: raising it takes nothing back. Checked again under the
+ * locks, so a caller may work from a list it read before.
+ */
+export async function takeBackOrderStock(
+  tx: Tx,
+  { orderId, skuId }: { orderId: string; skuId: string },
+): Promise<{ outcome: "taken" | "not_needed" | "skipped" }> {
+  const found = await readOrderForStock(tx, orderId);
+  if (!found || !isEarly(found.order.status)) return { outcome: "skipped" };
+  const { order } = found;
+  const rows = await activeRows(tx, order.id);
+  if (!rows.some((row) => row.skuId === skuId)) return { outcome: "skipped" };
+
+  const held = idsOf(rows);
+  await lockSkusForStock(tx, held);
+  const { warehouseId } = order;
+  const now = (await readStockNumbers(tx, { warehouseId, skuIds: [skuId] })).get(skuId);
+  if (!now || now.reserved <= now.sellableOnHand) return { outcome: "not_needed" };
+
+  await releaseRows(tx, order.id, "stock_short", await readClock(tx));
+  await applyOrderCommand(tx, { orderId: order.id, command: { type: "stock_short" } });
+  await emitReleased(
+    tx,
+    order,
+    held.filter((id) => id !== skuId),
+  );
+  return { outcome: "taken" };
+}
+
+interface ClientSku {
+  orgId: string;
+  clientId: string;
+  skuId: string;
+}
+
+/** The product's numbers in its client's warehouse. Null when this client has no such product. */
+export async function readClientStockNumbers(
+  tx: Tx,
+  { orgId, clientId, skuId }: ClientSku,
+): Promise<StockNumbers | null> {
+  const [row] = await tx
+    .select({ warehouseId: clients.warehouseId })
+    .from(skus)
+    .innerJoin(clients, eq(clients.id, skus.clientId))
+    .where(and(eq(skus.id, skuId), eq(skus.orgId, orgId), eq(skus.clientId, clientId)));
+  if (!row) return null;
+  return (await readStockNumbers(tx, { ...row, skuIds: [skuId] })).get(skuId) ?? null;
+}
+
+/**
+ * One page of the client's orders in Awaiting stock with a line of the product, oldest first,
+ * starting after `after`. Never an offset: an order that is filled leaves this list.
+ */
+export async function listOrdersWaitingForSku(
+  tx: Tx,
+  { orgId, clientId, skuId }: ClientSku,
+  after: RecheckCursor | null,
+  limit: number,
+): Promise<RecheckCursor[]> {
+  return tx
+    .select({ id: orders.id, placedAt: sql<string>`${orders.placedAt}::text` })
+    .from(orders)
+    .where(
+      and(
+        eq(orders.orgId, orgId),
+        eq(orders.clientId, clientId),
+        eq(orders.status, "AWAITING_STOCK"),
+        exists(
+          tx
+            .select({ one: sql`1` })
+            .from(orderLines)
+            .where(and(eq(orderLines.orderId, orders.id), eq(orderLines.skuId, skuId))),
+        ),
+        after
+          ? sql`(${orders.placedAt}, ${orders.id}) > (${after.placedAt}::timestamptz, ${after.id}::uuid)`
+          : undefined,
+      ),
+    )
+    .orderBy(asc(orders.placedAt), asc(orders.id))
+    .limit(limit);
+}
+
+/** The client's orders that hold units of the product, the one placed last first. */
+export async function newestHoldersOfSku(
+  tx: Tx,
+  { orgId, clientId, skuId }: ClientSku,
+  limit: number,
+): Promise<{ orderId: string; status: OrderStatus }[]> {
+  return tx
+    .select({ orderId: orders.id, status: orders.status })
+    .from(orders)
+    .where(
+      and(
+        eq(orders.orgId, orgId),
+        eq(orders.clientId, clientId),
+        exists(
+          tx
+            .select({ one: sql`1` })
+            .from(reservations)
+            .where(
+              and(
+                eq(reservations.orderId, orders.id),
+                eq(reservations.skuId, skuId),
+                eq(reservations.status, "active"),
+              ),
+            ),
+        ),
+      ),
+    )
+    .orderBy(desc(orders.placedAt), asc(orders.id))
+    .limit(limit);
 }

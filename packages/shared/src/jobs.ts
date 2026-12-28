@@ -30,7 +30,21 @@ export const jobs = {
     name: "auth.cleanup",
     payload: z.object({}),
   },
-  /** Nightly check that every balance equals its ledger (spec 0017 AC-17). */
+  /** Gives one order its stock, or takes it back (spec 0021): from its own events. */
+  stockSettleOrder: { name: "stock.settle-order", payload: eventJob },
+  /** Fills a product's waiting orders, or takes units back when the shelf falls short. */
+  stockSettleSku: { name: "stock.settle-sku", payload: eventJob },
+  /** Every 5 minutes: orders still waiting for a stock answer (spec 0021 AC-18). */
+  stockSweepPending: {
+    name: "stock.sweep-pending",
+    payload: z.object({}),
+  },
+  /** Once a day: orders that disagree with their rows, then every order in Awaiting stock. */
+  stockSweepNightly: {
+    name: "stock.sweep-nightly",
+    payload: z.object({}),
+  },
+  /** Nightly check of the balances (spec 0017 AC-17) and the reservations (spec 0021 AC-19). */
   stockCheckLedger: {
     name: "stock.check-ledger",
     payload: z.object({}),

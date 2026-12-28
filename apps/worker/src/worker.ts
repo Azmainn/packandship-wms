@@ -9,6 +9,8 @@ import { runAuthCleanup } from "./auth-cleanup";
 import { cleanHandler } from "./clean-handler";
 import { recheckClientOrders } from "./orders-recheck";
 import { runStockCheck } from "./stock-check";
+import { settleOrders, settleSku } from "./stock-settle";
+import { SWEEP_PENDING_MAX, sweepStock } from "./stock-sweep";
 
 export interface WorkerLogger {
   info(message: string, meta?: Record<string, unknown>): void;
@@ -140,6 +142,20 @@ export async function startWorker(options: StartWorkerOptions): Promise<RunningW
         for (const job of batch) await recheckClientOrders(consumers, job.data, logger, job.signal);
       }),
     );
+    // Spec 0021. A big import sends thousands of orders at once, so this queue is read in
+    // batches and at once again while they come back full.
+    await boss.work(
+      jobs.stockSettleOrder.name,
+      { batchSize: 20, pollingIntervalSeconds: 0.5, burstWhenBatchFull: true },
+      cleanHandler((batch) => settleOrders(consumers, batch, logger)),
+    );
+    await boss.work(
+      jobs.stockSettleSku.name,
+      { pollingIntervalSeconds: 1 },
+      cleanHandler(async (batch) => {
+        for (const job of batch) await settleSku(consumers, job.data, logger, reporter, job.signal);
+      }),
+    );
     // Spec 0006 AC-10: a job out of retries lands here; say so loudly, without payload values.
     // pg-boss keeps the source queue and original job id on the dead letter copy
     // (metadata), so every queue reports its name, even jobs with no data.
@@ -201,6 +217,26 @@ export async function startWorker(options: StartWorkerOptions): Promise<RunningW
       cleanHandler(async (batch) => {
         for (const job of batch) {
           await runStockCheck(relayUrl, logger, reporter, { signal: job.signal });
+        }
+      }),
+    );
+    await boss.work(
+      jobs.stockSweepPending.name,
+      cleanHandler(async (batch) => {
+        for (const { signal } of batch) {
+          await sweepStock(consumers, relayUrl, ["pending"], {
+            logger,
+            signal,
+            max: SWEEP_PENDING_MAX,
+          });
+        }
+      }),
+    );
+    await boss.work(
+      jobs.stockSweepNightly.name,
+      cleanHandler(async (batch) => {
+        for (const { signal } of batch) {
+          await sweepStock(consumers, relayUrl, ["stale", "awaiting"], { logger, signal });
         }
       }),
     );

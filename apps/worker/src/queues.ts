@@ -18,24 +18,33 @@ const options = {
   deleteAfterSeconds: 7 * 24 * 3600,
 } as const;
 
+/**
+ * For a queue that orders wait for and that is safe to repeat: it outlasts a short outage. The
+ * pause doubles from 5 seconds to at most 15 minutes, together at least 80 minutes.
+ */
+const patient = { ...options, retryLimit: 12, retryDelayMax: 15 * 60 } as const;
+
 export const queueDefinitions = [
   { name: jobs.noop.name, options },
   { name: jobs.eventProbe.name, options },
-  {
-    name: jobs.ordersRecheckClient.name,
-    // Orders wait for this job and it is safe to repeat, so it outlasts a short outage: the
-    // pause doubles from 5 seconds to at most 15 minutes, together at least 80 minutes.
-    options: { ...options, retryLimit: 12, retryDelayMax: 15 * 60 },
-  },
+  { name: jobs.ordersRecheckClient.name, options: patient },
+  { name: jobs.stockSettleOrder.name, options: patient },
+  { name: jobs.stockSettleSku.name, options: patient },
+  // The next run of a sweep does what this one did not.
+  { name: jobs.stockSweepPending.name, options: { ...options, retryLimit: 1, retryDelay: 60 } },
+  { name: jobs.stockSweepNightly.name, options: { ...options, retryLimit: 1, retryDelay: 60 } },
   { name: jobs.authCleanup.name, options: { ...options, retryLimit: 2, retryDelay: 60 } },
   { name: jobs.stockCheckLedger.name, options: { ...options, retryLimit: 2, retryDelay: 60 } },
 ] as const;
 
 /**
- * Cron schedules, in UTC, created by `pnpm db:migrate`: the auth cleanup (spec 0004) and the
- * stock ledger check (spec 0017), both once a day.
+ * Cron schedules, in UTC, created by `pnpm db:migrate`: the auth cleanup (spec 0004), the stock
+ * check (spec 0017), and the two stock sweeps (spec 0021). The nightly sweep runs half an hour
+ * before the check, so the check reports only what did not heal by itself.
  */
 export const scheduleDefinitions = [
   { name: jobs.authCleanup.name, cron: "17 8 * * *" },
+  { name: jobs.stockSweepPending.name, cron: "*/5 * * * *" },
+  { name: jobs.stockSweepNightly.name, cron: "7 8 * * *" },
   { name: jobs.stockCheckLedger.name, cron: "37 8 * * *" },
 ] as const;
