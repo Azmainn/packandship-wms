@@ -19,7 +19,17 @@ Test files: **S-API** `apps/api/src/stock/stock.e2e.test.ts`, **O-API** `apps/ap
 
 ## Results
 
-RESULTS
+On Windows 11 with PostgreSQL 16 and Node 24. The database tests ran (none skipped).
+
+- Typecheck, lint, format check, knip and the build: pass.
+- Web unit tests: 36 files, 755 passed.
+- API, `src/stock` and `src/orders` without the performance file: 7 files, 179 passed.
+- `stock-reservation.spec.ts` 15 passed, `stock.spec.ts` 56 passed, `order-drawer.spec.ts` 34 passed, each with the sign in setup. `manual-order.spec.ts` and `order-complete.spec.ts` passed in one run of several files.
+
+Two tests fail on this machine. Neither test was changed:
+
+- `order-drawer.spec.ts` "pictures of every state, with axe › staff" (sideways overflow, expected 0, received 93), only when it runs after `manual-order.spec.ts` and `order-complete.spec.ts`. It fails on main on Windows too, with the same 93 in the same order of files. CI (Linux) decides.
+- `orders-queue.perf.test.ts` (spec 0020) "AC-21: supervisor of 20 clients", target 2,000 ms. "search word of 1 in 7" is slow on main too: about 2,640 ms on main, 2,630 ms on this branch. In an earlier run on this branch it took 3,088 ms, and "skuId" 2,190 ms, with 79,150 orders read; the later run read 51,950 and took 1,232 ms, as main does (1,300 ms). The test's seed numbers products without an order, so its product has more orders in some runs. The Orders list uses nothing this slice changed. CI decides.
 
 ## Differs from the spec
 
