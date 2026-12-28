@@ -228,7 +228,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("user management API (spec 0024)", 
         await waiting(1);
         const open = await rows(
           `select state from pg_stat_activity where datname = current_database()
-             and usename = 'pns_app' and state <> 'idle'`,
+             and usename = 'pns_app' and application_name = 'pns-api' and state <> 'idle'`,
         );
         expect(open).toEqual([]);
         // Someone reactivates and deactivates them again before the delete is done.

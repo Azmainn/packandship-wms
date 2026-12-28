@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { join, resolve, sep } from "node:path";
 import type { ImportOrderInput } from "@pns/shared";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { Client } from "pg";
@@ -1045,7 +1045,8 @@ it("nothing outside packages/db/src/stock writes reservations", () => {
   const root = resolve(__dirname, "../../../..");
   const files = ["apps", "packages"].flatMap((top) =>
     readdirSync(join(root, top), { recursive: true, encoding: "utf8" })
-      .map((f) => join(top, f))
+      // Forward slashes on every system, so the filters below also work on Windows.
+      .map((f) => join(top, f).split(sep).join("/"))
       .filter((f) => /\.(ts|tsx|mts|mjs|js|sql)$/.test(f))
       .filter((f) => !/(^|\/)(node_modules|dist|\.next|\.turbo)\//.test(f))
       .filter((f) => !/\.(test|spec)\.tsx?$/.test(f)),
