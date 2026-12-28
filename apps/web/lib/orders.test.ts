@@ -496,6 +496,16 @@ describe("the toast (AC-18)", () => {
     }
   });
 
+  it("spec 0021 AC-25: checking stock, only while nothing else is missing", () => {
+    expect(toastFor({ status: "NEW", blockers: ["stock_pending"] })).toEqual({
+      text: "Order PS-000123 saved. Checking stock.",
+      view,
+    });
+    expect(toastFor({ status: "NEW", blockers: ["stock_pending"] }, false).text).toBe(
+      "This order was already saved as PS-000123.",
+    );
+  });
+
   it("with no reason to give, it names the status", () => {
     expect(toastFor({ status: "NEW" }).text).toBe("Order PS-000123 saved. Its status is New.");
     expect(toastFor({ status: "AWAITING_STOCK", blockers: ["stock_short"] }).text).toBe(

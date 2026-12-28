@@ -44,6 +44,7 @@ import {
   tooManyError,
   provesUnsaved,
   readCorrection,
+  reservedWarning,
   saveFailure,
   stockCorrectionResultSchema,
   type StockItem,
@@ -185,6 +186,7 @@ function CorrectionForm({
   const ways = draft.reason ? STOCK_REASON_DIRECTIONS[draft.reason] : STOCK_DIRECTIONS;
   const line = onHandLine(item.onHand, draft);
   const tooMany = tooManyError(item.onHand, draft);
+  const warning = reservedWarning(item, draft);
   const quantityError = errors.quantity ?? tooMany;
   return (
     <>
@@ -278,10 +280,19 @@ function CorrectionForm({
             )}
           </Field>
           {/* Always there, so the form does not jump and a screen reader hears it change. */}
-          <p role="status" className="min-h-5 text-sm font-medium tabular-nums">
-            {/* Shown at the field; here only so it is spoken as soon as it is true. */}
-            {tooMany ? <span className="sr-only">{quantityError}</span> : quantityError ? "" : line}
-          </p>
+          <div role="status" className="grid gap-1 text-sm">
+            <p className="min-h-5 font-medium tabular-nums">
+              {/* Shown at the field; here only so it is spoken as soon as it is true. */}
+              {tooMany ? (
+                <span className="sr-only">{quantityError}</span>
+              ) : quantityError ? (
+                ""
+              ) : (
+                line
+              )}
+            </p>
+            {warning && !quantityError ? <p>{warning}</p> : null}
+          </div>
         </div>
         <DialogFooter className="border-t border-border px-6 py-4">
           <DialogClose asChild>

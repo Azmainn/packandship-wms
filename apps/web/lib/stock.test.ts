@@ -29,6 +29,7 @@ import {
   QUANTITY_ERROR,
   quantityError,
   readCorrection,
+  reservedWarning,
   refusedLine,
   retryRefusal,
   saveFailure,
@@ -372,6 +373,22 @@ describe("a correction (AC-23)", () => {
       const { direction } = withReason(draft({ direction: "add" }), reason);
       expect(direction, reason).toBe(ways.length === 1 ? ways[0] : "add");
     }
+  });
+
+  it("spec 0021 AC-23: warns when a removal leaves less than is reserved", () => {
+    const at = (over: Partial<CorrectionDraft>, onHand = 6, reserved = 5) =>
+      reservedWarning({ onHand, reserved }, draft(over));
+    expect(at({ direction: "remove", quantity: "4" })).toBe(
+      "5 are reserved for orders. The newest of those orders will go back to Awaiting stock.",
+    );
+    expect(at({ direction: "remove", quantity: "6" }, 6, 1)).toMatch(/^1 is reserved for orders\./);
+    // Exactly what is reserved stays, nothing is reserved, more than there is, or not typed yet.
+    expect(at({ direction: "remove", quantity: "1" })).toBeNull();
+    expect(at({ direction: "remove", quantity: "6" }, 6, 0)).toBeNull();
+    expect(at({ direction: "remove", quantity: "7" })).toBeNull();
+    expect(at({ direction: "remove" })).toBeNull();
+    // Stock that comes in never takes any back, also when the shelf is short already.
+    expect(at({ direction: "add", quantity: "1" }, 2)).toBeNull();
   });
 
   it("says what on hand becomes, once there is enough to tell", () => {

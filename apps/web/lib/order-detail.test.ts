@@ -8,6 +8,7 @@ import {
   counterText,
   emptyNote,
   latestNoteText,
+  lineStockText,
   noteAnswer,
   noteErrors,
   notesSchemaFor,
@@ -132,6 +133,30 @@ describe("the order drawer's texts (spec 0018)", () => {
     const page = { items: [note], nextCursor: null };
     expect(notesSchemaFor("client_admin").safeParse(page).success).toBe(true);
     expect(notesSchemaFor("operator").safeParse(page).success).toBe(false);
+  });
+});
+
+describe("the stock of a line (spec 0021 AC-24)", () => {
+  const stock = (reserved: number, needed: number, available: number) => ({
+    stock: { reserved, needed, available },
+  });
+  it("says what a line holds, whatever the order waits for", () => {
+    for (const status of ["READY_TO_SHIP", "ON_HOLD", "NEW"] as const) {
+      expect(lineStockText(stock(3, 3, 0), status), status).toBe("Reserved");
+    }
+  });
+  it("names the product that is short while the order can still wait for it", () => {
+    for (const status of ["NEW", "AWAITING_STOCK", "ON_HOLD"] as const) {
+      expect(lineStockText(stock(0, 8, 5), status), status).toBe("Needs 8, 5 available");
+      expect(lineStockText(stock(0, 5, 5), status), status).toBeNull();
+    }
+    expect(lineStockText(stock(0, 1200, 0), "AWAITING_STOCK")).toBe("Needs 1,200, 0 available");
+    for (const status of ["CANCELLED", "SHIPPED", "READY_TO_SHIP"] as const) {
+      expect(lineStockText(stock(0, 8, 5), status), status).toBeNull();
+    }
+  });
+  it("says nothing without a product or stock control", () => {
+    expect(lineStockText({ stock: null }, "NEW")).toBeNull();
   });
 });
 

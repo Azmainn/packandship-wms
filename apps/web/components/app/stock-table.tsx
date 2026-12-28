@@ -26,14 +26,16 @@ const PRODUCT: DataTableColumn<StockItem> = {
     <StockProduct
       sku={i.sku}
       second={
-        // On a phone the SKU and On hand columns are left out and both sit here. The number
-        // never gives way to a long code.
-        <span className="flex gap-1 text-xs text-muted-foreground md:hidden">
-          <span className="truncate">{i.sku.sku}</span>
-          {/* Clipped like the code beside it, so the link underlines the name only. */}
-          <span className="shrink-0 overflow-hidden tabular-nums">
-            · {i.counted ? `${formatCount(i.onHand)} on hand` : "Not counted"}
+        // On a phone the SKU and the numbers have no column, and sit here on a line each, so a
+        // number never gives way to a long code.
+        <span className="block text-xs text-muted-foreground md:hidden">
+          {/* Clipped, so the link underlines the name only. Large numbers go on to a second line. */}
+          <span className="block overflow-hidden whitespace-normal tabular-nums">
+            {i.counted
+              ? `${formatCount(i.onHand)} on hand · ${formatCount(i.available)} available`
+              : "Not counted"}
           </span>
+          <span className="block truncate">{i.sku.sku}</span>
         </span>
       }
     />
@@ -59,11 +61,30 @@ const ON_HAND: DataTableColumn<StockItem> = {
     i.counted ? formatCount(i.onHand) : <span className="text-muted-foreground">Not counted</span>,
 };
 
-const COLUMNS = [PRODUCT, SKU, CLIENT, ON_HAND];
-const COLUMNS_ONE_CLIENT = [PRODUCT, SKU, ON_HAND];
+/** Of a product nobody counted both are 0, in grey: there is nothing to reserve. */
+const numberColumn = (
+  id: "reserved" | "available",
+  header: string,
+): DataTableColumn<StockItem> => ({
+  id,
+  header,
+  wideOnly: true,
+  align: "end",
+  cell: (i) => (
+    <span className={i.counted ? undefined : "text-muted-foreground"}>{formatCount(i[id])}</span>
+  ),
+});
+const NUMBERS = [
+  ON_HAND,
+  numberColumn("reserved", "Reserved"),
+  numberColumn("available", "Available"),
+];
+
+const COLUMNS = [PRODUCT, SKU, CLIENT, ...NUMBERS];
+const COLUMNS_ONE_CLIENT = [PRODUCT, SKU, ...NUMBERS];
 
 /**
- * On hand per product (spec 0017 AC-21), newest product first, paged by the server. With one
+ * On hand, reserved and available per product (spec 0017 AC-21, spec 0021 AC-23), newest product first, paged by the server. With one
  * client on screen the Client column would say the same on every row, so it is left out.
  */
 export function StockTable({

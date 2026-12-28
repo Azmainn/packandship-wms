@@ -43,6 +43,7 @@ const order: OrderDetail = {
       quantity: 3,
       externalSku: "STK-1",
       sku: null,
+      stock: null,
     },
   ],
 };
@@ -173,6 +174,11 @@ describe("completing an order in the drawer (spec 0019 AC-12, AC-16)", () => {
     expect(text({ lines: [{ ...line, sku }] })).toContain("|Sticker|STK · Round sticker|× 3|");
     const same = { ...sku, name: "Sticker" };
     expect(text({ lines: [{ ...line, sku: same }] })).toContain("|Sticker|STK|× 3|");
+    // Spec 0021 AC-24: after the tags that are there, what the line holds or what is short.
+    const short = { ...line, sku: same, stock: { reserved: 0, needed: 8, available: 5 } };
+    expect(text({ lines: [short] })).toContain("|Sticker|STK|Needs 8, 5 available|× 3|");
+    const held = { ...short, stock: { reserved: 3, needed: 3, available: 5 } };
+    expect(text({ status: "READY_TO_SHIP", lines: [held] })).toContain("|STK|Reserved|× 3|");
   });
 });
 

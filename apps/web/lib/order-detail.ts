@@ -106,6 +106,24 @@ export function channelText({ name, channel }: OrderDetail["store"]): string | n
 export const stockText = (order: Pick<OrderDetail, "shippingOnly" | "stockState">): string =>
   order.shippingOnly ? "Not tracked (shipping only)" : STOCK_STATE_LABELS[order.stockState];
 
+type Line = OrderDetail["lines"][number];
+/** While it can still get its stock. */
+const WAITS_FOR_STOCK: readonly OrderDetail["status"][] = ["NEW", "AWAITING_STOCK", "ON_HOLD"];
+/**
+ * The tag on a line of Items (spec 0021 AC-24): what it holds, or that its product is short.
+ * None for a line whose product is there: the order then waits for something else.
+ */
+export function lineStockText(
+  { stock }: Pick<Line, "stock">,
+  status: OrderDetail["status"],
+): string | null {
+  if (!stock) return null;
+  const { reserved, needed, available } = stock;
+  if (reserved > 0) return "Reserved";
+  if (!WAITS_FOR_STOCK.includes(status) || available >= needed) return null;
+  return `Needs ${needed.toLocaleString("en-US")}, ${available.toLocaleString("en-US")} available`;
+}
+
 /** The latest note under an order's number on the list (AC-22). */
 export function latestNoteText(note: OrderListItem["latestNote"]): string | null {
   if (!note) return null;
