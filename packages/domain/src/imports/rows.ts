@@ -41,7 +41,7 @@ export interface ImportCells {
 }
 
 /** One row as its columns say it. */
-export interface ImportRow {
+interface ImportRow {
   rowNo: number;
   reference: string | null;
   sku: string | null;

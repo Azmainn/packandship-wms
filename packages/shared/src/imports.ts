@@ -16,7 +16,7 @@ export type ImportPreview = (typeof IMPORT_PREVIEWS)[number];
 /** What the import did with a row. */
 export const IMPORT_OUTCOMES = ["pending", "created", "already_imported", "error"] as const;
 /** Why a row can't be read (capitals), or what its order will wait for (small letters). */
-export const IMPORT_REASONS = [...IMPORT_ROW_ERRORS, ...READINESS_BLOCKERS] as const;
+const IMPORT_REASONS = [...IMPORT_ROW_ERRORS, ...READINESS_BLOCKERS] as const;
 export type ImportReason = (typeof IMPORT_REASONS)[number];
 
 /** AC-1. */
