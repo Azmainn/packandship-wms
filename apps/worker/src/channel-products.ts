@@ -11,7 +11,7 @@ import {
   type StoreRef,
   StoreTokenRefusedError,
 } from "@pns/db";
-import { ConnectorError } from "@pns/integrations-shopify";
+import { ConnectorError, type VariantPage } from "@pns/integrations-shopify";
 import { events, jobs } from "@pns/shared";
 import { type ChannelContext, isRefusal, renewalWith } from "./channel-connection";
 import type { WorkerLogger } from "./worker";
@@ -73,10 +73,33 @@ async function matchOrders(
 }
 
 /**
+ * One page of the store's variants. When the store does not accept the token, it is renewed once
+ * and the page is asked for again: only a renewal that is refused disconnects the store. A new
+ * token that is not accepted either is the answer's own error, and the store keeps its tokens.
+ */
+async function readPage(
+  { db, protection, connector }: ChannelContext,
+  ref: StoreRef,
+  place: string | null,
+): Promise<VariantPage> {
+  const renewal = renewalWith(connector);
+  const access = await storeAccess(db, protection, ref, renewal);
+  try {
+    return await connector.listVariants(access, place);
+  } catch (error) {
+    if (!isRefusal(error)) throw error;
+    const rejected = access.accessToken;
+    return connector.listVariants(
+      await storeAccess(db, protection, ref, renewal, { rejected }),
+      place,
+    );
+  }
+}
+
+/**
  * `channels.refresh-products` (spec 0022 AC-12): reads the store's variants page by page into
  * `sku_mappings`, matches them, and gives the matched products to the orders that wait for one.
- * Each page is saved with its place, so a retry goes on from there. A token the store refuses
- * disconnects it. An answer that will not change ends the run as failed; any other error is
+ * Each page is saved with its place, so a retry goes on from there. An answer that will not change ends the run as failed; any other error is
  * tried again, and the last try ends the run, so it never blocks the next one.
  */
 export async function refreshProducts(
@@ -85,13 +108,14 @@ export async function refreshProducts(
   logger: WorkerLogger,
   { signal, lastTry }: JobTry,
 ): Promise<void> {
-  const { db, protection, connector } = context;
+  const { db } = context;
   const ev = jobs.channelsRefreshProducts.payload.parse(data);
   const { storeId, runId } = events["store.products_requested"].payload.parse(ev.payload);
   const { orgId, clientId } = ev;
   if (clientId === null) throw new Error("the event names no client");
   const ref = { orgId, clientId, storeId };
-  const scope = { orgId, clientIds: [clientId], userId: null };
+  // The whole org, so that the run is locked after its store (`lockRunningRun`).
+  const scope = { orgId, clientIds: "all" as const, userId: null };
   const fail = (errorCode: string) =>
     db.withScope(scope, (tx) => failRun(tx, ref, { runId, kind: "products", errorCode }));
 
@@ -102,13 +126,7 @@ export async function refreshProducts(
     let reading = run !== undefined && !(run.cursor === null && run.seen > 0);
     while (reading) {
       signal?.throwIfAborted();
-      const access = await storeAccess(db, protection, ref, renewalWith(connector));
-      let page;
-      try {
-        page = await connector.listVariants(access, place);
-      } catch (error) {
-        throw isRefusal(error) ? await access.refused() : error;
-      }
+      const page = await readPage(context, ref, place);
       const saved = await db.withScope(scope, (tx) => saveVariantPage(tx, ref, runId, page));
       place = page.next;
       reading = saved && place !== null;

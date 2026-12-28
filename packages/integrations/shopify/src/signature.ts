@@ -7,7 +7,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
  */
 export function signQuery(query: Readonly<Record<string, string>>, secret: string): string {
   const sorted = Object.entries(query)
-    .filter(([name]) => name !== "hmac" && name !== "signature")
+    .filter(([name]) => name !== "hmac")
     .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
   // `%20`, not the `+` of a form.
   const message = new URLSearchParams(sorted).toString().replaceAll("+", "%20");

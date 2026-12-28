@@ -79,6 +79,7 @@ describe("the signature of the return (spec 0022 AC-9)", () => {
     expect(shopify.isSignedReturn({ hmac, ...query }, "secret-2")).toBe(false);
     expect(shopify.isSignedReturn({ hmac, ...query, code: "c/2" }, "secret-1")).toBe(false);
     expect(shopify.isSignedReturn({ hmac, ...query, extra: "1" }, "secret-1")).toBe(false);
+    expect(shopify.isSignedReturn({ hmac, ...query, signature: "1" }, "secret-1")).toBe(false);
     expect(shopify.isSignedReturn({ hmac: hmac.slice(1), ...query }, "secret-1")).toBe(false);
     expect(shopify.isSignedReturn(query, "secret-1")).toBe(false);
   });
@@ -118,7 +119,9 @@ describe("tokens (spec 0022 AC-9, AC-10)", () => {
 
   it.each([
     [401, { error: "invalid_grant" }, "REFUSED"],
-    [400, "<html>", "REFUSED"],
+    [400, "<html>", "BAD_ANSWER"],
+    [403, "<html>", "BLOCKED"],
+    [404, "<html>", "BAD_ANSWER"],
     [402, {}, "UNAVAILABLE"],
     [429, {}, "UNAVAILABLE"],
     [503, "<html>", "UNAVAILABLE"],
@@ -128,6 +131,17 @@ describe("tokens (spec 0022 AC-9, AC-10)", () => {
   ])("a %i answer %j is %s", async (status, body, code) => {
     const { shopify } = connector(status, body);
     expect(await codeOf(shopify.renewTokens({ ...app, refreshToken: "r" }))).toBe(code);
+  });
+
+  it.each([
+    [400, "REFUSED"],
+    [401, "REFUSED"],
+    [403, "BLOCKED"],
+    [404, "BAD_ANSWER"],
+    [503, "UNAVAILABLE"],
+  ])("a %i answer to the code of an approval is %s", async (status, code) => {
+    const { shopify } = connector(status, "<html>");
+    expect(await codeOf(shopify.exchangeCode({ ...app, code: "c" }))).toBe(code);
   });
 
   it("a broken line is UNAVAILABLE, and the error holds no secret", async () => {

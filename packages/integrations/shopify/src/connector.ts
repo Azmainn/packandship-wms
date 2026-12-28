@@ -2,6 +2,7 @@ import { z } from "zod";
 import {
   type ChannelConnector,
   ConnectorError,
+  type ConnectorErrorCode,
   type ShopAccess,
   type TokenPair,
   type VariantPage,
@@ -12,10 +13,16 @@ import { isSignedQuery } from "./signature";
 const API_VERSION = "2026-10";
 const SCOPES = ["read_orders", "read_products"] as const;
 /**
- * The answers that say no for good. Any other one, like too many calls, a frozen store or an
- * error of theirs, may pass, and must not cost a client its connection.
+ * What an answer other than 200 means. Only 401 says that a token is not accepted, and may cost
+ * a client its connection. 403 is a rule in the way, like an app's list of allowed IP addresses.
+ * 400 and 404 are a call that Shopify does not understand; anything else may pass.
  */
-const REFUSALS = [400, 401, 403, 404];
+const FAILURES: Readonly<Record<number, ConnectorErrorCode>> = {
+  400: "BAD_ANSWER",
+  401: "REFUSED",
+  403: "BLOCKED",
+  404: "BAD_ANSWER",
+};
 /** A call that takes longer has no answer. */
 const TIMEOUT_MS = 10_000;
 /** Shopify plans a query's cost ahead, at most 1,000 points: 50 variants stay far below it. */
@@ -107,14 +114,19 @@ export function createShopifyConnector(
   }
 
   const failed = (status: number): ConnectorError =>
-    new ConnectorError(REFUSALS.includes(status) ? "REFUSED" : "UNAVAILABLE");
+    new ConnectorError(FAILURES[status] ?? "UNAVAILABLE");
 
-  async function tokens(shopDomain: string, form: Record<string, string>): Promise<TokenPair> {
+  async function tokens(
+    shopDomain: string,
+    form: Record<string, string>,
+    refusals: readonly number[] = [],
+  ): Promise<TokenPair> {
     const asked = now();
     const { status, body } = await call(shopUrl(shopDomain, "/admin/oauth/access_token"), {
       headers: { Accept: "application/json" },
       body: new URLSearchParams(form),
     });
+    if (refusals.includes(status)) throw new ConnectorError("REFUSED");
     if (status !== 200) throw failed(status);
     const read = tokenSchema.safeParse(body);
     if (!read.success) throw new ConnectorError("BAD_ANSWER");
@@ -173,12 +185,12 @@ export function createShopifyConnector(
     isSignedReturn: isSignedQuery,
 
     exchangeCode: ({ shopDomain, appClientId, appSecret, code }) =>
-      tokens(shopDomain, {
-        client_id: appClientId,
-        client_secret: appSecret,
-        code,
-        expiring: "1",
-      }),
+      tokens(
+        shopDomain,
+        { client_id: appClientId, client_secret: appSecret, code, expiring: "1" },
+        // A wrong key or code. There is no token yet that this could cost.
+        [400],
+      ),
 
     renewTokens: ({ shopDomain, appClientId, appSecret, refreshToken }) =>
       tokens(shopDomain, {

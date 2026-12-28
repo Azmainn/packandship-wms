@@ -14,7 +14,7 @@ import {
   type Tx,
 } from "@pns/db";
 import { createTestDatabase, createTestOrder, testBaseUrl, testKey } from "@pns/db/testing";
-import type { StoreVariant } from "@pns/integrations-shopify";
+import { ConnectorError, type StoreVariant } from "@pns/integrations-shopify";
 import { FakeShopify } from "@pns/integrations-shopify/fake";
 import { jobs } from "@pns/shared";
 import { Client } from "pg";
@@ -274,7 +274,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("the store jobs (spec 0022)", () =>
     t.shop.failNext = "UNAVAILABLE";
     await expect(first.run(true)).rejects.toMatchObject({ code: "UNAVAILABLE" });
     expect(await reason(first.runId)).toEqual({ status: "failed", error_code: "UNAVAILABLE" });
-    for (const code of ["ACCESS_MISSING", "BAD_ANSWER"] as const) {
+    for (const code of ["ACCESS_MISSING", "BAD_ANSWER", "BLOCKED"] as const) {
       const next = await ask(t);
       t.shop.failNext = code;
       await next.run();
@@ -282,14 +282,40 @@ describe.skipIf(!baseUrl && !process.env.CI)("the store jobs (spec 0022)", () =>
     }
     expect(
       await one("select kind, times_seen from exceptions where store_id = $1", [t.ref.storeId]),
-    ).toEqual({ kind: "store_sync_failed", times_seen: 3 });
+    ).toEqual({ kind: "store_sync_failed", times_seen: 4 });
     expect(await statusOf("stores", t.ref.storeId)).toBe("active");
   });
 
-  it("a token the store refuses disconnects it and ends the run", async () => {
+  it("a token the store refuses is renewed once, and the reading goes on", async () => {
     const t = await makeStore([variant(1)]);
     const { runId, run } = await ask(t);
     t.shop.accessTokens.clear();
+    await run();
+    expect(await statusOf("sync_runs", runId)).toBe("done");
+    expect(t.shop.calls).toMatchObject({ renew: 1, variants: 2 });
+  });
+
+  it("a store that refuses the new token too ends the run, and keeps its tokens", async () => {
+    const t = await makeStore([variant(1)]);
+    const { runId, run } = await ask(t);
+    shopify.listVariants = () => Promise.reject(new ConnectorError("REFUSED"));
+    await run();
+    expect(t.shop.calls.renew).toBe(1);
+    expect(await one("select status, error_code from sync_runs where id = $1", [runId])).toEqual({
+      status: "failed",
+      error_code: "REFUSED",
+    });
+    expect(await statusOf("stores", t.ref.storeId)).toBe("active");
+    expect(
+      await one("select kind, details from exceptions where store_id = $1", [t.ref.storeId]),
+    ).toEqual({ kind: "store_sync_failed", details: { errorCode: "REFUSED" } });
+  });
+
+  it("a token and a renewal that are both refused disconnect the store and end the run", async () => {
+    const t = await makeStore([variant(1)]);
+    const { runId, run } = await ask(t);
+    t.shop.accessTokens.clear();
+    t.shop.refreshToken = "another";
     await run();
     expect(await statusOf("stores", t.ref.storeId)).toBe("disconnected");
     expect(await statusOf("sync_runs", runId)).toBe("failed");
@@ -353,6 +379,10 @@ describe.skipIf(!baseUrl && !process.env.CI)("the store jobs (spec 0022)", () =>
     const late = await makeStore([], { refreshMs: 31 * DAY });
     const refused = await makeStore([], { refreshMs: 2 * DAY });
     refused.shop.refreshToken = "another";
+    const left = await makeStore([], { refreshMs: 2 * DAY });
+    await pg.query("update clients set status = 'archived', archived_at = now() where id = $1", [
+      left.ref.clientId,
+    ]);
     const down = await makeStore([], { refreshMs: 2 * DAY });
     down.shop.failNext = "UNAVAILABLE";
     for (const t of [soon, paused]) t.shop.refreshTokenMs = 90 * DAY;
@@ -364,6 +394,8 @@ describe.skipIf(!baseUrl && !process.env.CI)("the store jobs (spec 0022)", () =>
       message: "store tokens renewed",
       meta: { due: 4, renewed: 2, refused: 1, failed: 1 },
     });
+    // Of a client that left, nothing is renewed: its access ends by itself.
+    expect(left.shop.calls.renew).toBe(0);
     expect(await statusOf("stores", refused.ref.storeId)).toBe("disconnected");
     expect(await statusOf("stores", down.ref.storeId)).toBe("active");
     // Tomorrow only the one that could not be reached is left.

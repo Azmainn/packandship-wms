@@ -35,12 +35,10 @@ export interface TokenRenewal {
   isRefusal(error: unknown): boolean;
 }
 
-/** What a call to the store needs, and `refused` for when the store does not accept it. */
+/** What a call to the store needs. */
 export interface StoreAccess {
   shopDomain: string;
   accessToken: string;
-  /** Disconnects the store, unless another worker has renewed the token since. */
-  refused(): Promise<StoreTokenRefusedError>;
 }
 
 async function readTokens(tx: Tx, { clientId, storeId }: StoreRef, lock: boolean) {
@@ -79,31 +77,30 @@ async function readTokens(tx: Tx, { clientId, storeId }: StoreRef, lock: boolean
  * whole org, because a refusal locks the client. A token with less than 5 minutes left is
  * renewed under a lock on the connection row, and the new pair is saved in that transaction,
  * so of two workers one renews and the other takes its result. With `refreshEndsBefore` the
- * pair is also renewed when its refresh token ends sooner. A renewal that is refused
- * disconnects the store in a second transaction, in the order of every writer of `stores`.
+ * pair is also renewed when its refresh token ends sooner, and with `rejected`, a token the store
+ * did not accept, when the store still holds that one. Only a renewal that is refused disconnects
+ * the store, in a second transaction, in the order of every writer of `stores`; when another
+ * worker has saved a new pair by then, that one is the answer.
  */
 export async function storeAccess(
   db: Database,
   dp: DataProtection,
   ref: StoreRef,
   renewal: TokenRenewal,
-  options: { refreshEndsBefore?: Date } = {},
+  options: { refreshEndsBefore?: Date; rejected?: string } = {},
 ): Promise<StoreAccess> {
   const scope = { orgId: ref.orgId, clientIds: "all" as const, userId: null };
-  const refusedWith = (accessTokenEnc: string) => async () => {
-    await db.withScope(scope, (tx) =>
-      disconnectStore(tx, ref, { errorCode: "TOKEN_REFUSED", accessTokenEnc }),
-    );
-    return new StoreTokenRefusedError();
-  };
-  const ending = (held: { accessEndsAt: number; refreshEndsAt: number }) =>
+  const tokenOf = (held: { accessTokenEnc: string }) =>
+    decryptSecret(dp, ref, "access_token", held.accessTokenEnc);
+  const ending = (held: { accessEndsAt: number; refreshEndsAt: number; accessTokenEnc: string }) =>
+    (options.rejected !== undefined && tokenOf(held) === options.rejected) ||
     held.accessEndsAt - Date.now() < ACCESS_MARGIN_MS ||
     (options.refreshEndsBefore !== undefined &&
       held.refreshEndsAt < options.refreshEndsBefore.getTime());
 
   let held = await db.withScope(scope, (tx) => readTokens(tx, ref, false));
   if (ending(held)) {
-    let refusal: string | null = null;
+    let refused: string | null = null;
     held = await db.withScope(scope, async (tx) => {
       const now = await readTokens(tx, ref, true);
       if (!ending(now)) return now;
@@ -117,7 +114,7 @@ export async function storeAccess(
         });
       } catch (error) {
         if (!renewal.isRefusal(error)) throw error;
-        refusal = now.accessTokenEnc;
+        refused = now.accessTokenEnc;
         return now;
       }
       const encrypted = encryptTokens(dp, ref, tokens);
@@ -127,11 +124,17 @@ export async function storeAccess(
         .where(eq(storeConnections.storeId, ref.storeId));
       return { ...now, ...encrypted, accessEndsAt: tokens.accessTokenExpiresAt.getTime() };
     });
-    if (refusal !== null) throw await refusedWith(refusal)();
+    if (refused !== null) {
+      const accessTokenEnc = refused;
+      const disconnected = await db.withScope(scope, (tx) =>
+        disconnectStore(tx, ref, { errorCode: "TOKEN_REFUSED", accessTokenEnc }),
+      );
+      if (disconnected) throw new StoreTokenRefusedError();
+      return storeAccess(db, dp, ref, renewal, options);
+    }
   }
   return {
     shopDomain: held.shopDomain,
-    accessToken: decryptSecret(dp, ref, "access_token", held.accessTokenEnc),
-    refused: refusedWith(held.accessTokenEnc),
+    accessToken: tokenOf(held),
   };
 }

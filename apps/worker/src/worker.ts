@@ -273,7 +273,7 @@ export async function startWorker(options: StartWorkerOptions): Promise<RunningW
       );
       await boss.work(
         jobs.channelsRenewTokens.name,
-        { pollingIntervalSeconds: 60 },
+        { pollingIntervalSeconds: 10 },
         cleanHandler(async (batch) => {
           for (const job of batch) await renewStoreTokens(channels, relayUrl, logger, job.signal);
         }),

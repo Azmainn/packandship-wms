@@ -64,10 +64,12 @@ export interface VariantPage {
 
 /**
  * Why a call to a channel failed. `REFUSED`: the key, code or token is not accepted, and never
- * will be. `ACCESS_MISSING`: the token lacks an access. `UNAVAILABLE`: no usable answer, or too
- * many calls; try later. `BAD_ANSWER`: an answer we cannot read.
+ * will be. `BLOCKED`: a rule of the store or its app keeps us out, whatever the token.
+ * `ACCESS_MISSING`: the token lacks an access. `UNAVAILABLE`: no usable answer, or too many
+ * calls; try later. `BAD_ANSWER`: an answer we cannot read, or a call it does not understand.
  */
-export type ConnectorErrorCode = "REFUSED" | "ACCESS_MISSING" | "UNAVAILABLE" | "BAD_ANSWER";
+export type ConnectorErrorCode =
+  "REFUSED" | "BLOCKED" | "ACCESS_MISSING" | "UNAVAILABLE" | "BAD_ANSWER";
 
 export class ConnectorError extends Error {
   constructor(readonly code: ConnectorErrorCode) {
