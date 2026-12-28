@@ -1,45 +1,63 @@
 # Handoff notes
 
-Read this first in every new session, then `CLAUDE.md` (Autopilot loop), `AGENTS.md`, `docs/workflow.md`, `docs/scope/foundation.md`. Keep this file short and current: update it in place before a session ends and commit it with the work.
+Read this first in every new session, on any device. Then `CLAUDE.md` and `AGENTS.md`; the rest when the task needs it. This file is the memory between sessions and devices: chat history and an agent's local memory don't travel. Update it in place before a session ends and commit it with the work. Keep it short.
 
-Last updated: 25 Dec 2026 (Opus 5.6): Ayaz started Phase 1. Decisions, agent roles and merge rule: [ADR 0006](adr/0006-phase-1-owner-answers.md). The staging isolation check passed in full on 25 Dec 2026 (`docs/reviews/2026-12-23-feature-10-verify.md`).
+Last updated: 28 Dec 2026.
 
-## Models and memory
-- Main session: Opus 5.6 builds, tests and fixes (owner, 22 Dec 2026; was Opus 5.5). Specs: `spec-writer` agent. Reviews: `reviewer` agent. Phase 1 adds `moderator` (Fable) and `builder` (Opus 5.6, up to 3). The Fable agents pin their model in `.claude/agents/`; pass no `model` override. Never Sonnet or smaller. If Fable can't run, say so in the file and the report and fall back to a fresh Opus subagent given the same agent file.
-- No project memory on this account. This file is the memory. One fresh session per feature.
+## Start on a new device
 
-## Owner standing rules
-- **Phase 1 is Ayaz's** and started 25 Dec 2026. The earlier note here (22 Dec 2026) kept it for "a teammate"; that is Ayaz. Wave order: [ADR 0006](adr/0006-phase-1-owner-answers.md).
-- Don't wait for the owner (21 Dec 2026). Run the whole Autopilot loop without stopping for a go-ahead: open the PR, answer Greptile, and merge as soon as Greptile scores 5/5 and CI is green. Only spec decisions that are the owner's alone, and outside actions only they can do (Render, two key sign off), wait for them.
+1. `git clone` (or `git pull`), Node 24, `pnpm install --frozen-lockfile`, `gh auth login`.
+2. `cp .env.example .env` and fill the local values. `.env` never travels through git: make a new one or carry it over yourself.
+3. Postgres 16 with the user, password and database of `docker-compose.yml` (Docker, or Homebrew: see the gotchas).
+4. `pnpm --filter @pns/web exec playwright install chromium`, once, and again after a Playwright update.
+5. Type "continue phase 1". The session reads "Where things stand" below, checks it against git and GitHub, and goes on from "Next".
 
-## Where things stand (main after PR 88)
-| # | Feature | State |
-|---|---|---|
-| 1 | Monorepo scaffold | Done |
-| 2 | Lint, CI, Dependabot, CODEOWNERS | Done. Branch protection is off on purpose; don't add it. |
-| 3 | Environments and deploy (PR 85, spec 0007) | Merged. Staging not created on Render yet (owner task, `docs/runbooks/deploy.md` section 1). `render.yaml` already sets `TRUST_PROXY=1`. |
-| 4 | Data model (PR 76, spec 0002) | Merged. Two key review pending. |
-| 5 | RLS (PR 77/78, spec 0003) | Merged. Two key review pending. |
-| 6 | Sign in + 2FA (PR 80, 81, spec 0004) | Merged. Two key review pending. |
-| 7 | Roles and permissions (PR 82, 83, spec 0005) | Merged. Two key review pending. |
-| 8 | Audit, outbox relay, job queue (PR 84, spec 0006) | Merged. Two key review pending (not in Alif's brief yet). |
-| 9 | Design system and app shell | Done. Spec 0008 Accepted (three build amendments, owner can overrule). Slices 1 (PR 90), 2 (PR 91) and 3 (`/me/context`, shell, pages moved; Fable review: 1 blocker, 2 majors, 9 minors resolved) merged. Two key review of `me.controller.ts` owed. |
-| 10 | Walking skeleton on staging | Spec 0009 Accepted (owner, 22 Dec 2026). Slice 1 (auth login split, migration 0006) merged as PR 93. Slice 2 (clients API, migration 0007, isolation test) merged as PR 94. Slice 3 (screens, browser thread) merged as PR 95. Slice 4: runbook written, the walk needs staging. |
+## How we work
 
-Two key review packet: `docs/reviews/2026-12-21-two-key-review-4-8.md` (open findings per feature and the three owner calls).
+ADR 0006 ("How agents work", "Finishing Phase 1 faster") has the rules and wins over the older, heavier loop in `docs/workflow.md`. In short:
 
-## Owner decisions pending
-- Two key sign off of features 4 to 8 by Azman and Alif (table in the packet).
+- **Roles.** The main session (Opus 5.6) plans, briefs, checks, opens PRs, merges and talks to Ayaz. `builder` agents (Opus 5.6) build, at most three at once. `spec-writer`, `reviewer` and `moderator` run on Fable 5.2 and pin it themselves: pass no `model`. No agent waits on standby.
+- **Specs.** Short, two or three pages. Every owner question is asked in one sitting, with a recommendation first. Specs 0019 to 0028 are approved: build them, don't ask again.
+- **Brief for a builder.** Spec and slices, branch name, the paths it may edit, what the other builders hold, whether it holds the migration, its `E2E_PORT_OFFSET` (20 apart), the commit trailer. One builder at a time holds a migration number; if two are open, the one that merges second makes its number, journal entry and snapshot again.
+- **Tests.** On the machine: typecheck, lint, format check, knip and the tests the builder wrote or changed. The full suites run on GitHub (about 6 minutes, 8 checks), which needs a PR: the builder pushes its branch, the main session opens a **draft** PR. No test is dropped, weakened or skipped.
+- **A failing test** goes to Ayaz at once: its name, what went wrong, the likely cause, the plan.
+- **Check the work.** The main session reads the builder's diff and its verify note (`docs/reviews/<date>-<feature>-verify.md`). One `reviewer` run for risky PRs only: stock, money, sign in, permissions, tenant isolation, worker, migrations.
+- **Merge.** Squash, with `gh pr merge <n> --squash --match-head-commit <sha>`, on green CI. A two key PR (paths in `.github/CODEOWNERS` below its first rule, or `CLAUDE.md`, `AGENTS.md`, `.claude/`) merges without asking only when its review has no blocker or major and nothing differs from the approved spec. Any difference: ask Ayaz first. Tell Ayaz after each merge and add the PR to Alif's list in ADR 0006, "Owed".
+- **Parallel work without waste.** Commit after every step, because laptops sleep and connections drop. Keep the machine awake and plugged in while builders work (`caffeinate -i -m -s` on a Mac). Heavy commands go through `python3 scripts/heavy.py <command>`, one at a time.
+- **Talking to Ayaz.** Plain words, short, the outcome first, questions with a recommendation. Nothing merged or decided on Ayaz's behalf that these rules don't cover.
+- **The repo is public.** Made up people and shops only. No secret, no `.env`, no real customer data in code, tests, docs or PRs.
 
-## Owner decisions made this session (21 Dec 2026)
-- AAD: yes, bind encrypted customer details to their order row, built with orders core (#4) before real data.
-- Better Auth tables on their own DB login: yes. ADR to write, built with feature 10.
-- `pns_app` access to pg-boss tables: accepted for now (ids only); revisit if payloads carry more.
-- Design references: invoice and sidebar images committed in `design-refs/` (sidebar is layout only; look stays section 15). No HTML prototypes for now: go with the spec-writer's picks and approve the look on the showcase page. Changed 22 Dec 2026: the owner wants a clickable prototype of the whole product, made to Emil Kowalski's design engineering skills (github.com/emilkowalski/skills); its approved screens guide the Phase 1 UI specs. Prototype: https://claude.ai/artifact/1t9sj49AJHur1DoEeGvEJ3 (private to the owner). **Orders layout: Calm** (owner, 22 Dec 2026): five columns, details one click away in the drawer. Not chosen: Side by side, Sheet.
-- Feature 9 round 1: ARCHITECTURE v3 nav list (Reports and Settings separate); nav per role as derived from spec 0005, no new permission; every allowed item shown from day one, unbuilt pages are placeholders naming their phase; tablet (768 px) and up fully designed, phones get a working shell; small labels `#6b6b6b` (amends section 15), `#8a8a8a` for icons, placeholders, large text; brand mark is the text "Pack&Ship" in Inter.
+Loading the environment for tests:
 
-## Missing inputs
-- None for feature 9: `design-refs/invoice-reference.webp` and `design-refs/sidebar-inspiration.png` are committed. The owner waived the HTML prototypes; approve the look on the showcase page.
+```sh
+set -a; . ./.env; set +a; unset NODE_ENV
+export PG_BIN=/opt/homebrew/opt/postgresql@16/bin   # Mac with Homebrew only
+export E2E_PORT_OFFSET=20                            # a different one per builder
+```
+
+## Where things stand
+
+Phase 1 is **paused** since 28 Dec 2026, because Ayaz is moving to another device. No builder is running and no feature PR is open. "continue phase 1" ends the pause.
+
+**Built and on main** (PRs up to 146): clients and stores (0015), manual orders (0016), catalog (0014), stock count and corrections (0017), order drawer and notes (0018), completing an order (0019), the orders queue with tabs, filters, search and saved views (0020), stock reservation on arrival (0021, slices 1 and 2), user management (0024). The last migration on main is 0016.
+
+**Next, in this order.** Specs are in `docs/specs/`, all approved. At most one open migration at a time.
+
+| Step | Builds (side by side) | Migration |
+| --- | --- | --- |
+| 1 | 0021 slice 3 (stock numbers on screen); 0022 PR 1 (connect Shopify, first import); 0023 PR 1 (holds and cancels) | 0017 for 0022 |
+| 2 | 0022 PR 2; 0023 PR 2; 0025 PR 1 (CSV import) | 0018 for 0025 |
+| 3 | 0026 PR 1 (webhooks and polling); 0025 PR 2; 0027 | 0019 for 0026 |
+| 4 | 0028 (address and item edits) | 0020 |
+| 5 | 0026 PR 2, then the end of Phase 1: document it, and show Alif the list in ADR 0006, "Owed" | none |
+
+**Ayaz owes:**
+
+- The Shopify app in the Dev Dashboard, with test products and orders: the steps are in ADR 0006, "What Ayaz sets up for Shopify". The test store exists. The build can start without the app; the check against the real store can't.
+- A redeploy of staging (Render, `pns-staging-free`, Manual Deploy) and a walk through the new screens.
+- Later: a limit on how many notes one user may write per minute.
+
+**Azman owes:** a yes on ADR 0006 items 2 and 3 (issue 19).
 
 ## Decisions already made (don't reopen)
 - Hosting while still developing: free staging on Render (spec 0007 amendment, approved 22 Dec 2026, merged as PR 98), updated by one click. After two weeks of beta: Render paid (web service, private API pserv, Render Postgres), about $20.30/month. Made up data on both. Worker in process in the API. Not Neon, not Cloudflare Containers.
@@ -52,7 +70,8 @@ Two key review packet: `docs/reviews/2026-12-21-two-key-review-4-8.md` (open fin
 - Six fixed roles, one per user, deny by default, out of scope returns 404, finance sees PII masked, operators and supervisors see no money.
 - Audit: business changes and security events, field names but no PII values, admin read via API, kept forever, append only. Failed jobs to a dead letter queue and Sentry.
 - No domain yet: email is log only; later sends from `mail.<domain>`.
-- Credit PRs to Alif. Merge on Greptile 5/5 plus green CI.
+- Orders layout: Calm, five columns, details one click away in the drawer (owner, 22 Dec 2026).
+- The answers for Phase 1 are in [ADR 0006](adr/0006-phase-1-owner-answers.md). Don't ask them again.
 
 ## Version pins and gotchas
 - Cloud container: use Node 24 (`export PATH=/opt/node24/bin:$PATH`). If turbo says `Exec format error`, the pnpm 12 shim at `~/.local/share/pnpm/.tools/pnpm/12.30.1/bin/pnpm` is a placeholder: delete that link and put a script there that runs `node .../node_modules/pnpm/bin/pnpm.mjs "$@"`. Unset `NODE_ENV` before `pnpm e2e` or `next build`. Chromium for e2e: `PW_CHROMIUM_PATH=/opt/pw-browsers/chromium-1243/chrome-linux64/chrome`.
@@ -66,6 +85,8 @@ Two key review packet: `docs/reviews/2026-12-21-two-key-review-4-8.md` (open fin
 - Next bakes `API_INTERNAL_URL` at build time. Empty env values count as unset. pg_dump major must match the server.
 - `packages/db/migrations` is prettier-ignored; CI runs `db:check`.
 - `pnpm run ci` is our check; `pnpm ci` is pnpm's install.
+- Browser specs: only root `pnpm e2e` rebuilds the web app. `playwright test <file>` in `apps/web` reuses the last build, so build first with turbo and the same `API_INTERNAL_URL` port. Run whole files, because `-g` skips the sign in setup. Specs share one signed in session (`apps/web/e2e/session.ts`) because of the limit of 30 sign ins in 15 minutes.
+- The stash is shared by all worktrees: never a bare `git stash`. Commit instead.
 
 ## Open items (close or move to a Phase 1 issue)
 - Blocked invites: decided and built (spec 0010; audit S-8). Still open there: an expired invite keeps its email until an admin revokes it; an admin who replaces another client's open invite is not told, and that writes no audit row.
@@ -74,11 +95,3 @@ Two key review packet: `docs/reviews/2026-12-21-two-key-review-4-8.md` (open fin
 - API image about 600 MB.
 - Better Auth 5xx logged but not sent to Sentry.
 - The "Client created" toast covers the drawer's "Invite user" button for a few seconds.
-
-## Next step
-- **Resume here:** Phase 1, wave 1: specs 0013 (order lifecycle), 0014 (SKU catalog) and 0015 (clients and stores), then the moderator, then builders. ADR 0006 has the waves and the rules.
-- Owner: sign off features 4 to 8 in the two key packet, and the two key review of feature 10 (auth, db, migrations); create staging on Render (`docs/runbooks/deploy.md` section 1). A staging created from today's `main` needs no extra check before its first deploy; the two checks in the deploy runbook are only for a staging that already ran before feature 10.
-- Owner: overrule or keep spec 0009's build amendments A1 to A3 (22 Dec 2026).
-- Owner: approve the look on `/design-system`; overrule or keep spec 0008's build amendments A1 to A3; the two factor issuer still reads "Pack and Ship" (renaming it changes what authenticator apps show).
-- e2e: the API's public rate limit is raised by the test-only `PUBLIC_RATE_LIMIT_MAX` in `global-setup.ts`; shell tests wait for `[data-shell-ready]` before clicking.
-- e2e: app specs share one signed in session (`apps/web/e2e/session.ts`); signing in per test passes the real limit of 30 sign ins in 15 minutes. Only root `pnpm e2e` rebuilds the web app; `npx playwright test` reuses the last build. Load the env with `set -a; . ./.env; set +a; unset NODE_ENV` (copy `.env.example` to `.env` in a fresh container and fill the local values; `.env` is never committed).

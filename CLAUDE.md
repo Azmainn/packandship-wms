@@ -2,6 +2,8 @@
 
 Full design: `ARCHITECTURE.md` (v3; founder decisions of 15 Dec 2026 are in `docs/adr/0001-dispatch-prepaid-sku-view-design.md` and `docs/adr/0002-shipped-at-label-purchase-calatonship.md`). Source of truth for scope and workflow: `docs/Blueprint_OMS_WMS.pdf`; read its Markdown copy, `docs/blueprint.md`, instead of the PDF (the PDF wins if they differ). Read both before starting any task. If they disagree, stop and ask.
 
+**Start every session with `docs/handoff.md`:** how we work now, where things stand and what is next, on any device.
+
 - How we work: `docs/workflow.md`
 - Phases and who owns what: `docs/phases.md`
 

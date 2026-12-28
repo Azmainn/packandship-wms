@@ -37,7 +37,7 @@ An open menu fails axe's `aria-hidden-focus`. That is the shared Radix menu, and
 
 ## Differences from the spec, and gaps filled
 
-1. **There is a migration.** `pns_app` could not delete a `user_scopes` row, so access could not be taken away. The file is `0015_user_scopes_delete.sql` here because it was made right after 0014; it holds slot 0016 and is made again if spec 0021 merges first.
+1. **There is a migration.** `pns_app` could not delete a `user_scopes` row, so access could not be taken away. The file is `0015_user_scopes_delete.sql` here because it was made right after 0014; it merged first and kept the number, so spec 0021 took 0016.
 2. **The colleague with an archived client** (above): the spec did not say how the write gets past row level security.
 3. **Editing people who aren't active.** `invited` is `409` and `archived` `404` on all three routes; a deactivated person can be edited, so their access can be fixed before they come back.
 4. **A person who holds an archived client.** The dialog leaves that client out and says it will be removed on save. The server refuses an archived client that is named.
