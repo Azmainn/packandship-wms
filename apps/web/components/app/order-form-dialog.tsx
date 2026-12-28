@@ -32,6 +32,7 @@ import {
   selectedClientId,
 } from "@/lib/context";
 import { useHydrated } from "@/lib/hydrated";
+import type { OrderDetail } from "@/lib/order-detail";
 import { useOpenForm } from "@/lib/use-open-form";
 import {
   clientOf,
@@ -56,6 +57,12 @@ import {
   unclearText,
   withoutErrors,
 } from "@/lib/orders";
+import {
+  awaitsStockAnswer,
+  stockAnswerSlow,
+  tellInToast,
+  watchStockAnswer,
+} from "@/lib/stock-answer";
 import { cn } from "@/lib/utils";
 import { AddressFields } from "./address-fields";
 import { Combobox } from "./combobox";
@@ -374,23 +381,30 @@ function OrderForm({
     const pickNow = () => selectedClientId(clients, readCookie(CLIENT_COOKIE));
     const { text: saved, view } = savedToast(result);
     const savedFor = result.order.client.id;
-    const id = toast.success(saved, {
-      // Two lines and a button take longer to read and reach than the usual 4 seconds.
-      duration: 10_000,
-      action: (
-        <Button
-          size="sm"
-          onClick={() => {
-            toast.dismiss(id);
-            // Or the list it leads to would leave this very order out.
-            if (leavesOut(pickNow(), savedFor)) setPick(savedFor);
-            router.push(view);
-          }}
-        >
-          View
-        </Button>
-      ),
-    });
+    const action = (
+      <Button
+        size="sm"
+        onClick={() => {
+          toast.dismiss(id);
+          // Or the list it leads to would leave this very order out.
+          if (leavesOut(pickNow(), savedFor)) setPick(savedFor);
+          router.push(view);
+        }}
+      >
+        View
+      </Button>
+    );
+    // Two lines and a button take longer to read and reach than the usual 4 seconds.
+    const duration = 10_000;
+    const checking = result.created && awaitsStockAnswer(result.order);
+    // While its stock is checked the toast stays, and then says how that went (spec 0021).
+    const id = toast.success(saved, { duration: checking ? Infinity : duration, action });
+    const textOf = (answer: OrderDetail | null) =>
+      answer
+        ? savedToast({ order: answer, created: true }).text
+        : stockAnswerSlow(result.order.number);
+    const tell = checking ? tellInToast(id, textOf, { action }) : undefined;
+    watchStockAnswer(queryClient, result.order, tell);
     if (!mounted.current) return;
     setPhase("editing");
     onSaved();

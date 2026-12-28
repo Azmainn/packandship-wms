@@ -9,7 +9,7 @@ import {
 import { orderShipToInputSchema } from "@pns/shared/orders";
 import { z } from "zod";
 import { ApiFailure, messageOf } from "./api";
-import { type OrderDetail, orderUrl } from "./order-detail";
+import { awaitsStockAnswer, type OrderDetail, orderUrl } from "./order-detail";
 import {
   addressErrors,
   EMPTY_ORDER_DRAFT,
@@ -167,6 +167,7 @@ export function editSavedToast(
   const result = () => {
     if (status === "READY_TO_SHIP") return `${order} is ready to ship.`;
     if (status === "ON_HOLD") return `${order} stays on hold.`;
+    if (awaitsStockAnswer({ status, blockers })) return `${order} is being checked for stock.`;
     if ((status === "NEW" || status === "AWAITING_STOCK") && blockers.length > 0) {
       const reasons = blockers.map((b) => READINESS_BLOCKER_LABELS[b]).join(", ");
       return `${order} still can't ship: ${reasons}.`;

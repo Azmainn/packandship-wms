@@ -332,6 +332,19 @@ export function onHandLine(onHand: number, draft: CorrectionDraft): string | nul
   return `On hand goes from ${formatCount(onHand)} to ${formatCount(next)}`;
 }
 
+/**
+ * Said when a removal leaves less than orders were promised (spec 0021 AC-23). It is never
+ * refused for that: the worker takes the stock back from the newest orders.
+ */
+export function reservedWarning(
+  { onHand, reserved }: Pick<StockItem, "onHand" | "reserved">,
+  draft: CorrectionDraft,
+): string | null {
+  const next = after(onHand, draft);
+  if (draft.direction !== "remove" || next === null || next < 0 || next >= reserved) return null;
+  return `${formatCount(reserved)} ${reserved === 1 ? "is" : "are"} reserved for orders. The newest of those orders will go back to Awaiting stock.`;
+}
+
 type CorrectionBody = z.output<typeof stockCorrectionInputSchema>;
 
 /** The body of a correction and the sentence that asks for it, or what to fix first. */

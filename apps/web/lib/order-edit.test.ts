@@ -201,6 +201,13 @@ describe("the toast after a save (AC-16)", () => {
     expect(saved({ blockers: ["sku_unmapped", "stock_pending"] })).toBe(
       "Address saved. Order PS-000123 still can't ship: Product not matched, Waiting for stock check.",
     );
+    // Spec 0021 AC-25: the last gap is closed, and the worker answers in a moment.
+    expect(saved({ blockers: ["stock_pending"] })).toBe(
+      "Address saved. Order PS-000123 is being checked for stock.",
+    );
+    expect(saved({ status: "AWAITING_STOCK", blockers: ["stock_short"] }, "line")).toBe(
+      "Product matched. Order PS-000123 still can't ship: Not enough stock.",
+    );
     expect(saved({ status: "PROCESSING" })).toBe("Address saved. Its status is Processing.");
   });
 });

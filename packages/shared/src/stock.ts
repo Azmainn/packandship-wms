@@ -16,6 +16,12 @@ export const stockItemSchema = z.object({
   client: z.object({ id: z.uuid(), code: z.string(), name: z.string() }),
   /** The sum over every location. */
   onHand: z.number().int(),
+  /** Units set aside for orders (spec 0021). */
+  reserved: z.number().int().min(0),
+  /** What a new order can take: sellable, less reserved, less safety stock. Never below zero. */
+  available: z.number().int().min(0),
+  /** Units that no order takes. */
+  safetyStock: z.number().int().min(0),
   /** False until the product's first movement: "Not counted", which is not zero. */
   counted: z.boolean(),
   /** False when a post would be refused: archived, or the client is archived or shipping only. */

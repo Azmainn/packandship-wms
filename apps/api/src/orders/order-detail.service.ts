@@ -9,7 +9,9 @@ import {
   type OrderNote,
   OrderNotFoundError,
   readOrderNotes,
+  readStockNumbers,
   schema as s,
+  type Tx,
 } from "@pns/db";
 import {
   describeOrderEvent,
@@ -67,6 +69,7 @@ const orderColumns = {
   orderVersion: s.orders.orderVersion,
   source: s.orders.source,
   placedAt: s.orders.placedAt,
+  warehouseId: s.orders.warehouseId,
   servicePromise: s.orders.servicePromise,
   tags: s.orders.tags,
   channelPaid: s.orders.channelPaid,
@@ -106,6 +109,22 @@ function decodeVersion(cursor: string): number {
 /** Whose side a person is on by their role today; no person is a system job. */
 const sideOf = (role: Role | null | undefined): NoteAuthorKind =>
   role ? (roleKind(role) === "client" ? "client" : "staff") : "system";
+
+type StockLine = { sku: { id: string } | null; quantity: number; reserved: number | null };
+/** Each line's stock (spec 0021 AC-22), with the order's numbers read once. */
+async function lineStock(tx: Tx, warehouseId: string, lines: readonly StockLine[]) {
+  const needed = new Map<string, number>();
+  for (const { sku, quantity } of lines) {
+    if (sku) needed.set(sku.id, (needed.get(sku.id) ?? 0) + quantity);
+  }
+  const numbers = await readStockNumbers(tx, { warehouseId, skuIds: [...needed.keys()] });
+  return ({ sku, reserved }: StockLine) =>
+    sku && {
+      reserved: reserved ?? 0,
+      needed: needed.get(sku.id)!,
+      available: numbers.get(sku.id)!.available,
+    };
+}
 
 /**
  * One order for its drawer (spec 0018): the order, its notes and its history. Every query runs in the caller's
@@ -161,13 +180,23 @@ export class OrderDetailService {
               imageUrl: s.skus.imageUrl,
               status: s.skus.status,
             },
+            reserved: s.reservations.qty,
           })
           .from(s.orderLines)
           .leftJoin(s.skus, eq(s.skus.id, s.orderLines.skuId))
+          .leftJoin(
+            s.reservations,
+            // At most one per line: `reservations_one_active_per_line`.
+            and(
+              eq(s.reservations.orderLineId, s.orderLines.id),
+              eq(s.reservations.status, "active"),
+            ),
+          )
           .where(eq(s.orderLines.orderId, row.order.id))
           .orderBy(asc(s.orderLines.lineNo));
         const { order, client, holder } = row;
         const { shippingOnly, ...clientOf } = client;
+        const stockOf = shippingOnly ? () => null : await lineStock(tx, order.warehouseId, lines);
         const { shipTo, trouble } = tryShipTo(this.dp, order, actor.role);
         if (trouble) this.reports.report({ addresses: [trouble] });
         const actorOf = await actorsFor(tx, actor);
@@ -196,7 +225,7 @@ export class OrderDetailService {
                 }
               : null,
           shipTo,
-          lines,
+          lines: lines.map((line) => ({ ...line, stock: stockOf(line) })),
         });
       })
       .catch((error: unknown) => {

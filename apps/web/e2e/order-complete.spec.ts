@@ -198,7 +198,7 @@ test("AC-18: an address, then a product, and the order is Ready to ship by itsel
   await expect(row).toBeVisible();
 });
 
-test("AC-18: with stock control the last gap leaves it waiting for the stock check", async ({
+test("AC-18: with stock control the last gap has its stock checked, and the drawer shows the answer", async ({
   page,
 }) => {
   await newOrder(page, {}, B);
@@ -206,15 +206,15 @@ test("AC-18: with stock control the last gap leaves it waiting for the stock che
   await expect(toastOf(page, /still can't ship: Address incomplete/)).toBeVisible();
   await completeAddress(page);
   await expect(
-    toastOf(page, /^Address saved\. .* still can't ship: Waiting for stock check\.$/),
+    toastOf(page, /^Address saved\. Order PS-\d{6} is being checked for stock\.$/),
   ).toBeVisible();
-  // The worker answers a moment later (spec 0021): the client has none on the shelf.
-  await expect(async () => {
-    await page.reload();
-    await expect(drawer(page)).toContainText("Can't ship yet: Not enough stock", {
-      timeout: 1_000,
-    });
-  }).toPass({ timeout: 30_000 });
+  // The worker answers a moment later (spec 0021): the client has none on the shelf. The toast
+  // and the open drawer say so by themselves.
+  await expect(
+    toastOf(page, /^Address saved\. Order PS-\d{6} still can't ship: Not enough stock\.$/),
+  ).toBeVisible({ timeout: 30_000 });
+  await expect(drawer(page)).toContainText("Can't ship yet: Not enough stock");
+  await expect(section(page, "Items")).toContainText("Needs 2, 0 available");
 });
 
 test("AC-12: an operator sees no opener; the client's own admin completes its order", async ({

@@ -285,7 +285,7 @@ test("the admin enters a complete order for A and sees it under Ready to ship", 
   await expect(table(page).getByRole("checkbox")).toHaveCount(0);
 });
 
-test("an order for B waits for a stock check: the toast says so, and it is not Ready", async ({
+test("an order for B is checked for stock: the toast says so, then why it waits", async ({
   page,
 }) => {
   await openOrders(page, ADMIN);
@@ -294,15 +294,17 @@ test("an order for B waits for a stock check: the toast says so, and it is not R
   await addProduct(page, LAMP.code, LAMP.name);
   await fillAddress(page);
   await createButton(page).click();
-  await expect(
-    toastOf(page, /^Order PS-\d{6} saved\. It waits in New: Waiting for stock check\.View$/),
-  ).toBeVisible();
+  const toast = toastOf(page, /^Order PS-\d{6} /);
+  await expect(toast).toHaveText(/ saved\. Checking stock\.View$/);
   await expect(rows(page)).toHaveCount(1);
-  // The worker answers a moment later (spec 0021): B has none on the shelf.
-  await expect(async () => {
-    await page.goto("/orders?tab=all");
-    await expect(rows(page).first()).toContainText("Not enough stock", { timeout: 1_000 });
-  }).toPass({ timeout: 30_000 });
+  // The worker answers a moment later (spec 0021): B has none on the shelf. The same toast says
+  // so, and the list reads again by itself.
+  await expect(toast).toHaveText(/ saved\. It waits in Awaiting stock: Not enough stock\.View$/, {
+    timeout: 30_000,
+  });
+  await expect(toast).toHaveCount(1);
+  await page.getByRole("link", { name: "All orders" }).click();
+  await expect(rows(page).first()).toContainText("Not enough stock");
 });
 
 test("an order with gaps is saved after a warning, and waits under All orders", async ({

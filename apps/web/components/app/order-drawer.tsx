@@ -16,6 +16,7 @@ import type { useDrawerParam } from "@/lib/drawer-param";
 import {
   actorText,
   channelText,
+  lineStockText,
   type OrderDetail,
   problemTexts,
   shipToLines,
@@ -28,6 +29,7 @@ import { editOpeners, type EditPart } from "@/lib/order-edit";
 import { isSavingEdit, type OrderEdit, useOrderEdit } from "@/lib/order-edit-state";
 import { useOrderDetail } from "@/lib/order-detail-query";
 import { ADDRESS_UNREADABLE, NO_ADDRESS, NOT_IN_CATALOG, SHOWN_IN_PART } from "@/lib/orders";
+import { watchStockAnswer } from "@/lib/stock-answer";
 import { DetailDrawer } from "./detail-drawer";
 import { LocalDate } from "./local-date";
 import { OrderAddressForm } from "./order-address-form";
@@ -54,7 +56,16 @@ function Opener({ part, children }: { part: EditPart; children: string }) {
   );
 }
 
-function Item({ line, canMatch }: { line: Line; canMatch: boolean }) {
+function Item({
+  line,
+  status,
+  canMatch,
+}: {
+  line: Line;
+  status: OrderDetail["status"];
+  canMatch: boolean;
+}) {
+  const stock = lineStockText(line, status);
   const { id, title, quantity, sku, externalSku } = line;
   // The typed words stay the title, so a product with another name says which one it is.
   const code = sku
@@ -68,6 +79,7 @@ function Item({ line, canMatch }: { line: Line; canMatch: boolean }) {
         {code ? <span className="text-xs wrap-anywhere text-muted-foreground">{code}</span> : null}
         {sku === null ? <Tag>{NOT_IN_CATALOG}</Tag> : null}
         {sku?.status === "archived" ? <Tag>Product archived</Tag> : null}
+        {stock ? <Tag className="tabular-nums">{stock}</Tag> : null}
         {canMatch ? <Opener part={{ kind: "line", lineId: id }}>Match product</Opener> : null}
       </span>
       <span className="shrink-0 whitespace-nowrap tabular-nums">× {quantity}</span>
@@ -88,7 +100,7 @@ function Items({ order, openers }: { order: OrderDetail; openers: Openers }) {
                 <OrderLineMatch edit={edit} state={edit.state} order={order} line={line} />
               </div>
             ) : (
-              <Item line={line} canMatch={openers.lines.has(line.id)} />
+              <Item line={line} status={order.status} canMatch={openers.lines.has(line.id)} />
             )}
           </li>
         ))}
@@ -294,6 +306,10 @@ export function OrderDrawer({
   const { id, query, state } = useOrderDetail(drawer.value);
   const order = state === "ready" ? query.data : undefined;
   const queryClient = useQueryClient();
+  // An order that awaits its stock answer shows it as soon as it is there (spec 0021 AC-24).
+  useEffect(() => {
+    if (order) watchStockAnswer(queryClient, order);
+  }, [queryClient, order]);
   return (
     <DetailDrawer
       open={state !== "closed"}

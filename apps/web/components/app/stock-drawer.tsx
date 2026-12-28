@@ -37,6 +37,11 @@ function Detail({ label, children }: { label: string; children: ReactNode }) {
 
 /** The drawer's first part, under the name in its title. */
 export function StockSummary({ item }: { item: StockItem }) {
+  const number = (n: number) => (
+    <span className={item.counted ? "font-medium tabular-nums" : "text-muted-foreground"}>
+      {formatCount(n)}
+    </span>
+  );
   return (
     <div className="flex items-start gap-4">
       <ProductPhoto src={item.sku.imageUrl} alt="" size={64} />
@@ -45,10 +50,20 @@ export function StockSummary({ item }: { item: StockItem }) {
         <Detail label="Client">{item.client.name}</Detail>
         <Detail label="On hand">
           {item.counted ? (
-            <span className="font-medium tabular-nums">{formatCount(item.onHand)}</span>
+            number(item.onHand)
           ) : (
             <span className="text-muted-foreground">Not counted</span>
           )}
+        </Detail>
+        <Detail label="Reserved">{number(item.reserved)}</Detail>
+        {item.safetyStock > 0 ? (
+          <Detail label="Held back">{number(item.safetyStock)}</Detail>
+        ) : null}
+        <Detail label="Available">
+          {number(item.available)}
+          <span className="block text-xs text-muted-foreground">
+            Available is what a new order can take.
+          </span>
         </Detail>
       </dl>
     </div>

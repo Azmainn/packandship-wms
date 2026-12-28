@@ -20,6 +20,7 @@ import {
 import { z } from "zod";
 import { ApiFailure, messageOf } from "./api";
 import { selectedClientId } from "./context";
+import { awaitsStockAnswer } from "./order-detail";
 import type { QueueState } from "./order-queue";
 import { pageUrl } from "./paged-list";
 import { outcomeUnknown, type Sku } from "./skus";
@@ -484,11 +485,18 @@ export const leavesOut = (picked: string | null, clientId: string): boolean =>
  * The toast after a save, from the answer alone (spec 0016 AC-18). "View" leads to the order,
  * a Ready one too: Ready to ship is oldest first, so a new one is not on top (spec 0020).
  */
-export function savedToast({ order, created }: OrderCreateResult): { text: string; view: string } {
+export function savedToast({
+  order,
+  created,
+}: {
+  order: Pick<OrderCreateResult["order"], "id" | "number" | "status" | "blockers">;
+  created: boolean;
+}): { text: string; view: string } {
   const { id, number, status } = order;
   const view = viewHref(id);
   if (!created) return { text: `This order was already saved as ${number}.`, view };
   if (status === "READY_TO_SHIP") return { text: `Order ${number} is ready to ship.`, view };
+  if (awaitsStockAnswer(order)) return { text: `Order ${number} saved. Checking stock.`, view };
   const label = ORDER_STATUS_LABELS[status];
   const reasons = reasonsOf(order);
   if (!reasons) return { text: `Order ${number} saved. Its status is ${label}.`, view };
