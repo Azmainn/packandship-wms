@@ -14,12 +14,12 @@ import {
   type InviteList,
   type InviteOptions,
 } from "@pns/shared";
-import { and, asc, desc, eq, isNull } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, isNull, ne, or } from "drizzle-orm";
 import type { RequestAuth } from "../auth/request-auth";
 import { afterCursor, exactTime, toPage } from "../common/cursor";
 import { ApiError } from "../common/errors";
 import { DATABASE } from "../infra.module";
-import { invalidInvite, notAllowed } from "./invite-errors";
+import { clientArchived, invalidInvite, notAllowed } from "./invite-errors";
 import {
   assertPlainName,
   assertScopesFit,
@@ -62,8 +62,38 @@ export class InviteService {
     assertScopesFit(input.role, { clientIds, warehouseIds });
   }
 
+  /**
+   * A client user's own archived client is outside their scope, so `authorize` would only say
+   * that the invite isn't allowed (spec 0024 AC-8). Named here only when every client that is
+   * out of scope is archived and in the caller's own scope rows: any other client, archived or
+   * not, keeps the plain refusal.
+   */
+  async #refuseOwnArchived(actor: RequestAuth, input: InviteInput): Promise<void> {
+    const { clientIds: mine, orgId } = actor.scope;
+    if (mine === "all" || roleKind(input.role) !== "client") return;
+    if (!can(actor.role, "invites.manage")) return;
+    const outside = [...new Set(input.clientIds ?? [])].filter((id) => !mine.includes(id));
+    if (outside.length === 0) return;
+    // Org wide, as `resolveScope`: under the caller's scope an archived client can't be read.
+    const own = await withBootstrapScope(this.db, orgId, (tx) =>
+      tx
+        .select({ id: s.clients.id })
+        .from(s.userScopes)
+        .innerJoin(s.clients, eq(s.clients.id, s.userScopes.clientId))
+        .where(
+          and(
+            eq(s.userScopes.userId, actor.userId),
+            inArray(s.clients.id, outside),
+            or(eq(s.clients.status, "archived"), isNotNull(s.clients.archivedAt)),
+          ),
+        ),
+    );
+    if (own.length === outside.length) throw clientArchived();
+  }
+
   /** `POST /invites`. The answer is the same when the email already has an account. */
   async create(actor: RequestAuth, input: InviteInput): Promise<{ status: "sent" }> {
+    await this.#refuseOwnArchived(actor, input);
     this.authorize(actor, input);
     assertPlainName(input.name);
     await this.sender.takeMail(actor, input.email, input.clientIds ?? []);
@@ -144,6 +174,8 @@ export class InviteService {
       const clients = await tx
         .select({ id: s.clients.id, code: s.clients.code, name: s.clients.name })
         .from(s.clients)
+        // Archived means either mark (spec 0008): nobody is invited to such a client.
+        .where(and(isNull(s.clients.archivedAt), ne(s.clients.status, "archived")))
         .orderBy(asc(s.clients.code))
         .limit(500);
       const warehouses =

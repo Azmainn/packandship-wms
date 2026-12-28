@@ -40,17 +40,31 @@ export const meSchema = z.object({
   }),
 });
 
+/** One person, as `GET /users` lists them and the commands of spec 0024 answer. */
+export const userSchema = z.object({
+  id: z.uuid(),
+  name: z.string(),
+  email: z.string(),
+  role,
+  status: z.enum(USER_STATUSES),
+  mfaEnabled: z.boolean(),
+  /**
+   * Whom they may see, only for a caller with every client who may manage users: the edit
+   * dialog starts from it. Absent for anyone else.
+   */
+  clientIds: z.array(z.uuid()).optional(),
+  warehouseIds: z.array(z.uuid()).optional(),
+});
+
+/** `PATCH /users/:id`: the role and the whole new access, saved together (spec 0024 AC-5). */
+export const userChangeInputSchema = z.strictObject({
+  role,
+  clientIds: z.array(z.uuid()).max(100),
+  warehouseIds: z.array(z.uuid()).max(100),
+});
+
 export const userListSchema = z.object({
-  items: z.array(
-    z.object({
-      id: z.uuid(),
-      name: z.string(),
-      email: z.string(),
-      role,
-      status: z.enum(USER_STATUSES),
-      mfaEnabled: z.boolean(),
-    }),
-  ),
+  items: z.array(userSchema),
   nextCursor: z.string().nullable(),
 });
 
@@ -108,6 +122,8 @@ export const inviteOptionsSchema = z.object({
 });
 
 export type Me = z.infer<typeof meSchema>;
+export type User = z.infer<typeof userSchema>;
+export type UserChangeInput = z.infer<typeof userChangeInputSchema>;
 export type UserList = z.infer<typeof userListSchema>;
 export type InviteStatus = z.infer<typeof inviteStatusSchema>;
 export type InviteList = z.infer<typeof inviteListSchema>;

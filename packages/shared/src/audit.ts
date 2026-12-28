@@ -124,10 +124,20 @@ export const auditActions = {
   // Spec 0010: another client's open invite stopped this one. The target is the invited
   // person and `clientId` the client that tried; one row per client the invite named.
   "invite.blocked": { targetType: "user", details: z.strictObject({ role }) },
+  // Spec 0024 AC-9. The counts are of the access after the change; the ones before are left
+  // out when an accepted invite grants the first access.
   "user.scopes_changed": {
     targetType: "user",
-    details: z.strictObject({ clientCount: count, warehouseCount: count }),
+    details: z.strictObject({
+      clientCount: count,
+      warehouseCount: count,
+      clientCountBefore: count.optional(),
+      warehouseCountBefore: count.optional(),
+    }),
   },
+  "user.role_changed": { targetType: "user", details: z.strictObject({ from: role, to: role }) },
+  "user.deactivated": { targetType: "user", details: none },
+  "user.reactivated": { targetType: "user", details: none },
   "user.two_factor_reset": { targetType: "user", details: none },
   "user.two_factor_enabled": { targetType: "user", details: none },
   "user.two_factor_disabled": { targetType: "user", details: none },

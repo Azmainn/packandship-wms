@@ -13,6 +13,7 @@ import { ApiError } from "../common/errors";
 import type { ApiEnv } from "../config/env";
 import { DATABASE } from "../infra.module";
 import {
+  clientArchived,
   emailFailed,
   isNewEmailRace,
   isOpenInviteElsewhere,
@@ -410,10 +411,12 @@ export class InviteSender {
     if (cl.length > 0) {
       // RLS: only clients in the inviter's scope are visible.
       const rows = await tx
-        .select({ id: s.clients.id })
+        .select({ status: s.clients.status, archivedAt: s.clients.archivedAt })
         .from(s.clients)
         .where(inArray(s.clients.id, cl));
       if (rows.length !== cl.length) throw unknown("clientIds");
+      if (rows.some((c) => c.status === "archived" || c.archivedAt !== null))
+        throw clientArchived();
     }
   }
 

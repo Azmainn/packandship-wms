@@ -2,6 +2,9 @@ import { ApiError } from "../common/errors";
 
 export const notAllowed = () =>
   new ApiError(403, "INVITE_NOT_ALLOWED", "You can't send this invite");
+/** The invite names a client that is archived (spec 0024 AC-8). */
+export const clientArchived = () =>
+  new ApiError(422, "CLIENT_ARCHIVED", "This client is archived", { field: "clientIds" });
 export const tooManyInvites = (message: string) => new ApiError(429, "TOO_MANY_INVITES", message);
 export const invalidInvite = () =>
   new ApiError(410, "INVITE_INVALID", "This invite is no longer valid");
