@@ -35,11 +35,11 @@ Three things were left to this feature by those specs: the permission change for
 - **AC-5 (request)**: A client admin asks for a cancellation of an order of their own client with a message (1 to 2,000 characters), from New, Awaiting stock, Ready to ship or On hold. The order goes On hold with reason `cancellation_requested` (over an earlier reason, spec 0013 AC-6) and a `cancellation_request` note that holds the client's words and that the client can read. A second request answers `409 ALREADY_REQUESTED`.
 - **AC-6 (confirm)**: Confirming a request is a cancel of that order. When staff type no reason, the client's words are the reason.
 - **AC-7 (decline)**: Declining needs a reason and the version the person saw. The client sees a note "Cancellation declined" with that reason. If the request replaced an earlier hold, that hold comes back with its reason, its time and the person who placed it, so "Overdue" does not start again (Ayaz, 28 Dec 2026); if not, the order is released. The dialog shows the earlier reason before the person decides, from `hold.replaced` of the order's detail, which only staff get.
-- **AC-8 (a held order can't ship)**: An order On hold is never Ready to ship, is left out of the By SKU view, and a later label purchase refuses it. A test names the three.
-- **AC-9 (the queue)**: The On hold tab shows per order the reason, who placed the hold (or "System"), how long ago, and "Overdue" when `held_at` is more than 24 hours old (`HOLD_OVERDUE_HOURS` in `packages/domain`). The order of the tab stays as spec 0020 built it.
-- **AC-10 (bulk)**: Selecting rows shows the bulk bar (spec 0020's `bulkActionsFor`): Hold on Ready to ship and All orders, Release on On hold, for up to 100 orders. Each order is its own transaction and its result is reported by itself ("47 held, 3 could not be held", with the reasons). Cancel is one order at a time.
+- **AC-8 (a held order can't ship)**: An order On hold is never Ready to ship, is left out of the By SKU view, and a later label purchase refuses it. The first ("never Ready to ship") is tested now, in `packages/domain` or the API tests; the By SKU one is spec 0027's own test; the label one is an `it.todo` with its name, for Phase 2 (Ayaz, 28 Dec 2026).
+- **AC-9 (the queue)**: The On hold tab shows per order the reason, who placed the hold (or "System"), how long ago, and "Overdue" when `held_at` is more than 24 hours old (`HOLD_OVERDUE_HOURS` in `packages/domain`). The list item carries who placed it as `hold.by` (Ayaz, 28 Dec 2026). The order of the tab stays as spec 0020 built it.
+- **AC-10 (bulk)**: Selecting rows shows the bulk bar (spec 0020's `bulkActionsFor`): Hold on Ready to ship and All orders, Release on On hold, for up to 100 orders. Each order is its own transaction and its result is reported by itself ("47 held, 3 could not be held", with the reasons). A release sends each order's `expectedVersion`, read from the list item's `orderVersion`. A fault of ours on one order is `INTERNAL_ERROR`; after three in a row the rest are `NOT_TRIED`; the same request sent again finishes them. Rows with an open cancellation request may be selected on the On hold tab; the server's answer is shown (Ayaz, 28 Dec 2026). Cancel is one order at a time.
 - **AC-11 (repeats)**: Every route takes an `idempotency-key`; the request key starts with the action's name. The same key sent again changes nothing and answers the order as it is now, as spec 0013 AC-11 says (Ayaz, 28 Dec 2026).
-- **AC-12 (the drawer)**: The drawer's footer shows the actions the person may use for the order's status: Hold, Release, Cancel, and on a request "Confirm cancellation" and "Decline". The cancel dialog of a store order says "This does not cancel the order in the store". The warning of spec 0016 loses its last sentence.
+- **AC-12 (the drawer)**: The drawer's footer shows the actions the person may use for the order's status: Hold, Release, Cancel, and on a request "Confirm cancellation" and "Decline". An order with an open request shows only those two (Ayaz, 28 Dec 2026). The cancel dialog of a store order says "This does not cancel the order in the store". The warning of spec 0016 loses its last sentence.
 - **AC-13 (roles and isolation)**: Each route answers `403` to a role without its action and `404` for an order outside the caller's scope. A client viewer can't request. Finance can do none of it.
 
 ## Options considered
@@ -113,7 +113,7 @@ Bringing the earlier hold back on a decline is the safe reading of spec 0013, wh
 | `/:id/release` | `expectedVersion`, `note?`, `showToClient?` | `orders.release` | `409 ORDER_VERSION_CONFLICT`, `ILLEGAL_TRANSITION`, `ORDER_CANCELLATION_PENDING` |
 | `/:id/cancel` | `expectedVersion`, `reason?` (required unless a request is open), `showToClient?` | `orders.cancel` | `409`; `422 REASON_REQUIRED` |
 | `/:id/cancellation-request` | `message` | `orders.request_cancel` | `409 ALREADY_REQUESTED`, `ILLEGAL_TRANSITION` |
-| `/:id/cancellation-request/decline` | `expectedVersion`, `reason` | `orders.cancel` | `409 NO_OPEN_REQUEST`, `ORDER_VERSION_CONFLICT` |
+| `/:id/cancellation-request/decline` | `expectedVersion`, `reason` (1 to 1,977 characters, `DECLINE_REASON_MAX`; Ayaz, 28 Dec 2026) | `orders.cancel` | `409 NO_OPEN_REQUEST`, `ORDER_VERSION_CONFLICT` |
 | `/bulk/hold` | `orderIds` (1 to 100), `reason`, `note?`, `showToClient?` | `orders.hold` | per order: `ok` or a code |
 | `/bulk/release` | `orders` (1 to 100 of `id`, `expectedVersion`) | `orders.release` | per order: `ok` or a code |
 
@@ -129,9 +129,26 @@ The bulk controller is registered before the `:id` controllers in `apps/api/src/
 | decline | the returning hold's note | fixed text "Hold put back after a declined cancellation request", type `hold_reason`, not shown to the client |
 | decline | the client's note | written with `addOrderNote` in the same transaction: type `customer_issue`, shown to the client, body "Cancellation declined: " followed by the staff reason. Type `internal` can never be shown to a client (`resolveNoteVisibility`, `addOrderNote` and the check `order_notes_internal_is_hidden` refuse it), and a new type would need a migration (Ayaz, 28 Dec 2026, wave 4 plan Q1) |
 | confirm | the reason | `reason` when sent, else the body of the open `cancellation_request` note |
-| queue | who placed it | `orders.held_by` joined to the user's name; "System" when empty; a client sees the organization's name (spec 0018) |
-| queue | Overdue | `held_at` against now and `HOLD_OVERDUE_HOURS` (24) |
+| queue | who placed it | `orders.held_by` joined to the user's name; "System" when empty; a client sees the organization's name (spec 0018). On the list item it is `hold.by`, shaped like the detail's `orderActorSchema`: a client reads the organization, never a user id (Ayaz, 28 Dec 2026) |
+| queue | Overdue | `held_at` against now and `HOLD_OVERDUE_HOURS` (24), in `packages/domain/src/orders/holds.ts`, exported from `browser.ts` (Ayaz, 28 Dec 2026) |
 | bulk | the request key of each order | the action's name, the batch's `idempotency-key` and the order id |
+| bulk release | each order's `expectedVersion` | the list item's `orderVersion` (Ayaz, 28 Dec 2026) |
+| bulk | "Try the rest again" | the same body with the same `idempotency-key` (Ayaz, 28 Dec 2026) |
+
+**Screen text of the refusals** (PR 2; Ayaz, 28 Dec 2026):
+
+One order, `ORDER_CANCELLATION_PENDING`: "The client asked to cancel this order. Confirm or decline the request first."
+
+Bulk, first line with the real counts: "47 released, 3 could not be released". Then one line per reason:
+
+| Code | Line |
+| --- | --- |
+| `ORDER_CANCELLATION_PENDING` | "Cancellation requested: confirm or decline it in the order" |
+| `ORDER_VERSION_CONFLICT` | "Changed since the list was loaded" |
+| `ILLEGAL_TRANSITION` | "Its status does not allow it" |
+| `NOT_FOUND` | "No longer available" |
+| `INTERNAL_ERROR`, `ORDER_REQUEST_KEY_CONFLICT` | "Something went wrong on our side" |
+| `NOT_TRIED` | "Not tried: we stopped after 3 errors in a row", with the button "Try the rest again" |
 
 **Key invariants**:
 
@@ -161,8 +178,11 @@ The bulk controller is registered before the `:id` controllers in `apps/api/src/
 **PR 2**:
 
 3. The dialogs, the drawer footer and the client's request form, satisfies **AC-12**.
-4. The bulk bar, the hold columns and the Overdue mark on the On hold tab, satisfies **AC-9**, **AC-10**.
-5. Browser tests for the main paths and the test of AC-8, satisfies **AC-8**.
+4. The bulk bar, the hold columns and the Overdue mark on the On hold tab, satisfies **AC-9**, **AC-10**. This task is not screens only (Ayaz, 28 Dec 2026):
+   - The list item (`packages/shared/src/orders.ts`, `apps/api/src/orders/orders.service.ts`) gains `orderVersion` and `hold.by`. Today it holds `hold: { reason, heldAt }` only.
+   - `HOLD_OVERDUE_HOURS = 24` in `packages/domain/src/orders/holds.ts`, exported from `browser.ts`.
+   - A role test for `hold.by`: a client reads the organization's name.
+5. Browser tests for the main paths and the tests of AC-8 as that criterion splits them, satisfies **AC-8**.
 
 ## Consequences
 

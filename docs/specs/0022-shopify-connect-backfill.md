@@ -52,15 +52,15 @@ Connect:
 Matching:
 
 - **AC-12**: At connect, and on "Refresh products" (admins and supervisors), a job reads the store's variants into `sku_mappings`, one row per variant. A variant whose SKU text equals exactly one active product code of that client is matched by itself, unless a person took its match off: an unmatch by hand stays through every refresh until a person matches the variant again (Ayaz, 28 Dec 2026). No product is ever created from a variant.
-- **AC-13**: Admins and supervisors (`catalog.manage`) see the variants of a store, those an open order needs first, and match or unmatch one by hand. A match sets the product's `image_url` from the variant when the product has none, and gives the product to every open order line of that store with that variant, through `writeOrderFact` with cause `sku_mapping`, only for orders whose lines changed. An unmatch changes no order.
+- **AC-13**: Admins and supervisors (`catalog.manage`) see the variants of a store, those an open order needs first, and match or unmatch one by hand. A match sets the product's `image_url` from the variant when the product has none, and gives the product to every open order line of that store with that variant, through `writeOrderFact` with cause `sku_mapping` by the job `channels.apply-mapping` (Ayaz, 28 Dec 2026), only for orders whose lines changed. An unmatch changes no order.
 
 Backfill:
 
 - **AC-14**: An admin starts a backfill from a day not more than 60 days back. One run per store at a time (`409 SYNC_RUNNING`). The run shows its counts while it works.
 - **AC-15**: The run reads the store's open orders placed on or after that day, oldest first, 50 a page, and saves its place after each page. For each order it takes the lines that need shipping and still have units to fulfill; an order with no such line, or one cancelled in the store, is counted as skipped.
 - **AC-16**: Each order goes through `importOrder` with source `shopify`, the store's order id as `sourceId` and the store's order name as `number`. The same order imported five times exists once. `channelPaid` is true for `PAID` and `PARTIALLY_REFUNDED` only. The store's fulfillment hold (`ON_HOLD` or `SCHEDULED` for the whole order) sets `channel_hold`, a new gate with the label "On hold in the store".
-- **AC-17**: When the order is new and carries a note, that note is written as the first order note in the same transaction: type `channel_note`, system author, shown to the client.
-- **AC-18**: An import that is refused (`STORE_NOT_ACTIVE`, `CLIENT_ARCHIVED`) stops the run without moving its place; starting again carries on from there. An order that is bad input is counted as unreadable, written to `exceptions`, and passed.
+- **AC-17**: When the order is new and carries a note, that note is written as the first order note in the same transaction: type `channel_note`, system author, shown to the client. A note longer than our 2,000 characters is cut to 2,000, the last of them "…"; the order arrives all the same (Ayaz, 28 Dec 2026).
+- **AC-18**: An import that is refused (`STORE_NOT_ACTIVE`, `CLIENT_ARCHIVED`) stops the run without moving its place; starting again carries on from there: a new backfill with the same `from` as the store's last backfill that ended `failed` starts at that run's `cursor`, and any other starts at the beginning. A run of any kind that made no progress for 2 hours counts as lost (`RUN_LOST`) and no longer blocks the store. An order that is bad input is counted as unreadable, written to `exceptions`, and passed. Only a `REFUSED` answer (401) is a refusal: the token is renewed once, and the store is disconnected only when the renewal is refused. `BLOCKED`, `ACCESS_MISSING` and `BAD_ANSWER` end the run as failed, keep the tokens and write `store_sync_failed`. `UNAVAILABLE` is tried again. (Start, lost runs and refusals: Ayaz, 28 Dec 2026.)
 - **AC-19**: No store status ever sets one of ours: a test imports orders that are unpaid, on hold and partly fulfilled in the store and shows that only facts are stored and the status comes from `readiness()`.
 - **AC-20**: Roles and isolation: connect, disconnect and backfill answer `403` for every role but admin; matching for every role but admin and supervisor; a client outside the caller's scope answers `404`; no answer and no log line holds a secret or a token.
 
@@ -124,7 +124,7 @@ A paged query is enough for 60 days of open orders and saves its place page by p
 | Table | Columns |
 | --- | --- |
 | `warehouses` (add) | `country char(2) NOT NULL DEFAULT 'US'`, check two capital letters |
-| `orders` (add) | `channel_hold boolean NOT NULL DEFAULT false`; `channel_address_hash text` (a keyed hash of the address the store sent, read by spec 0026); the checks on `readiness_blockers` gain `outside_area` and `channel_hold`; a partial index on `(org_id, placed_at)` for rows whose blockers hold `outside_area` |
+| `orders` (add) | `channel_hold boolean NOT NULL DEFAULT false`; `channel_address_hash text` (a keyed hash of the address the store sent, written by PR 2 for every source that is not direct and read by spec 0026; Ayaz, 28 Dec 2026); the checks on `readiness_blockers` gain `outside_area` and `channel_hold`; a partial index on `(org_id, placed_at)` for rows whose blockers hold `outside_area` |
 | `order_lines` (add) | `external_variant_id text` |
 | note types | `channel_note` added to `ORDER_NOTE_TYPES` and its check |
 | `store_connections` (new) | `store_id` (key, one per store), `app_client_id`, `app_secret_enc`, `access_token_enc`, `access_token_expires_at`, `refresh_token_enc`, `refresh_token_expires_at`, `granted_scopes text[]`, `api_version`, `external_shop_id`, `connect_state_hash`, `connect_state_expires_at`, `connected_at`, `connected_by`, `last_error_code`, `last_error_at` |
@@ -161,18 +161,23 @@ A paged query is enough for 60 days of open orders and saves its place page by p
 | import | paid | `displayFinancialStatus` in `PAID`, `PARTIALLY_REFUNDED`; the value itself goes to `channel_payment_status` |
 | import | `channel_hold` | `displayFulfillmentStatus` in `ON_HOLD`, `SCHEDULED` |
 | import | ship to, service, tags, note | `shippingAddress` (country and state as codes), the shipping line's title, `tags`, `note`; the builder confirms the address and shipping line field names in the docs before coding |
+| import | `channel_address_hash` | one function in `packages/db/src/orders/` makes a keyed hash of the normalized address the source sent; `insertOrder` stores it for every source that is not direct; spec 0026 reuses the function (Ayaz, 28 Dec 2026) |
 | import | inside the area | `orders.ship_to_country` after normalizing, against `warehouses.country` of the order's warehouse |
+| import | the note's text | the order's `note`; one longer than 2,000 characters is cut to 2,000, the last of them "…" (Ayaz, 28 Dec 2026) |
 | backfill | `from` limit | today minus 60 days on the warehouse's clock (`warehouses.timezone`) |
+| backfill | where a run starts | the `cursor` of the store's last backfill that ended `failed`, when its `from_date` equals the new `from`; else the beginning (Ayaz, 28 Dec 2026) |
 | matching | "needed" | open order lines of the store with this `external_variant_id` and no product |
 | photo | `image_url` | the variant's first media image; the builder confirms the field path, because `image` on a variant is deprecated |
 
 **Key invariants**:
 
-- `importOrder` stays the only way an order is made; its input gains `channelHold` and, per line, `externalVariantId` (both optional with the old behaviour as default, so existing callers don't change).
+- `importOrder` stays the only way an order is made; its input gains `channelHold` and, per line, `externalVariantId` (both optional with the old behaviour as default, so existing callers don't change). Writing `channel_address_hash` does not change that input (Ayaz, 28 Dec 2026).
+- `OrderFacts.channelHold` is a required boolean, and `readiness()` adds `channel_hold` after `unpaid` (Ayaz, 28 Dec 2026).
 - One connect and disconnect writer lives in `packages/db/src/channels/`, used by the API and the worker. It locks in the order every writer of `stores` uses (`AGENTS.md`): the client `FOR NO KEY UPDATE`, then the store `FOR UPDATE`, then the `store_connections` row. A token renewal that Shopify refuses disconnects the store in that same order, or in a second transaction after the renewal's own transaction ends; it never takes the store lock while holding only the connection row.
 - One Shopify order is one order here, keyed by `(store_id, source_id)`.
 - A secret or token is stored only encrypted and leaves only toward Shopify.
 - A run's place never passes an order whose import was refused.
+- A run row is locked after its store, under a scope of the whole org (`lockRunningRun`); each order is imported under its own client's scope (Ayaz, 28 Dec 2026).
 - The area is decided from stored columns at every check; the mark is the blocker, nothing else stores it.
 - Whoever later lets a warehouse's country change must bring that country's address formats and recheck that warehouse's open orders.
 
@@ -199,10 +204,15 @@ A paged query is enough for 60 days of open orders and saves its place page by p
 3. `packages/integrations/shopify` with the port, a fake for tests, and the connect routes with token renewal, satisfies **AC-8** to **AC-11**.
 4. The variant job, the matching routes and the screen in the store drawer, satisfies **AC-12**, **AC-13**.
 
-**PR 2 (two key)**:
+**PR 2 (two key, no migration)**:
 
-5. The backfill job, `channelHold` on `importOrder`, the behaviour of the gate `channel_hold`, the store's note and the run's progress on screen, satisfies **AC-14** to **AC-19**.
-6. Role, isolation and browser tests against the fake, then a check on the test store, satisfies **AC-20**.
+5. The backfill job, `channelHold` on `importOrder`, the behaviour of the gate `channel_hold`, the store's note and the run's progress on screen, satisfies **AC-14** to **AC-19**. Added (Ayaz, 28 Dec 2026):
+   - `OrderFacts` gains `channelHold`. Spec 0025 PR 1 calls `readiness()` in its preview, so whichever of the two PRs merges second adds `channelHold: false` to that call.
+   - This PR writes `orders.channel_address_hash` (see Value sourcing). Left empty, the first sync of every backfilled order would read "address changed in the store" (spec 0026 AC-6).
+   - The start of a new backfill and the 2 hour rule for every kind of run (AC-18) need no migration: 0017 holds `cursor`, `from_date` and `updated_at`. If the builder finds it needs a column, it stops and reports.
+6. Role and isolation tests in the API and the worker against `FakeShopify`. The browser stack runs the real connector, so the browser test puts `sync_runs` rows into the database, as PR 1's browser test does (`apps/web/e2e/store-connect.spec.ts`); there is no environment switch for a fake. Then a check on the test store, satisfies **AC-20** (Ayaz, 28 Dec 2026).
+
+PR 2 is built and tested against the fake now. It merges only after the check against the real test store passes; that check needs the Dev Dashboard app and a redeployed staging, both owed by Ayaz (Ayaz, 28 Dec 2026).
 
 ## Consequences
 
