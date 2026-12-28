@@ -20,9 +20,11 @@ import {
 } from "@/lib/client-stores";
 import { type ClientDetail, saveFailure } from "@/lib/clients";
 import { STORE_CHANNEL_LABELS } from "@/lib/status";
+import { type ChannelAction, channelActions } from "@/lib/store-connection";
 import { STORE_LABELS, type StoreDialog, useStoreCommand } from "./clients-store-dialogs";
 import { LocalDate } from "./local-date";
 import { StoreStatusPill } from "./status-pill";
+import { StoreProblem } from "./store-connect";
 
 /** One line under a store's name: its shop, or its channel unless the name says it. */
 function storeLine(store: Store): string | null {
@@ -85,16 +87,62 @@ function StoreMenu({
   );
 }
 
+/** What the viewer may do with the stores' sales channels (spec 0022), and how it opens. */
+export interface StoreChannelAccess {
+  connect: boolean;
+  match: boolean;
+  open: (dialog: StoreDialog) => void;
+}
+
+const CHANNEL_LABELS: Record<ChannelAction, string> = {
+  connect: "Connect",
+  products: "Products",
+  disconnect: "Disconnect",
+};
+
+/** Under a store: why it is not connected, and what to do with its sales channel. */
+function StoreChannel({
+  clientId,
+  store,
+  access,
+}: {
+  clientId: string;
+  store: Store;
+  access: StoreChannelAccess;
+}) {
+  const actions = channelActions(store, access);
+  if (actions.length === 0) return null;
+  return (
+    <div className="grid basis-full gap-2">
+      {actions.includes("connect") ? <StoreProblem clientId={clientId} store={store} /> : null}
+      <div className="flex flex-wrap gap-2">
+        {actions.map((kind) => (
+          <Button
+            key={kind}
+            size="sm"
+            aria-label={`${CHANNEL_LABELS[kind]}${kind === "products" ? " of" : ""} ${store.name}`}
+            onClick={(e) => access.open({ kind, store, opener: e.currentTarget })}
+          >
+            {CHANNEL_LABELS[kind]}
+          </Button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 /**
  * The stores of a client in its drawer (spec 0015 AC-15, AC-16): read only, or with `manage`
- * a way to add one and a menu for each.
+ * a way to add one and a menu for each, and with `channel` the way to its sales channel.
  */
 export function ClientStores({
   client,
   manage,
+  channel,
 }: {
   client: ClientDetail;
   manage?: ((dialog: StoreDialog) => void) | undefined;
+  channel?: StoreChannelAccess | undefined;
 }) {
   return (
     <section className="grid gap-3">
@@ -115,9 +163,9 @@ export function ClientStores({
           {storesInOrder(client.stores).map((s) => (
             <li
               key={s.id}
-              className="flex items-center justify-between gap-3 border-b border-border py-2"
+              className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-border py-2"
             >
-              <span className="grid min-w-0">
+              <span className="grid min-w-0 flex-1">
                 {/* Whole, on as many lines as it takes: it shows nowhere else. */}
                 <span className="font-medium wrap-anywhere">{s.name}</span>
                 {storeLine(s) ? (
@@ -137,6 +185,7 @@ export function ClientStores({
                 <StoreStatusPill store={s} />
                 {manage ? <StoreMenu clientId={client.id} store={s} open={manage} /> : null}
               </span>
+              {channel ? <StoreChannel clientId={client.id} store={s} access={channel} /> : null}
             </li>
           ))}
         </ul>

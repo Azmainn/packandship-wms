@@ -35,15 +35,18 @@ import {
 import { isUnsure, saveFailure } from "@/lib/clients";
 import { useClientWrites } from "@/lib/clients-query";
 import { STORE_CHANNEL_LABELS } from "@/lib/status";
+import type { ChannelAction } from "@/lib/store-connection";
 import { useMounted } from "@/lib/use-mounted";
 import { useOpenForm } from "@/lib/use-open-form";
 import { ConfirmDialog } from "./confirm-dialog";
+import { ConnectStoreDialog, DisconnectStoreDialog } from "./store-connect";
+import { StoreProductsDialog } from "./store-products";
 
 /** What the drawer's Stores section can open: a form, or a question about one store. */
 export type StoreDialog = {
   /** The button it was opened from. The keyboard goes back there. */
   opener: HTMLElement | null;
-} & ({ kind: "add" } | { kind: "rename" | "pause" | "archive"; store: Store });
+} & ({ kind: "add" } | { kind: "rename" | "pause" | "archive" | ChannelAction; store: Store });
 
 export const STORE_LABELS: Record<StoreAction, string> = {
   rename: "Rename",
@@ -382,9 +385,17 @@ export function StoreDialogs({
   );
   if (dialog.kind === "add") return <AddStoreDialog clientId={clientId} onClose={onClose} />;
   const { kind, store } = dialog;
-  return kind === "rename" ? (
-    <RenameStoreDialog clientId={clientId} store={store} onClose={onClose} />
-  ) : (
-    <AskStore clientId={clientId} store={store} command={kind} onClose={onClose} />
-  );
+  const about = { clientId, store, onClose };
+  switch (kind) {
+    case "rename":
+      return <RenameStoreDialog {...about} />;
+    case "connect":
+      return <ConnectStoreDialog {...about} />;
+    case "disconnect":
+      return <DisconnectStoreDialog {...about} />;
+    case "products":
+      return <StoreProductsDialog {...about} />;
+    default:
+      return <AskStore {...about} command={kind} />;
+  }
 }

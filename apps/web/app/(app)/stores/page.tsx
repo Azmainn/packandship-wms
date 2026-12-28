@@ -27,6 +27,7 @@ export default async function StoresPage() {
         <ManagedClientsPanel
           canInvite={meCan(me, "invites.manage")}
           canManage={meCan(me, "clients.manage")}
+          canMatch={meCan(me, "catalog.manage")}
           empty={{
             title: "No clients yet",
             description:

@@ -21,6 +21,7 @@ export default async function Home() {
         <Suspense>
           <YourClients
             canInvite={meCan(me, "invites.manage")}
+            canMatch={meCan(me, "catalog.manage")}
             // A client user is always given a client, so an empty list means that every one of
             // them is archived (spec 0024 AC-10).
             whenEmpty={
