@@ -101,15 +101,15 @@ spec [0020](../specs/0020-orders-queue/index.md) (approved by Ayaz, 27 Dec 2026)
 - [ ] Review it (fresh model): `/check review orders queue`
 - [ ] Document it: `/document orders queue`
 
-### 18. Stock reservation & Awaiting stock · planned · Ayaz · two key
+### 18. Stock reservation & Awaiting stock · in-progress · Ayaz · two key
 Reserve stock atomically when an order is validated; orders without enough available stock wait in Awaiting stock and move to Ready to Ship when stock arrives. Available = sellable on hand minus reservations minus safety stock.
 **Done when:** two orders competing for the last unit give one reservation and one Awaiting stock; arriving stock releases waiting orders in order; shipping only clients skip reservation.
 spec [0021](../specs/0021-stock-reservation-awaiting-stock/index.md) (approved by Ayaz, 27 Dec 2026) · [wave 3 plan](../reviews/2026-12-27-wave-3-plan.md)
 - [x] Design it (spec): `/architect stock reservation`
 - [ ] Build it: `/develop stock reservation`
   - [x] PR 0: the worker's error cleaning (may start first)
-  - [ ] Slice 1: reserve when an order arrives, migration 0015
-  - [ ] Slice 2: arriving stock, cancels, corrections, sweeps and the nightly check
+  - [x] Slice 1: reserve when an order arrives, migration 0016; [verify ledger](../reviews/2026-12-28-stock-reservation-12-verify.md)
+  - [x] Slice 2: arriving stock, cancels, corrections, sweeps and the nightly check; the same ledger
   - [ ] Slice 3: the numbers on screen
 - [ ] Verify it: `/check verify stock reservation`
 - [ ] Test it: `/test stock reservation`

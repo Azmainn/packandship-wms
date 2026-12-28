@@ -208,7 +208,13 @@ test("AC-18: with stock control the last gap leaves it waiting for the stock che
   await expect(
     toastOf(page, /^Address saved\. .* still can't ship: Waiting for stock check\.$/),
   ).toBeVisible();
-  await expect(drawer(page)).toContainText("Can't ship yet: Waiting for stock check");
+  // The worker answers a moment later (spec 0021): the client has none on the shelf.
+  await expect(async () => {
+    await page.reload();
+    await expect(drawer(page)).toContainText("Can't ship yet: Not enough stock", {
+      timeout: 1_000,
+    });
+  }).toPass({ timeout: 30_000 });
 });
 
 test("AC-12: an operator sees no opener; the client's own admin completes its order", async ({

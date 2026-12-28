@@ -227,7 +227,10 @@ describe.skipIf(!baseUrl && !process.env.CI)("auth schema and invites", () => {
           "app.author_side", // spec 0018: whose side a note's author is on
           "app.open_invite",
           "app.orders_by_name_words", // spec 0020: search by name; applies the orders policy itself
+          "app.orders_to_settle", // spec 0021: the stock sweeps, pns_relay only
+          "app.reservation_guard", // spec 0021: the trigger that refuses a wrong reservation
           "app.stock_ledger_differences", // spec 0017: the nightly check, pns_relay only
+          "app.stock_reservation_differences", // spec 0021: the nightly check, pns_relay only
           "app.user_in_scope",
           "app.viewer_is_client", // spec 0018: hides a note from client users
         ]);

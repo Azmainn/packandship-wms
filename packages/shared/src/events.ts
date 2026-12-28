@@ -42,42 +42,53 @@ export const events = {
     }),
     routes: [],
   },
-  /** Once per new order (spec 0013 AC-18). Feature 18 will answer with stock. */
+  /** Once per new order (spec 0013 AC-18). The stock module answers it (spec 0021). */
   "order.imported": {
     payload: z.strictObject({
       orderId: z.uuid(),
       storeId: z.uuid(),
       source: z.enum(ORDER_SOURCES),
     }),
-    routes: [],
+    routes: [jobs.stockSettleOrder.name],
   },
-  /** The order wants stock and must ask again (spec 0013 AC-18). Feature 18 will answer. */
+  /** The order's stock must be looked at again (spec 0013 AC-18, spec 0021 AC-13). */
   "order.stock_needed": {
     payload: z.strictObject({ orderId: z.uuid() }),
-    routes: [],
+    routes: [jobs.stockSettleOrder.name],
   },
-  /** Once per cancel (spec 0013 AC-18). Feature 18 will give its stock back. */
+  /** Once per cancel (spec 0013 AC-18). Its stock goes back (spec 0021 AC-11). */
   "order.cancelled": {
     payload: z.strictObject({ orderId: z.uuid() }),
-    routes: [],
+    routes: [jobs.stockSettleOrder.name],
   },
   /** A product was created (spec 0014 AC-1). No consumer yet. */
   "sku.created": {
     payload: z.strictObject({ skuId: z.uuid() }),
     routes: [],
   },
-  /** A product changed (spec 0014 AC-8): which fields, never their values. No consumer yet. */
+  /**
+   * A product changed (spec 0014 AC-8): which fields, never their values. The
+   * stock module looks at `safety_stock` (spec 0021 AC-14).
+   */
   "sku.updated": {
     payload: z.strictObject({
       skuId: z.uuid(),
       changedFields: z.array(z.enum(SKU_CHANGED_FIELDS)),
     }),
-    routes: [],
+    routes: [jobs.stockSettleSku.name],
   },
-  /** A product's stock went in or out (spec 0017 AC-16). Feature 18 will listen. */
+  /**
+   * Units an order held went back and were not taken again (spec 0021): once per product. A
+   * waiting order may take them.
+   */
+  "stock.released": {
+    payload: z.strictObject({ skuId: z.uuid() }),
+    routes: [jobs.stockSettleSku.name],
+  },
+  /** A product's stock went in or out (spec 0017 AC-16). Its orders follow (spec 0021). */
   "stock.changed": {
     payload: z.strictObject({ skuId: z.uuid() }),
-    routes: [],
+    routes: [jobs.stockSettleSku.name],
   },
 } as const satisfies Record<string, { payload: z.ZodObject; routes: readonly string[] }>;
 

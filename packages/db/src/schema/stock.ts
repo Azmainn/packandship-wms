@@ -1,6 +1,9 @@
 import { sql } from "drizzle-orm";
 import {
   LOCATION_TYPES,
+  RESERVATION_QTY_MAX,
+  RESERVATION_RELEASE_REASONS,
+  RESERVATION_STATUSES,
   STOCK_MOVEMENT_TYPES,
   STOCK_NOTE_MAX,
   STOCK_QUANTITY_MAX,
@@ -24,6 +27,7 @@ import {
 } from "drizzle-orm/pg-core";
 import { skus } from "./catalog";
 import { citext, id, inList, timestamps } from "./columns";
+import { orderLines, orders } from "./orders";
 import { clients, organizations, users, warehouses } from "./tenancy";
 
 /** The reasons that go one way only, from the domain's table. */
@@ -206,5 +210,72 @@ export const stockBalances = pgTable(
       .on(t.clientId)
       .where(sql`on_hand > 0`),
     check("stock_balances_on_hand_check", sql`on_hand >= 0`),
+  ],
+);
+
+/**
+ * Units set aside for an order (spec 0021): one active row per order line while the order holds
+ * its stock. On hand does not change. Written only by `reservations.ts` in this package's
+ * `stock` folder; `pns_app` may only turn an active row into a released one, once. A trigger
+ * (migration 0016) refuses a row beyond what is available (`PS002`) and one that differs from
+ * its order line (`PS003`). No `updated_at`: a row changes once, at `released_at`.
+ */
+export const reservations = pgTable(
+  "reservations",
+  {
+    id: id(),
+    orgId: uuid("org_id").notNull(),
+    clientId: uuid("client_id").notNull(),
+    orderId: uuid("order_id").notNull(),
+    orderLineId: uuid("order_line_id").notNull(),
+    skuId: uuid("sku_id").notNull(),
+    warehouseId: uuid("warehouse_id").notNull(),
+    qty: integer("qty").notNull(),
+    status: text("status", { enum: RESERVATION_STATUSES }).notNull().default("active"),
+    releaseReason: text("release_reason", { enum: RESERVATION_RELEASE_REASONS }),
+    /** Clock time read after the product locks, like the ledger's. */
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
+    releasedAt: timestamp("released_at", { withTimezone: true }),
+  },
+  (t) => [
+    foreignKey({
+      name: "reservations_order_fk",
+      columns: [t.orderId, t.clientId, t.orgId],
+      foreignColumns: [orders.id, orders.clientId, orders.orgId],
+    }).onDelete("restrict"),
+    foreignKey({
+      name: "reservations_order_line_fk",
+      columns: [t.orderLineId, t.orderId],
+      foreignColumns: [orderLines.id, orderLines.orderId],
+    }).onDelete("restrict"),
+    foreignKey({
+      name: "reservations_sku_fk",
+      columns: [t.skuId, t.clientId, t.orgId],
+      foreignColumns: [skus.id, skus.clientId, skus.orgId],
+    }).onDelete("restrict"),
+    foreignKey({
+      name: "reservations_warehouse_fk",
+      columns: [t.warehouseId, t.orgId],
+      foreignColumns: [warehouses.id, warehouses.orgId],
+    }).onDelete("restrict"),
+    uniqueIndex("reservations_one_active_per_line")
+      .on(t.orderLineId)
+      .where(sql`status = 'active'`),
+    // What is reserved of a product.
+    index("reservations_active_by_sku_idx")
+      .on(t.skuId, t.warehouseId, t.qty)
+      .where(sql`status = 'active'`),
+    index("reservations_order_id_idx").on(t.orderId),
+    check("reservations_qty_check", sql.raw(`qty BETWEEN 1 AND ${RESERVATION_QTY_MAX}`)),
+    check("reservations_status_check", inList("status", RESERVATION_STATUSES)),
+    check(
+      "reservations_release_reason_check",
+      inList("release_reason", RESERVATION_RELEASE_REASONS),
+    ),
+    check(
+      "reservations_released_has_reason",
+      sql`(status = 'released') = (release_reason IS NOT NULL)`,
+    ),
+    check("reservations_released_has_time", sql`(status = 'released') = (released_at IS NOT NULL)`),
   ],
 );

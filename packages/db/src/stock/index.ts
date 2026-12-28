@@ -6,3 +6,12 @@ export {
   lockSkusForStock,
   readSellableOnHand,
 } from "./reads";
+export {
+  listOrdersWaitingForSku,
+  newestHoldersOfSku,
+  readClientStockNumbers,
+  readStockNumbers,
+  settleOrderStock,
+  type SettleResult,
+  takeBackOrderStock,
+} from "./reservations";

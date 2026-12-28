@@ -29,6 +29,7 @@ import {
   makeRoles,
   startHarness,
 } from "../testing/harness";
+import { isWorkerLine } from "../testing/worker-lines";
 import * as sentry from "../observability/sentry";
 
 // Integration (spec 0018, slice 1): the two notes routes for all six roles, and the wall
@@ -1039,6 +1040,13 @@ describe.skipIf(!baseUrl && !process.env.CI)("order notes API and isolation (spe
       return lines;
     }
 
+    /** Without the lines the worker, which runs in this process, writes in its own time. */
+    const requestLines = (lines: unknown[]) =>
+      lines.filter((line) => {
+        const [level, entry, ...rest] = line as [string, unknown, ...unknown[]];
+        return !(level === "log" && isWorkerLine(entry) && rest.length === 0);
+      });
+
     it("AC-10: a note that can't be decrypted is marked, logged once and reported once", async () => {
       const order = await newOrder(a, a.c1.id);
       const { id } = await made(cookies.admin, order.id, { body: "Broken" });
@@ -1055,7 +1063,8 @@ describe.skipIf(!baseUrl && !process.env.CI)("order notes API and isolation (spe
           ]);
         });
         const code = "UNKNOWN_KEY_ID";
-        expect(lines).toEqual([
+        const written = requestLines(lines);
+        expect(written).toEqual([
           [
             "error",
             { event: "order.note_unreadable", count: 1, notes: [{ id, code, orderId: order.id }] },
@@ -1067,14 +1076,14 @@ describe.skipIf(!baseUrl && !process.env.CI)("order notes API and isolation (spe
         ]);
         // Read again it is logged again, and not reported again.
         report.mockClear();
-        expect(await logged(async () => void (await get(cookies.finance, order.id)))).toEqual(
-          lines,
-        );
+        const again = await logged(async () => void (await get(cookies.finance, order.id)));
+        expect(requestLines(again)).toEqual(written);
         expect(report).not.toHaveBeenCalled();
         // On the page where it is not shown yet, it is not logged either.
-        expect(
-          await logged(async () => void (await get(cookies.operator, order.id, "?limit=1"))),
-        ).toEqual([]);
+        const notShown = await logged(
+          async () => void (await get(cookies.operator, order.id, "?limit=1")),
+        );
+        expect(requestLines(notShown)).toEqual([]);
         expect(report).not.toHaveBeenCalled();
       } finally {
         report.mockRestore();
@@ -1097,7 +1106,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("order notes API and isolation (spe
       const code = "DECRYPTION_FAILED";
       try {
         const lines = await logged(async () => void (await get(cookies.operator, order.id)));
-        expect(lines).toEqual([
+        expect(requestLines(lines)).toEqual([
           [
             "error",
             {
@@ -1121,7 +1130,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("order notes API and isolation (spe
         const listed = await logged(async () => {
           await api(h, cookies.operator).get(`/api/v1/orders?tab=all&limit=2&clientId=${a.c1.id}`);
         });
-        expect(listed).toHaveLength(1);
+        expect(requestLines(listed)).toHaveLength(1);
         expect(report.mock.calls).toEqual([
           ["order.address_keys", { count: 3, code: `NOT_ENCRYPTED, ${code}` }],
         ]);

@@ -147,7 +147,8 @@ async function readActorAndTime(tx: Tx) {
  * writes nothing and `event` is null. Lock the order before anything else (stock rows too).
  * A repeated `requestKey` is answered before the version is compared, with the first event
  * and the order as it is now, which may have moved on since. A hold, release or
- * cancel also writes its audit row, and an order that comes to want stock asks for it. The
+ * cancel also writes its audit row, and an order that comes to want stock asks for it, as one
+ * does whose items changed while it held stock. The
  * caller's route checks its own action. Code that changed a fact uses `writeOrderFact`. The
  * recheck cause `imported` belongs to `importOrder` alone: it never asks for stock.
  *
@@ -223,7 +224,11 @@ export async function applyOrderCommand(
     { status: order.status, blockers: order.readinessBlockers },
     facts.shippingOnly,
   );
-  if (mayAsk && stockWanted(next, facts.shippingOnly) && (!wanted || resetsStock(command))) {
+  const wantsNow = stockWanted(next, facts.shippingOnly);
+  // An order that held stock for lines that changed, and does not want stock now, must give it
+  // back: the same event, "look at this order's stock again" (spec 0021 AC-13).
+  const mustGiveBack = !wantsNow && resetsStock(command) && order.stockState === "reserved";
+  if (mayAsk && ((wantsNow && (!wanted || resetsStock(command))) || mustGiveBack)) {
     await emitEvent(tx, {
       type: "order.stock_needed",
       orgId: order.orgId,

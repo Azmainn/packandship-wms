@@ -23,7 +23,13 @@ import {
   writeOrderFact,
 } from "../index";
 import { createOrderOnce } from "./create";
-import { createTestDatabase, createTestOrder, testBaseUrl, testKey } from "../testing";
+import {
+  createTestDatabase,
+  createTestOrder,
+  ensureTestStockLocation,
+  testBaseUrl,
+  testKey,
+} from "../testing";
 
 // Integration (spec 0013): imports, the writer, the history and its guard, all as
 // `pns_app` under real scopes. Skipped locally without a database URL, never in CI.
@@ -87,6 +93,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("order lifecycle", () => {
         .insert(s.warehouses)
         .values({ orgId, code: "W1", name: "W1" })
         .returning();
+      await ensureTestStockLocation(tx, wh!);
       const [user] = await tx
         .insert(s.users)
         .values({ orgId, email: `${randomUUID()}@a.test`, name: "U", role: "admin" })
@@ -1561,7 +1568,8 @@ describe.skipIf(!baseUrl && !process.env.CI)("order lifecycle", () => {
         status: "NEW",
         readinessBlockers: ["sku_unmapped", "stock_pending"],
       });
-      expect(await asks(t)).toBe(0);
+      // Its stock was set aside for a product it no longer names: it must go back (spec 0021 AC-13).
+      expect(await asks(t)).toBe(1);
     });
 
     it("AC-9: an unchecked address leaves New only when an edit checks it", async () => {
