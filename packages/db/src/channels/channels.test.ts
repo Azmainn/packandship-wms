@@ -28,6 +28,7 @@ import {
   type TokenRenewal,
   type Tx,
 } from "../index";
+import { encryptTokens } from "./connection";
 import { createTestDatabase, createTestOrder, testBaseUrl, testKey } from "../testing";
 
 // Integration (spec 0022 AC-8 to AC-13): a store's keys, tokens, runs and matching, as `pns_app`
@@ -438,13 +439,39 @@ describe.skipIf(!baseUrl && !process.env.CI)("a store at its sales channel (spec
       const t = await makeTenant();
       await connect(t);
       const r = renewal(() => Promise.resolve(pair()));
-      const access = await storeAccess(app, dp, t.ref, r.renewal);
-      await setConnection(t, { accessTokenExpiresAt: new Date() });
-      await storeAccess(app, dp, t.ref, r.renewal);
-      await access.refused();
+      const { accessToken: rejected } = await storeAccess(app, dp, t.ref, r.renewal);
+      // The first refusal of the token renews the pair, a later one of the same token finds it.
+      const [first, second] = [
+        await storeAccess(app, dp, t.ref, r.renewal, { rejected }),
+        await storeAccess(app, dp, t.ref, r.renewal, { rejected }),
+      ];
+      expect(first.accessToken).not.toBe(rejected);
+      expect(second).toEqual(first);
+      expect(r.spy).toHaveBeenCalledTimes(1);
       expect((await kept(t)).store.status).toBe("active");
-      await (await storeAccess(app, dp, t.ref, r.renewal)).refused();
+      // Only a renewal that is refused as well ends the connection.
+      const no = renewal(() => Promise.reject(new Refusal()));
+      const options = { rejected: first.accessToken };
+      await expect(storeAccess(app, dp, t.ref, no.renewal, options)).rejects.toThrow(
+        StoreTokenRefusedError,
+      );
       expect((await kept(t)).store.status).toBe("disconnected");
+    });
+
+    it("a refused renewal takes the pair that was saved meanwhile", async () => {
+      const t = await makeTenant();
+      await connect(t, pair(1_000));
+      const next = pair();
+      let late: Promise<unknown> = Promise.resolve();
+      const r = renewal(() => {
+        // Waits for the row lock of this renewal, and is saved before the disconnect looks.
+        late = setConnection(t, encryptTokens(dp, t.ref, next));
+        return new Promise((_, reject) => setTimeout(() => reject(new Refusal()), 100));
+      });
+      const access = await storeAccess(app, dp, t.ref, r.renewal);
+      await late;
+      expect(access.accessToken).toBe(next.accessToken);
+      expect((await kept(t)).store.status).toBe("active");
     });
   });
 
@@ -671,6 +698,44 @@ describe.skipIf(!baseUrl && !process.env.CI)("a store at its sales channel (spec
       expect((await readStore(t, [])).exceptions[0]!.resolvedAt).not.toBeNull();
     });
 
+    it("a store that is archived is not read, whatever is left of its tokens", async () => {
+      const t = await makeTenant();
+      await connect(t);
+      await setStore(t, "archived");
+      await expect(start(t)).rejects.toMatchObject({ code: "STORE_NOT_CONNECTED" });
+    });
+
+    it("a disconnect during a page waits for it, and neither gets in the other's way", async () => {
+      const t = await makeTenant();
+      await connect(t);
+      const runId = await start(t);
+      let ending: Promise<boolean> | undefined;
+      const saved = await as(t, async (tx) => {
+        await lockRunningRun(tx, t.ref, runId, "products");
+        ending = as(t, (other) => disconnectStore(other, t.ref));
+        // The disconnect now holds what it could lock, and waits.
+        await vi.waitFor(async () => {
+          const waiting = await owner.transaction((o) =>
+            o.execute<{ n: number }>(
+              sql`select count(*)::int as n from pg_stat_activity
+                   where datname = current_database() and cardinality(pg_blocking_pids(pid)) > 0`,
+            ),
+          );
+          expect(waiting.rows[0]!.n).toBe(1);
+        });
+        return saveVariantPage(tx, t.ref, runId, {
+          shopId: "gid://shop/1",
+          variants: [variant("1", null)],
+          next: "1",
+        });
+      });
+      expect([saved, await ending]).toEqual([true, true]);
+      const after = await kept(t);
+      expect(after.mappings).toHaveLength(1);
+      expect(after.runs).toMatchObject([{ status: "failed", errorCode: "STORE_DISCONNECTED" }]);
+      await expect(page(t, runId, [variant("2", null)])).resolves.toBe(false);
+    });
+
     it("another store, kind or org does not see the run", async () => {
       const [t, other] = [await makeTenant(), await makeTenant()];
       await connect(t);
@@ -744,6 +809,26 @@ describe.skipIf(!baseUrl && !process.env.CI)("a store at its sales channel (spec
       ]);
       expect(events.filter((e) => e.type === "sku_mapping.matched")).toHaveLength(1);
       expect(after[0]).toMatchObject({ skuId: null, matchedBy: null, matchedAt: null });
+    });
+
+    it("an unmatch stays through every later reading, until a person matches again", async () => {
+      const t = await makeTenant();
+      await connect(t);
+      const skuId = await addSku(t, "TEE-1");
+      const variants = [variant("1", "TEE-1")];
+      const { mappings } = await readStore(t, variants);
+      const mappingId = mappings[0]!.id;
+      expect(mappings[0]).toMatchObject({ skuId, matchedBy: null, autoMatch: true });
+      await match(t, mappingId, null);
+      for (let i = 0; i < 2; i++) {
+        expect((await readStore(t, variants)).mappings).toMatchObject([
+          { skuId: null, autoMatch: false },
+        ]);
+      }
+      await match(t, mappingId, skuId);
+      expect((await readStore(t, variants)).mappings).toMatchObject([
+        { skuId, matchedBy: t.userId, autoMatch: true },
+      ]);
     });
 
     it("refuses an archived product, another client's and an unknown one", async () => {

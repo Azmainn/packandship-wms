@@ -112,3 +112,4 @@ Migrations, one open at a time: 0015 (spec 0024, one missing right), 0016 (spec 
 - **Q2, release while a cancellation is pending (0023, AC-3):** the server refuses it, for one order and in bulk, with `ORDER_CANCELLATION_PENDING`. Staff confirm or decline the request, so the client always gets an answer and an earlier hold is never lost.
 - **Q3, a hold that comes back after a decline (0023, AC-7):** it keeps its first time and the person who placed it, so "Overdue" does not start again.
 - **Q4, a repeated request (0023, AC-11):** the same key answers the order as it is now, as spec 0013 AC-11 says, not the first answer.
+- **Q5, a manual unmatch (0022, AC-12):** a manual unmatch sticks across refreshes. Only a match by hand turns matching by code on again for that variant.

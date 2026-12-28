@@ -52,8 +52,8 @@ async function giveImage(
 
 /**
  * Stores one page of a store's variants and moves the run to `next` (AC-12), all or nothing.
- * A variant without a product gets the client's active one with exactly its SKU text. No
- * product is ever made here. False when the run has ended meanwhile.
+ * A variant without a product gets the client's active one with exactly its SKU text, unless a
+ * person took its match off. No product is ever made here. False when the run has ended meanwhile.
  */
 export async function saveVariantPage(
   tx: Tx,
@@ -66,7 +66,12 @@ export async function saveVariantPage(
   await tx
     .update(storeConnections)
     .set({ externalShopId: page.shopId })
-    .where(eq(storeConnections.storeId, storeId));
+    .where(
+      and(
+        eq(storeConnections.storeId, storeId),
+        sql`${storeConnections.externalShopId} is distinct from ${page.shopId}::text`,
+      ),
+    );
   // Shopify answers each variant once; a repeat on one page would break the insert below.
   const variants = [...new Map(page.variants.map((v) => [v.variantId, v])).values()];
   let added = 0;
@@ -111,7 +116,8 @@ export async function saveVariantPage(
         },
       })
       .returning();
-    const codes = rows.flatMap((row) => (row.skuId === null ? (row.externalSku ?? []) : []));
+    const byItself = (row: (typeof rows)[number]) => row.skuId === null && row.autoMatch;
+    const codes = rows.flatMap((row) => (byItself(row) ? (row.externalSku ?? []) : []));
     // As text: the column ignores letter case, and "exactly" here does not.
     const products =
       codes.length === 0
@@ -128,8 +134,8 @@ export async function saveVariantPage(
             );
     const byCode = new Map(products.map((product) => [product.code, product.id]));
     const matches = rows.flatMap((row) => {
-      const matched = row.skuId ?? byCode.get(row.externalSku ?? "");
-      return matched === undefined ? [] : [{ row, matched }];
+      const matched = byItself(row) ? byCode.get(row.externalSku ?? "") : row.skuId;
+      return matched ? [{ row, matched }] : [];
     });
     // Products are locked by id everywhere, so two writers never wait for each other.
     matches.sort((a, b) => (a.matched < b.matched ? -1 : 1));
@@ -281,7 +287,8 @@ export async function matchOrderToStore(
 /**
  * Matches a variant to one of the client's active products by hand, or takes the match off
  * (AC-13). A match gives the product the variant's picture and sends the event from which a job
- * gives the product to the open orders. An unmatch changes no order. False when nothing changed.
+ * gives the product to the open orders. An unmatch changes no order, and stays: no later reading
+ * matches the variant again, only a person does (Ayaz, 28 Dec 2026). False when nothing changed.
  */
 export async function setMapping(
   tx: Tx,
@@ -315,8 +322,8 @@ export async function setMapping(
     .update(skuMappings)
     .set(
       skuId === null
-        ? { skuId, matchedBy: null, matchedAt: null }
-        : { skuId, matchedBy: userId, matchedAt: sql`now()` },
+        ? { skuId, matchedBy: null, matchedAt: null, autoMatch: false }
+        : { skuId, matchedBy: userId, matchedAt: sql`now()`, autoMatch: true },
     )
     .where(eq(skuMappings.id, mappingId));
   if (skuId === null) {

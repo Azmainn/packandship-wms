@@ -23,7 +23,11 @@ export type ReturnRefusal =
 
 /** A return from the approval page that is not the one we wait for (spec 0022 AC-9). */
 export class ReturnRefusedError extends Error {
-  constructor(readonly reason: ReturnRefusal) {
+  constructor(
+    readonly reason: ReturnRefusal,
+    /** The client whose store it was for, when the state named one. */
+    readonly clientId?: string,
+  ) {
     super(`The return was refused: ${reason}`);
     this.name = "ReturnRefusedError";
   }

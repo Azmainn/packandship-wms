@@ -3004,6 +3004,13 @@
           "primaryKey": false,
           "notNull": false
         },
+        "auto_match": {
+          "name": "auto_match",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
+        },
         "last_seen_at": {
           "name": "last_seen_at",
           "type": "timestamp with time zone",

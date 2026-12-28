@@ -40,6 +40,7 @@ CREATE TABLE "sku_mappings" (
 	"sku_id" uuid,
 	"matched_by" uuid,
 	"matched_at" timestamp with time zone,
+	"auto_match" boolean DEFAULT true NOT NULL,
 	"last_seen_at" timestamp with time zone NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
@@ -162,13 +163,13 @@ GRANT SELECT, INSERT, UPDATE (app_client_id, app_secret_enc, access_token_enc,
   api_version, external_shop_id, connect_state_hash, connect_state_expires_at, connected_at,
   connected_by, last_error_code, last_error_at) ON store_connections TO pns_app;--> statement-breakpoint
 GRANT SELECT, INSERT, UPDATE (external_product_id, external_sku, title, image_url, sku_id,
-  matched_by, matched_at, last_seen_at) ON sku_mappings TO pns_app;--> statement-breakpoint
+  matched_by, matched_at, auto_match, last_seen_at) ON sku_mappings TO pns_app;--> statement-breakpoint
 GRANT SELECT, INSERT, UPDATE (status, cursor, seen, created, already_there, skipped, refused,
   unreadable, finished_at, error_code) ON sync_runs TO pns_app;--> statement-breakpoint
 GRANT SELECT, INSERT, UPDATE (order_id, details, last_seen_at, times_seen, resolved_at,
   resolved_by) ON exceptions TO pns_app;--> statement-breakpoint
 -- 4. The stores whose refresh token ends before a time, over every org, after the given store:
--- ids only. Run by the daily token job as pns_relay, and never by the app login, because it
+-- ids only, and none of an archived client, whose access may end. Run by the daily token job as pns_relay, and never by the app login, because it
 -- reads across orgs (like app.orders_to_settle).
 CREATE FUNCTION app.store_tokens_to_renew(p_before timestamptz, p_after_store_id uuid, p_limit integer)
   RETURNS TABLE (org_id uuid, client_id uuid, store_id uuid)
@@ -176,17 +177,19 @@ CREATE FUNCTION app.store_tokens_to_renew(p_before timestamptz, p_after_store_id
   SET search_path = pg_catalog, pg_temp
   AS $$
   SELECT c.org_id, c.client_id, c.store_id
-    FROM public.store_connections c JOIN public.stores s ON s.id = c.store_id
+    FROM public.store_connections c
+    JOIN public.stores s ON s.id = c.store_id
+    JOIN public.clients k ON k.id = c.client_id
    WHERE c.refresh_token_expires_at < p_before AND s.status IN ('active', 'paused')
+     AND k.status <> 'archived'
      AND (p_after_store_id IS NULL OR c.store_id > p_after_store_id)
-   ORDER BY c.store_id LIMIT p_limit
+   ORDER BY c.store_id LIMIT least(coalesce(p_limit, 100), 1000)
 $$;--> statement-breakpoint
 REVOKE ALL ON FUNCTION app.store_tokens_to_renew(timestamptz, uuid, integer) FROM PUBLIC;--> statement-breakpoint
 GRANT EXECUTE ON FUNCTION app.store_tokens_to_renew(timestamptz, uuid, integer) TO pns_relay;--> statement-breakpoint
 -- 5. AC-7: an order for another country said "Address incomplete". Its address has no problem we
 -- can know of: it is outside the warehouse's area. No status, version or history changes: such
--- an order waits in New (or On hold) before and after. Last, so no later statement of this file
--- meets the pending triggers of these rows.
+-- an order waits in New (or On hold) before and after.
 UPDATE orders o
    SET address_problems = '{}',
        readiness_blockers = CASE WHEN 'address_incomplete' = ANY (o.readiness_blockers)

@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
+  boolean,
   check,
   date,
   foreignKey,
@@ -99,6 +100,8 @@ export const skuMappings = pgTable(
     /** NULL on a match that the job made by itself. */
     matchedBy: uuid("matched_by"),
     matchedAt: at("matched_at"),
+    /** False once a person took the match off: no reading of the store matches it again. */
+    autoMatch: boolean("auto_match").notNull().default(true),
     lastSeenAt: at("last_seen_at").notNull(),
     ...timestamps(),
   },

@@ -2,7 +2,7 @@ import type { SyncRunKind } from "@pns/shared";
 import { and, eq, sql } from "drizzle-orm";
 import { emitEvent, recordAudit } from "../audit";
 import type { Tx } from "../database";
-import { storeConnections, syncRuns } from "../schema";
+import { storeConnections, stores, syncRuns } from "../schema";
 import type { StoreRef } from "./connection";
 import { ChannelRefusedError } from "./errors";
 import { reportException } from "./exceptions";
@@ -25,8 +25,12 @@ export async function startProductsRun(
   startedBy: string,
 ): Promise<string> {
   const [connection] = await tx
-    .select({ connected: sql<boolean>`${storeConnections.accessTokenEnc} is not null` })
+    .select({
+      connected: sql<boolean>`${storeConnections.accessTokenEnc} is not null
+        and ${stores.status} in ('active', 'paused')`,
+    })
     .from(storeConnections)
+    .innerJoin(stores, eq(stores.id, storeConnections.storeId))
     .where(and(eq(storeConnections.storeId, storeId), eq(storeConnections.clientId, clientId)));
   if (!connection?.connected) throw new ChannelRefusedError("STORE_NOT_CONNECTED");
   await tx
@@ -62,13 +66,22 @@ export async function startProductsRun(
   return run.id;
 }
 
-/** The run while it still runs, locked; undefined once it has ended. */
+/**
+ * The run while it still runs, locked; undefined once it has ended. The store first, as in every
+ * writer of `stores`: a new row about the store waits for a disconnect, which waits for the run.
+ * So the caller's scope is every client of the org; a scope that lists clients locks no store.
+ */
 export async function lockRunningRun(
   tx: Tx,
   ref: StoreRef,
   runId: string,
   kind: SyncRunKind,
 ): Promise<SyncRunRow | undefined> {
+  await tx
+    .select({ id: stores.id })
+    .from(stores)
+    .where(and(eq(stores.id, ref.storeId), eq(stores.clientId, ref.clientId)))
+    .for("key share");
   const [run] = await tx
     .select()
     .from(syncRuns)

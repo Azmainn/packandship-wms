@@ -5,7 +5,7 @@ import { emitEvent, recordAudit } from "../audit";
 import type { Tx } from "../database";
 import type { DataProtection } from "../protection";
 import { clients, exceptions, storeConnections, stores, syncRuns } from "../schema";
-import { ChannelRefusedError, ReturnRefusedError } from "./errors";
+import { ChannelRefusedError, type ReturnRefusal, ReturnRefusedError } from "./errors";
 import { reportException } from "./exceptions";
 
 /** How long the owner's approval may take (spec 0022 AC-9). */
@@ -112,6 +112,10 @@ export async function saveStoreKeys(
     appClientId: input.appClientId,
     appSecretEnc: dp.encryptField(input.appSecret, context(ref, "app_secret")),
     ...NO_TOKENS,
+    // What an earlier approval gave, or why it failed, says nothing about these keys.
+    grantedScopes: [],
+    lastErrorCode: null,
+    lastErrorAt: null,
     connectStateHash: stateHash(state, input.userId),
     connectStateExpiresAt: sql`now() + make_interval(mins => ${STATE_MINUTES})`,
   };
@@ -157,21 +161,22 @@ export async function acceptReturn(
     .from(storeConnections)
     .where(eq(storeConnections.connectStateHash, hash));
   if (!found) throw new ReturnRefusedError("STATE_INVALID");
+  const refused = (reason: ReturnRefusal) => new ReturnRefusedError(reason, found.clientId);
   const { clientArchived, store, connection } = await lockConnection(tx, found);
   // Used or replaced while we waited for the lock.
-  if (connection?.connectStateHash !== hash) throw new ReturnRefusedError("STATE_INVALID");
+  if (connection?.connectStateHash !== hash) throw refused("STATE_INVALID");
   const [clock] = await tx
     .select({ young: sql<boolean>`${storeConnections.connectStateExpiresAt} > clock_timestamp()` })
     .from(storeConnections)
     .where(eq(storeConnections.storeId, found.storeId));
-  if (!clock?.young) throw new ReturnRefusedError("STATE_EXPIRED");
+  if (!clock?.young) throw refused("STATE_EXPIRED");
   const appSecret = dp.decryptField(connection.appSecretEnc, context(found, "app_secret"));
-  if (!input.isSigned(appSecret)) throw new ReturnRefusedError("SIGNATURE_INVALID");
+  if (!input.isSigned(appSecret)) throw refused("SIGNATURE_INVALID");
   if (store.shopDomain === null || input.shopDomain.toLowerCase() !== store.shopDomain) {
-    throw new ReturnRefusedError("SHOP_MISMATCH");
+    throw refused("SHOP_MISMATCH");
   }
   if (clientArchived || store.status !== "disconnected") {
-    throw new ReturnRefusedError("STORE_CHANGED");
+    throw refused("STORE_CHANGED");
   }
   await tx
     .update(storeConnections)
@@ -194,7 +199,7 @@ async function lockAccepted(tx: Tx, accepted: AcceptedReturn): Promise<void> {
     store.status !== "disconnected" ||
     connection?.appSecretEnc !== accepted.appSecretEnc
   ) {
-    throw new ReturnRefusedError("STORE_CHANGED");
+    throw new ReturnRefusedError("STORE_CHANGED", accepted.ref.clientId);
   }
 }
 
