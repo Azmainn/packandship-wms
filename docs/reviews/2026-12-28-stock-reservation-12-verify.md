@@ -8,7 +8,7 @@ Test files, named by their short names below: **D** `packages/domain/src/stock/r
 
 | AC | Evidence |
 | --- | --- |
-| AC-2 | Migration 0015, one file: table, policies, grants, guard, two functions. CAT: the grants, column by column, and who may run each function |
+| AC-2 | Migration 0016, one file: table, policies, grants, guard, two functions. CAT: the grants, column by column, and who may run each function |
 | AC-3 | R, as `pns_app`: `DELETE`, `TRUNCATE` and an update of another column are denied; a release is final; a second active row, a line of another order, a product of another client, a quantity of 0 and a release without a reason are each refused; `PS002` above the shelf less the safety stock; `PS003` for another product, quantity or warehouse. A row that keeps the rules is taken, so each refusal is about its rule |
 | AC-4 | R: a search of `apps` and `packages` finds one writer, `packages/db/src/stock/reservations.ts`, and proves its pattern sees four ways to write |
 | AC-5 | R: one row per line, `READY_TO_SHIP`, `reserved`, one order event, the stock ledger and the audit log unchanged. S: the same from the outbox through the real relay and queue |
@@ -67,7 +67,7 @@ After the review's fixes, on `main` at b381989:
 | What | Result |
 | --- | --- |
 | `packages/db`: stock and orders, file by file | 234 passed. "Two orders for the last unit, 50 times" first timed out while the Mac slept, then passed on its own |
-| `apps/worker`, all | 93 of 94 passed. **Open:** "from the outbox to the orders" timed out in each of its runs. The Mac slept in the middle of them (lid closed, on battery; its power log has the times). It passed at 6ad9b2d, before the fixes. GitHub's run has to show it |
+| `apps/worker`, all | 93 of 94 passed. "From the outbox to the orders" timed out in each of its runs. The Mac slept in the middle of them (lid closed, on battery; its power log has the times). GitHub's run of all tests at fe016eb, with the fixes in, passed: all 8 checks |
 | `apps/api`: order list, order drawer and stock | 142 passed, after one test was corrected: its count of history rows caught the worker's answer to an earlier test's order. It now waits until no order awaits its answer, and also compares its own order row by row |
 | Typecheck, lint, format check, knip | clean |
 

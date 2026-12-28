@@ -217,7 +217,7 @@ export const stockBalances = pgTable(
  * Units set aside for an order (spec 0021): one active row per order line while the order holds
  * its stock. On hand does not change. Written only by `reservations.ts` in this package's
  * `stock` folder; `pns_app` may only turn an active row into a released one, once. A trigger
- * (migration 0015) refuses a row beyond what is available (`PS002`) and one that differs from
+ * (migration 0016) refuses a row beyond what is available (`PS002`) and one that differs from
  * its order line (`PS003`). No `updated_at`: a row changes once, at `released_at`.
  */
 export const reservations = pgTable(

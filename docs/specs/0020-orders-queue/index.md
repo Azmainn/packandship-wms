@@ -374,7 +374,7 @@ Owns (new): `apps/api/src/orders/order-views.controller.ts`, `order-views.servic
 | `packages/db/migrations/meta/`, `schema/index.ts`, `rls.test.ts`, `schema.test.ts` | slice 2 | 0021's migration and tables |
 | `packages/db/src/schema/orders.ts` | four index lines on `orders`, one on `order_lines` | 0021, if it adds an index or a column there |
 
-This migration is 0014 and creates `order_lines_sku_idx`, which spec 0021 (0015) uses too. Only if slice 1 of spec 0021 is ready first do they swap: it then takes 0014 and creates the index in the same shape, and this one is made again as 0015 without it.
+This migration is 0014 and creates `order_lines_sku_idx`, which spec 0021 (0016) uses too. Only if slice 1 of spec 0021 is ready first do they swap: it then takes 0014 and creates the index in the same shape, and this one is made again as 0015 without it.
 
 ## Migration plan
 

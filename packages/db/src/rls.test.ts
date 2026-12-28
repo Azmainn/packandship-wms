@@ -68,7 +68,7 @@ const GRANTS: Record<string, { app: Priv[]; relay: Priv[] }> = {
   locations: { app: ["SELECT"], relay: [] },
   stock_movements: { app: ["SELECT", "INSERT"], relay: [] },
   stock_balances: { app: ["SELECT"], relay: [] },
-  // UPDATE on three columns only (migration 0015): pinned below.
+  // UPDATE on three columns only (migration 0016): pinned below.
   reservations: { app: ["SELECT", "INSERT"], relay: [] },
   org_settings: { app: SIU, relay: [] },
   org_counters: { app: SIU, relay: [] },

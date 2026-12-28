@@ -108,7 +108,7 @@ spec [0021](../specs/0021-stock-reservation-awaiting-stock/index.md) (approved b
 - [x] Design it (spec): `/architect stock reservation`
 - [ ] Build it: `/develop stock reservation`
   - [x] PR 0: the worker's error cleaning (may start first)
-  - [x] Slice 1: reserve when an order arrives, migration 0015; [verify ledger](../reviews/2026-12-28-stock-reservation-12-verify.md)
+  - [x] Slice 1: reserve when an order arrives, migration 0016; [verify ledger](../reviews/2026-12-28-stock-reservation-12-verify.md)
   - [x] Slice 2: arriving stock, cancels, corrections, sweeps and the nightly check; the same ledger
   - [ ] Slice 3: the numbers on screen
 - [ ] Verify it: `/check verify stock reservation`
