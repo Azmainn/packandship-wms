@@ -61,11 +61,7 @@ export async function insertRun(
  * Starts reading a store's products (spec 0022 AC-12): the run row, its audit row and the event
  * its job comes from. The person is the transaction's user.
  */
-export async function startProductsRun(
-  tx: Tx,
-  ref: StoreRef,
-  startedBy: string,
-): Promise<string> {
+export async function startProductsRun(tx: Tx, ref: StoreRef, startedBy: string): Promise<string> {
   const { orgId, clientId, storeId } = ref;
   await prepareRun(tx, ref);
   const run = await insertRun(tx, ref, { kind: "products", startedBy });
@@ -130,11 +126,7 @@ export async function failRun(
 }
 
 /** A reading of this kind works again, so nobody has to look at an earlier failure of it. */
-export async function resolveRunFailure(
-  tx: Tx,
-  storeId: string,
-  kind: SyncRunKind,
-): Promise<void> {
+export async function resolveRunFailure(tx: Tx, storeId: string, kind: SyncRunKind): Promise<void> {
   await tx
     .update(exceptions)
     .set({ resolvedAt: sql`now()` })

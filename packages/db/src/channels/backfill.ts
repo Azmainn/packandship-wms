@@ -78,10 +78,9 @@ export async function readBackfill(
   const [row] = await tx
     .select({
       // Midnight of that day where the warehouse is.
-      since:
-        sql`(${syncRuns.fromDate}::timestamp at time zone ${warehouses.timezone})`.mapWith(
-          syncRuns.startedAt,
-        ),
+      since: sql`(${syncRuns.fromDate}::timestamp at time zone ${warehouses.timezone})`.mapWith(
+        syncRuns.startedAt,
+      ),
     })
     .from(syncRuns)
     .innerJoin(clients, eq(clients.id, syncRuns.clientId))
@@ -219,10 +218,7 @@ export async function importStoreOrder(
           .select({ variantId: skuMappings.externalVariantId, skuId: skuMappings.skuId })
           .from(skuMappings)
           .where(
-            and(
-              eq(skuMappings.storeId, storeId),
-              inArray(skuMappings.externalVariantId, variants),
-            ),
+            and(eq(skuMappings.storeId, storeId), inArray(skuMappings.externalVariantId, variants)),
           )
           .orderBy(asc(skuMappings.id))
           .for("share");
