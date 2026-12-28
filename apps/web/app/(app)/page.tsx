@@ -1,3 +1,4 @@
+import { roleKind } from "@pns/domain/browser";
 import { Suspense } from "react";
 import { AppPage } from "@/components/app/app-page";
 import { PausedClientsNotice } from "@/components/app/clients-paused-notice";
@@ -18,7 +19,16 @@ export default async function Home() {
         <PausedClientsNotice />
         {/* The drawer reads `?client=` from the URL, which needs a Suspense edge. */}
         <Suspense>
-          <YourClients canInvite={meCan(me, "invites.manage")} />
+          <YourClients
+            canInvite={meCan(me, "invites.manage")}
+            // A client user is always given a client, so an empty list means that every one of
+            // them is archived (spec 0024 AC-10).
+            whenEmpty={
+              roleKind(me.role) === "client"
+                ? "Your account has no active client right now, so there is nothing to show. Ask the warehouse team to give you access."
+                : undefined
+            }
+          />
         </Suspense>
       </>
     ) : null;
