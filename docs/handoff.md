@@ -37,15 +37,15 @@ export E2E_PORT_OFFSET=20                            # a different one per build
 
 ## Where things stand
 
-Phase 1 is **paused** since 28 Dec 2026, because Ayaz is moving to another device. No builder is running and no feature PR is open. "continue phase 1" ends the pause.
+Phase 1 is running again since 28 Dec 2026 (Ayaz's second device, a Windows laptop). Step 1 is done; step 2 is next.
 
-**Built and on main** (PRs up to 146): clients and stores (0015), manual orders (0016), catalog (0014), stock count and corrections (0017), order drawer and notes (0018), completing an order (0019), the orders queue with tabs, filters, search and saved views (0020), stock reservation on arrival (0021, slices 1 and 2), user management (0024). The last migration on main is 0016.
+**Built and on main** (PRs up to 152): clients and stores (0015), manual orders (0016), catalog (0014), stock count and corrections (0017), order drawer and notes (0018), completing an order (0019), the orders queue with tabs, filters, search and saved views (0020), stock reservation (0021, slices 1 to 3), user management (0024), holds and cancels on the server (0023 PR 1), Shopify connect, products and matching, and orders outside our area (0022 PR 1). The last migration on main is 0017.
 
 **Next, in this order.** Specs are in `docs/specs/`, all approved. At most one open migration at a time.
 
 | Step | Builds (side by side) | Migration |
 | --- | --- | --- |
-| 1 | 0021 slice 3 (stock numbers on screen); 0022 PR 1 (connect Shopify, first import); 0023 PR 1 (holds and cancels) | 0017 for 0022 |
+| 1 | Done: 0021 slice 3 (#150), 0023 PR 1 (#151), 0022 PR 1 (#152) | 0017, merged |
 | 2 | 0022 PR 2; 0023 PR 2; 0025 PR 1 (CSV import) | 0018 for 0025 |
 | 3 | 0026 PR 1 (webhooks and polling); 0025 PR 2; 0027 | 0019 for 0026 |
 | 4 | 0028 (address and item edits) | 0020 |
@@ -54,7 +54,8 @@ Phase 1 is **paused** since 28 Dec 2026, because Ayaz is moving to another devic
 **Ayaz owes:**
 
 - The Shopify app in the Dev Dashboard, with test products and orders: the steps are in ADR 0006, "What Ayaz sets up for Shopify". The test store exists. The build can start without the app; the check against the real store can't.
-- A redeploy of staging (Render, `pns-staging-free`, Manual Deploy) and a walk through the new screens.
+- A redeploy of staging (Render, `pns-staging-free`, Manual Deploy) and a walk through the new screens. The worker now needs the data keys in its environment or it won't start.
+- The first real Shopify connection on staging (no real shop has been called yet). Before the first production deploy, count orders whose `ship_to_country` is a US territory (`PR`, `GU`, `VI`, `AS`, `MP`); migration 0017 marks them outside our area.
 - Later: a limit on how many notes one user may write per minute.
 
 **Azman owes:** a yes on ADR 0006 items 2 and 3 (issue 19).
@@ -87,6 +88,8 @@ Phase 1 is **paused** since 28 Dec 2026, because Ayaz is moving to another devic
 - `pnpm run ci` is our check; `pnpm ci` is pnpm's install.
 - Browser specs: only root `pnpm e2e` rebuilds the web app. `playwright test <file>` in `apps/web` reuses the last build, so build first with turbo and the same `API_INTERNAL_URL` port. Run whole files, because `-g` skips the sign in setup. Specs share one signed in session (`apps/web/e2e/session.ts`) because of the limit of 30 sign ins in 15 minutes.
 - The stash is shared by all worktrees: never a bare `git stash`. Commit instead.
+- Windows (Ayaz's laptop): run `python scripts/heavy.py`, not `python3`. Postgres 16 is the winget service `postgresql-x64-16`. Use `pnpm exec`, not `npx` (the space in the path breaks it). With `core.autocrlf=true` checkouts get CRLF and Prettier flags every file: builders check out with `core.autocrlf=input` for their shell. `git worktree remove` can fail with `Filename too long`.
+- Red only on the Windows laptop, green in CI (don't change them): `orders-queue.perf.test.ts` AC-21 word search (about 2.6 s against 2 s); `order-drawer.spec.ts:855` axe staff (93 px sideways overflow after other specs); the two "nothing outside packages/db/src/stock" tests (`EISDIR`: their path filter knows only `/`); API e2e at default workers runs out of Postgres connections (use `--maxWorkers=3`).
 
 ## Open items (close or move to a Phase 1 issue)
 - Blocked invites: decided and built (spec 0010; audit S-8). Still open there: an expired invite keeps its email until an admin revokes it; an admin who replaces another client's open invite is not told, and that writes no audit row.
