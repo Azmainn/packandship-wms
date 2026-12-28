@@ -10,6 +10,7 @@ import {
   OrderNotFoundError,
   readOrderNotes,
   readStockNumbers,
+  replacedHoldReason,
   schema as s,
   type Tx,
 } from "@pns/db";
@@ -200,6 +201,10 @@ export class OrderDetailService {
         const { shipTo, trouble } = tryShipTo(this.dp, order, actor.role);
         if (trouble) this.reports.report({ addresses: [trouble] });
         const actorOf = await actorsFor(tx, actor);
+        const replaced =
+          order.holdReason === "cancellation_requested" && audienceOf(actor.role) === "staff"
+            ? await replacedHoldReason(tx, order.id)
+            : null;
         return orderDetailSchema.parse({
           id: order.id,
           number: order.number,
@@ -222,6 +227,7 @@ export class OrderDetailService {
                   reason: order.holdReason,
                   at: order.heldAt.toISOString(),
                   by: actorOf(sideOf(holder?.role), holder?.name ?? null),
+                  ...(replaced && { replaced }),
                 }
               : null,
           shipTo,

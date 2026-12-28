@@ -20,7 +20,12 @@ export const PERMISSIONS = {
   "orders.read": ["admin", "finance", "supervisor", "operator", "client_admin", "client_viewer"],
   "orders.create": ["admin", "supervisor", "client_admin"],
   "orders.edit": ["admin", "supervisor", "client_admin"],
-  "orders.hold": ["admin", "supervisor", "client_admin"],
+  // Whoever sees a problem stops the order; ending the stop is a supervisor's (spec 0023).
+  "orders.hold": ["admin", "supervisor", "operator"],
+  "orders.release": ["admin", "supervisor"],
+  "orders.cancel": ["admin", "supervisor"],
+  // Only a client asks; staff cancel, or put the order on hold (ADR 0006 item 2).
+  "orders.request_cancel": ["client_admin"],
   "orders.notes": ["admin", "finance", "supervisor", "operator", "client_admin"],
   "labels.buy": ["admin", "supervisor", "operator"],
   "labels.void": ["admin", "supervisor"],

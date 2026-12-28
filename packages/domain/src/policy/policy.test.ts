@@ -34,11 +34,14 @@ describe("permission table (spec 0005 AC-1)", () => {
         "labels.void": "admin - supervisor - - -",
         "markup.manage": "admin finance - - - -",
         "me.read": "admin finance supervisor operator client_admin client_viewer",
+        "orders.cancel": "admin - supervisor - - -",
         "orders.create": "admin - supervisor - client_admin -",
         "orders.edit": "admin - supervisor - client_admin -",
-        "orders.hold": "admin - supervisor - client_admin -",
+        "orders.hold": "admin - supervisor operator - -",
         "orders.notes": "admin finance supervisor operator client_admin -",
         "orders.read": "admin finance supervisor operator client_admin client_viewer",
+        "orders.release": "admin - supervisor - - -",
+        "orders.request_cancel": "- - - - client_admin -",
         "reports.read": "admin finance supervisor - client_admin client_viewer",
         "returns.request": "admin - supervisor - client_admin -",
         "returns.work": "admin - supervisor operator - -",
@@ -61,9 +64,10 @@ describe("permission table (spec 0005 AC-1)", () => {
     expect(can("admin", "__proto__")).toBe(false);
   });
 
-  it("client viewers can't change anything; admins can do everything", () => {
+  it("client viewers can't change anything; admins can do all but what only a client asks", () => {
     expect(permissionsFor("client_viewer").every((a) => a.endsWith(".read"))).toBe(true);
-    expect(permissionsFor("admin")).toEqual(ACTIONS);
+    // Staff answer a cancellation request, they never make one (spec 0023 AC-1).
+    expect(ACTIONS.filter((a) => !can("admin", a))).toEqual(["orders.request_cancel"]);
     expect(Object.values(PERMISSIONS).every((roles) => roles.length > 0)).toBe(true);
   });
 

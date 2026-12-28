@@ -1,4 +1,7 @@
 import { Module } from "@nestjs/common";
+import { OrderActionsController } from "./order-actions.controller";
+import { OrderActionsService } from "./order-actions.service";
+import { OrderBulkController } from "./order-bulk.controller";
 import { OrderDetailController } from "./order-detail.controller";
 import { OrderDetailService } from "./order-detail.service";
 import { OrderEditController } from "./order-edit.controller";
@@ -11,13 +14,21 @@ import { OrdersService } from "./orders.service";
 
 /** Orders over HTTP (spec 0016). The rules and every write live in `@pns/db`'s order functions. */
 @Module({
-  // Fixed paths (`counts`, `views`) come before the controllers of `/orders/:id`.
-  controllers: [OrdersController, OrderViewsController, OrderDetailController, OrderEditController],
+  // Fixed paths (`counts`, `views`, `bulk`) come before the controllers of `/orders/:id`.
+  controllers: [
+    OrdersController,
+    OrderViewsController,
+    OrderBulkController,
+    OrderDetailController,
+    OrderEditController,
+    OrderActionsController,
+  ],
   providers: [
     OrdersService,
     OrderViewsService,
     OrderDetailService,
     OrderEditService,
+    OrderActionsService,
     UnreadableReports,
   ],
 })
