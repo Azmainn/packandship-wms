@@ -5,7 +5,7 @@
 
 ## Summary
 
-This spec connects a client's Shopify store, matches the store's products to our products, and brings in the open orders of the last 60 days, each one once. It also adds one rule for every order source: an order whose delivery country differs from the warehouse's country is kept and shown as "Outside our area", and can never ship. For building, it means one adapter package for Shopify, one migration (0016), a connect flow with keys per store, a matching screen, a backfill job, and a small change to the order checks.
+This spec connects a client's Shopify store, matches the store's products to our products, and brings in the open orders of the last 60 days, each one once. It also adds one rule for every order source: an order whose delivery country differs from the warehouse's country is kept and shown as "Outside our area", and can never ship. For building, it means one adapter package for Shopify, one migration (0017), a connect flow with keys per store, a matching screen, a backfill job, and a small change to the order checks.
 
 **Owner basis (Ayaz, 27 Dec 2026, ADR 0006 "Answers for the last seven features")**: a private app per client store, made by us; take every order of the store that is not fulfilled and has something to ship; the first import covers open orders of the last 60 days from a day the admin picks; paid means paid or partly refunded; orders outside the warehouse's country are shown in All orders with the mark "Outside our area" and never ship. The tables were confirmed.
 
@@ -119,7 +119,7 @@ A paged query is enough for 60 days of open orders and saves its place page by p
 
 ## Feature design
 
-**Data model sketch** (migration 0017; every new table has `org_id`, `client_id`, row level security, its policy and its grants in the same file):
+**Data model sketch** (migration 0017; every new table has `org_id`, `client_id`, row level security, its policy and its grants in the same file; the file starts like 0013, 0014 and 0016 with `SET LOCAL lock_timeout = '10s'` and `LOCK TABLE orders IN EXCLUSIVE MODE`, because it rewrites checks on `orders` and `order_events` and updates rows):
 
 | Table | Columns |
 | --- | --- |
@@ -168,7 +168,8 @@ A paged query is enough for 60 days of open orders and saves its place page by p
 
 **Key invariants**:
 
-- `importOrder` stays the only way an order is made; its input gains `channelHold` and, per line, `externalVariantId`.
+- `importOrder` stays the only way an order is made; its input gains `channelHold` and, per line, `externalVariantId` (both optional with the old behaviour as default, so existing callers don't change).
+- One connect and disconnect writer lives in `packages/db/src/channels/`, used by the API and the worker. It locks in the order every writer of `stores` uses (`AGENTS.md`): the client `FOR NO KEY UPDATE`, then the store `FOR UPDATE`, then the `store_connections` row. A token renewal that Shopify refuses disconnects the store in that same order, or in a second transaction after the renewal's own transaction ends; it never takes the store lock while holding only the connection row.
 - One Shopify order is one order here, keyed by `(store_id, source_id)`.
 - A secret or token is stored only encrypted and leaves only toward Shopify.
 - A run's place never passes an order whose import was refused.
@@ -193,14 +194,14 @@ A paged query is enough for 60 days of open orders and saves its place page by p
 
 **PR 1 (two key)**:
 
-1. Migration 0017 with the data fix and its test, satisfies **AC-1**, **AC-7**.
-2. The area rule in `packages/domain`, `importOrder`, the address check and the list filter, satisfies **AC-2** to **AC-6**.
+1. Migration 0017 with the data fix and its test, satisfies **AC-1**, **AC-7**. The domain lists gain `outside_area`, `channel_hold` (blockers) and `channel_note` (note type) with their labels in this PR, because the migration's checks are built from them and CI runs `db:check`; PR 2 adds only their behaviour.
+2. The area rule in `packages/domain`, `importOrder` (its input gains `externalVariantId` per line here, and `createTestOrder` with it, so AC-13 can match open lines), the address check and the list filter, satisfies **AC-2** to **AC-6**. The partial index of AC-6 is shown to be used under row level security in the existing speed test.
 3. `packages/integrations/shopify` with the port, a fake for tests, and the connect routes with token renewal, satisfies **AC-8** to **AC-11**.
 4. The variant job, the matching routes and the screen in the store drawer, satisfies **AC-12**, **AC-13**.
 
 **PR 2 (two key)**:
 
-5. The backfill job, the gate `channel_hold`, the store's note and the run's progress on screen, satisfies **AC-14** to **AC-19**.
+5. The backfill job, `channelHold` on `importOrder`, the behaviour of the gate `channel_hold`, the store's note and the run's progress on screen, satisfies **AC-14** to **AC-19**.
 6. Role, isolation and browser tests against the fake, then a check on the test store, satisfies **AC-20**.
 
 ## Consequences

@@ -105,3 +105,7 @@ Migrations, one open at a time: 0015 (spec 0024, one missing right), 0016 (spec 
 4. In the test store: a few products whose SKU text equals product codes of the test client, one product with another SKU text, and orders of each kind: paid, not paid, with a note, partly fulfilled, on hold, one for Puerto Rico and one for another country.
 5. Staging must be awake when the webhook check is run; it sleeps after 15 minutes.
 6. Before the first real client store, not in Phase 1: one custom distribution app per store, its install link, and our servers on Shopify's IP allowlist.
+
+## Answers for wave 4 (Ayaz, 28 Dec 2026)
+
+- **Declined cancellation request (0023, AC-7):** the client's note is type "Customer issue", shown to the client, with the body "Cancellation declined: (reason)". No new note type. Plan: `docs/reviews/2026-12-28-wave-4-plan.md`, which also holds the spec text fixes C1 to C3 and C5 to C7 that Ayaz approved.
