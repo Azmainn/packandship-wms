@@ -9,7 +9,7 @@ import {
 import { orderShipToInputSchema } from "@pns/shared/orders";
 import { z } from "zod";
 import { ApiFailure, messageOf } from "./api";
-import { type OrderDetail, orderUrl } from "./order-detail";
+import { awaitsStockAnswer, type OrderDetail, orderUrl } from "./order-detail";
 import {
   addressErrors,
   EMPTY_ORDER_DRAFT,
@@ -19,7 +19,6 @@ import {
   saveUnclear,
   type ShipToField,
 } from "./orders";
-import { awaitsStockAnswer } from "./stock-answer";
 
 /**
  * Completing an incomplete order (spec 0019): which parts the drawer offers to complete, what

@@ -57,7 +57,12 @@ import {
   unclearText,
   withoutErrors,
 } from "@/lib/orders";
-import { awaitsStockAnswer, stockAnswerSlow, watchStockAnswer } from "@/lib/stock-answer";
+import {
+  awaitsStockAnswer,
+  stockAnswerSlow,
+  tellInToast,
+  watchStockAnswer,
+} from "@/lib/stock-answer";
 import { cn } from "@/lib/utils";
 import { AddressFields } from "./address-fields";
 import { Combobox } from "./combobox";
@@ -394,14 +399,12 @@ function OrderForm({
     const checking = result.created && awaitsStockAnswer(result.order);
     // While its stock is checked the toast stays, and then says how that went (spec 0021).
     const id = toast.success(saved, { duration: checking ? Infinity : duration, action });
-    const tell = (answer: OrderDetail | null) => {
-      const { number } = result.order;
-      const text = answer
+    const textOf = (answer: OrderDetail | null) =>
+      answer
         ? savedToast({ order: answer, created: true }).text
-        : stockAnswerSlow(number);
-      toast.success(text, { id, duration, action });
-    };
-    watchStockAnswer(queryClient, result.order, checking ? tell : undefined);
+        : stockAnswerSlow(result.order.number);
+    const tell = checking ? tellInToast(id, textOf, { action }) : undefined;
+    watchStockAnswer(queryClient, result.order, tell);
     if (!mounted.current) return;
     setPhase("editing");
     onSaved();

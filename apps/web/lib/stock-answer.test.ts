@@ -1,8 +1,9 @@
-import { QueryClient } from "@tanstack/react-query";
+import { QueryClient, QueryObserver } from "@tanstack/react-query";
+import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type OrderDetail, orderDetailKeys } from "./order-detail";
 import { orderKeys } from "./orders";
-import { awaitsStockAnswer, stockAnswerSlow, watchStockAnswer } from "./stock-answer";
+import { awaitsStockAnswer, stockAnswerSlow, tellInToast, watchStockAnswer } from "./stock-answer";
 
 // Spec 0021 AC-25. The browser half (the toasts, the lists on screen) is in
 // `e2e/stock-reservation.spec.ts`.
@@ -96,6 +97,7 @@ describe("watchStockAnswer", () => {
     expect(tell.mock.calls).toEqual([[READY]]);
     expect(queryClient.getQueryData(orderDetailKeys.detail(ID))).toEqual(READY);
     expect(invalidate.mock.calls.map(([filters]) => filters?.queryKey)).toEqual([
+      orderDetailKeys.detail(ID),
       orderKeys.lists,
       orderDetailKeys.history(ID),
     ]);
@@ -133,6 +135,42 @@ describe("watchStockAnswer", () => {
     expect(second.mock.calls).toEqual([[READY]]);
   });
 
+  it("reads no more than 15 times, also when a save joins late", async () => {
+    const [first, second] = [vi.fn(), vi.fn()];
+    watchStockAnswer(queryClient, PENDING, first);
+    await seconds(25);
+    watchStockAnswer(queryClient, PENDING, second);
+    await seconds(120);
+    expect(reads).toHaveBeenCalledTimes(15);
+    expect(first.mock.calls).toEqual([[null]]);
+    expect(second.mock.calls).toEqual([[null]]);
+  });
+
+  it("gives up after about 30 seconds on a connection that stalls", async () => {
+    const tell = vi.fn();
+    reads.mockImplementation(() => new Promise(() => {}));
+    watchStockAnswer(queryClient, PENDING, tell);
+    await seconds(30);
+    expect(tell).not.toHaveBeenCalled();
+    await seconds(2);
+    expect(tell.mock.calls).toEqual([[null]]);
+    expect(reads).toHaveBeenCalledTimes(1);
+  });
+
+  it("gives a save that joins a stalled one its own 30 seconds, and the drawer none", async () => {
+    const [first, second] = [vi.fn(), vi.fn()];
+    reads.mockImplementation(() => new Promise(() => {}));
+    watchStockAnswer(queryClient, PENDING, first);
+    await seconds(20);
+    watchStockAnswer(queryClient, PENDING, second);
+    await seconds(20);
+    watchStockAnswer(queryClient, PENDING); // the drawer
+    expect(first).not.toHaveBeenCalled();
+    await seconds(12);
+    expect(first.mock.calls).toEqual([[null]]);
+    expect(second.mock.calls).toEqual([[null]]);
+  });
+
   it("does nothing for an order that awaits no answer", async () => {
     watchStockAnswer(queryClient, READY, vi.fn());
     await seconds(60);
@@ -163,6 +201,54 @@ describe("watchStockAnswer", () => {
     expect(tell.mock.calls).toEqual([[held]]);
   });
 
+  it.each([401, 403, 404])("ends at once on a %i", async (status) => {
+    // Signed out, a read opens the sign in page.
+    vi.stubGlobal("window", { location: { assign: vi.fn(), pathname: "/orders", search: "" } });
+    const tell = vi.fn();
+    reads.mockImplementation(answer(status, { code: "REFUSED", message: "No" }));
+    watchStockAnswer(queryClient, PENDING, tell);
+    await seconds(2);
+    expect(tell.mock.calls).toEqual([[null]]);
+    await seconds(60);
+    expect(reads).toHaveBeenCalledTimes(1);
+  });
+
+  it("looks again after it dropped a running read, and has the order read once more", async () => {
+    const key = orderDetailKeys.detail(ID);
+    const held = { ...READY, status: "ON_HOLD" as const, orderVersion: 3 };
+    // A hold lands in the cache in the moment between the check and the write.
+    vi.spyOn(queryClient, "cancelQueries").mockImplementation(() => {
+      queryClient.setQueryData(key, held);
+      return Promise.resolve();
+    });
+    reads.mockImplementation(answer(200, READY));
+    const tell = vi.fn();
+    watchStockAnswer(queryClient, PENDING, tell);
+    await seconds(2);
+    expect(queryClient.getQueryData(key)).toEqual(held);
+    expect(tell.mock.calls).toEqual([[held]]);
+    expect(queryClient.getQueryState(key)?.isInvalidated).toBe(true);
+  });
+
+  it("lets a newer read win that it had to drop", async () => {
+    const key = orderDetailKeys.detail(ID);
+    const held = { ...READY, status: "ON_HOLD" as const, orderVersion: 3 };
+    const detail = vi.fn<() => Promise<OrderDetail>>().mockResolvedValue(PENDING);
+    const drawer = new QueryObserver(queryClient, { queryKey: key, queryFn: detail });
+    const close = drawer.subscribe(() => {});
+    await seconds(0);
+    reads.mockImplementation(answer(200, READY));
+    watchStockAnswer(queryClient, PENDING);
+    await seconds(1);
+    // A hold was saved: its read is on the way as the watcher's older one arrives.
+    detail.mockImplementationOnce(() => new Promise(() => {})).mockResolvedValue(held);
+    void queryClient.invalidateQueries({ queryKey: key });
+    await seconds(2);
+    expect(detail).toHaveBeenCalledTimes(3);
+    expect(queryClient.getQueryData(key)).toEqual(held);
+    close();
+  });
+
   it("does not survive the page: signed out or another person, it reads and says nothing", async () => {
     let person: string | null = "person-1";
     vi.stubGlobal("document", {
@@ -175,6 +261,38 @@ describe("watchStockAnswer", () => {
     person = null;
     await seconds(60);
     expect(reads).toHaveBeenCalledTimes(1);
-    expect(tell).not.toHaveBeenCalled();
+    expect(tell.mock.calls).toEqual([["left"]]);
+  });
+});
+
+describe("tellInToast", () => {
+  const textOf = (order: OrderDetail | null) => (order ? order.status : "slow");
+  const shown = () =>
+    toast.getToasts().map((t) => ("title" in t ? [t.id, t.title, t.duration] : [t.id]));
+  beforeEach(() => vi.stubGlobal("requestAnimationFrame", vi.fn()));
+  afterEach(() => {
+    toast.dismiss();
+    vi.unstubAllGlobals();
+  });
+
+  it("changes the save's own toast, with the answer or without one", () => {
+    const id = toast.success("Checking stock.", { duration: Infinity });
+    tellInToast(id, textOf)(READY);
+    expect(shown()).toEqual([[id, "READY_TO_SHIP", 10_000]]);
+    tellInToast(id, textOf)(null);
+    expect(shown()).toEqual([[id, "slow", 10_000]]);
+  });
+
+  it("does not bring back a toast that was closed", () => {
+    const id = toast.success("Checking stock.", { duration: Infinity });
+    toast.dismiss(id);
+    tellInToast(id, textOf)(READY);
+    expect(shown()).toEqual([]);
+  });
+
+  it("takes the toast away when the page is no longer that person's", () => {
+    const id = toast.success("Checking stock.", { duration: Infinity });
+    tellInToast(id, textOf)("left");
+    expect(shown()).toEqual([]);
   });
 });

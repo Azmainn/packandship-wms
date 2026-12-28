@@ -83,6 +83,13 @@ export function waitText({
   return labels.length === 0 ? null : `Can't ship yet: ${labels.join(", ")}`;
 }
 
+/** Only the stock check is left, and it has not been answered yet (spec 0021 AC-25). */
+export const awaitsStockAnswer = ({
+  status,
+  blockers,
+}: Pick<OrderDetail, "status" | "blockers">): boolean =>
+  status === "NEW" && blockers.length === 1 && blockers[0] === "stock_pending";
+
 /** The address as it is written on a parcel, a line each; empty when there is nothing of it. */
 export function shipToLines(shipTo: OrderDetail["shipTo"]): string[] {
   const { name, company, address1, address2, city, region, postalCode, country } = shipTo;

@@ -20,10 +20,10 @@ import {
 import { z } from "zod";
 import { ApiFailure, messageOf } from "./api";
 import { selectedClientId } from "./context";
+import { awaitsStockAnswer } from "./order-detail";
 import type { QueueState } from "./order-queue";
 import { pageUrl } from "./paged-list";
 import { outcomeUnknown, type Sku } from "./skus";
-import { awaitsStockAnswer } from "./stock-answer";
 
 /**
  * The Orders page's pure parts (spec 0016): the list's URL and query keys, what the cells

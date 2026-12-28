@@ -25,6 +25,19 @@ const drawer = (page: Page) => page.locator("[data-slot=detail-drawer]");
 const items = (page: Page) => drawer(page).getByRole("region", { name: "Items" });
 const toastOf = (page: Page, text: RegExp | string) =>
   page.locator("[data-sonner-toast]").filter({ hasText: text });
+/** Every read of one order says "pending" until the returned function is called. */
+async function holdAnswer(page: Page) {
+  let waits = true;
+  await page.route(/\/api\/v1\/orders\/[0-9a-f-]{36}$/, async (route) => {
+    const response = await route.fetch();
+    const json = (await response.json()) as object;
+    const pending = { status: "NEW", blockers: ["stock_pending"], stockState: "pending" };
+    await route.fulfill({ response, json: waits ? { ...json, ...pending } : json });
+  });
+  return () => {
+    waits = false;
+  };
+}
 /** One number of the stock drawer. */
 const number = (page: Page, label: string) =>
   drawer(page)
@@ -202,14 +215,19 @@ test("a second order is short: the drawer names the product, and stock that arri
 }) => {
   await signInAs(page, SUPERVISOR);
   await go(page, "/orders?tab=all");
+  const release = await holdAnswer(page);
   orders.second = await enterOrder(page, "3");
-  // "View" opens it while it still waits, or just after: the drawer shows the answer by itself.
+  // "View" opens it while it still waits: the drawer shows the answer by itself.
   await toastOf(page, orders.second).getByRole("button", { name: "View" }).click();
   await expect(drawer(page).getByRole("heading", { level: 2 })).toHaveText(orders.second);
+  await expect(page.locator("[data-sonner-toast]")).toHaveCount(0);
+  release();
   await expect(drawer(page)).toContainText("Can't ship yet: Not enough stock", ANSWER);
   await expect(items(page).getByText("Needs 3, 2 available", { exact: true })).toBeVisible();
   await expect(items(page).getByText("Reserved", { exact: true })).toHaveCount(0);
   expect(await seriousAxe(page)).toEqual([]);
+  // The toast that "View" closed does not come back with the answer.
+  await expect(page.locator("[data-sonner-toast]")).toHaveCount(0);
   await page.keyboard.press("Escape");
   await expect(orderRow(page, orders.second)).toContainText("Awaiting stock");
 
@@ -244,16 +262,10 @@ test("the drawer alone finds the answer of an order that was saved elsewhere, wi
   await signInAs(page, SUPERVISOR);
   await go(page, "/orders?tab=all");
   // The answer is held back here, so the drawer surely opens before it.
-  let waits = true;
-  await page.route(/\/api\/v1\/orders\/[0-9a-f-]{36}$/, async (route) => {
-    const response = await route.fetch();
-    const json = (await response.json()) as object;
-    const pending = { status: "NEW", blockers: ["stock_pending"], stockState: "pending" };
-    await route.fulfill({ response, json: waits ? { ...json, ...pending } : json });
-  });
+  const release = await holdAnswer(page);
   await openOrder(page, orders.second);
   await expect(drawer(page)).toContainText("Can't ship yet: Waiting for stock check");
-  waits = false;
+  release();
   await expect(drawer(page)).toContainText("Can't ship yet: Not enough stock");
   await expect(page.locator("[data-sonner-toast]")).toHaveCount(0);
 });

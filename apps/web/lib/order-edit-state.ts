@@ -20,7 +20,7 @@ import {
   shipToDraftOf,
 } from "./order-edit";
 import { type OrderErrors, orderKeys, type OrderProduct, withoutErrors } from "./orders";
-import { awaitsStockAnswer, stockAnswerSlow, watchStockAnswer } from "./stock-answer";
+import { awaitsStockAnswer, stockAnswerSlow, tellInToast, watchStockAnswer } from "./stock-answer";
 
 /**
  * The open form that completes one part of an order (spec 0019). `unclear`: a save got no clear
@@ -173,10 +173,9 @@ export function useOrderEdit(order: OrderDetail) {
       editSavedToast(part.kind, saved),
       checking ? { duration: Infinity } : undefined,
     );
-    watchStockAnswer(queryClient, saved, (answer) => {
-      const text = answer ? editSavedToast(part.kind, answer) : stockAnswerSlow(saved.number);
-      toast.success(text, { id, duration: 10_000 });
-    });
+    const textOf = (answer: OrderDetail | null) =>
+      answer ? editSavedToast(part.kind, answer) : stockAnswerSlow(saved.number);
+    watchStockAnswer(queryClient, saved, tellInToast(id, textOf));
   }
 
   async function failed(error: unknown, sent: EditState) {
