@@ -9,7 +9,7 @@ This spec connects a client's Shopify store, matches the store's products to our
 
 **Owner basis (Ayaz, 27 Dec 2026, ADR 0006 "Answers for the last seven features")**: a private app per client store, made by us; take every order of the store that is not fulfilled and has something to ship; the first import covers open orders of the last 60 days from a day the admin picks; paid means paid or partly refunded; orders outside the warehouse's country are shown in All orders with the mark "Outside our area" and never ship. The tables were confirmed.
 
-Scope row: 23 in `docs/scope/oms-core.md`. Build approach: Tracer Bullet. Tier: GA. Two PRs, both two key. Migration 0016 (0015 belongs to spec 0021).
+Scope row: 23 in `docs/scope/oms-core.md`. Build approach: Tracer Bullet. Tier: GA. Two PRs, both two key. Migration 0017 (0015 belongs to spec 0024, 0016 to spec 0021).
 
 **Going global** is a direction, not Phase 1 scope: no international shipping, customs, currencies or routing over several warehouses. This spec only keeps the door open by making the country a setting of the warehouse.
 
@@ -119,7 +119,7 @@ A paged query is enough for 60 days of open orders and saves its place page by p
 
 ## Feature design
 
-**Data model sketch** (migration 0016; every new table has `org_id`, `client_id`, row level security, its policy and its grants in the same file):
+**Data model sketch** (migration 0017; every new table has `org_id`, `client_id`, row level security, its policy and its grants in the same file):
 
 | Table | Columns |
 | --- | --- |
@@ -193,7 +193,7 @@ A paged query is enough for 60 days of open orders and saves its place page by p
 
 **PR 1 (two key)**:
 
-1. Migration 0016 with the data fix and its test, satisfies **AC-1**, **AC-7**.
+1. Migration 0017 with the data fix and its test, satisfies **AC-1**, **AC-7**.
 2. The area rule in `packages/domain`, `importOrder`, the address check and the list filter, satisfies **AC-2** to **AC-6**.
 3. `packages/integrations/shopify` with the port, a fake for tests, and the connect routes with token renewal, satisfies **AC-8** to **AC-11**.
 4. The variant job, the matching routes and the screen in the store drawer, satisfies **AC-12**, **AC-13**.

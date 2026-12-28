@@ -42,7 +42,7 @@ One import pipeline serves all three sources. It ends by emitting `order.importe
 ## Owed
 
 - Done with spec 0016 slice 1: the first feature that reads `DATA_ENCRYPTION_KEYS` and `DATA_INDEX_KEY` checks their shape when the app starts, so a wrong key stops the deploy and not a later save.
-- Show Alif when Phase 1 is documented, the two key PRs that merged on Ayaz's approval alone: 125 (clients, spec 0015 part 1), 126 (manual orders, spec 0016 part 1), 127 (stock, spec 0017 part 1), 128 (order notes, spec 0018 part 1), 130 (stock, spec 0017 part 2), 131 (order drawer, spec 0018 parts 2 and 3) and 132 (stores of a client, spec 0015 part 2). Also 133 (agent rules after wave 2) and 134 (follow-ups of wave 2, with the check that a page belongs to who is signed in), and 135 (specs of wave 3 and the token saving rule in `CLAUDE.md`) and 136 (completing an order, spec 0019 part 1) and 137 (CI skips the long jobs for documents) and 138 (the worker cleans its errors, spec 0021 PR 0) and 139 (orders queue database, spec 0020 slice 2) and 140 (CI in parts and the rules for finishing Phase 1 faster) and 142 (specs 0022 to 0028) and this PR (stock reservations, spec 0021 slices 1 and 2). Add each later one here. Changes Alif wants are made afterwards.
+- Show Alif when Phase 1 is documented, the two key PRs that merged on Ayaz's approval alone: 125 (clients, spec 0015 part 1), 126 (manual orders, spec 0016 part 1), 127 (stock, spec 0017 part 1), 128 (order notes, spec 0018 part 1), 130 (stock, spec 0017 part 2), 131 (order drawer, spec 0018 parts 2 and 3) and 132 (stores of a client, spec 0015 part 2). Also 133 (agent rules after wave 2) and 134 (follow-ups of wave 2, with the check that a page belongs to who is signed in), and 135 (specs of wave 3 and the token saving rule in `CLAUDE.md`) and 136 (completing an order, spec 0019 part 1) and 137 (CI skips the long jobs for documents) and 138 (the worker cleans its errors, spec 0021 PR 0) and 139 (orders queue database, spec 0020 slice 2) and 140 (CI in parts and the rules for finishing Phase 1 faster) and 142 (specs 0022 to 0028) and 144 (user management, spec 0024) and 145 (stock reservations, spec 0021 slices 1 and 2) and 147 (handoff for another device, with changes to `CLAUDE.md` and the builder agent). Add each later one here. Changes Alif wants are made afterwards.
 
 ## Answers for wave 2 (Ayaz, 25 and 26 Dec 2026)
 
@@ -70,6 +70,12 @@ For Phase 1 only:
 4. **Standing approval for two key PRs.** An agent may merge one without asking Ayaz when all of this holds: its review found no blocker or major, CI is green on the head commit, and nothing differs from the approved spec. Any difference from the spec: ask first. The agent tells Ayaz after each merge and adds the PR to the list under "Owed" for Alif.
 5. **Faster CI.** The browser tests, about 10 of the 14 minutes, run in four parts at once. No test is dropped.
 
+Added on 28 Dec 2026 (Ayaz):
+
+6. **GitHub runs the full tests.** A builder pushes its own unfinished branch and the main session opens a draft PR for it. The machine at hand runs only the tests a builder wrote or changed. Before each push the diff is checked for secrets and real people's data, because the repo is public.
+7. **Up to three builders at once**, on files that don't overlap, with one open migration.
+8. **A test that fails when it shouldn't is told to Ayaz at once**, with its name, the cause and the plan, not at the end of the task. No test is weakened, skipped or deleted to get green.
+
 What does not change: the tests, and the one review of a risky PR.
 
 ## Answers for the last seven features (Ayaz, 27 Dec 2026)
@@ -89,7 +95,7 @@ Asked in one sitting, as "Finishing Phase 1 faster" item 3 says. Specs 0022 to 0
 - **Users (12):** admins manage everyone; client admins deactivate and reactivate the users of their own clients.
 - **Smaller choices and tables:** confirmed as shown. Each spec lists the calls of the spec writer that were not shown word for word, so they can still be overruled.
 
-Migrations, one open at a time: 0016 (spec 0022), 0017 (spec 0025), 0018 (spec 0026), 0019 (spec 0028). Specs 0023, 0024 and 0027 have none.
+Migrations, one open at a time: 0015 (spec 0024, one missing right), 0016 (spec 0021), 0017 (spec 0022), 0018 (spec 0025), 0019 (spec 0026), 0020 (spec 0028). Specs 0023 and 0027 have none.
 
 ### What Ayaz sets up for Shopify
 

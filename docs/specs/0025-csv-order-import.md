@@ -5,11 +5,11 @@
 
 ## Summary
 
-A person uploads a CSV file of orders for one client, checks a preview that shows how the columns were read and what will happen to every row, and then starts the import. Rows that can ship become Ready to ship, rows that are readable but can't ship yet wait in New with their reason, and rows that can't be read go to an error file. The same file imported five times creates each order once. For building, it means two tables (migration 0017), five routes, one worker job and one screen.
+A person uploads a CSV file of orders for one client, checks a preview that shows how the columns were read and what will happen to every row, and then starts the import. Rows that can ship become Ready to ship, rows that are readable but can't ship yet wait in New with their reason, and rows that can't be read go to an error file. The same file imported five times creates each order once. For building, it means two tables (migration 0018), five routes, one worker job and one screen.
 
 **Owner basis (Ayaz, 27 Dec 2026, ADR 0006)**: a readable row is imported and waits in New with its reason, like a manual order saved incomplete; the preview shows three counts first (ready, will wait, can't be read). The people who create orders may import: admins, supervisors and client admins. The tables were confirmed.
 
-Scope row: 22 in `docs/scope/oms-core.md`. Build approach: Tracer Bullet. Tier: GA. Two PRs; the first is two key (`packages/db/`, the migration). Migration 0017.
+Scope row: 22 in `docs/scope/oms-core.md`. Build approach: Tracer Bullet. Tier: GA. Two PRs; the first is two key (`packages/db/`, the migration). Migration 0018.
 
 ## Context
 
@@ -88,7 +88,7 @@ The owner's answer makes the import behave like manual entry, so the same order 
 
 ## Feature design
 
-**Data model sketch** (migration 0017; both tables have `org_id`, `client_id`, row level security, their policies and grants in the same file):
+**Data model sketch** (migration 0018; both tables have `org_id`, `client_id`, row level security, their policies and grants in the same file):
 
 | Table | Columns |
 | --- | --- |
@@ -150,7 +150,7 @@ Fields a column may fill: order reference, name, company, address 1, address 2, 
 
 **PR 1 (two key)**:
 
-1. Migration 0017, the country name list and the pure row checks in `packages/domain`, satisfies **AC-3**, **AC-5**.
+1. Migration 0018, the country name list and the pure row checks in `packages/domain`, satisfies **AC-3**, **AC-5**.
 2. Upload, parsing, column guessing, preview, mapping and the error file, with integration tests, satisfies **AC-1**, **AC-2**, **AC-4**, **AC-8**, **AC-11**.
 
 **PR 2**:

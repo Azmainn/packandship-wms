@@ -5,11 +5,11 @@
 
 ## Summary
 
-Spec 0019 lets a person fill a gap in an order. This spec lets the same people change what is already complete, as long as no label exists: the delivery address of any order, and the items of an order that was entered by hand or came from a file. Every save makes a new version of the order with a line in its history, and the stock reserved for it is brought in line with the new items. The line writer built here is also what the Shopify sync uses when items change in the store. For building, it means one new route, one widened route, two small columns (migration 0019) and two forms in the drawer.
+Spec 0019 lets a person fill a gap in an order. This spec lets the same people change what is already complete, as long as no label exists: the delivery address of any order, and the items of an order that was entered by hand or came from a file. Every save makes a new version of the order with a line in its history, and the stock reserved for it is brought in line with the new items. The line writer built here is also what the Shopify sync uses when items change in the store. For building, it means one new route, one widened route, two small columns (migration 0020) and two forms in the drawer.
 
 **Owner basis (Ayaz, 27 Dec 2026, ADR 0006)**: the items of a store order change only in the store and arrive here by sync; its address may be fixed here; manual and CSV orders are fully editable here. The same people who create orders edit them (admins, supervisors, client admins). The tables were confirmed.
 
-Scope row: 21 in `docs/scope/oms-core.md`. Build approach: Tracer Bullet. Tier: GA. One PR, two key (`packages/db/`, a migration). Migration 0019. It merges before the second PR of spec 0026.
+Scope row: 21 in `docs/scope/oms-core.md`. Build approach: Tracer Bullet. Tier: GA. One PR, two key (`packages/db/`, a migration). Migration 0020. It merges before the second PR of spec 0026.
 
 ## Context
 
@@ -91,7 +91,7 @@ One writer for lines, used by people and by the sync, means the store's changes 
 
 ## Feature design
 
-**Data model sketch** (migration 0019):
+**Data model sketch** (migration 0020):
 
 | Table | Columns |
 | --- | --- |
@@ -141,7 +141,7 @@ One writer for lines, used by people and by the sync, means the store's changes 
 
 ## Build plan
 
-1. Migration 0019 and every reader of lines taught the mark (list, drawer, gate, reservation code, By SKU), satisfies **AC-4**.
+1. Migration 0020 and every reader of lines taught the mark (list, drawer, gate, reservation code, By SKU), satisfies **AC-4**.
 2. `changeOrderLines`, the widened address writer, the two routes, the audit and outbox entries, with integration tests, satisfies **AC-1** to **AC-3**, **AC-5** to **AC-8**, **AC-10**.
 3. The two forms in the drawer, the history sentence and browser tests, satisfies **AC-9**.
 
