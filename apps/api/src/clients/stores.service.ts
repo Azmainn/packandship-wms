@@ -1,5 +1,12 @@
 import { Inject, Injectable, Logger } from "@nestjs/common";
-import { type Database, emitEvent, recordAudit, schema as s, type Tx } from "@pns/db";
+import {
+  type Database,
+  disconnectStore,
+  emitEvent,
+  recordAudit,
+  schema as s,
+  type Tx,
+} from "@pns/db";
 import {
   isFixedStore,
   nextStoreStatus,
@@ -201,6 +208,8 @@ export class StoresService {
         .update(s.stores)
         .set({ status: to, archivedAt: to === "archived" ? sql`now()` : null })
         .where(eq(s.stores.id, storeId));
+      // Our access to the shop ends with it (spec 0022): the tokens, and a reading in progress.
+      if (to === "archived") await disconnectStore(tx, { orgId, clientId: id, storeId });
       await recordAudit(tx, {
         action: "store.status_changed",
         orgId,

@@ -10,6 +10,7 @@ import {
   readingLine,
   readKeys,
   returnAddressOf,
+  returnProblem,
   waitingText,
 } from "./store-connection";
 
@@ -89,10 +90,26 @@ describe("connectionProblem", () => {
     );
   });
   it("says what to do for every other reason, never the bare code", () => {
-    for (const code of ["CODE_REFUSED", "TOKEN_REFUSED", "UNAVAILABLE", "BAD_ANSWER"]) {
+    for (const code of ["CODE_REFUSED", "TOKEN_REFUSED", "BLOCKED", "UNAVAILABLE", "BAD_ANSWER"]) {
       expect(says(code)).toMatch(/[Cc]onnect/);
       expect(says(code)).not.toContain(code);
     }
+  });
+  it("a refused return has a line for every reason, never the bare code (AC-9)", () => {
+    const reasons = [
+      "STATE_EXPIRED",
+      "STATE_INVALID",
+      "SHOP_MISMATCH",
+      "SIGNATURE_INVALID",
+      "STORE_CHANGED",
+      "QUERY_INVALID",
+      "<b>made up</b>",
+    ];
+    for (const reason of reasons) {
+      expect(returnProblem(reason)).toMatch(/[Cc]onnect/);
+      expect(returnProblem(reason)).not.toContain(reason);
+    }
+    expect(returnProblem("STATE_EXPIRED")).toContain("10 minutes");
   });
   it("is silent when nothing went wrong or it works", () => {
     expect(says(null)).toBeNull();
@@ -113,6 +130,7 @@ describe("the products of a store", () => {
     expect(readingLine(null)).toContain("not read yet");
     expect(readingLine(read({ status: "running", finishedAt: null }))).toContain("Reading");
     expect(readingLine(read({ status: "failed" }))).toContain("failed");
+    expect(readingLine(read({ status: "failed", errorCode: "BLOCKED" }))).toContain("allowed IP");
     expect([readingLine(read({ seen: 1 })), readingLine(read({}))]).toEqual([
       "1 product read.",
       "3 products read.",

@@ -138,9 +138,12 @@ describe.skipIf(!baseUrl && !process.env.CI)("a client's store at its channel (s
     expect(res.status, JSON.stringify(res.body)).toBe(302);
     return res;
   }
-  const refused = (reason: string) => ({
-    status: 400,
-    body: { code: "CONNECT_REFUSED", details: { reason } },
+  /** Back to the web with the reason, and to the client's stores when the state named one. */
+  const refused = (reason: string, t?: Store) => ({
+    status: 302,
+    headers: {
+      location: `${ORIGIN}/stores?${t ? `client=${t.clientId}&` : ""}connect=${reason}`,
+    },
   });
   /** All a channel command could leave behind, so "stores nothing" is one comparison. */
   const written = async (t: Store) => ({
@@ -382,12 +385,13 @@ describe.skipIf(!baseUrl && !process.env.CI)("a client's store at its channel (s
         [{ ...theirs, state: query.state! }, "SIGNATURE_INVALID"],
         [unsigned, "QUERY_INVALID"],
       ] as const) {
-        expect(await back(sent), reason).toMatchObject(refused(reason));
+        const known = reason === "SIGNATURE_INVALID" ? t : undefined;
+        expect(await back(sent), reason).toMatchObject(refused(reason, known));
       }
       expect(await back(query, colleague)).toMatchObject(refused("STATE_INVALID"));
       expect(await back(query, otherAdmin)).toMatchObject(refused("STATE_INVALID"));
       const twice = `${CALLBACK}?${new URLSearchParams(query).toString()}&shop=${other.domain}`;
-      expect((await api(h, cookies.admin).get(twice)).status).toBe(400);
+      expect(await api(h, cookies.admin).get(twice)).toMatchObject(refused("QUERY_INVALID"));
       expect([await written(t), await written(other)]).toEqual(before);
       expect(t.shop.calls.exchange).toBe(0);
       // None of these used the state up.
@@ -401,7 +405,9 @@ describe.skipIf(!baseUrl && !process.env.CI)("a client's store at its channel (s
       const twin = `chn-twin-${++n}.myshopify.com`;
       shopify.addShop(twin, { appClientId: t.shop.appClientId, appSecret: t.secret });
       url.hostname = twin;
-      expect(await back(shopify.approve(url.toString()))).toMatchObject(refused("SHOP_MISMATCH"));
+      expect(await back(shopify.approve(url.toString()))).toMatchObject(
+        refused("SHOP_MISMATCH", t),
+      );
       expect((await read(t)).body.connected).toBe(false);
     });
 
@@ -413,7 +419,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("a client's store at its channel (s
           where store_id = $1`,
         [t.storeId],
       );
-      expect(await back(query)).toMatchObject(refused("STATE_EXPIRED"));
+      expect(await back(query)).toMatchObject(refused("STATE_EXPIRED", t));
       const next = shopify.approve(await authorizeUrl(t));
       expect((await back(next)).status).toBe(302);
       expect(await back(next)).toMatchObject(refused("STATE_INVALID"));
@@ -440,6 +446,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("a client's store at its channel (s
     it("a failed exchange leaves the store disconnected and says why", async () => {
       for (const [failure, code] of [
         ["REFUSED", "CODE_REFUSED"],
+        ["BLOCKED", "BLOCKED"],
         ["UNAVAILABLE", "UNAVAILABLE"],
       ] as const) {
         const t = await makeStore();
@@ -447,7 +454,23 @@ describe.skipIf(!baseUrl && !process.env.CI)("a client's store at its channel (s
         t.shop.failNext = failure;
         expect((await back(shopify.approve(url))).status).toBe(302);
         expect((await read(t)).body).toMatchObject({ connected: false, lastErrorCode: code });
+        // New keys start clean.
+        await save(t);
+        expect((await read(t)).body).toMatchObject({ lastErrorCode: null, grantedScopes: [] });
       }
+    });
+
+    it("connects the store also when a reading of it still runs", async () => {
+      const t = await makeStore();
+      const url = await authorizeUrl(t);
+      await rows(
+        `insert into sync_runs (org_id, client_id, store_id, kind, from_date)
+         values ($1, $2, $3, 'backfill', '2026-12-01')`,
+        [t.orgId, t.clientId, t.storeId],
+      );
+      const res = await back(shopify.approve(url));
+      expect(res.headers.location).toBe(`${ORIGIN}/stores?client=${t.clientId}`);
+      expect((await read(t)).body.connected).toBe(true);
     });
   });
 
@@ -482,6 +505,20 @@ describe.skipIf(!baseUrl && !process.env.CI)("a client's store at its channel (s
       status: 409,
       body: { code: "MANUAL_STORE_FIXED" },
     });
+  });
+
+  it("archiving a connected store ends our access to the shop; restored, it is not connected", async () => {
+    const t = await makeStore();
+    await connect(t);
+    const command = (name: string) =>
+      api(h, cookies.admin).post(`/api/v1/clients/${t.clientId}/stores/${t.storeId}/${name}`);
+    expect((await command("archive")).status).toBe(200);
+    const after = await written(t);
+    expect(after.store[0]).toMatchObject({ status: "archived" });
+    expect(after.connection[0]).toMatchObject({ access_token_enc: null, refresh_token_enc: null });
+    expect(after.runs).toMatchObject([{ status: "failed", error_code: "STORE_DISCONNECTED" }]);
+    expect((await command("restore")).status).toBe(200);
+    expect(await refresh(t)).toMatchObject({ status: 409, body: { code: "STORE_NOT_CONNECTED" } });
   });
 
   describe("AC-12: Refresh products", () => {

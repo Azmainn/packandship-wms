@@ -73,6 +73,24 @@ export function isShopPage(address: string, shopDomain: string | null): boolean 
 
 const ACCESS_LABELS: Record<string, string> = { read_orders: "Orders", read_products: "Products" };
 
+const BLOCKED =
+  "Shopify blocked our server. Check the list of allowed IP addresses of the app in Shopify.";
+
+/** Why the return from Shopify was refused (AC-9), for the reason in the page's address. */
+export const CONNECT_PARAM = "connect";
+export function returnProblem(reason: string): string {
+  switch (reason) {
+    case "STATE_EXPIRED":
+      return "The approval took longer than 10 minutes. Connect the store again.";
+    case "SHOP_MISMATCH":
+      return "The approval was for another shop. Connect the store again.";
+    case "STORE_CHANGED":
+      return "The store changed during the approval. Check it, then connect it again.";
+    default:
+      return "This approval was used before, or was not made for you. Connect the store again if it is not connected.";
+  }
+}
+
 /** Why a store is not connected, and what to do; null when nothing went wrong. */
 export function connectionProblem(
   connection: Pick<StoreConnection, "connected" | "lastErrorCode" | "missingScopes">,
@@ -87,6 +105,8 @@ export function connectionProblem(
       return "Shopify refused the keys of the app. Check them, then connect again.";
     case "TOKEN_REFUSED":
       return "Shopify no longer accepts our access. Connect this store again.";
+    case "BLOCKED":
+      return `${BLOCKED} Then connect again.`;
     case "UNAVAILABLE":
       return "Shopify did not answer. Connect again in a few minutes.";
     default:
@@ -125,6 +145,9 @@ export const channelKeys = {
 export function readingLine(lastRead: MappingsPage["lastRead"]): string {
   if (lastRead === null) return "The store's products were not read yet.";
   if (lastRead.status === "running") return "Reading the store's products…";
+  if (lastRead.status === "failed" && lastRead.errorCode === "BLOCKED") {
+    return `${BLOCKED} Then refresh the products.`;
+  }
   if (lastRead.status === "failed") {
     return "The last reading of the store's products failed. Refresh them to try again.";
   }

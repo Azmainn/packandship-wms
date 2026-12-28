@@ -145,13 +145,13 @@ test("AC-8: the admin enters the two keys and lands on the shop's approval page"
 
 test("AC-9: a made up return is refused, and missing access is named", async ({ page }) => {
   await openClient(page);
-  const refused = await page.evaluate(async () => {
-    const res = await fetch(
-      "/api/v1/channels/shopify/callback?code=x&hmac=x&shop=x&state=x&timestamp=1",
-    );
-    return { status: res.status, body: (await res.json()) as object };
-  });
-  expect(refused).toMatchObject({ status: 400, body: { code: "CONNECT_REFUSED" } });
+  await page.goto("/api/v1/channels/shopify/callback?code=x&hmac=x&shop=x&state=x&timestamp=1");
+  await expect(page.getByText("This approval was used before")).toBeVisible();
+  await expect(page).toHaveURL(/\/stores$/);
+  // A reason about a known client opens its drawer, and leaves the address.
+  await page.goto(`/stores?client=${made.client}&connect=STATE_EXPIRED`);
+  await expect(page.getByText("longer than 10 minutes")).toBeVisible();
+  await expect(page).toHaveURL(new RegExp(`/stores\\?client=${made.client}$`));
   await expect(pill(page)).toHaveText("Not connected");
 
   await sql(

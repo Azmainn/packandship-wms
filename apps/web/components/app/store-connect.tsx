@@ -1,6 +1,7 @@
 "use client";
 
-import { type FormEvent, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { type FormEvent, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -17,6 +18,7 @@ import { Field, FormError } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import type { Store } from "@/lib/client-stores";
 import {
+  CONNECT_PARAM,
   connectionProblem,
   isShopPage,
   type KeysDraft,
@@ -25,11 +27,25 @@ import {
   NO_KEYS,
   readKeys,
   returnAddressOf,
+  returnProblem,
 } from "@/lib/store-connection";
 import { useStoreChannel, useStoreConnection } from "@/lib/store-connection-query";
 import { useMounted } from "@/lib/use-mounted";
 import { useOpenForm } from "@/lib/use-open-form";
 import { ConfirmDialog } from "./confirm-dialog";
+
+/** Says once why Shopify's return was refused (AC-9), and takes the reason out of the address. */
+export function ConnectNotice() {
+  const reason = useSearchParams().get(CONNECT_PARAM);
+  useEffect(() => {
+    if (reason === null) return;
+    toast.error(returnProblem(reason), { id: "store-connect" });
+    const url = new URL(window.location.href);
+    url.searchParams.delete(CONNECT_PARAM);
+    window.history.replaceState(null, "", url);
+  }, [reason]);
+  return null;
+}
 
 /** Under a store that is not connected: why, when a try or its access failed (AC-9, AC-10). */
 export function StoreProblem({ clientId, store }: { clientId: string; store: Store }) {

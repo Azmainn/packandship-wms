@@ -16,7 +16,7 @@ import { Can } from "../auth/decorators";
 import { CurrentAuth, type RequestAuth } from "../auth/request-auth";
 import { parseInput } from "../common/errors";
 import { parseNoBody } from "../common/no-body";
-import { connectRefused, ConnectionService } from "./connection.service";
+import { ConnectionService } from "./connection.service";
 
 /** Every value as one text: a name that comes twice, or a list, is no return of Shopify's. */
 const returnSchema = z.record(z.string(), z.string().max(4_000));
@@ -65,7 +65,9 @@ export class ConnectionController {
   @Redirect()
   async callback(@CurrentAuth() auth: RequestAuth, @Query() query: unknown) {
     const parsed = returnSchema.safeParse(query);
-    if (!parsed.success) throw connectRefused("QUERY_INVALID");
-    return { url: await this.connection.finish(auth, parsed.data), statusCode: 302 };
+    const url = parsed.success
+      ? await this.connection.finish(auth, parsed.data)
+      : this.connection.refusedPage("QUERY_INVALID");
+    return { url, statusCode: 302 };
   }
 }

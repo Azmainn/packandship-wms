@@ -2,12 +2,14 @@ import { Inject, Injectable, Logger } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import {
   acceptReturn,
+  ChannelRefusedError,
   connectStore,
   type Database,
   type DataProtection,
   disconnectStore,
   readStoreConnection,
   recordConnectFailure,
+  type ReturnRefusal,
   ReturnRefusedError,
   saveStoreKeys,
   schema as s,
@@ -23,7 +25,6 @@ import {
 import { and, eq } from "drizzle-orm";
 import type { z } from "zod";
 import type { RequestAuth } from "../auth/request-auth";
-import { ApiError } from "../common/errors";
 import type { ApiEnv } from "../config/env";
 import { CHANNEL_CONNECTOR, DATA_PROTECTION, DATABASE } from "../infra.module";
 import { answering } from "./channel-errors";
@@ -33,14 +34,6 @@ const CALLBACK_PATH = "/api/v1/channels/shopify/callback";
 
 /** Kept on the connection when an approved store could not be connected. */
 const SCOPES_MISSING = "SCOPES_MISSING";
-
-export const connectRefused = (reason: string) =>
-  new ApiError(
-    400,
-    "CONNECT_REFUSED",
-    "This store could not be connected. Start again from the client's stores",
-    { reason },
-  );
 
 /**
  * A store's connection (spec 0022 AC-8 to AC-11). The keys go in and never come out; logs carry
@@ -131,6 +124,16 @@ export class ConnectionService {
   }
 
   /**
+   * The client's stores, or all of them, with why a return was refused (AC-9): a person's own
+   * browser comes back from Shopify, so an answer in JSON would leave them nowhere.
+   */
+  refusedPage(reason: ReturnRefusal | "QUERY_INVALID", clientId?: string): string {
+    this.#log.warn({ event: "store.connect_refused", reason });
+    const query = new URLSearchParams({ ...(clientId && { client: clientId }), connect: reason });
+    return `${this.#webOrigin}/stores?${query.toString()}`;
+  }
+
+  /**
    * The return from the approval page (AC-9). The state is used up in its own transaction before
    * the code is exchanged, so a repeat of the link finds nothing, whatever the exchange answers.
    * Answers with the page to show: the client's stores, also when the approval gave too little
@@ -138,7 +141,7 @@ export class ConnectionService {
    */
   async finish(actor: RequestAuth, query: Record<string, string>): Promise<string> {
     const { code, hmac, shop, state, timestamp } = query;
-    if (!code || !hmac || !shop || !state || !timestamp) throw connectRefused("QUERY_INVALID");
+    if (!code || !hmac || !shop || !state || !timestamp) return this.refusedPage("QUERY_INVALID");
     const { userId, scope } = actor;
     try {
       const accepted = await this.db.withScope(scope, (tx) =>
@@ -176,14 +179,18 @@ export class ConnectionService {
           tokens,
           apiVersion: this.connector.apiVersion,
         });
-        await startProductsRun(tx, ref, userId);
+        // The store is connected all the same: its products can be read again at any time.
+        await tx
+          .transaction((sp) => startProductsRun(sp, ref, userId))
+          .catch((error: unknown) => {
+            if (!(error instanceof ChannelRefusedError)) throw error;
+          });
       });
       this.#log.log({ event: "store.connected", ...ref });
       return page;
     } catch (error) {
       if (!(error instanceof ReturnRefusedError)) throw error;
-      this.#log.warn({ event: "store.connect_refused", reason: error.reason });
-      throw connectRefused(error.reason);
+      return this.refusedPage(error.reason, error.clientId);
     }
   }
 }

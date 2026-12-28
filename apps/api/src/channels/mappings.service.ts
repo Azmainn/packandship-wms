@@ -7,7 +7,7 @@ import {
   startProductsRun,
   type Tx,
 } from "@pns/db";
-import { OPEN_ORDER_STATUSES } from "@pns/domain";
+import { EARLY_ORDER_STATUSES } from "@pns/domain";
 import {
   type StoreMapping,
   storeMappingSchema,
@@ -160,7 +160,7 @@ function selectMappings(tx: Tx, storeId: string) {
     .where(
       and(
         eq(s.orders.storeId, storeId),
-        inArray(s.orders.status, [...OPEN_ORDER_STATUSES]),
+        inArray(s.orders.status, [...EARLY_ORDER_STATUSES]),
         isNull(s.orderLines.skuId),
         sql`${s.orderLines.externalVariantId} is not null`,
       ),
