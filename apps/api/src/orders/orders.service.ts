@@ -46,6 +46,7 @@ import {
   searchWhere,
 } from "./order-list-query";
 import {
+  actorsFor,
   audienceOf,
   readShipTo,
   tryShipTo,
@@ -83,10 +84,12 @@ const itemColumns = {
   orgId: s.orders.orgId,
   number: s.orders.number,
   status: s.orders.status,
+  orderVersion: s.orders.orderVersion,
   blockers: s.orders.readinessBlockers,
   placedAt: s.orders.placedAt,
   holdReason: s.orders.holdReason,
   heldAt: s.orders.heldAt,
+  holder: { name: s.users.name, role: s.users.role },
   client: { id: s.clients.id, code: s.clients.code, name: s.clients.name },
   store: { id: s.stores.id, name: s.stores.name, channel: s.stores.channel },
   // The three details the list shows and nothing else of the address.
@@ -115,6 +118,7 @@ const items = (tx: Tx) =>
     // Left, so an order stays in the list even if a later feature removes its first line.
     .leftJoin(s.orderLines, and(eq(s.orderLines.orderId, s.orders.id), eq(s.orderLines.lineNo, 1)))
     .leftJoin(s.skus, eq(s.skus.id, s.orderLines.skuId))
+    .leftJoin(s.users, eq(s.users.id, s.orders.heldBy))
     .$dynamic();
 type ItemRow = Awaited<ReturnType<typeof items>>[number];
 type LatestNote =
@@ -197,7 +201,7 @@ export class OrdersService {
         .select({ id: s.orders.id })
         .from(s.orders)
         .where(and(eq(s.orders.storeId, store.id), eq(s.orders.sourceId, sourceId)));
-      if (existing) return this.#result(tx, actor.role, existing.id, false);
+      if (existing) return this.#result(tx, actor, existing.id, false);
 
       if (store.clientStatus === "archived" || store.clientArchivedAt !== null) {
         throw clientArchived();
@@ -239,7 +243,7 @@ export class OrdersService {
       if (checked && order.readinessBlockers.some((b) => INCOMPLETE.includes(b))) {
         throw incomplete(order.addressProblems, unmatched(await this.#products(tx, input)));
       }
-      return this.#result(tx, actor.role, order.id, created);
+      return this.#result(tx, actor, order.id, created);
     });
     if (result.created) {
       this.#log.log({ event: "order.created", orgId, clientId, orderId: result.order.id });
@@ -264,17 +268,25 @@ export class OrdersService {
             customers: visibilityFor(actor.role).customer !== "masked",
           });
     const { after, orderBy } = queuePage(filter.tab, cursor);
-    const { page, nextCursor, notes } = await this.db.withScope(actor.scope, async (tx) => {
-      const rows = await items(tx)
-        .where(and(queueWhere(actor.scope, filter, new Date()), found, after))
-        .orderBy(...orderBy)
-        .limit(limit + 1);
-      const { page, nextCursor } = toPage(rows, limit);
-      return { page, nextCursor, notes: await this.#latestNotes(tx, page, actor.role) };
-    });
+    const { page, nextCursor, notes, actorOf } = await this.db.withScope(
+      actor.scope,
+      async (tx) => {
+        const rows = await items(tx)
+          .where(and(queueWhere(actor.scope, filter, new Date()), found, after))
+          .orderBy(...orderBy)
+          .limit(limit + 1);
+        const { page, nextCursor } = toPage(rows, limit);
+        return {
+          page,
+          nextCursor,
+          notes: await this.#latestNotes(tx, page, actor.role),
+          actorOf: await actorsFor(tx, actor),
+        };
+      },
+    );
     const shipTos = this.#listedShipTos(page, actor.role, unreadableNotes(notes));
     return orderListSchema.parse({
-      items: page.map((row, i) => this.#toItem(row, shipTos[i]!, notes.get(row.id))),
+      items: page.map((row, i) => this.#toItem(row, shipTos[i]!, notes.get(row.id), actorOf)),
       nextCursor,
     });
   }
@@ -336,13 +348,18 @@ export class OrdersService {
   }
 
   /** The answer, parsed inside the transaction: a shape mismatch keeps no order. */
-  async #result(tx: Tx, role: Role, orderId: string, created: boolean) {
+  async #result(tx: Tx, actor: RequestAuth, orderId: string, created: boolean) {
     const [row] = await items(tx).where(eq(s.orders.id, orderId));
     if (!row) throw new Error("the order is not readable after its import");
-    const notes = await this.#latestNotes(tx, [row], role);
+    const notes = await this.#latestNotes(tx, [row], actor.role);
     this.reports.report({ notes: unreadableNotes(notes) });
     return orderCreateResultSchema.parse({
-      order: this.#toItem(row, this.#shipTo(row, role), notes.get(row.id)),
+      order: this.#toItem(
+        row,
+        this.#shipTo(row, actor.role),
+        notes.get(row.id),
+        await actorsFor(tx, actor),
+      ),
       created,
     });
   }
@@ -382,12 +399,18 @@ export class OrdersService {
     return tried.map(({ shipTo }) => listed(shipTo));
   }
 
-  #toItem(row: ItemRow, shipTo: OrderListItem["shipTo"], note: LatestNote | undefined) {
-    const { sku } = row;
+  #toItem(
+    row: ItemRow,
+    shipTo: OrderListItem["shipTo"],
+    note: LatestNote | undefined,
+    actorOf: Awaited<ReturnType<typeof actorsFor>>,
+  ) {
+    const { sku, holder } = row;
     return {
       id: row.id,
       number: row.number,
       status: row.status,
+      orderVersion: row.orderVersion,
       blockers: row.blockers,
       placedAt: row.placedAt.toISOString(),
       client: row.client,
@@ -404,7 +427,12 @@ export class OrdersService {
       latestNote: note ? { ...note, createdAt: note.createdAt.toISOString() } : null,
       hold:
         row.holdReason && row.heldAt
-          ? { reason: row.holdReason, heldAt: row.heldAt.toISOString() }
+          ? {
+              reason: row.holdReason,
+              heldAt: row.heldAt.toISOString(),
+              // No person is a system hold. A client reads the organization, never a name of staff.
+              by: actorOf(holder ? audienceOf(holder.role) : "system", holder?.name ?? null),
+            }
           : null,
     };
   }

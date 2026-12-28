@@ -7,7 +7,9 @@ import {
   DECLINE_REASON_MAX,
   ORDER_BULK_MAX,
   orderBulkResultSchema,
+  orderCountsSchema,
   orderDetailSchema,
+  orderListSchema,
   orderNotesClientPageSchema,
   orderNotesPageSchema,
   PICKED_HOLD_REASONS,
@@ -888,6 +890,132 @@ describe.skipIf(!baseUrl && !process.env.CI)("order actions over the API (spec 0
         orderIds.map((orderId) => ({ orderId, result: "ok" })),
       );
     });
+  });
+
+  /** The raw rows of a tab, before a schema could drop a field. */
+  const tabOf = async (cookie: string, tab: "ready" | "hold") => {
+    const res = await get(cookie, `?limit=100&tab=${tab}&clientId=${a.c1.id}`);
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    orderListSchema.parse(res.body);
+    return res.body.items as Record<string, unknown>[];
+  };
+
+  describe("AC-9: the queue's list item", () => {
+    /** The order's row on the On hold tab, or undefined for one that is not in it. */
+    const rowOf = async (cookie: string, id: string) =>
+      (await tabOf(cookie, "hold")).find((row) => row.id === id);
+
+    beforeAll(async () => {
+      // The orders of the tests above would fill the page.
+      await sql1(
+        "update orders set placed_at = now() + interval '1 day' where hold_reason is not null",
+      );
+    });
+
+    it("says who placed the hold: staff by name to staff, as the organization to a client", async () => {
+      const { id } = await make({ status: "READY_TO_SHIP" });
+      ok(await post(cookies.operator, `${id}/hold`, { reason: "stock_problem" }));
+      const [stored] = await sql1<{ version: number; at: Date }>(
+        "select order_version as version, held_at as at from orders where id = $1",
+        [id],
+      );
+      const people = await sql1<{ id: string }>("select id from users");
+      for (const role of ROLES) {
+        const client = role.startsWith("client");
+        const row = await rowOf(cookies[role], id);
+        expect(row, role).toMatchObject({ orderVersion: stored!.version });
+        expect(row!.hold, role).toEqual({
+          reason: "stock_problem",
+          heldAt: stored!.at.toISOString(),
+          by: client
+            ? { kind: "organization", name: a.org.name }
+            : { kind: "staff", name: "Person" },
+        });
+        // Never an id of a person, for any role.
+        const raw = JSON.stringify(row);
+        for (const person of people) expect(raw, role).not.toContain(person.id);
+      }
+    });
+
+    it("a client's request is the client's own hold, by name to both sides", async () => {
+      const { id } = await make();
+      ok(await post(cookies.client_admin, `${id}/cancellation-request`, { message: WORDS }));
+      for (const role of ["operator", "client_admin", "client_viewer"] as const) {
+        expect((await rowOf(cookies[role], id))!.hold, role).toMatchObject({
+          reason: "cancellation_requested",
+          by: { kind: "client", name: "Person" },
+        });
+      }
+    });
+
+    it("a hold with no person is the system's, for both sides", async () => {
+      const { id } = await make({ status: "ON_HOLD" });
+      for (const role of ["admin", "client_viewer"] as const) {
+        expect((await rowOf(cookies[role], id))!.hold, role).toMatchObject({
+          by: { kind: "system", name: null },
+        });
+      }
+    });
+
+    it("another client's and another org's held orders are in nobody else's list", async () => {
+      const second = await make({ status: "ON_HOLD" }, a.c2.id);
+      const foreign = await make({ status: "ON_HOLD" }, b.c1.id);
+      const seenBy = async (cookie: string) =>
+        orderListSchema
+          .parse((await get(cookie, "?limit=100&tab=hold")).body)
+          .items.map(({ id }) => id);
+      for (const role of ["supervisor", "operator", "client_admin", "client_viewer"] as const) {
+        const seen = await seenBy(cookies[role]);
+        expect(seen, role).not.toContain(second.id);
+        expect(seen, role).not.toContain(foreign.id);
+      }
+      expect(await seenBy(cookies.admin)).not.toContain(foreign.id);
+      const seenByB = await seenBy(adminB);
+      expect(seenByB).toContain(foreign.id);
+      expect(seenByB).not.toContain(second.id);
+    });
+
+    it("AC-10: the row's version is the one a bulk release takes", async () => {
+      const { id } = await make({ status: "ON_HOLD" });
+      const row = (await rowOf(cookies.supervisor, id))!;
+      const orders = [{ id, expectedVersion: row.orderVersion }];
+      expect(results(await post(cookies.supervisor, "bulk/release", { orders }))).toEqual([
+        { orderId: id, result: "ok" },
+      ]);
+    });
+  });
+
+  describe("AC-8: an order on hold can't ship", () => {
+    it("is never on Ready to ship nor in its count, however it came to be held", async () => {
+      const readyCount = async () =>
+        orderCountsSchema.parse((await get(cookies.admin, `counts?clientId=${a.c1.id}`)).body)
+          .ready;
+      const holds: [string, (id: string) => Promise<Res>][] = [
+        ["hold", (id) => post(cookies.operator, `${id}/hold`, { reason: "address_problem" })],
+        [
+          "request",
+          (id) => post(cookies.client_admin, `${id}/cancellation-request`, { message: WORDS }),
+        ],
+        [
+          "bulk hold",
+          (id) =>
+            post(cookies.operator, "bulk/hold", { orderIds: [id], reason: "customer_request" }),
+        ],
+      ];
+      for (const [name, hold] of holds) {
+        const { id } = await make({ status: "READY_TO_SHIP" });
+        const before = await readyCount();
+        const onReady = async () => (await tabOf(cookies.admin, "ready")).some((o) => o.id === id);
+        expect(await onReady(), name).toBe(true);
+        expect((await hold(id)).status, name).toBe(200);
+        expect(await onReady(), name).toBe(false);
+        expect(await readyCount(), name).toBe(before - 1);
+        expect(ok(await get(cookies.admin, id)).status, name).toBe("ON_HOLD");
+      }
+    });
+
+    // Phase 2 builds the label purchase. By SKU leaves a held order out in spec 0027's own test.
+    it.todo("a label purchase refuses an order on hold (Phase 2)");
   });
 
   it("what a person typed is in no log line, audit row or event", async () => {

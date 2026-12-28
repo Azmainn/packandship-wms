@@ -159,6 +159,16 @@ export const ORDER_TABS = [
 export type OrderTab = (typeof ORDER_TABS)[number];
 
 /**
+ * Who did something on an order (spec 0018 AC-18). A client reads staff as `organization`,
+ * under the organization's own name; `system` has no name. Never an id.
+ */
+const orderActorSchema = z.object({
+  kind: z.enum(["staff", "client", "organization", "system"]),
+  name: z.string().nullable(),
+});
+export type OrderActor = z.infer<typeof orderActorSchema>;
+
+/**
  * One order in the list, also the `order` of the create answer (spec 0016 AC-11). One shape
  * for every role: no money, and three customer details only, masked for finance by the
  * server. A field not named here never leaves (see `users.ts`).
@@ -167,6 +177,8 @@ export const orderListItemSchema = z.object({
   id: z.uuid(),
   number: z.string(),
   status: z.enum(ORDER_STATUSES),
+  /** What a bulk release sends as the version the person saw (spec 0023 AC-10). */
+  orderVersion: z.number().int(),
   blockers: z.array(z.enum(READINESS_BLOCKERS)),
   placedAt: z.iso.datetime({ offset: true }),
   client: z.object({ id: z.uuid(), code: z.string(), name: z.string() }),
@@ -211,9 +223,12 @@ export const orderListItemSchema = z.object({
     })
     .nullable()
     .default(null),
-  /** Why and since when it is on hold (spec 0020 AC-4), the same for every role; else null. */
+  /**
+   * Why and since when it is on hold (spec 0020 AC-4), and who placed the hold (spec 0023 AC-9);
+   * null when it is not. Only `by` differs per role: a client reads the organization.
+   */
   hold: z
-    .object({ reason: z.enum(HOLD_REASONS), heldAt: z.iso.datetime() })
+    .object({ reason: z.enum(HOLD_REASONS), heldAt: z.iso.datetime(), by: orderActorSchema })
     .nullable()
     .default(null),
 });
@@ -244,16 +259,6 @@ export const noteCreateInputSchema = z.strictObject({
   visibleToClient: z.boolean().optional(),
 });
 export type NoteCreateInput = z.output<typeof noteCreateInputSchema>;
-
-/**
- * Who did something on an order (spec 0018 AC-18). A client reads staff as `organization`,
- * under the organization's own name; `system` has no name. Never an id.
- */
-const orderActorSchema = z.object({
-  kind: z.enum(["staff", "client", "organization", "system"]),
-  name: z.string().nullable(),
-});
-export type OrderActor = z.infer<typeof orderActorSchema>;
 
 /** A note as a client reads it. It holds no sign that other notes may be hidden. */
 export const orderNoteClientSchema = z.object({

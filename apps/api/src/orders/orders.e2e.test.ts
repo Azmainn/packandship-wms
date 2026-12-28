@@ -443,6 +443,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("orders API and isolation (spec 001
       id: order.id,
       number: expect.stringMatching(/^PS-/) as string,
       status: "READY_TO_SHIP",
+      orderVersion: expect.any(Number) as number, // spec 0023 AC-10
       blockers: [],
       placedAt: expect.any(String) as string,
       client: { id: a.c1.id, code: "C1", name: "C1" },
