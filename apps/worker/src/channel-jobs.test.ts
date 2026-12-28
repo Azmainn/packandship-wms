@@ -9,31 +9,37 @@ import {
   saveStoreKeys,
   schema as s,
   setMapping,
+  startBackfillRun,
   startProductsRun,
   type StoreRef,
   type Tx,
 } from "@pns/db";
 import { createTestDatabase, createTestOrder, testBaseUrl, testKey } from "@pns/db/testing";
-import { ConnectorError, type StoreVariant } from "@pns/integrations-shopify";
+import { ConnectorError, type StoreOrder, type StoreVariant } from "@pns/integrations-shopify";
 import { FakeShopify } from "@pns/integrations-shopify/fake";
-import { jobs } from "@pns/shared";
+import { events, jobs } from "@pns/shared";
 import { Client } from "pg";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { backfillOrders } from "./channel-backfill";
 import { applyMapping, refreshProducts } from "./channel-products";
 import { renewStoreTokens } from "./channel-tokens";
 import { queueDefinitions, scheduleDefinitions } from "./queues";
 import { setupQueues } from "./setup";
 import { startWorker } from "./worker";
 
-// Integration (spec 0022 AC-10, AC-12, AC-13): the jobs that read a store, apply a match and
-// renew tokens, against a made up store. Skipped locally without a database URL, never in CI.
+// Integration (spec 0022 AC-10, AC-12, AC-13, AC-15 to AC-20): the jobs that read a store, apply
+// a match, bring in old orders and renew tokens, against a made up store. Skipped locally without a database URL, never in CI.
 const baseUrl = testBaseUrl();
 const dp = createDataProtection({ encryptionKeys: `k1:${testKey()}`, indexKey: testKey() });
 const DAY = 86_400_000;
 
 it("the store jobs outlast a short outage, and the tokens are looked at once a day", () => {
   const optionsOf = (name: string) => queueDefinitions.find((q) => q.name === name)?.options;
-  for (const { name } of [jobs.channelsRefreshProducts, jobs.channelsApplyMapping]) {
+  for (const { name } of [
+    jobs.channelsRefreshProducts,
+    jobs.channelsApplyMapping,
+    jobs.channelsBackfillOrders,
+  ]) {
     expect(optionsOf(name)).toMatchObject({ retryLimit: 12, retryBackoff: true });
   }
   expect(optionsOf(jobs.channelsRenewTokens.name)).toMatchObject({ retryLimit: 2 });
@@ -184,11 +190,11 @@ describe.skipIf(!baseUrl && !process.env.CI)("the store jobs (spec 0022)", () =>
       )
     ).rows.map((row) => [row.v, row.sku_id]);
   /** The newest event of a type as the relay hands it to the queue. */
-  const delivered = async (t: Store, type: string) => ({
-    queue:
-      type === "sku_mapping.matched"
-        ? jobs.channelsApplyMapping.name
-        : jobs.channelsRefreshProducts.name,
+  const delivered = async (
+    t: Store,
+    type: "sku_mapping.matched" | "store.products_requested" | "store.backfill_requested",
+  ) => ({
+    queue: events[type].routes[0],
     ...(await one(
       `select id as "eventId", type, org_id as "orgId", client_id as "clientId", payload
          from outbox where org_id = $1 and type = $2 order by created_at desc limit 1`,
@@ -372,6 +378,339 @@ describe.skipIf(!baseUrl && !process.env.CI)("the store jobs (spec 0022)", () =>
     expect(await statusOf("orders", bad)).toBe("READY_TO_SHIP");
   });
 
+  describe("AC-15 to AC-19: the backfill", () => {
+    const placedAt = new Date(Date.now() - 2 * DAY);
+    const storeOrder = (n: number, over: Partial<StoreOrder> = {}): StoreOrder => ({
+      id: String(n),
+      number: `#${1000 + n}`,
+      placedAt,
+      cancelled: false,
+      paid: true,
+      paymentStatus: "PAID",
+      held: false,
+      service: "Ground",
+      tags: ["vip"],
+      note: null,
+      shipTo: {
+        name: "Jane Smith",
+        company: null,
+        address1: "1 Main St",
+        address2: null,
+        city: "Austin",
+        region: "TX",
+        postalCode: "78701",
+        country: "US",
+        phone: null,
+      },
+      lines: [{ id: `line-${n}`, title: "Secret tee", quantity: 2, sku: "A", variantId: "1" }],
+      ...over,
+    });
+    const range = (from: number, to: number) =>
+      Array.from({ length: to - from + 1 }, (_, i) => storeOrder(from + i));
+    /** Asks for the orders of the last days; answers with the run and one try of its job. */
+    async function askOrders(t: Store, daysBack = 10) {
+      const fromDate = new Date(Date.now() - daysBack * DAY).toISOString().slice(0, 10);
+      const { id: runId, cursor } = await t.as((tx) =>
+        startBackfillRun(tx, t.ref, { fromDate, startedBy: t.userId }),
+      );
+      const event = await delivered(t, "store.backfill_requested");
+      return {
+        runId,
+        cursor,
+        run: (lastTry = false, signal?: AbortSignal) =>
+          backfillOrders(context(), event, logger, { lastTry, signal }),
+      };
+    }
+    const runRow = (runId: string) =>
+      one(
+        `select status, cursor, seen, created, already_there, skipped, refused, unreadable,
+                error_code from sync_runs where id = $1`,
+        [runId],
+      );
+    const ordersOf = async (t: Store) =>
+      (
+        await pg.query<Record<string, unknown>>(
+          `select source_id, number, status, readiness_blockers as blockers, channel_hold,
+                  channel_payment_status as payment from orders
+            where store_id = $1 order by source_id::int`,
+          [t.ref.storeId],
+        )
+      ).rows;
+    const stop = (t: Store, status: string) =>
+      pg.query("update stores set status = $2 where id = $1", [t.ref.storeId, status]);
+
+    it("reads every page from the day on, and passes what is cancelled or has nothing to ship", async () => {
+      shopify.pageSize = 2;
+      const t = await makeStore([variant(1, "A")]);
+      await (await ask(t)).run();
+      t.shop.orders = [
+        storeOrder(1, { placedAt: new Date(Date.now() - 20 * DAY) }),
+        storeOrder(2),
+        storeOrder(3, { cancelled: true }),
+        storeOrder(4, { lines: [] }),
+        storeOrder(5, { held: true }),
+        storeOrder(6, { paid: false, paymentStatus: "PENDING" }),
+        storeOrder(7, { shipTo: null }),
+        storeOrder(8, { shipTo: { ...storeOrder(8).shipTo!, country: "CA", region: "ON" } }),
+      ];
+      const { runId, run } = await askOrders(t);
+      await run();
+      expect(t.shop.calls.orders).toBe(4);
+      expect(await runRow(runId)).toEqual({
+        status: "done",
+        cursor: null,
+        seen: 7,
+        created: 5,
+        already_there: 0,
+        skipped: 2,
+        refused: 0,
+        unreadable: 0,
+        error_code: null,
+      });
+      const found = await ordersOf(t);
+      expect(found.map((o) => [o.source_id, o.status, o.blockers])).toEqual([
+        ["2", "READY_TO_SHIP", []],
+        ["5", "NEW", ["channel_hold"]],
+        ["6", "NEW", ["unpaid"]],
+        ["7", "NEW", ["address_incomplete"]],
+        ["8", "NEW", ["outside_area"]],
+      ]);
+      expect(found[0]).toMatchObject({ number: "#1002", payment: "PAID", channel_hold: false });
+      expect(
+        await one(
+          `select l.title, l.quantity, l.sku_id, l.source_line_id, l.external_sku,
+                  l.external_variant_id, o.service_promise, o.tags, o.placed_at
+             from order_lines l join orders o on o.id = l.order_id
+            where o.store_id = $1 and o.source_id = '2'`,
+          [t.ref.storeId],
+        ),
+      ).toEqual({
+        title: "Secret tee",
+        quantity: 2,
+        sku_id: t.skuId,
+        source_line_id: "line-2",
+        external_sku: "A",
+        external_variant_id: "1",
+        service_promise: "Ground",
+        tags: ["vip"],
+        placed_at: placedAt,
+      });
+      // The same message again calls nobody.
+      await run();
+      expect(t.shop.calls.orders).toBe(4);
+    });
+
+    it("run five times, each order is here once, with its note first", async () => {
+      const t = await makeStore();
+      t.shop.orders = [storeOrder(1, { note: "Secret gift" }), storeOrder(2)];
+      const rows: unknown[] = [];
+      for (let i = 0; i < 5; i++) {
+        const { runId, run } = await askOrders(t);
+        await run();
+        rows.push(await runRow(runId));
+      }
+      expect(rows[0]).toMatchObject({ created: 2, already_there: 0 });
+      expect(rows.slice(1)).toEqual(
+        Array(4).fill(expect.objectContaining({ status: "done", created: 0, already_there: 2 })),
+      );
+      expect(await ordersOf(t)).toHaveLength(2);
+      const notes = await pg.query(
+        `select n.type, n.visible_to_client, n.author_kind from order_notes n
+           join orders o on o.id = n.order_id where o.store_id = $1`,
+        [t.ref.storeId],
+      );
+      expect(notes.rows).toEqual([
+        { type: "channel_note", visible_to_client: true, author_kind: "system" },
+      ]);
+    });
+
+    it("a paused store stops the run before the refused order, and the next run carries on", async () => {
+      shopify.pageSize = 2;
+      const t = await makeStore();
+      t.shop.orders = range(1, 5);
+      const first = await askOrders(t);
+      const list = shopify.listOrders.bind(shopify);
+      shopify.listOrders = async (access, page) => {
+        const answer = await list(access, page);
+        if (page.after === "2") await stop(t, "paused");
+        return answer;
+      };
+      await first.run();
+      expect(await runRow(first.runId)).toMatchObject({
+        status: "failed",
+        error_code: "STORE_NOT_ACTIVE",
+        cursor: "2",
+        seen: 3,
+        created: 2,
+        refused: 1,
+      });
+      expect(
+        await one("select kind, source_ref from exceptions where store_id = $1", [t.ref.storeId]),
+      ).toEqual({ kind: "store_sync_failed", source_ref: "backfill" });
+      shopify.listOrders = list;
+      await stop(t, "active");
+      const next = await askOrders(t);
+      expect(next.cursor).toBe("2");
+      await next.run();
+      expect(await runRow(next.runId)).toMatchObject({ status: "done", seen: 3, created: 3 });
+      expect((await ordersOf(t)).map((o) => o.source_id)).toEqual(["1", "2", "3", "4", "5"]);
+    });
+
+    it("an archived client ends the run too, and an order already here is no refusal", async () => {
+      const t = await makeStore();
+      t.shop.orders = range(1, 1);
+      await (await askOrders(t)).run();
+      t.shop.orders = range(1, 2);
+      await pg.query("update clients set status = 'archived', archived_at = now() where id = $1", [
+        t.ref.clientId,
+      ]);
+      const { runId, run } = await askOrders(t);
+      await run();
+      expect(await runRow(runId)).toMatchObject({
+        status: "failed",
+        error_code: "CLIENT_ARCHIVED",
+        cursor: null,
+        already_there: 1,
+        refused: 1,
+      });
+    });
+
+    it("an order that is bad input is counted, listed and passed", async () => {
+      const t = await makeStore();
+      const bad = storeOrder(2, { lines: [{ ...storeOrder(2).lines[0]!, quantity: 100_001 }] });
+      t.shop.orders = [storeOrder(1), bad, storeOrder(3)];
+      const { runId, run } = await askOrders(t);
+      await run();
+      expect(await runRow(runId)).toMatchObject({ status: "done", created: 2, unreadable: 1 });
+      expect(
+        await one("select kind, source_ref, details from exceptions where store_id = $1", [
+          t.ref.storeId,
+        ]),
+      ).toEqual({
+        kind: "order_unreadable",
+        source_ref: "2",
+        details: { errorCode: "BAD_INPUT" },
+      });
+      expect(logs).toContainEqual({
+        message: "store order not readable",
+        meta: { storeId: t.ref.storeId, runId, fields: ["lines.0.quantity"] },
+      });
+    });
+
+    it("an error on one order keeps what was done, and the next try starts at that order", async () => {
+      const t = await makeStore();
+      t.shop.orders = range(1, 3);
+      const { runId, run } = await askOrders(t);
+      await pg.query(
+        `create function break_two() returns trigger language plpgsql as
+           $$ begin raise exception 'broken on purpose'; end $$`,
+      );
+      await pg.query(
+        `create trigger break_two before insert on orders for each row
+           when (new.source_id = '2') execute function break_two()`,
+      );
+      try {
+        await expect(run()).rejects.toThrow();
+      } finally {
+        await pg.query("drop function break_two() cascade");
+      }
+      expect(await runRow(runId)).toMatchObject({ status: "running", cursor: "1", created: 1 });
+      await run();
+      expect(await runRow(runId)).toMatchObject({
+        status: "done",
+        seen: 3,
+        created: 3,
+        already_there: 0,
+      });
+    });
+
+    it("a store that can't be reached is tried again; the last try ends the run", async () => {
+      const t = await makeStore();
+      t.shop.orders = range(1, 1);
+      const { runId, run } = await askOrders(t);
+      t.shop.failNext = "UNAVAILABLE";
+      await expect(run()).rejects.toMatchObject({ code: "UNAVAILABLE" });
+      expect(await runRow(runId)).toMatchObject({ status: "running" });
+      t.shop.failNext = "UNAVAILABLE";
+      await expect(run(true)).rejects.toMatchObject({ code: "UNAVAILABLE" });
+      expect(await runRow(runId)).toMatchObject({ status: "failed", error_code: "UNAVAILABLE" });
+    });
+
+    it("an answer that will not change fails the run and keeps the tokens", async () => {
+      const t = await makeStore();
+      for (const code of ["ACCESS_MISSING", "BAD_ANSWER", "BLOCKED"] as const) {
+        const { runId, run } = await askOrders(t);
+        t.shop.failNext = code;
+        await run();
+        expect(await runRow(runId)).toMatchObject({ status: "failed", error_code: code });
+      }
+      expect(await statusOf("stores", t.ref.storeId)).toBe("active");
+      expect(t.shop.calls.renew).toBe(0);
+      expect(
+        await one("select kind, times_seen from exceptions where store_id = $1", [t.ref.storeId]),
+      ).toEqual({ kind: "store_sync_failed", times_seen: 3 });
+    });
+
+    it("a refused token is renewed once; only a refused renewal disconnects the store", async () => {
+      const t = await makeStore();
+      t.shop.orders = range(1, 1);
+      const first = await askOrders(t);
+      t.shop.accessTokens.clear();
+      await first.run();
+      expect(await runRow(first.runId)).toMatchObject({ status: "done", created: 1 });
+      expect(t.shop.calls).toMatchObject({ renew: 1, orders: 2 });
+      const second = await askOrders(t);
+      t.shop.accessTokens.clear();
+      t.shop.refreshToken = "another";
+      await second.run();
+      expect(await statusOf("stores", t.ref.storeId)).toBe("disconnected");
+      expect(await runRow(second.runId)).toMatchObject({
+        status: "failed",
+        error_code: "STORE_DISCONNECTED",
+      });
+    });
+
+    it("stops between two orders at a shutdown, and goes on later", async () => {
+      const t = await makeStore();
+      t.shop.orders = range(1, 3);
+      const { runId, run } = await askOrders(t);
+      const over = new AbortController();
+      const list = shopify.listOrders.bind(shopify);
+      shopify.listOrders = async (access, page) => {
+        const answer = await list(access, page);
+        over.abort(new Error("over"));
+        return answer;
+      };
+      await expect(run(false, over.signal)).rejects.toThrow("over");
+      expect(await runRow(runId)).toMatchObject({ status: "running", created: 0 });
+      shopify.listOrders = list;
+      await run();
+      expect(await runRow(runId)).toMatchObject({ status: "done", created: 3 });
+    });
+
+    it("AC-20: another org's store with the same order ids is not touched", async () => {
+      const [t, other] = [await makeStore(), await makeStore()];
+      for (const store of [t, other]) store.shop.orders = range(1, 2);
+      await (await askOrders(t)).run();
+      expect(await ordersOf(t)).toHaveLength(2);
+      expect(await ordersOf(other)).toEqual([]);
+      expect(other.shop.calls.orders).toBe(0);
+      // A message that names a store of another org reads and writes nothing.
+      const { runId } = await askOrders(other);
+      const event = await delivered(other, "store.backfill_requested");
+      await backfillOrders(
+        context(),
+        { ...event, orgId: t.ref.orgId, clientId: t.ref.clientId },
+        logger,
+        {
+          lastTry: false,
+        },
+      );
+      expect(await runRow(runId)).toMatchObject({ status: "running", seen: 0 });
+      expect(other.shop.calls.orders).toBe(0);
+    });
+  });
+
   it("AC-10: the daily job renews what ends within 30 days, over every org", async () => {
     const soon = await makeStore([], { refreshMs: 29 * DAY });
     const paused = await makeStore([], { refreshMs: 5 * DAY });
@@ -426,6 +765,30 @@ describe.skipIf(!baseUrl && !process.env.CI)("the store jobs (spec 0022)", () =>
       );
       await t.as((tx) => setMapping(tx, t.ref, { mappingId, skuId: t.skuId, userId: t.userId }));
       await expect.poll(() => statusOf("orders", second), wait).toBe("READY_TO_SHIP");
+      t.shop.orders = [
+        {
+          id: "9",
+          number: "#1009",
+          placedAt: new Date(),
+          cancelled: false,
+          paid: true,
+          paymentStatus: "PAID",
+          held: false,
+          service: null,
+          tags: [],
+          note: "Secret",
+          shipTo: null,
+          lines: [{ id: "l", title: "Secret tee", quantity: 1, sku: null, variantId: "1" }],
+        },
+      ];
+      const fromDate = new Date(Date.now() - 5 * DAY).toISOString().slice(0, 10);
+      const { id: runId } = await t.as((tx) =>
+        startBackfillRun(tx, t.ref, { fromDate, startedBy: t.userId }),
+      );
+      await expect.poll(() => statusOf("sync_runs", runId), wait).toBe("done");
+      expect(await one("select created from sync_runs where id = $1", [runId])).toEqual({
+        created: 1,
+      });
       await worker.queue.send(jobs.channelsRenewTokens, {});
       await expect
         .poll(() => logs.some((l) => l.message === "store tokens renewed"), wait)

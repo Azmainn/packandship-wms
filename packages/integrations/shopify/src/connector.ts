@@ -56,8 +56,16 @@ const tokenSchema = z.object({
 });
 
 const gqlErrors = z.array(
-  z.object({ extensions: z.object({ code: z.string().optional() }).optional() }),
+  z.object({
+    message: z.string().optional(),
+    extensions: z.object({ code: z.string().optional() }).optional(),
+  }),
 );
+/**
+ * A field of customer data the app has no approval for comes back empty, with an error that
+ * Shopify documents by its text and without a code ("This app is not approved to use the ... field").
+ */
+const notApproved = /\bnot approved to (use|access)\b/i;
 
 const variantsSchema = z.object({
   shop: z.object({ id: z.string() }),
@@ -277,8 +285,10 @@ export function createShopifyConnector(
       .object({ data: z.unknown().optional(), errors: gqlErrors.optional() })
       .safeParse(body);
     if (!answer.success) throw new ConnectorError("BAD_ANSWER");
-    const codes = (answer.data.errors ?? []).map((error) => error.extensions?.code);
-    if (codes.includes("ACCESS_DENIED")) throw new ConnectorError("ACCESS_MISSING");
+    const errors = answer.data.errors ?? [];
+    const codes = errors.map((error) => error.extensions?.code);
+    if (codes.includes("ACCESS_DENIED") || errors.some((e) => notApproved.test(e.message ?? "")))
+      throw new ConnectorError("ACCESS_MISSING");
     if (codes.includes("THROTTLED")) throw new ConnectorError("UNAVAILABLE");
     const data = schema.safeParse(answer.data.data);
     if (codes.length > 0 || !data.success) throw new ConnectorError("BAD_ANSWER");

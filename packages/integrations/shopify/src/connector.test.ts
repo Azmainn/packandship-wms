@@ -162,6 +162,237 @@ describe("tokens (spec 0022 AC-9, AC-10)", () => {
   });
 });
 
+describe("open orders (spec 0022 AC-15, AC-16)", () => {
+  const since = new Date("2026-11-01T04:00:00Z");
+  const shop = { shopDomain, accessToken: "a-1" };
+  const line = (n: number, over: object = {}) => ({
+    id: `gid://shopify/LineItem/${n}`,
+    name: `Tee / ${n}`,
+    sku: " TEE-1 ",
+    requiresShipping: true,
+    unfulfilledQuantity: 2,
+    variant: { legacyResourceId: "45" },
+    ...over,
+  });
+  const lines = (nodes: object[], endCursor: string | null = null) => ({
+    pageInfo: { hasNextPage: endCursor !== null, endCursor },
+    nodes,
+  });
+  const node = (id: string, over: object = {}) => ({
+    id: `gid://shopify/Order/${id}`,
+    legacyResourceId: id,
+    name: `#${id}`,
+    createdAt: "2026-12-01T10:00:00Z",
+    cancelledAt: null,
+    displayFinancialStatus: "PAID",
+    displayFulfillmentStatus: "UNFULFILLED",
+    note: "Leave it at the door",
+    tags: ["vip"],
+    shippingLine: { title: "Ground" },
+    shippingAddress: {
+      name: "Jane Smith",
+      company: null,
+      address1: "1 Main St",
+      address2: null,
+      city: "Austin",
+      provinceCode: "TX",
+      province: "Texas",
+      zip: "78701",
+      countryCodeV2: "US",
+      phone: null,
+    },
+    lineItems: lines([line(1)]),
+    ...over,
+  });
+  const answer = (nodes: object[], hasNextPage = false) => ({
+    data: { orders: { pageInfo: { hasNextPage }, nodes } },
+  });
+  /** A connector that gives these answers one after the other, and what it was asked. */
+  function answers(...bodies: object[]) {
+    const fetch = vi.fn<typeof globalThis.fetch>(() =>
+      Promise.resolve(new Response(JSON.stringify(bodies.shift()))),
+    );
+    const sent = (call: number) =>
+      JSON.parse(fetch.mock.calls[call]![1]!.body as string) as {
+        query: string;
+        variables: Record<string, unknown>;
+      };
+    return { shopify: createShopifyConnector({ fetch }), sent, fetch };
+  }
+
+  it("asks for a page of 50 open orders from the day on, lowest id first", async () => {
+    const { shopify, sent } = answers(answer([node("90071992547409931")], true), answer([]));
+    const page = await shopify.listOrders(shop, { since, after: null });
+    expect(page.next).toBe("90071992547409931");
+    expect(page.orders).toEqual([
+      {
+        id: "90071992547409931",
+        number: "#90071992547409931",
+        placedAt: new Date("2026-12-01T10:00:00Z"),
+        cancelled: false,
+        paid: true,
+        paymentStatus: "PAID",
+        held: false,
+        service: "Ground",
+        tags: ["vip"],
+        note: "Leave it at the door",
+        shipTo: {
+          name: "Jane Smith",
+          company: null,
+          address1: "1 Main St",
+          address2: null,
+          city: "Austin",
+          region: "TX",
+          postalCode: "78701",
+          country: "US",
+          phone: null,
+        },
+        lines: [
+          {
+            id: "gid://shopify/LineItem/1",
+            title: "Tee / 1",
+            quantity: 2,
+            sku: "TEE-1",
+            variantId: "45",
+          },
+        ],
+      },
+    ]);
+    expect(sent(0).query).toContain("sortKey: ID");
+    expect(sent(0).variables).toMatchObject({
+      first: 50,
+      filter: "status:open created_at:>='2026-11-01T04:00:00.000Z'",
+    });
+    expect(await shopify.listOrders(shop, { since, after: page.next })).toEqual({
+      orders: [],
+      next: null,
+    });
+    expect(sent(1).variables.filter).toBe(
+      "status:open created_at:>='2026-11-01T04:00:00.000Z' id:>=90071992547409932",
+    );
+  });
+
+  it("keeps only what must be shipped and is not fulfilled yet", async () => {
+    const { shopify } = answers(
+      answer([
+        node("1", {
+          lineItems: lines([
+            line(1, { requiresShipping: false }),
+            line(2, { unfulfilledQuantity: 0 }),
+            line(3, { unfulfilledQuantity: 1, sku: "", variant: null }),
+          ]),
+        }),
+        node("2", {
+          cancelledAt: "2026-12-02T10:00:00Z",
+          shippingAddress: null,
+          shippingLine: null,
+          displayFinancialStatus: null,
+          lineItems: lines([]),
+        }),
+      ]),
+    );
+    const { orders } = await shopify.listOrders(shop, { since, after: null });
+    expect(orders[0]!.lines).toEqual([
+      {
+        id: "gid://shopify/LineItem/3",
+        title: "Tee / 3",
+        quantity: 1,
+        sku: null,
+        variantId: null,
+      },
+    ]);
+    expect(orders[1]).toMatchObject({
+      cancelled: true,
+      paid: false,
+      paymentStatus: null,
+      service: null,
+      shipTo: null,
+      lines: [],
+    });
+  });
+
+  it("paid is PAID or PARTIALLY_REFUNDED, and held is ON_HOLD or SCHEDULED, nothing else", async () => {
+    // Every value of Shopify's two lists (2026-10).
+    const payments =
+      "AUTHORIZED EXPIRED PAID PARTIALLY_PAID PARTIALLY_REFUNDED PENDING REFUNDED VOIDED".split(
+        " ",
+      );
+    const fulfillments =
+      "FULFILLED FULFILLMENT_NOT_REQUIRED IN_PROGRESS ON_HOLD OPEN PARTIALLY_FULFILLED PENDING_FULFILLMENT REQUEST_DECLINED RESTOCKED SCHEDULED UNFULFILLED".split(
+        " ",
+      );
+    const { shopify } = answers(
+      answer([
+        ...payments.map((p, i) => node(String(i + 1), { displayFinancialStatus: p })),
+        ...fulfillments.map((f, i) => node(String(i + 100), { displayFulfillmentStatus: f })),
+      ]),
+    );
+    const { orders } = await shopify.listOrders(shop, { since, after: null });
+    const [paid, held] = [orders.slice(0, payments.length), orders.slice(payments.length)];
+    expect(payments.filter((_, i) => paid[i]!.paid)).toEqual(["PAID", "PARTIALLY_REFUNDED"]);
+    expect(fulfillments.filter((_, i) => held[i]!.held)).toEqual(["ON_HOLD", "SCHEDULED"]);
+  });
+
+  it("an order with many lines is read to its last one", async () => {
+    const more = (nodes: object[], end: string | null = null) => ({
+      data: { order: { lineItems: lines(nodes, end) } },
+    });
+    const { shopify, sent, fetch } = answers(
+      answer([node("1", { lineItems: lines([line(1)], "c1") }), node("2")]),
+      more([line(2)], "c2"),
+      more([line(3)]),
+    );
+    const { orders } = await shopify.listOrders(shop, { since, after: null });
+    expect(orders.map((order) => order.lines.length)).toEqual([3, 1]);
+    expect(fetch).toHaveBeenCalledTimes(3);
+    expect(sent(1).variables).toEqual({ id: "gid://shopify/Order/1", first: 250, after: "c1" });
+    expect(sent(2).variables).toMatchObject({ after: "c2" });
+  });
+
+  it("an answer to another question is BAD_ANSWER: an older order, or one already passed", async () => {
+    const old = answers(answer([node("7", { createdAt: "2026-10-31T10:00:00Z" })]));
+    expect(await codeOf(old.shopify.listOrders(shop, { since, after: null }))).toBe("BAD_ANSWER");
+    const passed = answers(answer([node("7")]));
+    expect(await codeOf(passed.shopify.listOrders(shop, { since, after: "7" }))).toBe("BAD_ANSWER");
+  });
+
+  it("lines that lead nowhere end the reading, an order that is gone is tried again", async () => {
+    const page = answer([node("1", { lineItems: lines([line(1)], "c1") })]);
+    const empty = answers(page, { data: { order: { lineItems: lines([], "c1") } } });
+    expect(await codeOf(empty.shopify.listOrders(shop, { since, after: null }))).toBe("BAD_ANSWER");
+    const gone = answers(page, { data: { order: null } });
+    expect(await codeOf(gone.shopify.listOrders(shop, { since, after: null }))).toBe("UNAVAILABLE");
+  });
+
+  it.each([
+    [401, {}, "REFUSED"],
+    [403, "<html>", "BLOCKED"],
+    // An app without access to customer details: the address comes back empty, with this error.
+    [
+      200,
+      {
+        ...answer([node("1", { shippingAddress: null })]),
+        errors: [{ extensions: { code: "ACCESS_DENIED" } }],
+      },
+      "ACCESS_MISSING",
+    ],
+    // The same, as Shopify's page on protected customer data shows it: a text and no code.
+    [
+      200,
+      {
+        ...answer([node("1", { shippingAddress: null })]),
+        errors: [{ message: "This app is not approved to use the address1 field." }],
+      },
+      "ACCESS_MISSING",
+    ],
+    [200, { errors: [{ extensions: { code: "THROTTLED" } }] }, "UNAVAILABLE"],
+    [200, { data: null }, "BAD_ANSWER"],
+  ])("a %i answer %j is %s", async (status, body, code) => {
+    const { shopify } = connector(status, body);
+    expect(await codeOf(shopify.listOrders(shop, { since, after: null }))).toBe(code);
+  });
+});
+
 describe("variants (spec 0022 AC-12)", () => {
   const node = (id: string, over: object = {}) => ({
     legacyResourceId: id,
