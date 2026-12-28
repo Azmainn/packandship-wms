@@ -1,0 +1,323 @@
+"use client";
+
+import { ORDER_STATUS_LABELS, ORDER_STATUSES } from "@pns/domain/browser";
+import { ORDER_SEARCH_MAX, orderStoresSchema } from "@pns/shared/order-queue";
+import { CaretUpDownIcon } from "@phosphor-icons/react";
+import { skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useId, useRef, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { fieldClass } from "@/components/ui/field-classes";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { api } from "@/lib/api";
+import { isNotFound } from "@/lib/drawer-param";
+import {
+  fittingState,
+  isFiltered,
+  plainTab,
+  queueHref,
+  type QueueState,
+  storeOptions,
+} from "@/lib/order-queue";
+import { orderKeys } from "@/lib/orders";
+import { skuKeys, skuSchema } from "@/lib/skus";
+import { cn } from "@/lib/utils";
+import { Combobox } from "./combobox";
+import { FilterBar, type FilterBarItem, TimeRange } from "./filter-bar";
+import { ProductPicker } from "./product-picker";
+
+/** How long typing rests before the search runs. */
+const SEARCH_DELAY_MS = 250;
+/**
+ * Where the search words live: this person's query cache and nowhere else, because they are a
+ * customer's own (spec 0020 AC-13). They stay over a change of tab, and go with a reload.
+ */
+const WORDS_KEY = ["orders", "search-words"] as const;
+const ALL_STORES = "all";
+
+/** The search field's text, and the words the list is searched for once typing rests. */
+export function useOrderSearch() {
+  const queryClient = useQueryClient();
+  const { data: words = "" } = useQuery<string>({ queryKey: WORDS_KEY, queryFn: skipToken });
+  const [text, setText] = useState(words);
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
+
+  function run(raw: string) {
+    clearTimeout(timer.current);
+    queryClient.setQueryData(WORDS_KEY, raw.trim());
+  }
+  return {
+    words,
+    text,
+    type: (next: string) => {
+      setText(next);
+      clearTimeout(timer.current);
+      timer.current = setTimeout(() => run(next), SEARCH_DELAY_MS);
+    },
+    /** Now, without the pause: on Enter. */
+    run: () => run(text),
+    clear: () => {
+      setText("");
+      run("");
+    },
+  };
+}
+
+/** Changing a filter is no step of its own: Back leads away from the list (AC-10). */
+const show = (state: QueueState) => window.history.replaceState(null, "", queueHref(state));
+
+/**
+ * What the filters can offer, and whether those in the URL still fit. One that does not, since
+ * the sidebar moved to another client, is taken out of the URL (AC-10).
+ */
+export function useOrderFilters(
+  state: QueueState,
+  { clientId, enabled }: { clientId: string | null; enabled: boolean },
+) {
+  const { data: stores, isPending: storesPending } = useQuery({
+    queryKey: orderKeys.stores(clientId),
+    queryFn: () =>
+      api(`/api/v1/orders/stores${clientId ? `?clientId=${clientId}` : ""}`, {
+        schema: orderStoresSchema,
+      }),
+    enabled,
+  });
+  const { skuId } = state;
+  const product = useQuery({
+    queryKey: skuKeys.detail(skuId ?? ""),
+    queryFn: skuId ? () => api(`/api/v1/skus/${skuId}`, { schema: skuSchema }) : skipToken,
+  });
+  const productClientId = isNotFound(product.error) ? null : product.data?.client.id;
+  const fitting = fittingState(state, { stores, productClientId, clientId });
+  const href = queueHref(fitting);
+  const fits = fitting === state;
+  useEffect(() => {
+    if (!fits) window.history.replaceState(null, "", href);
+  }, [fits, href]);
+  return {
+    stores,
+    product: product.data ?? null,
+    /** Until this is false, an empty list may only come from a filter that does not fit. */
+    checking:
+      !fits ||
+      (state.storeId !== null && storesPending) ||
+      (skuId !== null && product.isPending && productClientId === undefined),
+  };
+}
+
+/**
+ * The filter row over the queue (AC-9): the search, the time range and the store in the row,
+ * the status and the product behind More filters. All but the words live in the URL.
+ */
+export function OrdersFilters({
+  state,
+  search,
+  known,
+  clientId,
+  severalClients,
+  masked,
+  onClearAll,
+}: {
+  state: QueueState;
+  search: ReturnType<typeof useOrderSearch>;
+  known: Pick<ReturnType<typeof useOrderFilters>, "stores" | "product">;
+  /** The client in effect: the sidebar's pick, or the only one there is. */
+  clientId: string | null;
+  severalClients: boolean;
+  /** This person sees customer details in part, so a search finds order numbers only. */
+  masked: boolean;
+  onClearAll: () => void;
+}) {
+  const searchId = useId();
+  const options = storeOptions(known.stores, { withClient: severalClients && clientId === null });
+  if (state.storeId && !options.some(({ value }) => value === state.storeId)) {
+    options.unshift({ value: state.storeId, label: known.stores ? "One store" : "Loading…" });
+  }
+  const filters: FilterBarItem[] = [
+    {
+      id: "store",
+      label: "Store",
+      primary: true,
+      value: state.storeId ?? ALL_STORES,
+      defaultValue: ALL_STORES,
+      render: (id) => (
+        <Combobox
+          id={id}
+          className="w-40"
+          searchLabel="Search stores"
+          options={[{ value: ALL_STORES, label: "All stores" }, ...options]}
+          value={state.storeId ?? ALL_STORES}
+          // Choosing the chosen one again gives null, which is every store too.
+          onChange={(value) => show({ ...state, storeId: value === ALL_STORES ? null : value })}
+        />
+      ),
+    },
+    ...(state.tab === "all"
+      ? [
+          {
+            id: "status",
+            label: "Status",
+            primary: false,
+            value: state.status,
+            defaultValue: [],
+            render: (id: string) => <StatusChoices id={id} state={state} />,
+          },
+        ]
+      : []),
+    {
+      id: "product",
+      label: "Product",
+      primary: false,
+      value: state.skuId ?? "",
+      defaultValue: "",
+      render: (id) => (
+        <ProductChoice id={id} state={state} clientId={clientId} product={known.product} />
+      ),
+    },
+  ];
+  return (
+    <FilterBar
+      className="px-4 py-3"
+      filters={filters}
+      onClearAll={onClearAll}
+      timeRangeActive={state.range !== null || search.words !== "" || search.text !== ""}
+      timeRange={
+        <>
+          <div className="grid w-full gap-1 md:w-80" data-filter="search">
+            <Label htmlFor={searchId}>Search</Label>
+            <Input
+              id={searchId}
+              type="search"
+              autoComplete="off"
+              spellCheck={false}
+              maxLength={ORDER_SEARCH_MAX}
+              placeholder={
+                masked ? "Order number" : "Order number, name, email, phone, ZIP or city"
+              }
+              value={search.text}
+              onChange={(e) => search.type(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") search.run();
+              }}
+            />
+          </div>
+          <TimeRange
+            value={state.range ?? "lifetime"}
+            onChange={(range) => show({ ...state, range: range === "lifetime" ? null : range })}
+          />
+        </>
+      }
+    />
+  );
+}
+
+/** Several statuses at once; none is every status. */
+function StatusChoices({ id, state }: { id: string; state: QueueState }) {
+  return (
+    <div id={id} role="group" aria-label="Status" className="grid grid-cols-2 gap-x-2">
+      {ORDER_STATUSES.map((status) => (
+        <div key={status} className="flex min-h-(--control-sm-h) items-center gap-1">
+          <Checkbox
+            id={`${id}-${status}`}
+            checked={state.status.includes(status)}
+            onCheckedChange={(on) =>
+              show({
+                ...state,
+                status: ORDER_STATUSES.filter((s) =>
+                  s === status ? on === true : state.status.includes(s),
+                ),
+              })
+            }
+          />
+          <label htmlFor={`${id}-${status}`} className="flex-1 cursor-pointer text-sm">
+            {ORDER_STATUS_LABELS[status]}
+          </label>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * One product, found with the search of the New order form. Products belong to a client, so
+ * without one in effect there is nothing to choose from; a product from a link still shows.
+ */
+function ProductChoice({
+  id,
+  state,
+  clientId,
+  product,
+}: {
+  id: string;
+  state: QueueState;
+  clientId: string | null;
+  product: { name: string; sku: string } | null;
+}) {
+  const [open, setOpen] = useState(false);
+  const { skuId } = state;
+  const label = skuId
+    ? product
+      ? `${product.sku} · ${product.name}`
+      : "One product"
+    : clientId
+      ? "All products"
+      : "Pick a client in the sidebar first";
+  return (
+    <div className="grid gap-2">
+      <Popover open={open} onOpenChange={setOpen}>
+        <PopoverTrigger asChild>
+          <button
+            id={id}
+            type="button"
+            // As the other choices: a button named "Product" would not say what is chosen.
+            role="combobox"
+            aria-expanded={open}
+            disabled={clientId === null}
+            className={cn(
+              fieldClass,
+              "flex cursor-pointer items-center justify-between gap-2 text-left",
+            )}
+          >
+            <span className="truncate">{label}</span>
+            <CaretUpDownIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+          </button>
+        </PopoverTrigger>
+        {clientId ? (
+          <PopoverContent
+            aria-label="Choose a product"
+            className="w-(--radix-popover-trigger-width) min-w-56 p-0"
+          >
+            <ProductPicker
+              clientId={clientId}
+              onPick={({ id: picked }) => {
+                show({ ...state, skuId: picked });
+                setOpen(false);
+              }}
+            />
+          </PopoverContent>
+        ) : null}
+      </Popover>
+      {skuId ? (
+        <Button
+          size="sm"
+          className="justify-self-start"
+          onClick={() => show({ ...state, skuId: null })}
+        >
+          Show all products
+        </Button>
+      ) : null}
+    </div>
+  );
+}
+
+/** Every filter and the words back to their start, on the same tab. */
+export function clearFilters(
+  state: QueueState,
+  search: Pick<ReturnType<typeof useOrderSearch>, "clear">,
+) {
+  search.clear();
+  if (isFiltered(state)) show(plainTab(state.tab));
+}

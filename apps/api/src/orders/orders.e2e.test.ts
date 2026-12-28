@@ -173,8 +173,8 @@ describe.skipIf(!baseUrl && !process.env.CI)("orders API and isolation (spec 001
     let wB: OrderListItem;
     const waiting = { shipTo: { ...JANE, postalCode: "" }, allowIncomplete: true };
     const visible = (): Record<Role, string[]> => ({
-      admin: [o2.id, o1.id],
-      finance: [o2.id, o1.id],
+      admin: [o1.id, o2.id],
+      finance: [o1.id, o2.id],
       supervisor: [o1.id],
       operator: [o1.id],
       client_admin: [o1.id],
@@ -193,7 +193,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("orders API and isolation (spec 001
       ).order;
     });
 
-    it("GET /orders lists exactly the orders in each role's scope, newest first (AC-10)", async () => {
+    it("GET /orders lists exactly the orders in each role's scope, oldest first (AC-10)", async () => {
       for (const role of ROLES) {
         const own = visible()[role];
         expect(
@@ -221,7 +221,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("orders API and isolation (spec 001
       const waits: Record<string, string> = { [o1.id]: w1.id, [o2.id]: w2.id };
       for (const role of ROLES) {
         // Newest first: both waiting orders came after both Ready ones.
-        const ready = visible()[role];
+        const ready = visible()[role].reverse();
         const all = [...ready.map((id) => waits[id]!), ...ready];
         const items = await listed(cookies[role], "&tab=all");
         expect(
@@ -410,7 +410,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("orders API and isolation (spec 001
     });
     expect((await listed(cookies.admin)).find((o) => o.id === order.id)).toEqual(order);
     // The raw answer, before a schema could drop a field.
-    const raw = (await list(cookies.admin, "?limit=1")).body as { items: unknown[] };
+    const raw = (await list(cookies.admin, "?limit=1&tab=all")).body as { items: unknown[] };
     expect(raw.items[0]).toEqual({
       id: order.id,
       number: expect.stringMatching(/^PS-/) as string,
@@ -429,6 +429,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("orders API and isolation (spec 001
       },
       weightOz: 26.25,
       latestNote: null, // always there (spec 0018 AC-22)
+      hold: null, // and so is this (spec 0020 AC-4)
     });
     const unknown = await make({
       lines: [
@@ -930,15 +931,22 @@ describe.skipIf(!baseUrl && !process.env.CI)("orders API and isolation (spec 001
           made.push(order.id);
         });
       }
-      const seen: string[] = [];
-      let cursor: string | null = "";
-      while (cursor !== null) {
-        const query = `?limit=2&clientId=${clientId}${cursor ? `&cursor=${cursor}` : ""}`;
-        const page = orderListSchema.parse((await list(cookies.admin, query)).body);
-        seen.push(...page.items.map((o) => o.id));
-        cursor = page.nextCursor;
+      // Oldest first on Ready to ship, newest first on All orders (spec 0020 AC-2).
+      for (const [tab, expected] of [
+        ["ready", [...made].sort()],
+        ["all", [...made].sort().reverse()],
+      ] as const) {
+        const seen: string[] = [];
+        let cursor: string | null = "";
+        while (cursor !== null) {
+          const from = cursor ? `&cursor=${cursor}` : "";
+          const query = `?limit=2&tab=${tab}&clientId=${clientId}${from}`;
+          const page = orderListSchema.parse((await list(cookies.admin, query)).body);
+          seen.push(...page.items.map((o) => o.id));
+          cursor = page.nextCursor;
+        }
+        expect(seen, tab).toEqual(expected);
       }
-      expect(seen).toEqual([...made].sort().reverse());
     });
 
     it.each(["tab=nope", "clientId=x", "limit=0", "limit=101", "cursor=junk"])(

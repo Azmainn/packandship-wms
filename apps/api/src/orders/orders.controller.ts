@@ -1,5 +1,9 @@
-import { Body, Controller, Get, Headers, Inject, Post, Query, Res } from "@nestjs/common";
-import { manualOrderInputSchema, ORDER_TABS } from "@pns/shared";
+import { Body, Controller, Get, Headers, HttpCode, Inject, Post, Query, Res } from "@nestjs/common";
+import {
+  manualOrderInputSchema,
+  orderFilterQuerySchema,
+  orderSearchInputSchema,
+} from "@pns/shared";
 import type { Response } from "express";
 import { z } from "zod";
 import { Can } from "../auth/decorators";
@@ -9,10 +13,8 @@ import { parseInput } from "../common/errors";
 import { IDEMPOTENCY_KEY_HEADER, idempotencyKey } from "../common/idempotency-key";
 import { OrdersService } from "./orders.service";
 
-const listQuerySchema = pageQuerySchema.extend({
-  tab: z.enum(ORDER_TABS).default("ready"),
-  clientId: z.uuid().optional(),
-});
+const clientQuerySchema = z.object({ clientId: z.uuid().optional() });
+const listQuerySchema = pageQuerySchema.and(orderFilterQuerySchema);
 
 /** Orders (spec 0016): admins, supervisors and client admins enter them, every role reads. */
 @Controller("v1/orders")
@@ -41,5 +43,28 @@ export class OrdersController {
   @Can("orders.read")
   list(@CurrentAuth() auth: RequestAuth, @Query() query: unknown) {
     return this.orders.list(auth, parseInput(listQuerySchema, query));
+  }
+
+  /** How many orders wait on Ready to ship and on On hold (spec 0020 AC-5). */
+  @Get("counts")
+  @Can("orders.read")
+  counts(@CurrentAuth() auth: RequestAuth, @Query() query: unknown) {
+    return this.orders.counts(auth, parseInput(clientQuerySchema, query).clientId);
+  }
+
+  /** What the Store filter offers (spec 0020 AC-8). */
+  @Get("stores")
+  @Can("orders.read")
+  stores(@CurrentAuth() auth: RequestAuth, @Query() query: unknown) {
+    return this.orders.stores(auth, parseInput(clientQuerySchema, query).clientId);
+  }
+
+  /** A read: the words travel in the body so that no URL or log ever holds them (AC-12). */
+  @Post("search")
+  @Can("orders.read")
+  @HttpCode(200)
+  search(@CurrentAuth() auth: RequestAuth, @Body() body: unknown) {
+    const { text, ...filter } = parseInput(orderSearchInputSchema, body);
+    return this.orders.list(auth, filter, text);
   }
 }

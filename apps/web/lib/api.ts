@@ -111,7 +111,7 @@ export async function api<T>(path: string, init: ApiCall<T>): Promise<T> {
 }
 
 interface ApiCall<T> {
-  method?: "GET" | "POST" | "PATCH";
+  method?: "GET" | "POST" | "PUT" | "PATCH";
   body?: unknown;
   schema: z.ZodType<T>;
   /** A POST that changes nothing (it keeps a token out of the URL). */

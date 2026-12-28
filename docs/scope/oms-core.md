@@ -81,15 +81,15 @@ spec [0016](../specs/0016-manual-order-ready-to-ship/index.md) (approved by Ayaz
 - [x] Review it (fresh model): `/check review manual order to ready to ship`
 - [ ] Document it: `/document manual order to ready to ship`
 
-### 17. Orders queue: tabs, columns, filters, saved views · planned · two key (slice 2)
+### 17. Orders queue: tabs, columns, filters, saved views · in-progress · two key (slice 2)
 The full Orders queue: tabs Ready to ship, On hold, Shipped, All orders; the 5 default columns; store and time filters visible, SKU and service under More filters; saved presets; server side pagination; bulk bar after a selection.
 **Done when:** each tab shows the right orders, filters and the time range are reflected in the URL, a saved view reloads exactly, status shows only on All orders, and the grid stays paginated on the server.
 spec [0020](../specs/0020-orders-queue/index.md) (approved by Ayaz, 27 Dec 2026) · [wave 3 plan](../reviews/2026-12-27-wave-3-plan.md)
 - [x] Design it (spec): `/architect orders queue`
 - [ ] Build it: `/develop orders queue`
-  - [ ] Slice 1: the four tabs in their order, with counts
-  - [ ] Slice 2: the database, migration 0014 (two key; may start first)
-  - [ ] Slice 3: filters and search
+  - [x] Slice 1: the four tabs in their order, with counts; [verify ledger](../reviews/2026-12-27-orders-queue-13-and-completion-verify.md) PASS
+  - [x] Slice 2: the database, migration 0014 (two key), PR #139
+  - [x] Slice 3: filters and search (same PR and ledger as slice 1)
   - [ ] Slice 4: saved views and the proofs
 - [ ] Verify it: `/check verify orders queue`
 - [ ] Test it: `/test orders queue`
@@ -136,10 +136,10 @@ Split from 21 (Ayaz, 25 Dec 2026), because a manual order may be saved incomplet
 **Done when:** an order that waits for its address or a product can be completed in the drawer, its checks run again, and it moves on when nothing else fails; an order that is complete can't be changed here.
 spec [0019](../specs/0019-complete-incomplete-order.md) (approved by Ayaz, 27 Dec 2026) · [wave 3 plan](../reviews/2026-12-27-wave-3-plan.md)
 - [x] Design it (spec): `/architect complete an incomplete order`
-- [ ] Build it: `/develop complete an incomplete order`
+- [x] Build it: `/develop complete an incomplete order`
   - [x] Slice 1: the two routes and the guarded writer (two key); code in `packages/db/src/orders/edits.ts`, `apps/api/src/orders/order-edit.*.ts`
-  - [ ] Slice 2: the two forms in the drawer
-- [ ] Verify it: `/check verify complete an incomplete order`
+  - [x] Slice 2: the two forms in the drawer; [verify ledger](../reviews/2026-12-27-orders-queue-13-and-completion-verify.md) PASS
+- [x] Verify it: `/check verify complete an incomplete order`
 - [ ] Test it: `/test complete an incomplete order`
 - [ ] Review it (fresh model): `/check review complete an incomplete order`
 - [ ] Document it: `/document complete an incomplete order`

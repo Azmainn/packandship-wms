@@ -1,26 +1,33 @@
 "use client";
 
 import type { Role } from "@pns/domain";
-import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
-import { useClientPick } from "@/components/shell/use-client-pick";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
-import { ME_CONTEXT_KEY, meContextSchema, selectedClientId } from "@/lib/context";
 import { useDrawerParam } from "@/lib/drawer-param";
 import {
   ORDER_PARAM,
   type OrderFilter,
   orderKeys,
   orderListSchema,
-  type OrderTab,
-  ordersUrl,
-  tabHref,
+  ordersCall,
+  wordsRefused,
 } from "@/lib/orders";
+import {
+  isFiltered,
+  plainTab,
+  queueEmpty,
+  queueHref,
+  type QueueState,
+  queueStateOf,
+} from "@/lib/order-queue";
 import { usePagedList } from "@/lib/paged-list";
 import { OrderDrawer } from "./order-drawer";
+import { clearFilters, OrdersFilters, useOrderFilters, useOrderSearch } from "./orders-filters";
 import { OrdersTable } from "./orders-table";
+import { useClientFilter } from "./use-client-filter";
 
 /** The browser's clock, moved on once a minute, so an open page does not show old ages. */
 function useNow(): number {
@@ -32,58 +39,90 @@ function useNow(): number {
   return now;
 }
 
-/** `client` is the one the sidebar narrows the list to, if any: "none" is then only about it. */
-function emptyOf(tab: OrderTab, canCreate: boolean, client: string | null) {
-  if (tab === "ready") {
-    return {
-      title: client ? `No orders are ready to ship for ${client}` : "No orders are ready to ship",
-      description: "Orders that can't ship yet wait under All orders, each with its reason.",
-      action: (
-        <Button asChild>
-          <Link href={tabHref("all")}>Open All orders</Link>
-        </Button>
-      ),
-    };
-  }
-  if (client) {
-    return {
-      title: `No orders for ${client} yet`,
-      description: "Choose All clients to see the orders of the others.",
-    };
-  }
+/** An empty list's words, and its buttons. */
+function emptyOf(
+  state: QueueState,
+  at: Parameters<typeof queueEmpty>[1],
+  /** Not given while nothing can be cleared yet. */
+  onClear?: () => void,
+) {
+  const { title, description, actions = [] } = queueEmpty(state.tab, at);
+  const buttons = {
+    openAll: (
+      <Button key="openAll" asChild>
+        <Link href={queueHref(plainTab("all"))}>Open All orders</Link>
+      </Button>
+    ),
+    searchAll: (
+      <Button key="searchAll" asChild>
+        <Link href={queueHref({ ...state, tab: "all" })}>Search all orders</Link>
+      </Button>
+    ),
+    clear: (
+      <Button key="clear" onClick={onClear}>
+        Clear all
+      </Button>
+    ),
+  };
   return {
-    title: "No orders yet",
-    description: canCreate
-      ? "Add the first one with New order, at the top of the page."
-      : "Every order shows here, also one that can't ship yet.",
+    title,
+    description,
+    action:
+      actions.length > 0 ? (
+        <div className="flex flex-wrap justify-center gap-2">
+          {actions.map((action) => buttons[action])}
+        </div>
+      ) : undefined,
   };
 }
 
 function OrdersList({
   filter,
+  checking,
   oneClient,
-  empty,
+  emptyAt,
+  onClear,
   drawer,
   masked,
 }: {
   masked: boolean;
   filter: OrderFilter;
+  /** A filter of the URL may not fit: an empty list says nothing yet. */
+  checking: boolean;
   oneClient: boolean;
   drawer: ReturnType<typeof useDrawerParam>;
-  empty: ReturnType<typeof emptyOf>;
+  emptyAt: { client: string | null; canCreate: boolean };
+  onClear: () => void;
 }) {
   const { list } = usePagedList({
     queryKey: orderKeys.list(filter),
-    load: (cursor) => api(ordersUrl(cursor, filter), { schema: orderListSchema }),
+    load: (cursor) => {
+      const { path, ...call } = ordersCall(cursor, filter);
+      return api(path, { schema: orderListSchema, ...call });
+    },
   });
+  const tooLong = wordsRefused(list.error);
+  const shown = tooLong
+    ? ({ ...list, rows: [], state: "empty", error: null } as const)
+    : checking && list.state === "empty"
+      ? ({ ...list, rows: undefined, state: "loading" } as const)
+      : list;
   return (
     <OrdersTable
-      {...list}
+      {...shown}
       tab={filter.tab}
       oneClient={oneClient}
       masked={masked}
       now={useNow()}
-      empty={empty}
+      empty={emptyOf(
+        filter,
+        {
+          ...emptyAt,
+          filtered: isFiltered(filter),
+          search: filter.words ? { masked, tooLong } : null,
+        },
+        onClear,
+      )}
       drawer={drawer}
     />
   );
@@ -91,24 +130,31 @@ function OrdersList({
 
 /** One tab's list, and over it the drawer of the order the URL names (spec 0018 AC-19). */
 export function OrdersPanel({
-  tab,
   canCreate,
   role,
   masked,
   canNote,
+  canEdit,
 }: {
-  tab: OrderTab;
   canCreate: boolean;
   role: Role;
   /** This person sees customer details in part only. */
   masked: boolean;
   canNote: boolean;
+  canEdit: boolean;
 }) {
   const drawer = useDrawerParam(ORDER_PARAM);
+  const state = queueStateOf(useSearchParams());
   return (
     <>
-      <PickedList tab={tab} canCreate={canCreate} drawer={drawer} masked={masked} />
-      <OrderDrawer drawer={drawer} role={role} masked={masked} canNote={canNote} />
+      <PickedList state={state} canCreate={canCreate} drawer={drawer} masked={masked} />
+      <OrderDrawer
+        drawer={drawer}
+        role={role}
+        masked={masked}
+        canNote={canNote}
+        canEdit={canEdit}
+      />
     </>
   );
 }
@@ -118,43 +164,57 @@ export function OrdersPanel({
  * filter, the server decides what the caller may see.
  */
 function PickedList({
-  tab,
+  state,
   canCreate,
   drawer,
   masked,
 }: {
-  tab: OrderTab;
+  state: QueueState;
   canCreate: boolean;
   drawer: ReturnType<typeof useDrawerParam>;
   masked: boolean;
 }) {
-  const context = useQuery({
-    queryKey: ME_CONTEXT_KEY,
-    queryFn: () => api("/api/v1/me/context", { schema: meContextSchema }),
-  });
-  const [stored] = useClientPick();
-  const clients = context.data?.clients ?? [];
+  const { context, clients, stored, clientId } = useClientFilter();
+  const search = useOrderSearch();
+  // The caller's one client is in effect without a pick.
+  const inEffect = clientId ?? (clients.length === 1 ? clients[0]!.id : null);
+  const known = useOrderFilters(state, { clientId: inEffect, enabled: !context.isPending });
+  const onClear = () => clearFilters(state, search);
+  const filters = (
+    <OrdersFilters
+      state={state}
+      search={search}
+      known={known}
+      clientId={inEffect}
+      severalClients={clients.length > 1}
+      masked={masked}
+      onClearAll={onClear}
+    />
+  );
   if (context.isPending) {
     // Until the clients are known, the pick is not: asking now would show, for a moment,
     // the orders of every client.
     return (
-      <OrdersTable
-        tab={tab}
-        rows={undefined}
-        state="loading"
-        oneClient={false}
-        masked={masked}
-        now={0}
-        empty={emptyOf(tab, canCreate, null)}
-      />
+      <>
+        {filters}
+        <OrdersTable
+          tab={state.tab}
+          rows={undefined}
+          state="loading"
+          oneClient={false}
+          masked={masked}
+          now={0}
+          empty={{ title: "" }}
+        />
+      </>
     );
   }
-  const clientId = selectedClientId(clients, stored);
   // The caller's one client is no narrowing: there is nothing else to choose.
   const narrowedTo =
     clients.length > 1 ? (clients.find((c) => c.id === clientId)?.name ?? null) : null;
   return (
     <>
+      {filters}
       {context.isError && !context.data && stored !== null ? (
         // Without the client list the pick cannot be checked, so it is not used: say so.
         <div role="status" className="flex flex-wrap items-center gap-3 px-4 py-3 text-sm">
@@ -165,10 +225,12 @@ function PickedList({
         </div>
       ) : null}
       <OrdersList
-        filter={{ tab, clientId }}
+        filter={{ ...state, clientId, words: search.words }}
+        checking={known.checking}
         oneClient={clients.length === 1}
         masked={masked}
-        empty={emptyOf(tab, canCreate, narrowedTo)}
+        emptyAt={{ client: narrowedTo, canCreate }}
+        onClear={onClear}
         drawer={drawer}
       />
     </>

@@ -20,6 +20,7 @@ import {
 import { z } from "zod";
 import { ApiFailure, messageOf } from "./api";
 import { selectedClientId } from "./context";
+import type { QueueState } from "./order-queue";
 import { pageUrl } from "./paged-list";
 import { outcomeUnknown, type Sku } from "./skus";
 
@@ -30,18 +31,11 @@ import { outcomeUnknown, type Sku } from "./skus";
  */
 export { orderCreateResultSchema, type OrderListItem, orderListSchema, type OrderTab };
 
-/** The page's one search param: `/orders?tab=all`. Without it, Ready to ship. */
-const TAB_PARAM = "tab";
-/** The tab a URL names; anything but "all" is the default. */
-export const tabOf = (raw: string | string[] | undefined): OrderTab =>
-  raw === "all" ? "all" : "ready";
-export const tabHref = (tab: OrderTab): string =>
-  tab === "all" ? `/orders?${TAB_PARAM}=all` : "/orders";
 /** The search param that opens the order's drawer (spec 0018 AC-19). */
 export const ORDER_PARAM = "order";
 /** Where "View" in a toast leads: to the order's drawer, over the list that holds every order. */
 const viewHref = (orderId: string): string =>
-  `${tabHref("all")}&${new URLSearchParams({ [ORDER_PARAM]: orderId }).toString()}`;
+  `/orders?${new URLSearchParams({ tab: "all" satisfies OrderTab, [ORDER_PARAM]: orderId }).toString()}`;
 
 /** Said for a line with no product, and for an order with nothing of its address to show. */
 export const NOT_IN_CATALOG = "Not in catalog";
@@ -50,31 +44,72 @@ export const ADDRESS_UNREADABLE = "Address can't be read";
 /** Under a masked address, so nobody takes it for a broken one (Ayaz, 27 Dec 2026). */
 export const SHOWN_IN_PART = "Shown in part";
 
-export interface OrderFilter {
-  tab: OrderTab;
+export interface OrderFilter extends QueueState {
   /** The sidebar's client pick; null is every client the caller has. */
   clientId: string | null;
+  /** The search words, trimmed; empty is no search. */
+  words: string;
 }
 
 /** Query keys, all under the per user cache (`UserQueryScope`). */
 export const orderKeys = {
   lists: ["orders", "list"] as const,
-  list: (f: OrderFilter) => ["orders", "list", f.tab, f.clientId] as const,
+  list: (f: OrderFilter) => ["orders", "list", f] as const,
+  /** Under the lists, so whatever makes them read again makes the numbers read again too. */
+  counts: (clientId: string | null) => ["orders", "list", "counts", clientId] as const,
+  /** What the Store filter offers. */
+  stores: (clientId: string | null) => ["orders", "stores", clientId] as const,
 };
 
-/** The URL of one page of a tab. */
-export const ordersUrl = (cursor: string | null, { tab, clientId }: OrderFilter): string => {
-  const extra = new URLSearchParams({ tab, ...(clientId ? { clientId } : {}) });
-  return `${pageUrl("/api/v1/orders", cursor)}&${extra.toString()}`;
-};
+/**
+ * The call for one page of a tab. A search is a POST that only reads: its words are a
+ * customer's own, and in a body they reach no URL, history or log (spec 0020 AC-13).
+ */
+export function ordersCall(
+  cursor: string | null,
+  { tab, clientId, storeId, range, status, skuId, words }: OrderFilter,
+): { path: string; body?: Record<string, unknown>; readOnly?: true } {
+  const filters = {
+    tab,
+    ...(clientId ? { clientId } : {}),
+    ...(storeId ? { storeId } : {}),
+    ...(range ? { range } : {}),
+    ...(skuId ? { skuId } : {}),
+  };
+  if (words) {
+    return {
+      path: "/api/v1/orders/search",
+      body: {
+        ...filters,
+        ...(status.length > 0 ? { status } : {}),
+        text: words,
+        limit: 50,
+        ...(cursor ? { cursor } : {}),
+      },
+      readOnly: true,
+    };
+  }
+  const query = new URLSearchParams({
+    ...filters,
+    ...(status.length > 0 ? { status: status.join(",") } : {}),
+  });
+  return { path: `${pageUrl("/api/v1/orders", cursor)}&${query.toString()}` };
+}
+
+/** True when the server refused the words themselves: there were too many to be a name. */
+export function wordsRefused(error: unknown): boolean {
+  if (!(error instanceof ApiFailure) || error.code !== "VALIDATION_FAILED") return false;
+  const parsed = issuesSchema.safeParse(error.details);
+  return parsed.success && parsed.data.issues.some(({ path }) => path === "text");
+}
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 
-/** How long ago an order was placed: "now", "12 min", "5 h", "1 day". Whole units, cut off. */
-export function ageText(placedAt: string, now: number): string {
-  const age = now - Date.parse(placedAt);
+/** How long ago an order was placed or put on hold: "now", "12 min", "5 h", "1 day". Whole units, cut off. */
+export function ageText(since: string, now: number): string {
+  const age = now - Date.parse(since);
   // A server clock a little ahead of this one is also "now".
   if (age < MINUTE) return "now";
   if (age < HOUR) return `${Math.floor(age / MINUTE)} min`;
@@ -267,7 +302,8 @@ function textAt(path: string): string | undefined {
   return undefined;
 }
 
-function errorsAt(paths: readonly string[]): OrderErrors {
+/** The errors of the broken rules the server or the shared schema names, at their fields. */
+export function orderErrorsAt(paths: readonly string[]): OrderErrors {
   return Object.fromEntries(
     paths.flatMap((path) => {
       const text = textAt(path);
@@ -295,9 +331,11 @@ const FORM_LABELS: Record<AddressProblem, string> = {
   postal_code_invalid: "Enter a 5 digit ZIP, or ZIP+4",
 };
 
-function addressErrors(problems: readonly AddressProblem[]): OrderErrors {
+/** Each address problem at its field. A code this page does not know is left out. */
+export function addressErrors(problems: readonly string[]): OrderErrors {
+  const known = problems.filter((p): p is AddressProblem => Object.hasOwn(PROBLEM_FIELD, p));
   return Object.fromEntries(
-    problems.map((problem) => {
+    known.map((problem) => {
       const field = PROBLEM_FIELD[problem];
       return [field ? `shipTo.${field}` : "form", FORM_LABELS[problem]];
     }),
@@ -360,7 +398,7 @@ export function readOrder(d: OrderDraft, inactive: ReadonlySet<string> = new Set
   );
   const errors = { ...addressErrors(addressProblems), ...unmatchedErrors(d.lines, unmatched) };
   if (!parsed.success) {
-    const broken = errorsAt(parsed.error.issues.map((i) => i.path.join(".")));
+    const broken = orderErrorsAt(parsed.error.issues.map((i) => i.path.join(".")));
     return { kind: "refused", errors: { ...errors, ...broken } };
   }
   if (addressProblems.length + unmatched.length === 0) {
@@ -373,9 +411,9 @@ export function readOrder(d: OrderDraft, inactive: ReadonlySet<string> = new Set
   return { kind: "incomplete", body: parsed.data, errors, reasons };
 }
 
-/** Shown with "Save anyway". The last sentence goes when an order can be completed or cancelled. */
+/** Shown with "Save anyway". The last sentence goes when an order can be cancelled (feature 20). */
 export const INCOMPLETE_WARNING =
-  "Fix it and choose Create order, or save it as it is. A saved order waits in New and can't ship. Once saved it can't be changed or cancelled yet.";
+  "Fix it and choose Create order, or save it as it is. A saved order waits in New and can't ship. You can complete it later from the order. It can't be cancelled yet.";
 
 const issuesSchema = z.object({ issues: z.array(z.object({ path: z.string() })) });
 const incompleteSchema = z.object({
@@ -402,16 +440,13 @@ export function orderErrors(error: unknown, lines: readonly OrderLine[]): OrderE
   let errors: OrderErrors = {};
   if (error.code === "VALIDATION_FAILED") {
     const parsed = issuesSchema.safeParse(error.details);
-    errors = errorsAt(parsed.success ? parsed.data.issues.map((i) => i.path) : []);
+    errors = orderErrorsAt(parsed.success ? parsed.data.issues.map((i) => i.path) : []);
   }
   if (error.code === "ORDER_INCOMPLETE") {
     const parsed = incompleteSchema.safeParse(error.details);
     if (parsed.success) {
-      const known = parsed.data.addressProblems.filter((p): p is AddressProblem =>
-        Object.hasOwn(PROBLEM_FIELD, p),
-      );
       errors = {
-        ...addressErrors(known),
+        ...addressErrors(parsed.data.addressProblems),
         ...unmatchedErrors(lines, parsed.data.unmatchedLines),
       };
     }
@@ -446,24 +481,14 @@ export const leavesOut = (picked: string | null, clientId: string): boolean =>
   picked !== null && picked !== clientId;
 
 /**
- * The toast after a save, from the answer alone (AC-18). "View" leads to the order: every
- * order that is not on the list the person sees has one, so a Ready one has it only when the
- * sidebar is on another client.
+ * The toast after a save, from the answer alone (spec 0016 AC-18). "View" leads to the order,
+ * a Ready one too: Ready to ship is oldest first, so a new one is not on top (spec 0020).
  */
-export function savedToast(
-  { order, created }: OrderCreateResult,
-  /** The sidebar's pick; null is every client. */
-  picked: string | null,
-): { text: string; view: string | null } {
-  const { id, number, status, client } = order;
+export function savedToast({ order, created }: OrderCreateResult): { text: string; view: string } {
+  const { id, number, status } = order;
   const view = viewHref(id);
   if (!created) return { text: `This order was already saved as ${number}.`, view };
-  if (status === "READY_TO_SHIP") {
-    return {
-      text: `Order ${number} is ready to ship.`,
-      view: leavesOut(picked, client.id) ? view : null,
-    };
-  }
+  if (status === "READY_TO_SHIP") return { text: `Order ${number} is ready to ship.`, view };
   const label = ORDER_STATUS_LABELS[status];
   const reasons = reasonsOf(order);
   if (!reasons) return { text: `Order ${number} saved. Its status is ${label}.`, view };
