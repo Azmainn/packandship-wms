@@ -214,6 +214,25 @@ describe.skipIf(!baseUrl && !process.env.CI)("user management API (spec 0024)", 
       );
     });
 
+    it("takes an id in capitals, in the address and in the body", async () => {
+      const p = await viewer(a.c1.id);
+      const upper = p.body.userId.toUpperCase();
+      ok(await act(cookies.admin, upper, "deactivate"));
+      ok(await act(cookies.admin, upper, "reactivate"));
+      const before = await snapshot();
+      ok(
+        await change(cookies.admin, upper, {
+          role: "client_viewer",
+          clientIds: [a.c1.id.toUpperCase()],
+          warehouseIds: [],
+        }),
+      );
+      expect(await snapshot()).toEqual(before);
+      expect(await act(cookies.admin, ids.admin.toUpperCase(), "deactivate")).toMatchObject(
+        refused(409, "CANNOT_CHANGE_SELF"),
+      );
+    });
+
     it("refuses a body and an id that is no id", async () => {
       const { client_viewer: id } = ids;
       expect((await act(cookies.admin, id, "deactivate", { orgId: b.org.id })).status).toBe(422);
@@ -425,6 +444,108 @@ describe.skipIf(!baseUrl && !process.env.CI)("user management API (spec 0024)", 
       },
       { timeout: 10_000, interval: 20 },
     );
+
+  /** Holds rows on a connection of its own while `start` runs into them, then lets go. */
+  const whileHeld = async (
+    hold: [string, unknown[]],
+    start: () => Promise<Res>[] | Promise<Promise<Res>[]>,
+    meanwhile: [string, unknown[]][] = [],
+  ): Promise<Res[]> => {
+    const other = new Client({ connectionString: h.tdb.url });
+    await other.connect();
+    try {
+      await other.query("begin");
+      await other.query(...hold);
+      const answers = await start();
+      await waiting(answers.length);
+      for (const statement of meanwhile) await other.query(...statement);
+      await other.query("commit");
+      return await Promise.all(answers);
+    } finally {
+      await other.end();
+    }
+  };
+
+  it("deactivating the user of a client while that client is archived: both go through", async () => {
+    const client = await newClient(a, "BOTH");
+    const p = await viewer(client);
+    const answers = await whileHeld(
+      ["select id from clients where id = $1 for update", [client]],
+      async () => {
+        // The archive is first in line for the client; the deactivate then holds its people
+        // and wants the client for its audit row, as the archive wants its actor for its own.
+        const archive = (
+          api(h, cookies.admin).post(`/api/v1/clients/${client}/archive`) as unknown as Promise<Res>
+        ).then((r) => r);
+        await waiting(1);
+        return [archive, act(cookies.admin, p.body.userId, "deactivate").then((r) => r)];
+      },
+    );
+    expect(answers.map((r) => r.status)).toEqual([200, 200]);
+    expect(await statusOf(p.body.userId)).toBe("disabled");
+    const [row] = await rows("select status from clients where id = $1", [client]);
+    expect(row).toEqual({ status: "archived" });
+  });
+
+  describe("a client admin whose access changes while the command waits", () => {
+    let n = 0;
+    const setUp = async () => {
+      const client = await newClient(a, `WT${++n}`);
+      const boss = await invite({ role: "client_admin", clientIds: [client] });
+      const { cookie } = await enrollTwoFactor(h, boss.cookie);
+      const target = (await viewer(client)).body.userId;
+      return { client, cookie, bossId: boss.body.userId, target };
+    };
+    it.each([
+      [
+        "loses the client: 404",
+        404,
+        "delete from user_scopes where user_id = $1 and client_id = $2",
+      ],
+      [
+        "the client is archived: 404",
+        404,
+        "update clients set status = 'archived', archived_at = now() where id = $2 and $1::uuid is not null",
+      ],
+      [
+        "is deactivated: 401",
+        401,
+        "update users set status = 'disabled' where id = $1 and $2::uuid is not null",
+      ],
+      [
+        "becomes client viewer: 403",
+        403,
+        "update users set role = 'client_viewer' where id = $1 and $2::uuid is not null",
+      ],
+    ])("%s, and nothing is written", async (_name, status, statement) => {
+      const { client, cookie, bossId, target } = await setUp();
+      const [answer] = await whileHeld(
+        ["select id from users where id = any($1) order by id for update", [[bossId, target]]],
+        () => [act(cookie, target, "deactivate").then((r) => r)],
+        [[statement, [bossId, client]]],
+      );
+      expect(answer!.status).toBe(status);
+      expect(await statusOf(target)).toBe("active");
+      expect(await audits(target)).toEqual([]);
+    });
+
+    it("is given another client after the guard: still signed in, and the command goes through", async () => {
+      const { client, cookie, bossId, target } = await setUp();
+      const db = h.app.get<Database>(DATABASE);
+      const withScope = db.withScope.bind(db);
+      let given = false;
+      vi.spyOn(db, "withScope").mockImplementation(async (scope, fn) => {
+        // The command's own transaction is the first one with this scope.
+        if (!given && scope.clientIds !== "all" && scope.clientIds.includes(client)) {
+          given = true;
+          await grant(a, bossId, a.c2.id);
+        }
+        return withScope(scope, fn);
+      });
+      expect(ok(await act(cookie, target, "deactivate")).status).toBe("disabled");
+      expect(given).toBe(true);
+    });
+  });
 
   describe("guards", () => {
     it("AC-6: nobody deactivates, reactivates or changes themselves", async () => {

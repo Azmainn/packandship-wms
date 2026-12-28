@@ -2,14 +2,14 @@
 
 **Date**: 28 Dec 2026 · **Branch**: `phase-1/0024-user-management`, from `main` at `792771a` · **By**: builder agent (Opus 5.6)
 **Contract**: [spec 0024](../specs/0024-user-management.md), all of it.
-**Verdict**: PASS on every criterion, with the tests named here. Two existing tests still expect the behaviour AC-8 replaces (see "Open"), and the full suites have not run yet: GitHub runs them.
+**Verdict**: PASS on every criterion, with the tests named here. GitHub ran every suite green on `b7afb74`, before the [review](2026-12-28-user-management.md) fixes.
 
-"API test" is `apps/api/src/users/user-management.e2e.test.ts` (30 tests on the real API and PostgreSQL 16). "Rules" is `packages/domain/src/users/manage.test.ts`. "Browser test" is `apps/web/e2e/user-management.spec.ts` (8 tests).
+"API test" is `apps/api/src/users/user-management.e2e.test.ts` (37 tests on the real API and PostgreSQL 16). "Rules" is `packages/domain/src/users/manage.test.ts`. "Browser test" is `apps/web/e2e/user-management.spec.ts` (8 tests).
 
 ## For the reviewer: two places to look at
 
 1. **The widened transaction** (`UsersService.#commandScope`). The user list shows a client admin a colleague who also holds an archived client of the caller's own, but row level security refuses to write that person under the caller's scope. So deactivate and reactivate run with the caller's own archived clients added. The ids come from the caller's scope rows in the database, never from input. The API test `only the command's own transaction is widened…` records every scope the app opens: one transaction is wide, it changes one status and writes one audit row, and no other call of the same person sees the archived client. A colleague whose archived client the caller does not hold answers `404`.
-2. **The lock** (`UsersService.#lockPeople`). The target, the caller and every active admin are locked in id order, then the caller is read again. With `FOR UPDATE` taken out, 6 API tests fail; with the widening taken out, 3 fail.
+2. **The lock** (`UsersService.#lockPeople`). The target, the caller and every active admin are locked in id order with `FOR NO KEY UPDATE` (the spec says `FOR UPDATE`, which deadlocked with a client archive), then the caller's status, role and clients are read again. With the lock taken out 10 API tests fail; with the widening taken out, 3 failed. So the widened transaction also reads the caller's own scope rows and clients.
 
 ## Evidence ledger
 
@@ -25,7 +25,7 @@
 | 5 | A client archived at the same moment | API test `waits for an archive…` | the save waits for the archive and is then refused |
 | 6 | Yourself | API test; rules | `409 CANNOT_CHANGE_SELF` on all three, for an admin and a client admin |
 | 6 | The last admin under a race | API tests `of two admins acting on each other…` (3 mixes of deactivate and role change), `with no lock held…` | both requests are past every guard and wait on the lock; one is `200`, the other `409 LAST_ADMIN`, one admin stays |
-| 6 | A caller who lost access while waiting | API tests | deactivated: `401`; moved to another role: `403`; the target is untouched |
+| 6 | A caller who lost access while waiting | API tests | deactivated: `401`; moved to another role: `403`; a client admin whose client was taken away or archived: `404`; the target is untouched |
 | 7 | Client admins | API tests `AC-7…`; browser test | a colleague: yes. Staff, another client's user, one who holds the caller's client and another one: `404`. Any change of role or access: `403`, also with a bad body |
 | 8 | Archived clients and invites | API tests `AC-8…` | left out of the options; an invite that names one, or a resend, is `422 CLIENT_ARCHIVED` and creates no user |
 | 9 | Audit | API tests | one row per change with the caller, in the same transaction; counts before and after; a save that changes nothing writes nothing; no email in the audit answer |
@@ -52,14 +52,14 @@ An open menu fails axe's `aria-hidden-focus`. That is the shared Radix menu, and
 
 **Known limit**: two admins who edit the same person at the same time both succeed, and the later save wins.
 
-## Open: two existing tests contradict AC-8
+## Two existing tests changed
 
-`apps/api/src/clients/client-management.e2e.test.ts`, in "a client admin with two clients, one of them archived": "may revoke such an invite…" and "may invite the person again…" fail with `422` where they expect `201`. Their set up has an admin invite someone to a client that is already archived, which AC-8 now refuses. The file is outside this build's paths, so the change waits for a yes: send those invites before the archive, and expect `422 CLIENT_ARCHIVED` instead of `403` in one place. With that change all 42 tests of the file pass.
+`apps/api/src/clients/client-management.e2e.test.ts` sent invites to a client that was already archived, which AC-8 refuses. They are now sent before the archive, and one `403` is `422 CLIENT_ARCHIVED`. No assertion was dropped.
 
 ## Runs (local)
 
 - Typecheck, lint, knip and format check: clean.
 - Domain 255, shared 19 and web 731 tests passed. Five database files (row level security, migrations, auth login, schema, audit): 81 passed.
-- API, the folders users, invites, auth, audit and clients: 263 passed, 2 failed (above).
+- API, the folders users, invites, auth, audit and clients: 263 passed and 2 failed before that change. After the review fixes the users, invites and clients files were run again: 141 passed.
 - Browser: `auth`, `user-management`, `invites`, `shell`, `new-light`, `client-management`, `account-security`: 112 passed.
 - Not run here: the script tests, the worker suite, the other API and database files, and the other browser files. GitHub runs them. No secret scan was run (`gitleaks` is not on this Mac).

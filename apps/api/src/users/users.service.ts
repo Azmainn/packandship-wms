@@ -12,6 +12,7 @@ import {
   type ManagedUser,
   mayChangeUsers,
   refuseUserCommand,
+  type Role,
   type UserCommand,
   type UserRefusal,
 } from "@pns/domain";
@@ -192,19 +193,21 @@ export class UsersService {
 
   /** `PATCH /users/:id` (AC-5): the role and the whole access in one save. */
   change(auth: RequestAuth, id: string, input: UserChangeInput): Promise<User> {
-    this.assertMayChange(auth);
+    const lower = (ids: string[]) => [...new Set(ids.map((x) => x.toLowerCase()))];
     return this.#command(auth, id, {
       type: "change",
       role: input.role,
       grant: {
-        clientIds: [...new Set(input.clientIds)],
-        warehouseIds: [...new Set(input.warehouseIds)],
+        clientIds: lower(input.clientIds),
+        warehouseIds: lower(input.warehouseIds),
       },
     });
   }
 
-  async #command(auth: RequestAuth, id: string, command: UserCommand): Promise<User> {
+  async #command(auth: RequestAuth, rawId: string, command: UserCommand): Promise<User> {
     const { orgId } = auth.scope;
+    // Postgres writes ids in small letters, and they are compared as text below.
+    const id = rawId.toLowerCase();
     const archived = await this.#ownArchivedClients(auth);
     const scope = this.#commandScope(auth, archived);
     const saved = await this.db.withScope(scope, async (tx) => {
@@ -215,8 +218,9 @@ export class UsersService {
               warehouseIds: [...command.grant.warehouseIds],
             }
           : null;
-      // Clients before users: archiving a client locks it first and then writes an audit row
-      // that needs its actor's user row. The share lock keeps them unarchived until we commit.
+      // The share lock keeps the named clients unarchived until we commit. A client command
+      // locks its client and then writes an audit row, which checks its actor's user row: the
+      // lock on people lets that check pass, so the two never wait for each other in a circle.
       const clients =
         grant && grant.clientIds.length > 0
           ? await tx
@@ -230,22 +234,16 @@ export class UsersService {
       const target = people.find((p) => p.id === id);
       const grants = await readGrants(tx, target ? [id] : []);
       const before = grants.get(id) ?? { clientIds: [], warehouseIds: [] };
+      const caller = await this.#readCaller(tx, auth, people);
       const refusal = refuseUserCommand(
         command,
-        {
-          id: auth.userId,
-          role: auth.role,
-          clientIds: auth.scope.clientIds,
-          archivedClientIds: archived,
-        },
+        { id: auth.userId, role: auth.role, ...caller.reach },
         target && { id, role: target.role, status: target.status, ...before },
         people.filter((p) => p.role === "admin" && p.status === "active").length,
       );
       // The last admin first: of two admins who deactivate each other the slower one is told so.
       if (refusal?.code !== "LAST_ADMIN") {
-        // Read again under the lock: the guard saw the caller before we waited for it.
-        const caller = people.find((p) => p.id === auth.userId);
-        if (caller?.status !== "active")
+        if (caller.status !== "active")
           throw new ApiError(401, "UNAUTHENTICATED", "Sign in to continue");
         if (caller.role !== auth.role) throw notAllowed();
       }
@@ -340,7 +338,9 @@ export class UsersService {
   /**
    * The target, the caller and, for staff, every active admin, locked in one order: two
    * commands that could take away the last admin run one after the other. Under a client
-   * scope row level security leaves out whom the caller may not write.
+   * scope row level security leaves out whom the caller may not write. "No key update" is
+   * enough for that, and an invite accept or a two factor reset waits for it too; the full
+   * lock would also hold up every audit row these people cause, and could deadlock with it.
    */
   #lockPeople(tx: Tx, auth: RequestAuth, id: string) {
     return tx
@@ -355,7 +355,45 @@ export class UsersService {
         ),
       )
       .orderBy(asc(s.users.id))
-      .for("update");
+      .for("no key update");
+  }
+
+  /**
+   * The caller as they are now: the guard saw them before we waited for the lock. Their status,
+   * role and, unless they have every client, the clients they still hold, each live or archived
+   * now. Only clients inside this transaction's scope can be read, so it never grows.
+   */
+  async #readCaller(
+    tx: Tx,
+    auth: RequestAuth,
+    locked: readonly { id: string; role: Role; status: User["status"] }[],
+  ) {
+    // Someone given a client since the guard ran is outside their own old scope: that hides
+    // their row from a locking read, not from a plain one.
+    const row =
+      locked.find((p) => p.id === auth.userId) ??
+      (await tx.select(userColumns).from(s.users).where(eq(s.users.id, auth.userId)))[0];
+    const none: string[] = [];
+    if (auth.scope.clientIds === "all")
+      return {
+        status: row?.status,
+        role: row?.role,
+        reach: { clientIds: "all" as const, archivedClientIds: none },
+      };
+    const own = await tx
+      .select({ id: s.clients.id, status: s.clients.status, archivedAt: s.clients.archivedAt })
+      .from(s.userScopes)
+      .innerJoin(s.clients, eq(s.clients.id, s.userScopes.clientId))
+      .where(eq(s.userScopes.userId, auth.userId));
+    const isArchived = (c: ClientRow) => c.status === "archived" || c.archivedAt !== null;
+    return {
+      status: row?.status,
+      role: row?.role,
+      reach: {
+        clientIds: own.filter((c) => !isArchived(c)).map((c) => c.id),
+        archivedClientIds: own.filter(isArchived).map((c) => c.id),
+      },
+    };
   }
 
   /**
