@@ -254,7 +254,7 @@ export async function startWorker(options: StartWorkerOptions): Promise<RunningW
       const channels = { db: consumers, ...options.channels };
       await boss.work(
         jobs.channelsRefreshProducts.name,
-        { includeMetadata: true },
+        { includeMetadata: true, pollingIntervalSeconds: 5 },
         cleanHandler(async (batch: JobWithMetadata<unknown>[]) => {
           for (const job of batch) {
             await refreshProducts(channels, job.data, logger, {
@@ -273,6 +273,7 @@ export async function startWorker(options: StartWorkerOptions): Promise<RunningW
       );
       await boss.work(
         jobs.channelsRenewTokens.name,
+        { pollingIntervalSeconds: 60 },
         cleanHandler(async (batch) => {
           for (const job of batch) await renewStoreTokens(channels, relayUrl, logger, job.signal);
         }),
