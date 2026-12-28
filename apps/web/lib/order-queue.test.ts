@@ -1,14 +1,26 @@
 import { ORDER_TABS } from "@pns/shared/orders";
 import { describe, expect, it } from "vitest";
+import { ApiFailure, ApiTimeout } from "./api";
 import {
+  bulkActionsFor,
+  currentView,
   fittingState,
   isFiltered,
+  openView,
   ORDER_TAB_LABELS,
+  ORDER_SELECTION_MAX,
+  pickOf,
   plainTab,
   queueEmpty,
   queueHref,
   queueStateOf,
+  readViewName,
+  type SavedView,
+  savedViewListSchema,
+  selectionOn,
   storeOptions,
+  viewFailure,
+  viewParamsOf,
 } from "./order-queue";
 
 const stateOf = (query: string) => queueStateOf(new URLSearchParams(query));
@@ -138,5 +150,117 @@ describe("the empty states (AC-3, AC-15)", () => {
     expect(search("all").actions).toEqual(["clear"]);
     expect(search("all", { masked: true }).description).toBe("Search finds a whole order number.");
     expect(search("ready", { tooLong: true }).description).toContain("up to 8 words");
+  });
+});
+
+describe("saved views (AC-18, AC-19)", () => {
+  const C1 = "11111111-1111-4111-8111-111111111111";
+  const C2 = "22222222-2222-4222-8222-222222222222";
+  const two = [{ id: C1 }, { id: C2 }];
+  const query = `tab=all&store=${STORE}&range=week&status=NEW%2CON_HOLD&sku=${SKU}`;
+  const view = (name: string, params: SavedView["params"]): SavedView => ({
+    id: crypto.randomUUID(),
+    name,
+    params,
+    updatedAt: "2026-12-28T10:00:00.000Z",
+  });
+
+  it("stores a state and opens the very same URL and pick again", () => {
+    for (const q of [query, "", "tab=hold", `tab=shipped&range=today&sku=${SKU}`]) {
+      for (const pick of [C1, null]) {
+        const params = viewParamsOf(stateOf(q), pick);
+        expect(openView(params, two), q).toEqual({
+          href: queueHref(stateOf(q)),
+          clientId: pick,
+          gone: false,
+        });
+      }
+    }
+    // Nothing but what differs from the start, and never a word of a search.
+    expect(viewParamsOf(stateOf(""), null)).toEqual({ tab: "ready", clientId: null });
+    expect(Object.keys(viewParamsOf(stateOf(query), C1)).sort()).toEqual(
+      ["clientId", "range", "skuId", "status", "storeId", "tab"].sort(),
+    );
+  });
+
+  it("opens without the client that is gone, and without its store and product", () => {
+    const params = viewParamsOf(stateOf(query), C2);
+    expect(openView(params, [{ id: C1 }])).toEqual({
+      href: "/orders?tab=all&range=week&status=NEW%2CON_HOLD",
+      clientId: null,
+      gone: true,
+    });
+  });
+
+  it("names the view that is exactly what shows", () => {
+    const views = [
+      view("All of it", viewParamsOf(stateOf(query), C1)),
+      view("Ready", viewParamsOf(stateOf(""), null)),
+      view("Ready again", viewParamsOf(stateOf(""), null)),
+    ];
+    const named = (q: string, pick: string | null, clients = two) =>
+      currentView(views, stateOf(q), pick, clients)?.name;
+    expect(named(query, C1)).toBe("All of it");
+    expect(named(query, C2)).toBeUndefined();
+    expect(named(query.replace("week", "month"), C1)).toBeUndefined();
+    expect(named("", null)).toBe("Ready");
+    // With one client left there is no pick, and its own view still fits.
+    expect(pickOf([{ id: C1 }], C1)).toBeNull();
+    expect(named(query, null, [{ id: C1 }])).toBe("All of it");
+    // A view whose client is gone is not what shows, though it would open this very URL.
+    expect(named("tab=all&range=week&status=NEW,ON_HOLD", null, [{ id: C2 }])).toBeUndefined();
+  });
+
+  it("reads a view of a newer API: a part it does not know is dropped", () => {
+    const [read] = savedViewListSchema.parse({
+      items: [{ ...view("Newer", { tab: "all", clientId: C1 }), params: { tab: "packed", q: 1 } }],
+    }).items;
+    expect(read!.params).toEqual({ tab: "ready", clientId: null });
+  });
+
+  it("reads a name with the API's rule, and says why a save failed", () => {
+    expect(readViewName("  Morning ")).toEqual({ ok: true, name: "Morning" });
+    expect(readViewName("  ")).toEqual({ ok: false, error: "Enter a name" });
+    expect(readViewName("a\u200bb").ok).toBe(false);
+    for (const unclear of [
+      new ApiTimeout(true),
+      new TypeError("x"),
+      new ApiFailure(502, "X", "x"),
+    ]) {
+      expect(viewFailure(unclear, "saved")).toBe("The view may not be saved.");
+      expect(viewFailure(unclear, "deleted")).toBe("The view may not be deleted.");
+    }
+    const taken = new ApiFailure(409, "VIEW_NAME_TAKEN", "You already have a view with this name");
+    expect(viewFailure(taken, "saved")).toBe(taken.message);
+    expect(viewFailure(new ApiFailure(422, "VALIDATION_FAILED", "x"), "saved")).toContain("40");
+  });
+});
+
+describe("the selection (AC-20)", () => {
+  it("is kept over the pages of one list and empty on any other", () => {
+    const filter = { ...stateOf("tab=all"), clientId: null, words: "" };
+    const held = { ...selectionOn({ list: "", ids: new Set() }, filter), ids: new Set(["a", "b"]) };
+    expect(selectionOn(held, { ...filter })).toBe(held);
+    for (const change of [
+      { tab: "ready" },
+      { storeId: STORE },
+      { range: "week" },
+      { status: ["NEW"] },
+      { skuId: SKU },
+      { words: "smith" },
+      { clientId: "c1" },
+    ]) {
+      const next = selectionOn(held, { ...filter, ...change });
+      expect([...next.ids], JSON.stringify(change)).toEqual([]);
+      // And it stays empty on the way back.
+      expect([...selectionOn(next, filter).ids]).toEqual([]);
+    }
+  });
+
+  it("holds one batch, and nobody has a bulk action yet", () => {
+    expect(ORDER_SELECTION_MAX).toBe(100);
+    for (const tab of ORDER_TABS) {
+      expect(bulkActionsFor({ permissions: ["orders.read", "orders.edit"] }, tab)).toEqual([]);
+    }
   });
 });

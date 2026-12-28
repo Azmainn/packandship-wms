@@ -147,9 +147,10 @@ const savedViewSchema = z.object({
       status: statusList.optional().catch(undefined),
       skuId: filters.skuId.catch(undefined),
     })
-    .transform(({ status, ...rest }) =>
-      status && statusFits({ ...rest, status }) ? { ...rest, status } : rest,
-    ),
+    .transform(({ status, ...rest }) => ({
+      ...rest,
+      ...(status && statusFits({ ...rest, status }) ? { status } : {}),
+    })),
   updatedAt: z.iso.datetime({ offset: true }),
 });
 export type SavedView = z.infer<typeof savedViewSchema>;

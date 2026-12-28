@@ -29,6 +29,7 @@ export default async function OrdersPage() {
         <OrdersPanel
           canCreate={canCreate}
           role={me.role}
+          permissions={me.permissions}
           masked={me.visibility.customer === "masked"}
           canNote={meCan(me, "orders.notes")}
           canEdit={meCan(me, "orders.edit")}

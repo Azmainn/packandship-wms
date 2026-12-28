@@ -19,12 +19,14 @@ import {
   plainTab,
   queueHref,
   type QueueState,
+  queueStateOf,
   storeOptions,
 } from "@/lib/order-queue";
 import { orderKeys } from "@/lib/orders";
 import { skuKeys, skuSchema } from "@/lib/skus";
 import { cn } from "@/lib/utils";
 import { Combobox } from "./combobox";
+import { OrderViewsMenu } from "./order-views-menu";
 import { FilterBar, type FilterBarItem, TimeRange } from "./filter-bar";
 import { ProductPicker } from "./product-picker";
 
@@ -93,10 +95,14 @@ export function useOrderFilters(
   const productClientId = isNotFound(product.error) ? null : product.data?.client.id;
   const fitting = fittingState(state, { stores, productClientId, clientId });
   const href = queueHref(fitting);
+  const judged = queueHref(state);
   const fits = fitting === state;
   useEffect(() => {
-    if (!fits) window.history.replaceState(null, "", href);
-  }, [fits, href]);
+    // A saved view moves the URL and the pick at once, and the pick may be drawn first: then the
+    // filters judged here are no longer those of the URL, and must not be written over it.
+    const now = queueHref(queueStateOf(new URLSearchParams(window.location.search)));
+    if (!fits && now === judged) window.history.replaceState(null, "", href);
+  }, [fits, judged, href]);
   return {
     stores,
     product: product.data ?? null,
@@ -110,14 +116,15 @@ export function useOrderFilters(
 
 /**
  * The filter row over the queue (AC-9): the search, the time range and the store in the row,
- * the status and the product behind More filters. All but the words live in the URL.
+ * the status and the product behind More filters, and the saved views at the end. All but the
+ * words live in the URL.
  */
 export function OrdersFilters({
   state,
   search,
   known,
   clientId,
-  severalClients,
+  clients,
   masked,
   onClearAll,
 }: {
@@ -126,13 +133,16 @@ export function OrdersFilters({
   known: Pick<ReturnType<typeof useOrderFilters>, "stores" | "product">;
   /** The client in effect: the sidebar's pick, or the only one there is. */
   clientId: string | null;
-  severalClients: boolean;
+  /** Undefined until they are known, or when they could not be loaded. */
+  clients: readonly { id: string }[] | undefined;
   /** This person sees customer details in part, so a search finds order numbers only. */
   masked: boolean;
   onClearAll: () => void;
 }) {
   const searchId = useId();
-  const options = storeOptions(known.stores, { withClient: severalClients && clientId === null });
+  const options = storeOptions(known.stores, {
+    withClient: (clients?.length ?? 0) > 1 && clientId === null,
+  });
   if (state.storeId && !options.some(({ value }) => value === state.storeId)) {
     options.unshift({ value: state.storeId, label: known.stores ? "One store" : "Loading…" });
   }
@@ -179,38 +189,42 @@ export function OrdersFilters({
     },
   ];
   return (
-    <FilterBar
-      className="px-4 py-3"
-      filters={filters}
-      onClearAll={onClearAll}
-      timeRangeActive={state.range !== null || search.words !== "" || search.text !== ""}
-      timeRange={
-        <>
-          <div className="grid w-full gap-1 md:w-80" data-filter="search">
-            <Label htmlFor={searchId}>Search</Label>
-            <Input
-              id={searchId}
-              type="search"
-              autoComplete="off"
-              spellCheck={false}
-              maxLength={ORDER_SEARCH_MAX}
-              placeholder={
-                masked ? "Order number" : "Order number, name, email, phone, ZIP or city"
-              }
-              value={search.text}
-              onChange={(e) => search.type(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") search.run();
-              }}
+    // The bar's own box is taken out, so the views stand at the end of its row and wrap with it.
+    <div className="flex flex-wrap items-end gap-3 px-4 py-3">
+      <FilterBar
+        className="contents"
+        filters={filters}
+        onClearAll={onClearAll}
+        timeRangeActive={state.range !== null || search.words !== "" || search.text !== ""}
+        timeRange={
+          <>
+            <div className="grid w-full gap-1 md:w-80" data-filter="search">
+              <Label htmlFor={searchId}>Search</Label>
+              <Input
+                id={searchId}
+                type="search"
+                autoComplete="off"
+                spellCheck={false}
+                maxLength={ORDER_SEARCH_MAX}
+                placeholder={
+                  masked ? "Order number" : "Order number, name, email, phone, ZIP or city"
+                }
+                value={search.text}
+                onChange={(e) => search.type(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") search.run();
+                }}
+              />
+            </div>
+            <TimeRange
+              value={state.range ?? "lifetime"}
+              onChange={(range) => show({ ...state, range: range === "lifetime" ? null : range })}
             />
-          </div>
-          <TimeRange
-            value={state.range ?? "lifetime"}
-            onChange={(range) => show({ ...state, range: range === "lifetime" ? null : range })}
-          />
-        </>
-      }
-    />
+          </>
+        }
+      />
+      <OrderViewsMenu state={state} clientId={clientId} clients={clients} onOpen={search.clear} />
+    </div>
   );
 }
 
