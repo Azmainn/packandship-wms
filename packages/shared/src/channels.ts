@@ -52,6 +52,40 @@ export const storeConnectionSchema = z.object({
 });
 export type StoreConnection = z.infer<typeof storeConnectionSchema>;
 
+/** `POST .../backfill` body, strict (AC-14): the first day, on the warehouse's clock. */
+export const backfillInputSchema = z.strictObject({
+  // A year that a `date` column holds.
+  from: z.iso.date().refine((day) => day >= "2000-01-01", "Too long ago"),
+});
+export type BackfillInput = z.infer<typeof backfillInputSchema>;
+
+const runCount = z.number().int().min(0);
+/** One reading of a store, with its counts (AC-14). `seen` is the sum of the others. */
+export const syncRunSchema = z.object({
+  id: z.uuid(),
+  kind: z.enum(SYNC_RUN_KINDS),
+  status: z.enum(SYNC_RUN_STATUSES),
+  /** Of a backfill only. */
+  from: z.iso.date().nullable(),
+  seen: runCount,
+  created: runCount,
+  alreadyThere: runCount,
+  skipped: runCount,
+  refused: runCount,
+  unreadable: runCount,
+  startedAt: z.iso.datetime(),
+  finishedAt: z.iso.datetime().nullable(),
+  /** Why it failed. */
+  errorCode: z.string().nullable(),
+});
+export type SyncRun = z.infer<typeof syncRunSchema>;
+
+/** `GET .../sync-runs` (AC-14), newest first. */
+export const syncRunsQuerySchema = z.object({
+  limit: z.coerce.number().int().min(1).max(50).default(10),
+});
+export const syncRunsSchema = z.object({ items: z.array(syncRunSchema) });
+
 /** `GET .../mappings` (AC-13): `unmatched` holds the variants without a product. */
 export const storeMappingsQuerySchema = z.object({
   state: z.enum(["unmatched", "all"]).default("unmatched"),

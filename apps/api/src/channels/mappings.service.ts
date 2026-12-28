@@ -1,12 +1,5 @@
 import { Inject, Injectable, Logger } from "@nestjs/common";
-import {
-  ChannelRefusedError,
-  type Database,
-  schema as s,
-  setMapping,
-  startProductsRun,
-  type Tx,
-} from "@pns/db";
+import { type Database, schema as s, setMapping, startProductsRun, type Tx } from "@pns/db";
 import { EARLY_ORDER_STATUSES } from "@pns/domain";
 import {
   type StoreMapping,
@@ -20,6 +13,7 @@ import type { RequestAuth } from "../auth/request-auth";
 import { ApiError } from "../common/errors";
 import { DATABASE } from "../infra.module";
 import { answering } from "./channel-errors";
+import { requireStore } from "./require-store";
 
 /** Whether an order waits for the last row of a page, and that row's id. */
 const cursorSchema = z.tuple([z.boolean(), z.uuid()]);
@@ -138,15 +132,6 @@ export class MappingsService {
     }
     return mapping;
   }
-}
-
-/** Outside the caller's scope, or another client's: there is no such store. */
-async function requireStore(tx: Tx, clientId: string, storeId: string): Promise<void> {
-  const count = await tx.$count(
-    s.stores,
-    and(eq(s.stores.id, storeId), eq(s.stores.clientId, clientId)),
-  );
-  if (count === 0) throw new ChannelRefusedError("STORE_NOT_FOUND");
 }
 
 function selectMappings(tx: Tx, storeId: string) {
