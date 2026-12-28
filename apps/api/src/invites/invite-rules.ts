@@ -1,4 +1,4 @@
-import { ROLES, roleKind, scopesFitRole, type Role, type ScopeGrant } from "@pns/domain";
+import { ROLES, scopeFieldToFix, type Role, type ScopeGrant } from "@pns/domain";
 import type { InviteStatus } from "@pns/shared";
 import { z } from "zod";
 import { ApiError } from "../common/errors";
@@ -36,20 +36,8 @@ export type InviteInput = z.infer<typeof inviteInputSchema>;
 
 /** Role and scopes agree (spec 0005 AC-12), or 422 naming the field to fix. */
 export function assertScopesFit(role: Role, grant: ScopeGrant): void {
-  if (scopesFitRole(role, grant)) return;
-  const kind = roleKind(role);
-  const field =
-    kind === "warehouse"
-      ? grant.clientIds.length > 0
-        ? "clientIds"
-        : "warehouseIds"
-      : kind === "client"
-        ? grant.warehouseIds.length > 0
-          ? "warehouseIds"
-          : "clientIds"
-        : grant.clientIds.length > 0
-          ? "clientIds"
-          : "warehouseIds";
+  const field = scopeFieldToFix(role, grant);
+  if (!field) return;
   throw new ApiError(422, "INVITE_SCOPE_INVALID", "This role needs different scopes", { field });
 }
 

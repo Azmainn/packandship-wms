@@ -8,6 +8,8 @@ import type { Role } from "./roles";
 export const PERMISSIONS = {
   "me.read": ["admin", "finance", "supervisor", "operator", "client_admin", "client_viewer"],
   "users.read": ["admin", "client_admin"],
+  // A client admin may only deactivate and reactivate, in their own clients (spec 0024).
+  "users.manage": ["admin", "client_admin"],
   "users.reset_two_factor": ["admin"],
   "audit.read": ["admin"],
   "invites.read": ["admin", "client_admin"],

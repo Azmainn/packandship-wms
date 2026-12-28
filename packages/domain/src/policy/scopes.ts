@@ -5,18 +5,24 @@ export interface ScopeGrant {
   warehouseIds: readonly string[];
 }
 
+export type ScopeField = keyof ScopeGrant;
+
 /**
- * Role and scopes agree (spec 0005 AC-12): admin and finance hold none, warehouse
- * roles one or more warehouses and no clients, client roles one or more clients and
- * no warehouses.
+ * The field that keeps role and scopes from agreeing, or null (spec 0005 AC-12): admin and
+ * finance hold none, warehouse roles one or more warehouses and no clients, client roles one
+ * or more clients and no warehouses.
  */
-export function scopesFitRole(role: Role, { clientIds, warehouseIds }: ScopeGrant): boolean {
-  switch (roleKind(role)) {
-    case "staff":
-      return clientIds.length === 0 && warehouseIds.length === 0;
-    case "warehouse":
-      return clientIds.length === 0 && warehouseIds.length > 0;
-    case "client":
-      return clientIds.length > 0 && warehouseIds.length === 0;
-  }
+export function scopeFieldToFix(
+  role: Role,
+  { clientIds, warehouseIds }: ScopeGrant,
+): ScopeField | null {
+  const kind = roleKind(role);
+  if (kind !== "client" && clientIds.length > 0) return "clientIds";
+  if (kind !== "warehouse" && warehouseIds.length > 0) return "warehouseIds";
+  if (kind === "client" && clientIds.length === 0) return "clientIds";
+  if (kind === "warehouse" && warehouseIds.length === 0) return "warehouseIds";
+  return null;
 }
+
+export const scopesFitRole = (role: Role, grant: ScopeGrant): boolean =>
+  scopeFieldToFix(role, grant) === null;
