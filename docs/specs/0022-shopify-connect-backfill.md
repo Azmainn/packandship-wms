@@ -51,7 +51,7 @@ Connect:
 
 Matching:
 
-- **AC-12**: At connect, and on "Refresh products" (admins and supervisors), a job reads the store's variants into `sku_mappings`, one row per variant. A variant whose SKU text equals exactly one active product code of that client is matched by itself. No product is ever created from a variant.
+- **AC-12**: At connect, and on "Refresh products" (admins and supervisors), a job reads the store's variants into `sku_mappings`, one row per variant. A variant whose SKU text equals exactly one active product code of that client is matched by itself, unless a person took its match off: an unmatch by hand stays through every refresh until a person matches the variant again (Ayaz, 28 Dec 2026). No product is ever created from a variant.
 - **AC-13**: Admins and supervisors (`catalog.manage`) see the variants of a store, those an open order needs first, and match or unmatch one by hand. A match sets the product's `image_url` from the variant when the product has none, and gives the product to every open order line of that store with that variant, through `writeOrderFact` with cause `sku_mapping`, only for orders whose lines changed. An unmatch changes no order.
 
 Backfill:
@@ -128,8 +128,8 @@ A paged query is enough for 60 days of open orders and saves its place page by p
 | `order_lines` (add) | `external_variant_id text` |
 | note types | `channel_note` added to `ORDER_NOTE_TYPES` and its check |
 | `store_connections` (new) | `store_id` (key, one per store), `app_client_id`, `app_secret_enc`, `access_token_enc`, `access_token_expires_at`, `refresh_token_enc`, `refresh_token_expires_at`, `granted_scopes text[]`, `api_version`, `external_shop_id`, `connect_state_hash`, `connect_state_expires_at`, `connected_at`, `connected_by`, `last_error_code`, `last_error_at` |
-| `sku_mappings` (new) | `id`, `store_id`, `external_product_id`, `external_variant_id`, `external_sku`, `title`, `image_url`, `sku_id` (empty means not matched), `matched_by`, `matched_at`, `last_seen_at`; unique `(store_id, external_variant_id)` |
-| `sync_runs` (new) | `id`, `store_id`, `kind` (`backfill`, `poll`, `manual`), `from_date`, `status` (`running`, `done`, `failed`), `cursor`, `seen`, `created`, `already_there`, `skipped`, `refused`, `unreadable`, `started_by`, `started_at`, `finished_at`, `error_code` |
+| `sku_mappings` (new) | `id`, `store_id`, `external_product_id`, `external_variant_id`, `external_sku`, `title`, `image_url`, `sku_id` (empty means not matched), `matched_by`, `matched_at`, `auto_match boolean NOT NULL DEFAULT true` (false after an unmatch by hand, true again after a match by hand; Ayaz, 28 Dec 2026), `last_seen_at`; unique `(store_id, external_variant_id)` |
+| `sync_runs` (new) | `id`, `store_id`, `kind` (`backfill`, `poll`, `manual`, `products`: the run of a product refresh, Ayaz, 28 Dec 2026), `from_date`, `status` (`running`, `done`, `failed`), `cursor`, `seen`, `created`, `already_there`, `skipped`, `refused`, `unreadable`, `started_by`, `started_at`, `finished_at`, `error_code` |
 | `exceptions` (new) | `id`, `store_id`, `order_id`, `kind` (`store_sync_failed`, `store_disconnected`, `order_unreadable`, `webhook_dead`, `items_changed_in_store`), `source_ref`, `details jsonb` (ids and codes only), `first_seen_at`, `last_seen_at`, `times_seen`, `resolved_at`, `resolved_by`; one open row per `(kind, store_id, source_ref)` |
 
 **State transitions**: a store moves `disconnected` to `active` on connect and back on disconnect or a refused token (spec 0015). An order's status is still decided only by `readiness()`; the blockers are now, in order: `outside_area`, `unpaid`, `channel_hold`, `address_incomplete`, `sku_unmapped`, `client_inactive`, `stock_pending`, `stock_short`.
@@ -141,7 +141,7 @@ A paged query is enough for 60 days of open orders and saves its place page by p
 | `/clients/:id/stores/:storeId/connection` | PUT | `appClientId`, `appClientSecret` | `authorizeUrl` | `clients.manage` | `404`; `409 STORE_NOT_DISCONNECTED`; `422` |
 | `/clients/:id/stores/:storeId/connection` | GET | none | `connected`, `connectedAt`, `grantedScopes`, `appClientId`, `lastErrorCode` | `clients.manage` | `404` |
 | `/clients/:id/stores/:storeId/connection` | DELETE | none | the store | `clients.manage` | `404` |
-| `/channels/shopify/callback` | GET | `code`, `hmac`, `shop`, `state`, `timestamp` | redirect to the client's stores | `clients.manage` | `400 CONNECT_REFUSED` with a reason code |
+| `/channels/shopify/callback` | GET | `code`, `hmac`, `shop`, `state`, `timestamp` | redirect to the client's stores | `clients.manage` | a refused return redirects too, with the reason in `connect` |
 | `/clients/:id/stores/:storeId/mappings` | GET | `state` (`unmatched`, `all`), `cursor`, `limit` | variants with `neededByOrders` | `catalog.manage` | `404` |
 | `/clients/:id/stores/:storeId/mappings/:mappingId` | PUT | `skuId` or null | the mapping | `catalog.manage` | `404`; `409 SKU_NOT_ACTIVE` |
 | `/clients/:id/stores/:storeId/mappings/refresh` | POST | none | `202` | `catalog.manage` | `409 SYNC_RUNNING` |

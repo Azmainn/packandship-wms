@@ -58,7 +58,7 @@ export async function replaceOrderAddress(
         throw new OrderEditRefusedError("ADDRESS_ALREADY_COMPLETE");
       }
       const shipTo = normalizeShipTo({ ...input.shipTo, country: COUNTRY });
-      const problems = checkAddress(shipTo);
+      const problems = checkAddress(shipTo, COUNTRY);
       if (problems.length > 0) throw new OrderEditRefusedError("ADDRESS_INCOMPLETE", problems);
       const owner = { orgId: locked.orgId, orderId: locked.id };
       await tx

@@ -1,6 +1,11 @@
 "use client";
 
-import { ORDER_STATUS_LABELS, ORDER_STATUSES } from "@pns/domain/browser";
+import {
+  ORDER_STATUS_LABELS,
+  ORDER_STATUSES,
+  READINESS_BLOCKER_LABELS,
+  type ReadinessBlocker,
+} from "@pns/domain/browser";
 import { ORDER_SEARCH_MAX, orderStoresSchema } from "@pns/shared/order-queue";
 import { CaretUpDownIcon } from "@phosphor-icons/react";
 import { skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -11,6 +16,13 @@ import { fieldClass } from "@/components/ui/field-classes";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { api } from "@/lib/api";
 import { isNotFound } from "@/lib/drawer-param";
 import {
@@ -116,7 +128,7 @@ export function useOrderFilters(
 
 /**
  * The filter row over the queue (AC-9): the search, the time range and the store in the row,
- * the status and the product behind More filters, and the saved views at the end. All but the
+ * the status, the reason and the product behind More filters, and the saved views at the end. All but the
  * words live in the URL.
  */
 export function OrdersFilters({
@@ -174,6 +186,14 @@ export function OrdersFilters({
             value: state.status,
             defaultValue: [],
             render: (id: string) => <StatusChoices id={id} state={state} />,
+          },
+          {
+            id: "reason",
+            label: "Reason",
+            primary: false,
+            value: state.reason ?? "",
+            defaultValue: "",
+            render: (id: string) => <ReasonChoice id={id} state={state} />,
           },
         ]
       : []),
@@ -252,6 +272,35 @@ function StatusChoices({ id, state }: { id: string; state: QueueState }) {
         </div>
       ))}
     </div>
+  );
+}
+
+/** The reasons offered; a link or a view may name any other, which then shows as chosen. */
+const REASONS: readonly ReadinessBlocker[] = ["outside_area"];
+const ANY_REASON = "any";
+
+function ReasonChoice({ id, state }: { id: string; state: QueueState }) {
+  const offered =
+    state.reason && !REASONS.includes(state.reason) ? [...REASONS, state.reason] : REASONS;
+  return (
+    <Select
+      value={state.reason ?? ANY_REASON}
+      onValueChange={(value) =>
+        show({ ...state, reason: offered.find((reason) => reason === value) ?? null })
+      }
+    >
+      <SelectTrigger id={id}>
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent>
+        <SelectItem value={ANY_REASON}>Any reason</SelectItem>
+        {offered.map((reason) => (
+          <SelectItem key={reason} value={reason}>
+            {READINESS_BLOCKER_LABELS[reason]}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
   );
 }
 

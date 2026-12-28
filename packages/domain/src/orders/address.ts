@@ -7,6 +7,7 @@ export const ADDRESS_PROBLEMS = [
   "region_invalid",
   "postal_code_missing",
   "postal_code_invalid",
+  // No longer returned: an address in another country is held by the area gate (spec 0022).
   "country_not_us",
   // Never returned by checkAddress: migration 0009 writes it on orders older than the check.
   "not_checked",
@@ -116,6 +117,8 @@ export const SHIP_TO_REGIONS: readonly { code: string; name: string }[] = Object
   REGIONS,
 ).map(([code, name]) => ({ code, name }));
 
+/** Sent as the country by some sources; for us a state of the US (spec 0022 AC-3). */
+const US_TERRITORIES = new Set(["PR", "GU", "VI", "AS", "MP"]);
 const US_NAMES = new Set(["USA", "UNITED STATES", "UNITED STATES OF AMERICA"]);
 
 /**
@@ -141,6 +144,7 @@ function clean(value: string | null | undefined): string | null {
 export function normalizeShipTo(raw: RawShipTo): NormalizedShipTo {
   const region = clean(raw.region)?.toUpperCase() ?? null;
   const country = clean(raw.country)?.toUpperCase() ?? null;
+  const territory = country !== null && US_TERRITORIES.has(country) ? country : null;
   const postalCode = clean(raw.postalCode);
   return {
     name: clean(raw.name),
@@ -148,17 +152,22 @@ export function normalizeShipTo(raw: RawShipTo): NormalizedShipTo {
     address1: clean(raw.address1),
     address2: clean(raw.address2),
     city: clean(raw.city),
-    region: region && (REGION_CODES.get(region) ?? region),
+    region: territory ?? (region && (REGION_CODES.get(region) ?? region)),
     postalCode:
       postalCode && postalCode.replace(/^(\d{5})[ \u00a0\u2011\u2013-]?(\d{4})$/, "$1-$2"),
-    country: country && (US_NAMES.has(country) ? "US" : country),
+    country: territory || (country && US_NAMES.has(country)) ? "US" : country,
     email: clean(raw.email),
     phone: clean(raw.phone),
   };
 }
 
-/** What stops this address from shipping, by format only. Phone and email are never required. */
-export function checkAddress(shipTo: NormalizedShipTo): AddressProblem[] {
+/**
+ * What stops this address from shipping, by format only. Phone and email are never required.
+ * `areaCountry` is the country of the order's warehouse. An address in another country has no
+ * problem here: its formats are unknown, and the area gate holds its order (spec 0022 AC-3).
+ */
+export function checkAddress(shipTo: NormalizedShipTo, areaCountry: string): AddressProblem[] {
+  if (shipTo.country !== null && shipTo.country !== areaCountry) return [];
   const problems: AddressProblem[] = [];
   if (!shipTo.name && !shipTo.company) problems.push("name_missing");
   if (!shipTo.address1) problems.push("address1_missing");
@@ -167,6 +176,5 @@ export function checkAddress(shipTo: NormalizedShipTo): AddressProblem[] {
   else if (!Object.hasOwn(REGIONS, shipTo.region)) problems.push("region_invalid");
   if (!shipTo.postalCode) problems.push("postal_code_missing");
   else if (!/^\d{5}(-\d{4})?$/.test(shipTo.postalCode)) problems.push("postal_code_invalid");
-  if (shipTo.country !== "US") problems.push("country_not_us");
   return problems;
 }

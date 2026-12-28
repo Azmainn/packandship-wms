@@ -8,9 +8,11 @@ import { Sheet } from "@/components/app/sheet";
  */
 export function YourClients({
   canInvite,
+  canMatch,
   whenEmpty,
 }: {
   canInvite: boolean;
+  canMatch: boolean;
   /** What to do about an empty list, for someone who can't add a client. */
   whenEmpty?: string | undefined;
 }) {
@@ -21,6 +23,7 @@ export function YourClients({
       </h2>
       <ClientsPanel
         canInvite={canInvite}
+        canMatch={canMatch}
         empty={{ title: "No clients yet", description: whenEmpty }}
       />
     </Sheet>

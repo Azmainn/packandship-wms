@@ -212,6 +212,8 @@ describe.skipIf(!baseUrl && !process.env.CI)("saved views over HTTP (spec 0020)"
       ["Words", { ...plain, status: ["NEW"] }, "params.status"],
       ["Words", { ...plain, tab: "all", status: ["PAID"] }, "params.status"],
       ["Words", { ...plain, tab: "all", status: [] }, "params.status"],
+      ["Words", { ...plain, reason: "outside_area" }, "params.reason"],
+      ["Words", { ...plain, tab: "all", reason: "abroad" }, "params.reason"],
     ] as const) {
       const said = JSON.stringify([name, params]);
       expect(refusal(await create(cookies.admin, { name, params })), said).toEqual(invalid(at));
@@ -228,6 +230,10 @@ describe.skipIf(!baseUrl && !process.env.CI)("saved views over HTTP (spec 0020)"
     // Exactly at the limit, and an id of nobody: both are fine.
     await save(cookies.admin, "y".repeat(40), { ...plain, storeId: crypto.randomUUID() });
     expect(await names(cookies.admin)).toEqual(["Kept", "y".repeat(40)]);
+    // Spec 0022 AC-6: a view keeps the reason.
+    const abroad = { ...plain, tab: "all", reason: "outside_area" };
+    expect((await change(cookies.admin, id, { params: abroad })).status).toBe(200);
+    expect((await listed(cookies.admin)).find((view) => view.id === id)!.params).toEqual(abroad);
   });
 
   it("AC-18: drops a stored part that no longer parses, and keeps the rest", async () => {
@@ -237,6 +243,8 @@ describe.skipIf(!baseUrl && !process.env.CI)("saved views over HTTP (spec 0020)"
       ["2", { tab: "all", clientId, status: ["PAID"], skuId: 5 }],
       ["3", { tab: "hold", clientId: null, status: ["NEW"] }],
       ["4", {}],
+      ["5", { tab: "ready", clientId: null, reason: "outside_area" }],
+      ["6", { tab: "all", clientId: null, reason: "abroad" }],
     ] as const) {
       await sql1(
         `insert into saved_views (org_id, user_id, surface, name, params)
@@ -251,6 +259,8 @@ describe.skipIf(!baseUrl && !process.env.CI)("saved views over HTTP (spec 0020)"
       { tab: "all", clientId },
       { tab: "hold", clientId: null },
       plain,
+      plain,
+      { ...plain, tab: "all" },
     ]);
   });
 });

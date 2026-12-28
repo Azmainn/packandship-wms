@@ -3,6 +3,7 @@
 export * from "./tenancy";
 export * from "./catalog";
 export * from "./orders";
+export * from "./channels";
 export * from "./stock";
 export * from "./views";
 export * from "./platform";

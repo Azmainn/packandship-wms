@@ -31,11 +31,19 @@ function ClientsList({ filter, empty }: { filter: ClientFilter; empty: Empty }) 
  * The clients in the caller's scope, newest first, and the read only drawer a row opens
  * (spec 0009 AC-10): Overview's "Your clients".
  */
-export function ClientsPanel({ canInvite, empty }: { canInvite: boolean; empty: Empty }) {
+export function ClientsPanel({
+  canInvite,
+  canMatch,
+  empty,
+}: {
+  canInvite: boolean;
+  canMatch: boolean;
+  empty: Empty;
+}) {
   return (
     <>
       <ClientsList filter={NO_FILTER} empty={empty} />
-      <ClientDrawer canInvite={canInvite} canManage={false} />
+      <ClientDrawer canInvite={canInvite} canManage={false} canMatch={canMatch} />
     </>
   );
 }
@@ -44,10 +52,12 @@ export function ClientsPanel({ canInvite, empty }: { canInvite: boolean; empty: 
 export function ManagedClientsPanel({
   canInvite,
   canManage,
+  canMatch,
   empty,
 }: {
   canInvite: boolean;
   canManage: boolean;
+  canMatch: boolean;
   empty: Empty;
 }) {
   const state = useClientFilter();
@@ -66,7 +76,7 @@ export function ManagedClientsPanel({
             : empty
         }
       />
-      <ClientDrawer canInvite={canInvite} canManage={canManage} />
+      <ClientDrawer canInvite={canInvite} canManage={canManage} canMatch={canMatch} />
     </>
   );
 }

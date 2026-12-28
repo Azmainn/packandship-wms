@@ -66,6 +66,27 @@ export const auditActions = {
     targetType: "store",
     details: z.strictObject({ from: z.enum(STORE_STATUSES), to: z.enum(STORE_STATUSES) }),
   },
+  // Spec 0022: what happens to a store's connection, never a key, a token or the shop.
+  "store.keys_saved": { targetType: "store", details: none },
+  "store.tokens_wiped": { targetType: "store", details: none },
+  "store.products_requested": { targetType: "store", details: none },
+  "store.products_read": {
+    targetType: "store",
+    details: z.strictObject({
+      seen: z.number().int().min(0),
+      added: z.number().int().min(0),
+      unmatched: z.number().int().min(0),
+    }),
+  },
+  // A variant of a store and the client's product it stands for.
+  "sku_mapping.matched": {
+    targetType: "sku_mapping",
+    details: z.strictObject({ storeId: z.uuid(), skuId: z.uuid() }),
+  },
+  "sku_mapping.unmatched": {
+    targetType: "sku_mapping",
+    details: z.strictObject({ storeId: z.uuid(), skuId: z.uuid() }),
+  },
   // Spec 0013 AC-20: a new order, from any source. Automatic moves are in order_events only.
   "order.imported": {
     targetType: "order",

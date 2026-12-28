@@ -69,6 +69,13 @@ describe("the filters in the URL (AC-10)", () => {
       status: ["NEW"],
     });
     expect(stateOf("tab=hold&status=NEW").status).toEqual([]);
+    // Spec 0022 AC-6: the reason an order waits for, only on All orders.
+    const abroad = stateOf("reason=outside_area&tab=all");
+    expect(abroad).toEqual({ ...plainTab("all"), reason: "outside_area" });
+    expect(queueHref(abroad)).toBe("/orders?tab=all&reason=outside_area");
+    expect(queueHref({ ...abroad, tab: "ready" })).toBe("/orders");
+    expect(stateOf("tab=ready&reason=outside_area")).toEqual(plainTab("ready"));
+    expect(stateOf("tab=all&reason=abroad")).toEqual(plainTab("all"));
     // A tab's link keeps the filters that the tab has.
     expect(queueHref({ ...stateOf(full), tab: "hold" })).toBe(
       `/orders?tab=hold&store=${STORE}&range=week&sku=${SKU}`,
@@ -77,7 +84,13 @@ describe("the filters in the URL (AC-10)", () => {
 
   it("knows a filtered tab from a plain one", () => {
     expect(isFiltered(stateOf("tab=shipped"))).toBe(false);
-    for (const query of [`store=${STORE}`, "range=today", "tab=all&status=NEW", `sku=${SKU}`])
+    for (const query of [
+      `store=${STORE}`,
+      "range=today",
+      "tab=all&status=NEW",
+      `sku=${SKU}`,
+      "tab=all&reason=unpaid",
+    ])
       expect(isFiltered(stateOf(query)), query).toBe(true);
   });
 
@@ -166,7 +179,13 @@ describe("saved views (AC-18, AC-19)", () => {
   });
 
   it("stores a state and opens the very same URL and pick again", () => {
-    for (const q of [query, "", "tab=hold", `tab=shipped&range=today&sku=${SKU}`]) {
+    for (const q of [
+      query,
+      "",
+      "tab=hold",
+      `tab=shipped&range=today&sku=${SKU}`,
+      "tab=all&reason=outside_area",
+    ]) {
       for (const pick of [C1, null]) {
         const params = viewParamsOf(stateOf(q), pick);
         expect(openView(params, two), q).toEqual({
@@ -247,6 +266,7 @@ describe("the selection (AC-20)", () => {
       { range: "week" },
       { status: ["NEW"] },
       { skuId: SKU },
+      { reason: "outside_area" },
       { words: "smith" },
       { clientId: "c1" },
     ]) {

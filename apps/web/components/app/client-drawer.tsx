@@ -11,7 +11,7 @@ import { cn } from "@/lib/utils";
 import { ClientActions } from "./clients-actions";
 import { AddressText } from "./clients-edit-dialog";
 import { type StoreDialog, StoreDialogs } from "./clients-store-dialogs";
-import { ClientStores } from "./clients-stores";
+import { ClientStores, type StoreChannelAccess } from "./clients-stores";
 import { DetailDrawer } from "./detail-drawer";
 import { LocalDate } from "./local-date";
 import { ClientStatusPill } from "./status-pill";
@@ -72,11 +72,14 @@ export function ClientDetailBody({
   client,
   inSetup = false,
   manageStores,
+  storeChannel,
 }: {
   client: ClientDetail;
   inSetup?: boolean;
   /** Opens a store's form or question. Left out: the stores are read only. */
   manageStores?: ((dialog: StoreDialog) => void) | undefined;
+  /** The way to the stores' sales channels, for who may connect or match (spec 0022). */
+  storeChannel?: StoreChannelAccess | undefined;
 }) {
   return (
     <div className="grid gap-6">
@@ -96,7 +99,7 @@ export function ClientDetailBody({
           </Detail>
         )}
       </dl>
-      <ClientStores client={client} manage={manageStores} />
+      <ClientStores client={client} manage={manageStores} channel={storeChannel} />
     </div>
   );
 }
@@ -106,9 +109,18 @@ export function ClientDetailBody({
  * `?client=<id>` on `/stores` and on Overview. An id out of the caller's scope, of another
  * org, missing or not a UUID all show "not available". With `canManage` it has the actions
  * its status allows, and the setup list while Onboarding; without, it is read only, and
- * "Invite user" shows for `invites.manage`.
+ * "Invite user" shows for `invites.manage`. `canMatch` shows the products of a connected
+ * store (spec 0022 AC-13); the server decides again on every call.
  */
-export function ClientDrawer({ canInvite, canManage }: { canInvite: boolean; canManage: boolean }) {
+export function ClientDrawer({
+  canInvite,
+  canManage,
+  canMatch,
+}: {
+  canInvite: boolean;
+  canManage: boolean;
+  canMatch: boolean;
+}) {
   const { value, close } = useDrawerParam(CLIENT_PARAM);
   const { query, state } = useClientDetail(value);
   const client = state === "ready" ? (query.data ?? null) : null;
@@ -121,8 +133,8 @@ export function ClientDrawer({ canInvite, canManage }: { canInvite: boolean; can
   // Back, or another client: it goes with the drawer it was opened from.
   if (storeDialog && storeDialog.clientId !== openId) setStoreDialog(null);
   // An archived client is only restored.
-  const manageStores =
-    canManage && client && client.status !== "archived"
+  const openStore =
+    client && client.status !== "archived"
       ? (what: StoreDialog) => setStoreDialog({ clientId: client.id, what })
       : undefined;
   let footer: ReactNode = null;
@@ -156,7 +168,12 @@ export function ClientDrawer({ canInvite, canManage }: { canInvite: boolean; can
         {client ? (
           <>
             {settingUp ? <SetupList client={client} canInvite={canInvite} /> : null}
-            <ClientDetailBody client={client} inSetup={settingUp} manageStores={manageStores} />
+            <ClientDetailBody
+              client={client}
+              inSetup={settingUp}
+              manageStores={canManage ? openStore : undefined}
+              storeChannel={openStore && { connect: canManage, match: canMatch, open: openStore }}
+            />
           </>
         ) : null}
       </DetailDrawer>

@@ -81,6 +81,10 @@ export const orders = pgTable(
       .default(emptyTextArray),
     channelPaid: boolean("channel_paid").notNull().default(false),
     channelPaymentStatus: text("channel_payment_status"),
+    /** The store holds the whole order back (spec 0022 AC-16). */
+    channelHold: boolean("channel_hold").notNull().default(false),
+    /** A keyed hash of the address the store sent; spec 0026 compares it. */
+    channelAddressHash: text("channel_address_hash"),
     placedAt: timestamp("placed_at", { withTimezone: true }).notNull(),
     servicePromise: text("service_promise"),
     tags: text("tags")
@@ -158,6 +162,10 @@ export const orders = pgTable(
       t.placedAt.desc().nullsFirst(),
       t.id.desc().nullsFirst(),
     ),
+    // The filter "Outside our area" (spec 0022 AC-6). A query must hold this very condition.
+    index("orders_outside_area_idx")
+      .on(t.orgId, t.placedAt.desc().nullsFirst(), t.id.desc().nullsFirst())
+      .where(sql`'outside_area' = ANY (readiness_blockers)`),
     index("orders_org_number_idx").on(t.orgId, t.number),
     // Our own PS numbers are unique per org; a sales channel's numbers may repeat across stores.
     uniqueIndex("orders_org_own_number_key")
@@ -204,6 +212,8 @@ export const orderLines = pgTable(
     /** NULL = not mapped to a SKU yet (a readiness gate, spec 0013). */
     skuId: uuid("sku_id"),
     externalSku: text("external_sku"),
+    /** The store's variant, by which its product mapping finds the line (spec 0022). */
+    externalVariantId: text("external_variant_id"),
     title: text("title").notNull(),
     quantity: integer("quantity").notNull(),
     ...timestamps(),
@@ -229,6 +239,10 @@ export const orderLines = pgTable(
     index("order_lines_sku_idx")
       .on(t.skuId, t.orderId)
       .where(sql`sku_id IS NOT NULL`),
+    // The lines a store's mapping can still give a product (spec 0022 AC-13).
+    index("order_lines_unmatched_variant_idx")
+      .on(t.externalVariantId, t.orderId)
+      .where(sql`external_variant_id IS NOT NULL AND sku_id IS NULL`),
     check("order_lines_quantity_check", sql`quantity > 0`),
     check("order_lines_line_no_check", sql`line_no >= 1`),
   ],

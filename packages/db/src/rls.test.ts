@@ -70,6 +70,11 @@ const GRANTS: Record<string, { app: Priv[]; relay: Priv[] }> = {
   stock_balances: { app: ["SELECT"], relay: [] },
   // UPDATE on three columns only (migration 0016): pinned below.
   reservations: { app: ["SELECT", "INSERT"], relay: [] },
+  // UPDATE on named columns only (migration 0017): pinned below.
+  store_connections: { app: ["SELECT", "INSERT"], relay: [] },
+  sku_mappings: { app: ["SELECT", "INSERT"], relay: [] },
+  sync_runs: { app: ["SELECT", "INSERT"], relay: [] },
+  exceptions: { app: ["SELECT", "INSERT"], relay: [] },
   org_settings: { app: SIU, relay: [] },
   org_counters: { app: SIU, relay: [] },
   idempotency_keys: { app: ALL_PRIVS, relay: [] },
@@ -316,16 +321,63 @@ describe.skipIf(!baseUrl && !process.env.CI)("tenancy and row level security", (
             "app.orders_to_settle(text, timestamptz, uuid, integer)",
             "app.stock_reservation_differences(interval)",
             "app.reservation_guard()",
+            "app.store_tokens_to_renew(timestamptz, uuid, integer)",
           ],
           [APP_ROLE, RELAY_ROLE, AUTH_ROLE, AUTH_FN_ROLE],
         ],
       );
-      expect(runners.map((r) => r.role)).toEqual([RELAY_ROLE, RELAY_ROLE]);
+      expect(runners.map((r) => r.role)).toEqual([RELAY_ROLE, RELAY_ROLE, RELAY_ROLE]);
       expect(runners.map((r) => r.fn)).not.toContain("app.reservation_guard()");
       // A store never changes client, channel or shop domain (spec 0015 AC-12).
       expect(await updatable("stores")).toEqual(
         ["name", "status", "last_synced_at", "archived_at"].sort(),
       );
+      // Spec 0022: nothing moves to another org, client, store, variant or kind.
+      const fixed: Record<string, string[]> = {
+        store_connections: ["client_id", "created_at", "org_id", "store_id", "updated_at"],
+        sku_mappings: [
+          "client_id",
+          "created_at",
+          "external_variant_id",
+          "id",
+          "org_id",
+          "store_id",
+          "updated_at",
+        ],
+        sync_runs: [
+          "client_id",
+          "created_at",
+          "from_date",
+          "id",
+          "kind",
+          "org_id",
+          "started_at",
+          "started_by",
+          "store_id",
+          "updated_at",
+        ],
+        exceptions: [
+          "client_id",
+          "first_seen_at",
+          "id",
+          "kind",
+          "org_id",
+          "source_ref",
+          "store_id",
+        ],
+      };
+      for (const [table, columns] of Object.entries(fixed)) {
+        const { rows: all } = await c.query<{ column_name: string }>(
+          `select column_name from information_schema.columns
+            where table_schema = 'public' and table_name = $1 order by column_name`,
+          [table],
+        );
+        const changeable = await updatable(table);
+        expect(
+          all.map((x) => x.column_name).filter((name) => !changeable.includes(name)),
+          table,
+        ).toEqual(columns);
+      }
     });
   });
 

@@ -4,7 +4,7 @@ import { and, eq, inArray } from "drizzle-orm";
 import { emitEvent, recordAudit } from "../audit";
 import type { Tx } from "../database";
 import type { DataProtection } from "../protection";
-import { clients, orderEvents, orders, skus, stores } from "../schema";
+import { clients, orderEvents, orders, skus, stores, warehouses } from "../schema";
 import { applyOrderCommand } from "./command";
 import { findOrderOnce, insertOrder, type OrderRow } from "./create";
 import { ImportInputError, ImportRefusedError } from "./errors";
@@ -17,12 +17,14 @@ async function readOpenStore(tx: Tx, storeId: string, source: string) {
       orgId: stores.orgId,
       clientId: stores.clientId,
       warehouseId: clients.warehouseId,
+      warehouseCountry: warehouses.country,
       channel: stores.channel,
       status: stores.status,
       clientStatus: clients.status,
     })
     .from(stores)
     .innerJoin(clients, and(eq(clients.id, stores.clientId), eq(clients.orgId, stores.orgId)))
+    .innerJoin(warehouses, eq(warehouses.id, clients.warehouseId))
     .where(eq(stores.id, storeId));
   if (!store) throw new ImportRefusedError("STORE_NOT_FOUND");
   // A direct source lives only on the manual store, a channel's orders only on its own stores.
@@ -56,7 +58,8 @@ export async function importOrder(
   }
   const input = parsed.data;
   const { country, ...address } = normalizeShipTo(input.shipTo);
-  // The column holds two letters, so `Canada` is bad input; `CA` is kept and waits in New.
+  // The column holds two letters, so `Canada` is bad input; `CA` is kept and waits in New,
+  // outside our area (spec 0022 AC-4).
   if (!country || !/^[A-Z]{2}$/.test(country)) throw new ImportInputError(["shipTo.country"]);
 
   // A savepoint: a refusal undoes the order, its number and its key.

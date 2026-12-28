@@ -329,7 +329,8 @@ describe.skipIf(!baseUrl && !process.env.CI)("migrations on a database that hold
     const before = await rows();
     expect([before.orders.length, before.events.length]).toEqual([2, 4]);
     await migrateTo(url, MIGRATIONS_FOLDER);
-    expect(await rows()).toEqual(before);
+    // Later migrations add columns, so what was there is compared.
+    expect(await rows()).toMatchObject(before);
     expect((await pg.query("select 1 from order_notes")).rowCount).toBe(0);
   });
 
@@ -477,6 +478,58 @@ describe.skipIf(!baseUrl && !process.env.CI)("migrations on a database that hold
     await pg.query("select 1 from orders for update");
     await pg.query("commit");
     expect(await migrating).toBe("applied");
+  });
+
+  // Spec 0022 AC-7: orders for another country, from before the area rule.
+  it("the connect migration marks an order for another country, and changes no other", async () => {
+    const { url, pg } = await stoppedAt(indexOf("_shopify_connect") - 1, ["ACME"]);
+    await pg.query(
+      `insert into stores (org_id, client_id, channel, name)
+       select org_id, id, 'manual', 'Manual' from clients`,
+    );
+    await pg.query(
+      `insert into orders (org_id, client_id, store_id, warehouse_id, source, source_id, number,
+                           status, hold_reason, held_at, ship_to_country, address_problems,
+                           readiness_blockers, order_version, placed_at)
+       select c.org_id, c.id, st.id, c.warehouse_id, 'manual', x.n, x.n, x.status, x.reason,
+              case when x.reason is not null then now() end, x.country, x.problems::text[],
+              x.blockers::text[], 3, now()
+         from clients c join stores st on st.client_id = c.id,
+              (values
+                ('ABROAD', 'NEW', null, 'CA', '{region_invalid,country_not_us}',
+                  '{address_incomplete,sku_unmapped,stock_pending}'),
+                ('ABROAD HELD', 'ON_HOLD', 'other', 'CA', '{country_not_us}',
+                  '{unpaid,address_incomplete}'),
+                ('ABROAD GONE', 'CANCELLED', null, 'MX', '{country_not_us}', '{}'),
+                ('HOME BAD', 'NEW', null, 'US', '{city_missing}', '{address_incomplete}'),
+                ('HOME GOOD', 'READY_TO_SHIP', null, 'US', '{}', '{}')
+              ) x (n, status, reason, country, problems, blockers)`,
+    );
+    await migrateTo(url, MIGRATIONS_FOLDER);
+    const { rows } = await pg.query(
+      `select number, status, address_problems, readiness_blockers, order_version, channel_hold
+         from orders order by number`,
+    );
+    expect(
+      rows.map((r: Record<string, unknown>) => [
+        r["number"],
+        r["status"],
+        r["address_problems"],
+        r["readiness_blockers"],
+      ]),
+    ).toEqual([
+      ["ABROAD", "NEW", [], ["outside_area", "sku_unmapped", "stock_pending"]],
+      ["ABROAD GONE", "CANCELLED", [], []],
+      ["ABROAD HELD", "ON_HOLD", [], ["outside_area", "unpaid"]],
+      ["HOME BAD", "NEW", ["city_missing"], ["address_incomplete"]],
+      ["HOME GOOD", "READY_TO_SHIP", [], []],
+    ]);
+    for (const row of rows) expect(row).toMatchObject({ order_version: 3, channel_hold: false });
+    // AC-1: every warehouse is in the US until someone says otherwise, in two capitals.
+    expect((await pg.query("select country from warehouses")).rows).toEqual([{ country: "US" }]);
+    await expect(pg.query("update warehouses set country = 'us'")).rejects.toMatchObject({
+      code: "23514",
+    });
   });
 
   // Spec 0015 AC-12: rows made before the client and store rules.

@@ -5,6 +5,7 @@ import type { NestExpressApplication } from "@nestjs/platform-express";
 import { MigratorDatabase, schema as s } from "@pns/db";
 import { createTestDatabase, type TestDatabase } from "@pns/db/testing";
 import type { MemoryMailer } from "@pns/integrations-email";
+import { FakeShopify } from "@pns/integrations-shopify/fake";
 import { setupQueues } from "@pns/worker";
 import { ROLES, type Role } from "@pns/domain";
 import request from "supertest";
@@ -67,10 +68,14 @@ export async function startHarness(
   const { AppModule } = await import("../app.module.js");
   const { configureApp } = await import("../bootstrap.js");
   const { InviteService } = await import("../invites/invite.service.js");
+  const { CHANNEL_CONNECTOR } = await import("../infra.module.js");
   const breach = breachStub();
   const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
     .overrideProvider(PASSWORDS)
     .useValue(breach.policy)
+    // No test ever reaches a real store (spec 0022).
+    .overrideProvider(CHANNEL_CONNECTOR)
+    .useValue(new FakeShopify())
     .overrideProvider(PUBLIC_LIMIT)
     .useValue(opts.publicLimit ?? { max: 10_000, windowMs: 900_000 })
     .compile();
@@ -155,6 +160,7 @@ export function api(h: Harness, cookie = "") {
     get: (path: string) => withHeaders(request(server).get(path)),
     post: (path: string, body?: object) => withHeaders(request(server).post(path)).send(body ?? {}),
     put: (path: string, body?: object) => withHeaders(request(server).put(path)).send(body ?? {}),
+    del: (path: string) => withHeaders(request(server).delete(path)),
   };
 }
 

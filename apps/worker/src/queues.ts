@@ -30,6 +30,9 @@ export const queueDefinitions = [
   { name: jobs.ordersRecheckClient.name, options: patient },
   { name: jobs.stockSettleOrder.name, options: patient },
   { name: jobs.stockSettleSku.name, options: patient },
+  { name: jobs.channelsRefreshProducts.name, options: patient },
+  { name: jobs.channelsApplyMapping.name, options: patient },
+  { name: jobs.channelsRenewTokens.name, options: { ...options, retryLimit: 2, retryDelay: 60 } },
   // The next run of a sweep does what this one did not.
   { name: jobs.stockSweepPending.name, options: { ...options, retryLimit: 1, retryDelay: 60 } },
   { name: jobs.stockSweepNightly.name, options: { ...options, retryLimit: 1, retryDelay: 60 } },
@@ -39,7 +42,7 @@ export const queueDefinitions = [
 
 /**
  * Cron schedules, in UTC, created by `pnpm db:migrate`: the auth cleanup (spec 0004), the stock
- * check (spec 0017), and the two stock sweeps (spec 0021). The nightly sweep runs half an hour
+ * check (spec 0017), the two stock sweeps (spec 0021) and the store tokens (spec 0022). The nightly sweep runs half an hour
  * before the check, so the check reports only what did not heal by itself.
  */
 export const scheduleDefinitions = [
@@ -47,4 +50,5 @@ export const scheduleDefinitions = [
   { name: jobs.stockSweepPending.name, cron: "*/5 * * * *" },
   { name: jobs.stockSweepNightly.name, cron: "7 8 * * *" },
   { name: jobs.stockCheckLedger.name, cron: "37 8 * * *" },
+  { name: jobs.channelsRenewTokens.name, cron: "47 8 * * *" },
 ] as const;

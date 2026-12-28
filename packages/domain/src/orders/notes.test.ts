@@ -34,7 +34,10 @@ describe("order notes (spec 0018)", () => {
       client_viewer: client,
     });
     for (const type of COMMAND_NOTE_TYPES) expect(staff).not.toContain(type);
-    expect([...staff, ...COMMAND_NOTE_TYPES].sort()).toEqual([...ORDER_NOTE_TYPES].sort());
+    // The store's own note (spec 0022) is written by the import only.
+    expect([...staff, ...COMMAND_NOTE_TYPES, "channel_note"].sort()).toEqual(
+      [...ORDER_NOTE_TYPES].sort(),
+    );
   });
 
   it("AC-7: visibility, for every type, author and wish", () => {
@@ -71,6 +74,9 @@ describe("order notes (spec 0018)", () => {
       "cancellation staff": asSaid,
       "cancellation client": always,
       "cancellation system": asSaid,
+      "channel_note staff": asSaid,
+      "channel_note client": always,
+      "channel_note system": asSaid,
     });
   });
 

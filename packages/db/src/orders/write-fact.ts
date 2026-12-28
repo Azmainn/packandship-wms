@@ -10,7 +10,7 @@ import {
   OrderRequestKeyConflictError,
   OrderVersionConflictError,
 } from "./errors";
-import { lockOrder, readLines } from "./facts";
+import { lockOrder, readInsideArea, readLines } from "./facts";
 
 /** What a person's save brings along, so it runs once and only on the order they saw. */
 interface FactGuard {
@@ -24,8 +24,10 @@ interface FactGuard {
  * Locks the order, runs `write`, which changes those columns or lines in the same
  * transaction, then rechecks. When the lines' SKUs or quantities differ after `write`, the
  * stock answer is reset, whether or not the caller passed `resetStock`, so an order never
- * keeps stock reserved for other lines than its own. A cancelled order, and one already in work or shipped, keeps the fact and
- * is not rechecked, so a late refund is stored and never refused.
+ * keeps stock reserved for other lines than its own; the same when `write` moved the order
+ * across the area line, in either direction (spec 0022 AC-5). A cancelled order, and one
+ * already in work or shipped, keeps the fact and is not rechecked, so a late refund is stored
+ * and never refused.
  *
  * With a `guard` (spec 0019 AC-2) a stored `requestKey` answers with its first event and the
  * order as it is now, and `write` never runs; only then is the version compared. The key is
@@ -64,14 +66,16 @@ export async function writeOrderFact(
     return { order, event: null, rechecked: false, repeated: false };
   }
   const before = await readLines(tx, locked.id);
+  const wasInside = await readInsideArea(tx, locked.id);
   await write(locked);
   const linesChanged = !isDeepStrictEqual(before, await readLines(tx, locked.id));
+  const areaChanged = wasInside !== (await readInsideArea(tx, locked.id));
   const { order, event } = await applyOrderCommand(tx, {
     orderId: locked.id,
     command: {
       ...recheck,
       type: "recheck",
-      resetStock: linesChanged || recheck.resetStock,
+      resetStock: linesChanged || areaChanged || recheck.resetStock,
     },
     requestKey,
   });

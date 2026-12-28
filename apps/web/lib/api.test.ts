@@ -116,6 +116,31 @@ describe("api", () => {
     expect(setItem.mock.calls).toEqual([["pns_someone_else", "1"]]);
   });
 
+  it("a DELETE is a write: no answer is unclear, and an ended session keeps the page", async () => {
+    const path = "/api/v1/clients/c/stores/s/connection";
+    const remove = () => thrown(api(path, { method: "DELETE", schema: z.unknown() }));
+    answer(401, { code: "SESSION_EXPIRED", message: "x" });
+    expect(messageOf(await remove())).toContain("nothing was saved");
+    fails(new DOMException("timed out", "TimeoutError"));
+    const lost = await remove();
+    expect(lost).toBeInstanceOf(ApiTimeout);
+    expect(lost).toMatchObject({ write: true });
+    expect(messageOf(lost)).toContain("may or may not have gone through");
+    answer(401, { code: "SESSION_EXPIRED", message: "x" });
+    expect(endedAfterUnclear(await remove())).toBe(true);
+    // One request a call, sent as a DELETE without a body, and never repeated by itself.
+    const sent = vi.fn((_path: string, _init: RequestInit) => Promise.resolve(Response.json({})));
+    vi.stubGlobal("fetch", sent);
+    await remove();
+    expect(sent).toHaveBeenCalledExactlyOnceWith(
+      path,
+      expect.objectContaining({ method: "DELETE", body: null }),
+    );
+    answer(401, { code: "SESSION_EXPIRED", message: "x" });
+    expect(endedAfterUnclear(await remove())).toBe(false);
+    expect(replace).not.toHaveBeenCalled();
+  });
+
   it("a write with a key is remembered by its key, so another record is not mistaken for it", async () => {
     const send = (idempotencyKey: string) =>
       thrown(api("/api/v1/things", { body: {}, schema: z.unknown(), idempotencyKey }));

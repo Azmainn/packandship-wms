@@ -55,7 +55,9 @@ describe("order lists (spec 0013 AC-1)", () => {
     });
     expect(Object.keys(HOLD_REASON_LABELS)).toEqual([...HOLD_REASONS]);
     expect(READINESS_BLOCKER_LABELS).toEqual({
+      outside_area: "Outside our area",
       unpaid: "Not paid on the store",
+      channel_hold: "On hold in the store",
       address_incomplete: "Address incomplete",
       sku_unmapped: "Product not matched",
       client_inactive: "Client not active",

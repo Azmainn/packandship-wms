@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import { AppPage } from "@/components/app/app-page";
 import { ManagedClientsPanel } from "@/components/app/clients-panel";
+import { ConnectNotice } from "@/components/app/store-connect";
 import { meCan } from "@/lib/api";
 import { requireNav } from "@/lib/server-api";
 import { NewClientDialog } from "./new-client-dialog";
@@ -24,9 +25,11 @@ export default async function StoresPage() {
       flush
     >
       <Suspense>
+        <ConnectNotice />
         <ManagedClientsPanel
           canInvite={meCan(me, "invites.manage")}
           canManage={meCan(me, "clients.manage")}
+          canMatch={meCan(me, "catalog.manage")}
           empty={{
             title: "No clients yet",
             description:

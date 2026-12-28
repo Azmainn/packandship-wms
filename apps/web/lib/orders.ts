@@ -68,7 +68,7 @@ export const orderKeys = {
  */
 export function ordersCall(
   cursor: string | null,
-  { tab, clientId, storeId, range, status, skuId, words }: OrderFilter,
+  { tab, clientId, storeId, range, status, skuId, reason, words }: OrderFilter,
 ): { path: string; body?: Record<string, unknown>; readOnly?: true } {
   const filters = {
     tab,
@@ -76,6 +76,7 @@ export function ordersCall(
     ...(storeId ? { storeId } : {}),
     ...(range ? { range } : {}),
     ...(skuId ? { skuId } : {}),
+    ...(reason ? { reason } : {}),
   };
   if (words) {
     return {
@@ -393,7 +394,7 @@ export function readOrder(d: OrderDraft, inactive: ReadonlySet<string> = new Set
       quantity: typedQuantity(quantity),
     })),
   });
-  const addressProblems = checkAddress(normalizeShipTo({ ...d.shipTo, country: "US" }));
+  const addressProblems = checkAddress(normalizeShipTo({ ...d.shipTo, country: "US" }), "US");
   const unmatched = d.lines.flatMap(({ product }, i) =>
     product && !inactive.has(product.id) ? [] : [i],
   );

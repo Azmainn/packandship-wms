@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import {
   bigint,
   boolean,
+  char,
   check,
   foreignKey,
   jsonb,
@@ -45,6 +46,8 @@ export const warehouses = pgTable(
     name: text("name").notNull(),
     isDefault: boolean("is_default").notNull().default(false),
     address: jsonb("address"),
+    /** The country it ships in: the area of its orders (spec 0022). No route changes it. */
+    country: char("country", { length: 2 }).notNull().default("US"),
     timezone: text("timezone").notNull().default("America/New_York"),
     status: text("status", { enum: WAREHOUSE_STATUSES }).notNull().default("active"),
     archivedAt: archivedAt(),
@@ -57,6 +60,7 @@ export const warehouses = pgTable(
       .on(t.orgId)
       .where(sql`is_default`),
     check("warehouses_status_check", inList("status", WAREHOUSE_STATUSES)),
+    check("warehouses_country_check", sql`country ~ '^[A-Z]{2}$'`),
   ],
 );
 

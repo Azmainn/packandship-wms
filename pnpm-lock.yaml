@@ -276,6 +276,9 @@ importers:
       '@pns/integrations-email':
         specifier: workspace:*
         version: link:../../packages/integrations/email
+      '@pns/integrations-shopify':
+        specifier: workspace:*
+        version: link:../../packages/integrations/shopify
       '@pns/shared':
         specifier: workspace:*
         version: link:../../packages/shared
@@ -452,6 +455,9 @@ importers:
       '@pns/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@pns/integrations-shopify':
+        specifier: workspace:*
+        version: link:../../packages/integrations/shopify
       '@pns/shared':
         specifier: workspace:*
         version: link:../../packages/shared
@@ -532,6 +538,22 @@ importers:
         version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@24.19.5)(vite@8.4.4(@types/node@24.19.5)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))
 
   packages/integrations/email:
+    devDependencies:
+      '@types/node':
+        specifier: ^24.0.0
+        version: 24.19.5
+      typescript:
+        specifier: ~6.0.3
+        version: 6.0.3
+      vitest:
+        specifier: ^5.1.2
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@24.19.5)(vite@8.4.4(@types/node@24.19.5)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))
+
+  packages/integrations/shopify:
+    dependencies:
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
     devDependencies:
       '@types/node':
         specifier: ^24.0.0

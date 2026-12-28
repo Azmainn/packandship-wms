@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { checkAddress, isDirectOrderSource, normalizeShipTo, type OrderSource } from "@pns/domain";
 import { and, eq, sql } from "drizzle-orm";
 import type { DataProtection } from "../protection";
-import { clients, orderLines, orders, orgCounters, stores } from "../schema";
+import { clients, orderLines, orders, orgCounters, stores, warehouses } from "../schema";
 import { encryptShipTo, type ShipTo } from "../ship-to";
 import type { Tx } from "../database";
 
@@ -60,6 +60,7 @@ interface NewOrderLine {
   skuId?: string | null | undefined;
   externalSku?: string | null | undefined;
   sourceLineId?: string | null | undefined;
+  externalVariantId?: string | null | undefined;
 }
 
 interface NewOrder {
@@ -84,6 +85,8 @@ interface OrderOwner {
   orgId: string;
   clientId: string;
   warehouseId: string;
+  /** The country the warehouse ships in (spec 0022 AC-1). */
+  warehouseCountry: string;
 }
 
 /**
@@ -112,7 +115,7 @@ export async function insertOrder(
   owner: OrderOwner,
   input: NewOrder,
 ): Promise<OrderRow> {
-  const { orgId, clientId, warehouseId } = owner;
+  const { orgId, clientId, warehouseId, warehouseCountry } = owner;
   const number = input.number ?? (await nextOrderNumber(tx, orgId));
   // Made here, because the encrypted address is bound to it.
   const orderId = randomUUID();
@@ -132,7 +135,10 @@ export async function insertOrder(
       channelPaymentStatus: input.channelPaymentStatus ?? null,
       servicePromise: input.servicePromise ?? null,
       tags: input.tags ?? [],
-      addressProblems: checkAddress(normalizeShipTo({ country: "US", ...input.shipTo })),
+      addressProblems: checkAddress(
+        normalizeShipTo({ country: "US", ...input.shipTo }),
+        warehouseCountry,
+      ),
       ...encryptShipTo(dp, { orgId, orderId }, input.shipTo),
     })
     .returning();
@@ -149,6 +155,7 @@ export async function insertOrder(
       skuId: line.skuId ?? null,
       externalSku: line.externalSku ?? null,
       sourceLineId: line.sourceLineId ?? null,
+      externalVariantId: line.externalVariantId ?? null,
     })),
   );
   return order;
@@ -173,9 +180,15 @@ export async function createOrderOnce(
   if (existing) return { order: existing, created: false };
 
   const [owner] = await tx
-    .select({ orgId: stores.orgId, clientId: stores.clientId, warehouseId: clients.warehouseId })
+    .select({
+      orgId: stores.orgId,
+      clientId: stores.clientId,
+      warehouseId: clients.warehouseId,
+      warehouseCountry: warehouses.country,
+    })
     .from(stores)
     .innerJoin(clients, and(eq(clients.id, stores.clientId), eq(clients.orgId, stores.orgId)))
+    .innerJoin(warehouses, eq(warehouses.id, clients.warehouseId))
     .where(eq(stores.id, input.storeId));
   if (!owner) throw new Error("store not found");
   return { order: await insertOrder(tx, dp, owner, input), created: true };

@@ -11,6 +11,8 @@ export interface OrderFacts {
   /** One of `ORDER_SOURCES`. Any value that is not direct is gated on payment. */
   source: string;
   channelPaid: boolean;
+  /** The address is in the country of the order's warehouse (`isInsideArea`, spec 0022). */
+  insideArea: boolean;
   addressComplete: boolean;
   /** Every line has a SKU, and that SKU is active. */
   allLinesMapped: boolean;
@@ -35,6 +37,7 @@ export function readiness(
   from: EarlyOrderStatus,
 ): Readiness {
   const blockers: ReadinessBlocker[] = [];
+  if (!facts.insideArea) blockers.push("outside_area");
   if (!isDirectOrderSource(facts.source) && !facts.channelPaid) blockers.push("unpaid");
   if (!facts.addressComplete) blockers.push("address_incomplete");
   if (!facts.allLinesMapped) blockers.push("sku_unmapped");

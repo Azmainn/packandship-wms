@@ -16,7 +16,7 @@ const good: RawShipTo = {
   postalCode: "78701",
   country: "US",
 };
-const problems = (over: RawShipTo) => checkAddress(normalizeShipTo({ ...good, ...over }));
+const problems = (over: RawShipTo) => checkAddress(normalizeShipTo({ ...good, ...over }), "US");
 
 /** 50 states, DC, 5 territories, 3 freely associated states, 3 military codes. */
 const CODES = (
@@ -137,26 +137,35 @@ describe("checkAddress (spec 0013 AC-5)", () => {
     [{ postalCode: "" }, "postal_code_missing"],
     [{ postalCode: "7870" }, "postal_code_invalid"],
     [{ postalCode: "78701-1" }, "postal_code_invalid"],
-    [{ country: "CA" }, "country_not_us"],
-    [{ country: null }, "country_not_us"],
   ])("%j gives %s", (over, code) => expect(problems(over)).toEqual([code]));
 
-  it("lists every problem of an address, and never not_checked", () => {
-    expect(checkAddress(normalizeShipTo({}))).toEqual([
+  it("lists every problem of an address, and never not_checked or country_not_us", () => {
+    expect(checkAddress(normalizeShipTo({}), "US")).toEqual([
       "name_missing",
       "address1_missing",
       "city_missing",
       "region_missing",
       "postal_code_missing",
-      "country_not_us",
     ]);
-    expect(problems({ region: "ON", postalCode: "K1A 0B1", country: "CA" })).toEqual([
-      "region_invalid",
-      "postal_code_invalid",
-      "country_not_us",
-    ]);
-    expect(ADDRESS_PROBLEMS).toContain("not_checked");
+    expect(ADDRESS_PROBLEMS).toEqual(expect.arrayContaining(["not_checked", "country_not_us"]));
   });
+
+  it("spec 0022 AC-3: an address in another country has no problem, however it is written", () => {
+    expect(problems({ region: "ON", postalCode: "K1A 0B1", country: "CA" })).toEqual([]);
+    expect(checkAddress(normalizeShipTo({ country: "FM" }), "US")).toEqual([]);
+    expect(checkAddress(normalizeShipTo(good), "CA")).toEqual([]);
+  });
+
+  it.each(["PR", "GU", "VI", "AS", "MP"])(
+    "spec 0022 AC-3: %s sent as the country is that state of the US",
+    (code) => {
+      for (const region of [undefined, code, "San Juan"]) {
+        const shipTo = normalizeShipTo({ ...good, region, country: ` ${code.toLowerCase()} ` });
+        expect(shipTo).toMatchObject({ country: "US", region: code });
+        expect(checkAddress(shipTo, "US")).toEqual([]);
+      }
+    },
+  );
 
   it("knows exactly the 62 USPS codes", () => {
     expect(new Set(CODES).size).toBe(62);

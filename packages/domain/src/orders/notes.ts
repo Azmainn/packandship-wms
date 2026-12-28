@@ -11,6 +11,7 @@ export const ORDER_NOTE_TYPES = [
   "hold_reason",
   "cancellation_request",
   "cancellation",
+  "channel_note",
 ] as const;
 export type OrderNoteType = (typeof ORDER_NOTE_TYPES)[number];
 
@@ -22,8 +23,10 @@ export const ORDER_NOTE_TYPE_LABELS: Record<OrderNoteType, string> = {
   hold_reason: "Hold reason",
   cancellation_request: "Cancellation request",
   cancellation: "Cancellation",
+  channel_note: "Note from the store",
 };
 
+// `channel_note` is what the order's store sent along (spec 0022 AC-17): written by the import.
 /** Written only together with a hold or a cancel, never by hand, so each has its event. */
 export const COMMAND_NOTE_TYPES = [
   "hold_reason",

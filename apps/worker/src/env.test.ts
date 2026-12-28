@@ -3,7 +3,12 @@ import { workerEnvSchema } from "./env";
 
 // Spec 0007, AC-11: a deployed worker must run as NODE_ENV=production.
 describe("worker env", () => {
-  const base = { DATABASE_URL: "postgres://u:p@localhost:5432/db" };
+  const base = {
+    DATABASE_URL: "postgres://u:p@localhost:5432/db",
+    // Any text: the key set itself is built, and checked, at the start (spec 0022).
+    DATA_ENCRYPTION_KEYS: "k1:x",
+    DATA_INDEX_KEY: "x",
+  };
 
   it.each(["staging", "production"])("refuses %s with NODE_ENV=development", (deployEnv) => {
     const result = workerEnvSchema.safeParse({

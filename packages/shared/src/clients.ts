@@ -20,7 +20,7 @@ const clientSummarySchema = z.object({
   createdAt: z.iso.datetime({ offset: true }),
 });
 
-const clientStoreSchema = z.object({
+export const clientStoreSchema = z.object({
   id: z.uuid(),
   channel: z.enum(STORE_CHANNELS),
   name: z.string(),

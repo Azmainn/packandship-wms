@@ -17,6 +17,7 @@ import {
   readOrderForStock,
   resolveScope,
   schema as s,
+  settleOrderStock,
   type TenantScope,
   type Tx,
   withBootstrapScope,
@@ -212,6 +213,62 @@ describe.skipIf(!baseUrl && !process.env.CI)("order lifecycle", () => {
         .where(eq(s.clients.id, t.clientId)),
     );
 
+  it("spec 0022 AC-5: crossing the area line gives the stock back, and asks for it again", async () => {
+    const t = await makeTenant({ shippingOnly: false });
+    const { id } = await owner.transaction((tx) =>
+      createTestOrder(tx, dp, { storeId: t.storeId, status: "READY_TO_SHIP" }),
+    );
+    const moveTo = (shipToCountry: string) =>
+      app.withScope(t.scope, (tx) =>
+        writeOrderFact(
+          tx,
+          id,
+          async () => {
+            await tx.update(s.orders).set({ shipToCountry }).where(eq(s.orders.id, id));
+          },
+          { cause: "edited" },
+        ),
+      );
+    const settle = () => app.withScope(t.scope, (tx) => settleOrderStock(tx, id));
+    const holds = () =>
+      owner.transaction((tx) =>
+        tx
+          .select({ status: s.reservations.status })
+          .from(s.reservations)
+          .where(eq(s.reservations.orderId, id))
+          .orderBy(asc(s.reservations.createdAt)),
+      );
+    expect(await holds()).toEqual([{ status: "active" }]);
+    // A write that stays inside the area resets nothing: the order keeps its stock.
+    expect((await moveTo("US")).order).toMatchObject({
+      status: "READY_TO_SHIP",
+      stockState: "reserved",
+    });
+
+    expect((await moveTo("CA")).order).toMatchObject({
+      status: "NEW",
+      stockState: "pending",
+      readinessBlockers: ["outside_area", "stock_pending"],
+    });
+    expect((await settle()).outcome).toBe("released");
+    expect(await holds()).toEqual([{ status: "released" }]);
+    // From one country outside to another it waits as before, and takes no stock.
+    expect((await moveTo("MX")).order).toMatchObject({
+      status: "NEW",
+      readinessBlockers: ["outside_area", "stock_pending"],
+    });
+    await settle();
+    expect(await holds()).toEqual([{ status: "released" }]);
+
+    expect((await moveTo("US")).order).toMatchObject({
+      status: "NEW",
+      stockState: "pending",
+      readinessBlockers: ["stock_pending"],
+    });
+    expect((await settle()).outcome).toBe("reserved");
+    expect(await holds()).toEqual([{ status: "released" }, { status: "active" }]);
+  });
+
   describe("importOrder", () => {
     it("AC-13, AC-15, AC-20: a complete order for a shipping only client goes New, then Ready", async () => {
       const t = await makeTenant();
@@ -311,7 +368,8 @@ describe.skipIf(!baseUrl && !process.env.CI)("order lifecycle", () => {
       expect(abroad.order).toMatchObject({
         status: "NEW",
         shipToCountry: "CA",
-        addressProblems: ["country_not_us"],
+        readinessBlockers: ["outside_area"],
+        addressProblems: [],
       });
       const unmatched = await run(t, manual(t, { lines: [{ title: "?", quantity: 1 }] }));
       expect(unmatched.order).toMatchObject({
@@ -325,6 +383,69 @@ describe.skipIf(!baseUrl && !process.env.CI)("order lifecycle", () => {
           .where(eq(s.skus.id, t.skuId)),
       );
       expect((await run(t, manual(t))).order.readinessBlockers).toEqual(["sku_unmapped"]);
+    });
+
+    it.each(["manual", "csv", "shopify"] as const)(
+      "spec 0022 AC-4: a %s order for Canada is kept, waits in New and asks for no stock",
+      async (source) => {
+        const t = await makeTenant({ shippingOnly: false });
+        const abroad = {
+          shipTo: { ...shipTo, region: "ON", postalCode: "K1A 0B1", country: "CA" },
+        };
+        const input = source === "shopify" ? channel(t, abroad) : manual(t, { ...abroad, source });
+        const { order, created } = await run(t, input);
+        expect(created).toBe(true);
+        expect(order).toMatchObject({
+          status: "NEW",
+          readinessBlockers: ["outside_area", "stock_pending"],
+          addressProblems: [],
+        });
+        const asked = await app.withScope(t.scope, async (tx) => {
+          await settleOrderStock(tx, order.id);
+          return (await readOrderForStock(tx, order.id))?.stockWanted;
+        });
+        expect(asked).toBe(false);
+        const rows = await owner.transaction((tx) =>
+          tx.select().from(s.reservations).where(eq(s.reservations.orderId, order.id)),
+        );
+        expect(rows).toEqual([]);
+        expect((await written(t)).orders[0]!.status).toBe("NEW");
+      },
+    );
+
+    it("spec 0022 AC-3: Puerto Rico sent as the country is an address in our area", async () => {
+      const t = await makeTenant();
+      const { order } = await run(
+        t,
+        manual(t, { shipTo: { ...shipTo, region: undefined, postalCode: "00901", country: "PR" } }),
+      );
+      expect(order).toMatchObject({ status: "READY_TO_SHIP", shipToCountry: "US" });
+      expect(decryptShipTo(dp, { orgId: t.orgId, orderId: order.id }, order).region).toBe("PR");
+    });
+
+    it("spec 0022: the area is the country of the order's own warehouse", async () => {
+      const t = await makeTenant();
+      await owner.transaction((tx) =>
+        tx.update(s.warehouses).set({ country: "CA" }).where(eq(s.warehouses.id, t.warehouseId)),
+      );
+      expect((await run(t, manual(t))).order.readinessBlockers).toEqual(["outside_area"]);
+    });
+
+    it("spec 0022: a line keeps the variant of its store", async () => {
+      const t = await makeTenant();
+      const line = { title: "Tee", quantity: 1 };
+      const { order } = await run(
+        t,
+        channel(t, { lines: [{ ...line, externalVariantId: "4501" }, line] }),
+      );
+      const rows = await owner.transaction((tx) =>
+        tx
+          .select({ variant: s.orderLines.externalVariantId })
+          .from(s.orderLines)
+          .where(eq(s.orderLines.orderId, order.id))
+          .orderBy(asc(s.orderLines.lineNo)),
+      );
+      expect(rows).toEqual([{ variant: "4501" }, { variant: null }]);
     });
 
     it.each(["onboarding", "paused"] as const)(

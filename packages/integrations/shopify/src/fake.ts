@@ -1,0 +1,156 @@
+import {
+  type ChannelConnector,
+  ConnectorError,
+  type ConnectorErrorCode,
+  type StoreVariant,
+  type TokenPair,
+} from "./port";
+import { isSignedQuery, signQuery } from "./signature";
+
+const HOUR = 3_600_000;
+const DAY = 24 * HOUR;
+
+/** One made up store: what it answers, and the calls it got. */
+export interface FakeShop {
+  appClientId: string;
+  appSecret: string;
+  scopes: string[];
+  variants: StoreVariant[];
+  /** Codes of the approval page that were not used yet. */
+  codes: Set<string>;
+  /** The access tokens it accepts, and the refresh token that is good now. */
+  accessTokens: Set<string>;
+  refreshToken: string | null;
+  /** The next call fails with this, once. */
+  failNext: ConnectorErrorCode | null;
+  accessTokenMs: number;
+  refreshTokenMs: number;
+  calls: { exchange: number; renew: number; variants: number };
+}
+
+/** The connector for tests: stores in memory, with the rules of Shopify's own token flow. */
+export class FakeShopify implements ChannelConnector {
+  readonly apiVersion = "fake";
+  readonly requiredScopes = ["read_orders", "read_products"];
+  readonly shops = new Map<string, FakeShop>();
+  /** Variants on one page. */
+  pageSize = 50;
+  #made = 0;
+
+  addShop(shopDomain: string, over: Partial<FakeShop> = {}): FakeShop {
+    const shop: FakeShop = {
+      appClientId: "app-id",
+      appSecret: "app-secret",
+      scopes: [...this.requiredScopes],
+      variants: [],
+      codes: new Set(),
+      accessTokens: new Set(),
+      refreshToken: null,
+      failNext: null,
+      accessTokenMs: HOUR,
+      refreshTokenMs: 90 * DAY,
+      calls: { exchange: 0, renew: 0, variants: 0 },
+      ...over,
+    };
+    this.shops.set(shopDomain, shop);
+    return shop;
+  }
+
+  /** The query with which the owner's approval returns to us. */
+  approve(authorizeUrl: string): Record<string, string> {
+    const url = new URL(authorizeUrl);
+    const shop = this.#shop(url.hostname);
+    const code = `code-${++this.#made}`;
+    shop.codes.add(code);
+    const query = {
+      code,
+      shop: url.hostname,
+      state: url.searchParams.get("state") ?? "",
+      timestamp: String(Math.floor(Date.now() / 1000)),
+    };
+    return { ...query, hmac: signQuery(query, shop.appSecret) };
+  }
+
+  authorizeUrl(input: Parameters<ChannelConnector["authorizeUrl"]>[0]): string {
+    const query = new URLSearchParams({
+      client_id: input.appClientId,
+      scope: this.requiredScopes.join(","),
+      redirect_uri: input.redirectUri,
+      state: input.state,
+    });
+    return `https://${input.shopDomain}/admin/oauth/authorize?${query.toString()}`;
+  }
+
+  isSignedReturn = isSignedQuery;
+
+  exchangeCode(input: Parameters<ChannelConnector["exchangeCode"]>[0]): Promise<TokenPair> {
+    return this.#answer(input.shopDomain, "exchange", (shop) => {
+      if (input.appSecret !== shop.appSecret || !shop.codes.delete(input.code)) {
+        throw new ConnectorError("REFUSED");
+      }
+      return this.#pair(shop);
+    });
+  }
+
+  renewTokens(input: Parameters<ChannelConnector["renewTokens"]>[0]): Promise<TokenPair> {
+    return this.#answer(input.shopDomain, "renew", (shop) => {
+      if (input.appSecret !== shop.appSecret || input.refreshToken !== shop.refreshToken) {
+        throw new ConnectorError("REFUSED");
+      }
+      return this.#pair(shop);
+    });
+  }
+
+  listVariants(
+    { shopDomain, accessToken }: Parameters<ChannelConnector["listVariants"]>[0],
+    after: string | null,
+  ) {
+    return this.#answer(shopDomain, "variants", (shop) => {
+      if (!shop.accessTokens.has(accessToken)) throw new ConnectorError("REFUSED");
+      const rest = shop.variants
+        .filter(({ variantId }) => after === null || BigInt(variantId) > BigInt(after))
+        .sort((a, b) => (BigInt(a.variantId) < BigInt(b.variantId) ? -1 : 1));
+      const variants = rest.slice(0, this.pageSize);
+      return {
+        shopId: `fake:${shopDomain}`,
+        variants,
+        next: rest.length > variants.length ? variants.at(-1)!.variantId : null,
+      };
+    });
+  }
+
+  #shop(shopDomain: string): FakeShop {
+    const shop = this.shops.get(shopDomain);
+    if (!shop) throw new Error("no such made up store");
+    return shop;
+  }
+
+  #pair(shop: FakeShop): TokenPair {
+    const n = ++this.#made;
+    const accessToken = `access-token-${n}`;
+    shop.accessTokens.add(accessToken);
+    shop.refreshToken = `refresh-token-${n}`;
+    return {
+      accessToken,
+      accessTokenExpiresAt: new Date(Date.now() + shop.accessTokenMs),
+      refreshToken: shop.refreshToken,
+      refreshTokenExpiresAt: new Date(Date.now() + shop.refreshTokenMs),
+      scopes: [...shop.scopes],
+    };
+  }
+
+  async #answer<T>(
+    shopDomain: string,
+    call: keyof FakeShop["calls"],
+    make: (shop: FakeShop) => T,
+  ): Promise<T> {
+    // Never at once, so two callers can overlap.
+    await new Promise((done) => setTimeout(done, 20));
+    const shop = this.#shop(shopDomain);
+    shop.calls[call]++;
+    const { failNext } = shop;
+    shop.failNext = null;
+    if (failNext) throw new ConnectorError(failNext);
+    return make(shop);
+  }
+}
