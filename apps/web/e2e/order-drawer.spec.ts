@@ -160,6 +160,8 @@ test("AC-19: a row opens the drawer, and Esc, Back and the button close it", asy
 
   // A click elsewhere in the row does the same, on the other tab too.
   await page.getByRole("link", { name: "All orders" }).click();
+  // A row clicked before the tab has changed wins, and Back then leads to the old tab.
+  await expect(page).toHaveURL(/\/orders\?tab=all$/);
   await row(page, orders.full).getByRole("cell").nth(2).click();
   await expect(drawer(page).getByRole("heading", { level: 2 })).toHaveText(orders.full.number);
   await page.goBack();
