@@ -62,6 +62,15 @@ Run on the builder's machine; none was skipped.
 | Browser: manual order, completing an order, orders queue | 80 passed |
 | Typecheck, lint, format check, knip, migration check | clean |
 
+After the review's fixes, on `main` at b381989:
+
+| What | Result |
+| --- | --- |
+| `packages/db`: stock and orders, file by file | 234 passed. "Two orders for the last unit, 50 times" first timed out while the Mac slept, then passed on its own |
+| `apps/worker`, all | 93 of 94 passed. **Open:** "from the outbox to the orders" timed out in each of its runs. The Mac slept in the middle of them (lid closed, on battery; its power log has the times). It passed at 6ad9b2d, before the fixes. GitHub's run has to show it |
+| `apps/api`: order list, order drawer and stock | 142 passed, after one test was corrected: its count of history rows caught the worker's answer to an earlier test's order. It now waits until no order awaits its answer, and also compares its own order row by row |
+| Typecheck, lint, format check, knip | clean |
+
 Not run here: the whole of `pnpm run ci` and `pnpm e2e`. GitHub runs them on the pull request, and the result belongs there.
 
 ## Worth knowing
