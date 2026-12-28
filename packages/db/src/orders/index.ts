@@ -3,6 +3,7 @@ export {
   cancelOrder,
   declineCancellation,
   releaseOrder,
+  replacedHoldReason,
 } from "./cancellation";
 export { csvSourceId, manualSourceId, nextOrderNumber, type OrderRow } from "./create";
 export { applyOrderCommand } from "./command";

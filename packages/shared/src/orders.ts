@@ -302,7 +302,16 @@ export const orderDetailSchema = z.object({
   blockers: z.array(z.enum(READINESS_BLOCKERS)),
   addressProblems: z.array(z.enum(ADDRESS_PROBLEMS)),
   hold: z
-    .object({ reason: z.enum(HOLD_REASONS), at: z.iso.datetime(), by: orderActorSchema })
+    .object({
+      reason: z.enum(HOLD_REASONS),
+      at: z.iso.datetime(),
+      by: orderActorSchema,
+      /**
+       * Of an open cancellation request, the hold a decline puts back (spec 0023 AC-7). Left
+       * out when there is none, and always for a client.
+       */
+      replaced: z.enum(HOLD_REASONS).optional(),
+    })
     .nullable(),
   shipTo: z.object({
     name: z.string().nullable(),

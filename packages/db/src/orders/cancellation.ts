@@ -1,3 +1,4 @@
+import type { HoldReason } from "@pns/domain";
 import { DECLINED_NOTE_PREFIX } from "@pns/shared";
 import { and, desc, eq, inArray, lt, sql } from "drizzle-orm";
 import type { Tx } from "../database";
@@ -73,6 +74,12 @@ async function standingHold(tx: Tx, orderId: string, beforeVersion?: number) {
   let first = 1;
   while (holdAt(first) && events[first + 1]?.xactId === events[first]!.xactId) first += 3;
   return { reason: holdAt(0)?.reason ?? null, replaced: holdAt(first) };
+}
+
+/** The reason of the hold that declining the order's open request would put back; null for none. */
+export async function replacedHoldReason(tx: Tx, orderId: string): Promise<HoldReason | null> {
+  const { reason, replaced } = await standingHold(tx, orderId);
+  return reason === "cancellation_requested" ? (replaced?.reason ?? null) : null;
 }
 
 /** The words of the order's newest request; undefined when they can't be read. */

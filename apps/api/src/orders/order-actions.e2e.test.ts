@@ -600,6 +600,32 @@ describe.skipIf(!baseUrl && !process.env.CI)("order actions over the API (spec 0
       }
     });
 
+    it("AC-7: staff see which hold a decline puts back; a client never does", async () => {
+      const seen = async (role: Role, id: string) =>
+        ok(await get(cookies[role], id)).hold!.replaced;
+      const { id } = await make({ status: "ON_HOLD", holdReason: "payment_or_fraud_check" });
+      expect(await seen("admin", id)).toBeUndefined(); // Not a request yet.
+      const asked = await ask(id);
+      expect(ok(asked).hold!.replaced).toBeUndefined();
+      // The raw answer: not even an empty field tells a client that there is something.
+      const raw = await get(cookies.client_admin, id);
+      expect(raw.body.hold).not.toHaveProperty("replaced");
+      for (const role of ROLES) {
+        expect(await seen(role, id), role).toBe(
+          role.startsWith("client") ? undefined : "payment_or_fraud_check",
+        );
+      }
+      const { orderVersion: expectedVersion } = ok(asked);
+      const path = `${id}/cancellation-request/decline`;
+      const back = ok(await post(cookies.admin, path, { expectedVersion, reason: WORDS }));
+      expect(back.hold!.reason).toBe("payment_or_fraud_check");
+      expect(back.hold).not.toHaveProperty("replaced");
+      // An order that was not on hold before has none.
+      const free = await make();
+      ok(await ask(free.id));
+      expect(await seen("admin", free.id)).toBeUndefined();
+    });
+
     it("AC-6: a cancel without a reason takes the client's words, also when it is repeated", async () => {
       const { id, expectedVersion } = await make({ status: "ON_HOLD" });
       ok(await ask(id));
