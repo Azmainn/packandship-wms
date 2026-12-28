@@ -524,6 +524,36 @@ describe.skipIf(!baseUrl && !process.env.CI)("stock reservations", () => {
       ]);
       expect(await freed(t)).toEqual([t.x]);
     });
+
+    it("an order with a line without a product gives back what it holds and says so", async () => {
+      const t = await makeTenant();
+      await stock(t, t.x, 2);
+      const [held, empty] = [
+        await order(t, [
+          [t.x, 1],
+          [t.y, 1],
+        ]),
+        await order(t, [[t.x, 1]]),
+      ];
+      await stock(t, t.y, 1);
+      await settle(t, held);
+      await apply(t, { orderId: empty, command: { type: "stock_reserved" } });
+      // No command of the app leads here: each one that changes a line resets the answer.
+      await asOwner(
+        sql`update order_lines set sku_id = null
+             where order_id = ${empty} or (order_id = ${held} and sku_id = ${t.y})`,
+      );
+      expect(await settle(t, held)).toEqual({ outcome: "short", freedSkuIds: [t.x, t.y].sort() });
+      expect(await settle(t, empty)).toEqual({ outcome: "short", freedSkuIds: [] });
+      for (const id of [held, empty]) {
+        expect(await active(id)).toEqual([]);
+        expect(await shape(id)).toEqual(["NEW", "short", "sku_unmapped,stock_short"]);
+      }
+      // Said once: the next look writes nothing.
+      const before = await all(t);
+      for (const id of [held, empty]) expect((await settle(t, id)).outcome).toBe("skipped");
+      expect(await all(t)).toEqual(before);
+    });
   });
 
   const cancel = (t: Tenant, orderId: string) =>

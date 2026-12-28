@@ -29,7 +29,7 @@ import {
   makeRoles,
   startHarness,
 } from "../testing/harness";
-import { isOrderSettledLine } from "../testing/worker-lines";
+import { isWorkerLine } from "../testing/worker-lines";
 import * as sentry from "../observability/sentry";
 
 // Integration (spec 0018, slice 1): the two notes routes for all six roles, and the wall
@@ -1040,11 +1040,11 @@ describe.skipIf(!baseUrl && !process.env.CI)("order notes API and isolation (spe
       return lines;
     }
 
-    /** Without the worker's line for an order it checked for stock, whenever it gets to it. */
+    /** Without the lines the worker, which runs in this process, writes in its own time. */
     const requestLines = (lines: unknown[]) =>
       lines.filter((line) => {
         const [level, entry, ...rest] = line as [string, unknown, ...unknown[]];
-        return !(level === "log" && isOrderSettledLine(entry) && rest.length === 0);
+        return !(level === "log" && isWorkerLine(entry) && rest.length === 0);
       });
 
     it("AC-10: a note that can't be decrypted is marked, logged once and reported once", async () => {

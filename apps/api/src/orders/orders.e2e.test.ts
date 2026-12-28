@@ -15,7 +15,7 @@ import {
   makeRoles,
   startHarness,
 } from "../testing/harness";
-import { isOrderSettledLine } from "../testing/worker-lines";
+import { isWorkerLine } from "../testing/worker-lines";
 import * as sentry from "../observability/sentry";
 
 // Integration (spec 0016 AC-3 to AC-12, AC-21): entering an order by
@@ -1020,9 +1020,9 @@ describe.skipIf(!baseUrl && !process.env.CI)("orders API and isolation (spec 001
         for (const spy of [...spies, report]) spy.mockRestore();
       }
     }
-    /** The same without the worker's line for an order it checked for stock. */
+    /** The same without the lines the worker writes in its own time. */
     const ofRequest = ({ lines, reports }: Awaited<ReturnType<typeof toldWhile>>) => ({
-      lines: lines.filter((line) => !isOrderSettledLine(line)),
+      lines: lines.filter((line) => !isWorkerLine(line)),
       reports,
     });
     const unreadable = (...orders: { id: string; code: string }[]) => ({

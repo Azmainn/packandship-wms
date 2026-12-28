@@ -159,6 +159,9 @@ async function settleProduct(
         ? settleOne(db, { orgId, clientId, orderId })
         : inTransaction(db, scope, (tx) => takeBackOrderStock(tx, { orderId, skuId })),
     );
+    // The next one was placed earlier and would lose its units in this one's place. The shelf
+    // stays promised too far, so nothing is filled, until the queue delivers this job again.
+    if (outcome === null) break;
     if (outcome === "taken" || outcome === "released") count.takenBack++;
     now = await readNumbers(db, product);
   }
@@ -189,7 +192,8 @@ async function settleProduct(
 /**
  * `stock.settle-sku` (spec 0021): a product's stock, or what may be promised of it, changed.
  * When its reservations are above its shelf, the order placed last gives its stock back, then
- * the next. Then the client's waiting orders are filled, oldest first; one that still can't be
+ * the next; one that fails ends this, and the next delivery starts again from the newest. Then
+ * the client's waiting orders are filled, oldest first; one that still can't be
  * filled is passed over. Each order has its own transaction, and one that fails does not stop
  * the others.
  *

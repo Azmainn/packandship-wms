@@ -27,7 +27,7 @@ import {
   makeRoles,
   startHarness,
 } from "../testing/harness";
-import { isProductSettledLine } from "../testing/worker-lines";
+import { isWorkerLine } from "../testing/worker-lines";
 
 // Integration (spec 0017 AC-5, AC-7 to AC-16 and AC-24): opening stock, corrections, the
 // list, one product and its history, for all six roles.
@@ -810,7 +810,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("stock API and isolation (spec 0017
         expect(res.status).toBe(201);
         const base = { orgId: a.org.id, clientId: a.c1.id };
         // The whole line, so a field added later has to be looked at here.
-        expect(lines.filter((line) => !isProductSettledLine(line))).toEqual([
+        expect(lines.filter((line) => !isWorkerLine(line))).toEqual([
           { event: "stock.opening_posted", ...base, lineCount: 1, unitCount: 5 },
           {
             event: "stock.adjusted",

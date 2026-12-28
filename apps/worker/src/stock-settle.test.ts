@@ -461,6 +461,31 @@ describe.skipIf(!baseUrl && !process.env.CI)("the stock settle jobs (spec 0021)"
       expect(rows).toEqual([{ sku: t.y }]);
     });
 
+    it("AC-17: when the newest is locked, no older order gives back in its place", async () => {
+      const t = await makeTenant();
+      await stock(t, t.x, 6);
+      const ids = [await order(t, [t.x, 3]), await order(t, [t.x, 3])];
+      for (const id of ids) await settled(t, id);
+      await stock(t, t.x, -2);
+      const ev = event(t, "stock.changed", { skuId: t.x });
+      await pg.query("begin");
+      try {
+        await pg.query("select 1 from orders where id = $1 for update", [ids[1]]);
+        await expect(settleProduct(ev)).rejects.toThrow("1 orders of the product");
+      } finally {
+        await pg.query("rollback");
+      }
+      expect(await statuses(ids)).toEqual([READY, READY]);
+      expect(logs[0]?.meta).toMatchObject({ orderId: ids[1], code: "55P03" });
+      expect(summary()).toEqual({ skuId: t.x, takenBack: 0, filled: 0, skipped: 0, failed: 1 });
+      // Somebody can give the units back, only not now.
+      expect(reports).toEqual([]);
+      expect(await marked(ev)).toBe(false);
+      await settleProduct(ev);
+      expect(await statuses(ids)).toEqual([READY, AWAITING]);
+      expect(await marked(ev)).toBe(true);
+    }, 20_000);
+
     it("a cancelled order that still holds units gives them back first", async () => {
       const t = await makeTenant();
       await stock(t, t.x, 2);
@@ -495,8 +520,9 @@ describe.skipIf(!baseUrl && !process.env.CI)("the stock settle jobs (spec 0021)"
 
   /** What the tests before left in the outbox would run first. */
   const clearOutbox = () => pg.query("update outbox set sent_at = now() where sent_at is null");
-  const runWorker = () =>
+  const runWorker = (consume = true) =>
     startWorker({
+      consume,
       connectionString: tdb.appUrl,
       poolMax: 4,
       relayConnectionString: tdb.relayUrl,
@@ -508,29 +534,40 @@ describe.skipIf(!baseUrl && !process.env.CI)("the stock settle jobs (spec 0021)"
   it("a backlog of products is worked off back to back, not one a second", async () => {
     const t = await makeTenant();
     await clearOutbox();
-    const count = 30;
-    await app.withScope(t.scope, async (tx) => {
+    // In the queue before anybody works on it, so the relay's pace plays no part.
+    const sender = await runWorker(false);
+    const count = 12;
+    try {
       for (let i = 0; i < count; i++) {
-        await emitEvent(tx, {
-          type: "stock.released",
-          orgId: t.orgId,
-          clientId: t.clientId,
-          payload: { skuId: t.x },
-        });
+        const ev = event(t, "stock.changed", { skuId: t.x });
+        await sender.queue.send(jobs.stockSettleSku, { ...ev, queue: jobs.stockSettleSku.name });
       }
-    });
-    const done = () => logs.filter((l) => l.message === "product stock settled").length;
+    } finally {
+      await sender.stop();
+    }
     const worker = await runWorker();
     try {
-      await expect.poll(done, { timeout: 60_000, interval: 50 }).toBeGreaterThan(0);
-      const [from, before] = [performance.now(), done()];
-      await expect.poll(done, { timeout: 60_000, interval: 50 }).toBe(count);
-      // With a pause of a second between them it would take a second for each job.
-      expect((performance.now() - from) / 1000).toBeLessThan((count - before) / 2);
+      await expect
+        .poll(() => logs.filter((l) => l.message === "product stock settled").length, {
+          timeout: 60_000,
+          interval: 50,
+        })
+        .toBe(count);
     } finally {
       await worker.stop();
     }
-  }, 150_000);
+    const { rows } = await pg.query<{ gap: number | null }>(
+      `select extract(epoch from started_on - lag(started_on) over (order by started_on))::float8
+                as gap
+         from pgboss.job where name = $1 and data->>'orgId' = $2`,
+      [jobs.stockSettleSku.name, t.orgId],
+    );
+    const gaps = rows.flatMap(({ gap }) => (gap === null ? [] : [gap]));
+    expect(gaps).toHaveLength(count - 1);
+    // A pause of a second would lie between every two of them, however fast or slow the machine
+    // is. So one pair without it proves the point, and a slow runner can't fail this.
+    expect(Math.min(...gaps)).toBeLessThan(0.8);
+  }, 90_000);
 
   it("from the outbox to the orders: reserve, cancel, hand on, take back, dead letter", async () => {
     const t = await makeTenant();

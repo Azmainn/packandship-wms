@@ -20,7 +20,7 @@ Half an hour earlier, at 08:07, the job `stock.sweep-nightly` settles every orde
 select * from app.stock_reservation_differences();
 ```
 
-- [ ] **2. Find why it was not healed.** Search the log for the order's id: "order stock could not be settled" says which error (`code` is the SQLSTATE; `55P03` means that something held the order or the product for more than 3 seconds, so look for a long transaction in `pg_stat_activity`). "stock reserved above the shelf" names a product with nobody left to take units from.
+- [ ] **2. Find why it was not healed.** Search the log for the order's id: "order stock could not be settled" says which error (`code` is the SQLSTATE; `55P03` means that something held the order or the product for more than 3 seconds, so look for a long transaction in `pg_stat_activity`). A connection timeout beside it has the same cause: the jobs share two connections, and one waits 5 seconds for its turn. Every job is safe to repeat, so both cost only a retry. "stock reserved above the shelf" names a product with nobody left to take units from.
 - [ ] **3. After the cause is gone, wait for the next sweep**, or start the product's job with a correction on the Stock tab. The query of step 1 then returns no row.
 
 ## An order waits and nobody knows why
@@ -33,7 +33,7 @@ select * from app.stock_reservation_differences();
 A "job dead lettered" report names its `queue`:
 
 - `stock.settle-order` or `stock.settle-sku`: 12 tries over at least 80 minutes failed. The sweeps repeat the work, so nothing is lost; find the cause in the log as in step 2.
-- `stock.sweep-pending` or `stock.sweep-nightly`: the sweep could not read its orders, usually because the database was away. The next run does it.
+- `stock.sweep-pending` or `stock.sweep-nightly`: the sweep could not read its orders, usually because the database was away. The next run does it. With tens of thousands of orders in Awaiting stock the nightly sweep may also run out of its 15 minutes, and then never reaches the newest: tell the developers.
 - `stock.check-ledger`: see [stock-ledger-check.md](stock-ledger-check.md).
 
 "job dead lettered" for several orders at once can come from one bad order: a batch of up to 20 is tried again together. The ones that had succeeded change nothing when they run again.

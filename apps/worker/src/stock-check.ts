@@ -114,7 +114,8 @@ async function cancelBackend(config: ClientConfig, pid: number): Promise<void> {
 /**
  * `stock.check-ledger`: the ledger, then the reservations, on their own connection, closed after
  * them (spec 0009, connection budget). `signal` is the job's: at a shutdown, or when the queue
- * has given the job up, the query is ended on the server too. Closing the connection alone would leave it running beside the next try.
+ * has given the job up, the query is ended on the server too. Closing the connection alone would
+ * leave it running beside the next try.
  */
 export async function runStockCheck(
   connectionString: string,

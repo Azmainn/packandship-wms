@@ -74,8 +74,11 @@ export interface StockNumbers {
  */
 export async function readStockNumbers(
   tx: Tx,
-  { warehouseId, skuIds }: { warehouseId: string; skuIds: readonly string[] },
+  input: { warehouseId: string; skuIds: readonly string[] },
 ): Promise<Map<string, StockNumbers>> {
+  const { warehouseId } = input;
+  // As the database writes them: the answer is by its ids.
+  const skuIds = input.skuIds.map((id) => id.toLowerCase());
   const sellable = await readSellableOnHand(tx, { warehouseId, skuIds });
   const rows = await tx
     .select({
@@ -140,7 +143,9 @@ export async function settleOrderStock(tx: Tx, orderId: string): Promise<SettleR
   // A line without a product can't be reserved for, so then nothing is.
   const wanted = wants ? lines.flatMap(({ skuId, ...l }) => (skuId ? [{ ...l, skuId }] : [])) : [];
   const reserve = wanted.length > 0 && wanted.length === lines.length;
-  if (rows.length === 0 && !reserve) return nothing("skipped");
+  // It may not go on saying reserved with nothing set aside.
+  const takesBackWord = saysReserved && wants && !reserve;
+  if (rows.length === 0 && !reserve && !takesBackWord) return nothing("skipped");
 
   await lockSkusForStock(tx, idsOf([...rows, ...(reserve ? wanted : [])]));
   const at = await readClock(tx);
@@ -159,7 +164,7 @@ export async function settleOrderStock(tx: Tx, orderId: string): Promise<SettleR
     if (fits) {
       taken = needed;
       await tx.insert(reservations).values(
-        wanted
+        [...wanted]
           // By product, then by line: a sort keeps the lines of one product in their order.
           .sort((a, b) => (a.skuId < b.skuId ? -1 : a.skuId > b.skuId ? 1 : 0))
           .map((line) => ({
@@ -174,7 +179,9 @@ export async function settleOrderStock(tx: Tx, orderId: string): Promise<SettleR
           })),
       );
     }
-    const type = fits ? "stock_reserved" : "stock_short";
+  }
+  if (reserve || takesBackWord) {
+    const type = taken.size > 0 ? "stock_reserved" : "stock_short";
     await applyOrderCommand(tx, { orderId: order.id, command: { type } });
   }
 
@@ -182,7 +189,7 @@ export async function settleOrderStock(tx: Tx, orderId: string): Promise<SettleR
   for (const row of rows) given.set(row.skuId, (given.get(row.skuId) ?? 0) + row.qty);
   const freedSkuIds = idsOf(rows).filter((id) => given.get(id)! > (taken.get(id) ?? 0));
   await emitReleased(tx, order, freedSkuIds);
-  const outcome = !reserve ? "released" : taken.size > 0 ? "reserved" : "short";
+  const outcome = taken.size > 0 ? "reserved" : reserve || takesBackWord ? "short" : "released";
   return { outcome, freedSkuIds };
 }
 
