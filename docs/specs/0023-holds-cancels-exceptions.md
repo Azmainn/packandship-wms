@@ -119,13 +119,15 @@ Bringing the earlier hold back on a decline is the safe reading of spec 0013, wh
 
 Every route also answers `401`, `403`, `404` and `422 VALIDATION_FAILED`.
 
+The bulk controller is registered before the `:id` controllers in `apps/api/src/orders/orders.module.ts`, because `/bulk/hold` would otherwise match `/:id/hold`; a test shows the bulk path reaches the bulk handler.
+
 **Value sourcing**:
 
 | Action | Value | Source |
 | --- | --- | --- |
 | decline | the earlier hold | the newest `hold` event of the order before the request's event with no `release` between them; its `reason_code` |
 | decline | the returning hold's note | fixed text "Hold put back after a declined cancellation request", type `hold_reason`, not shown to the client |
-| decline | the client's note | written with `addOrderNote` in the same transaction: type `internal`, shown to the client, body "Cancellation declined: " followed by the staff reason (no note type fits better, and a new type would need a migration) |
+| decline | the client's note | written with `addOrderNote` in the same transaction: type `customer_issue`, shown to the client, body "Cancellation declined: " followed by the staff reason. Type `internal` can never be shown to a client (`resolveNoteVisibility`, `addOrderNote` and the check `order_notes_internal_is_hidden` refuse it), and a new type would need a migration (Ayaz, 28 Dec 2026, wave 4 plan Q1) |
 | confirm | the reason | `reason` when sent, else the body of the open `cancellation_request` note |
 | queue | who placed it | `orders.held_by` joined to the user's name; "System" when empty; a client sees the organization's name (spec 0018) |
 | queue | Overdue | `held_at` against now and `HOLD_OVERDUE_HOURS` (24) |
