@@ -95,7 +95,7 @@ describe("tokens (spec 0022 AC-9, AC-10)", () => {
       scopes: ["read_orders", "read_products"],
     });
     const [url, init] = fetch.mock.calls[0]!;
-    expect(url).toBe(`https://${shopDomain}/admin/oauth/access_token`);
+    expect((url as URL).href).toBe(`https://${shopDomain}/admin/oauth/access_token`);
     expect(init).toMatchObject({ method: "POST", redirect: "error" });
     expect(Object.fromEntries(init!.body as URLSearchParams)).toEqual({
       client_id: "id-1",
@@ -195,7 +195,7 @@ describe("variants (spec 0022 AC-12)", () => {
       expect.objectContaining({ sku: null, imageUrl: null }),
     ]);
     const [url, init] = fetch.mock.calls[0]!;
-    expect(url).toBe(`https://${shopDomain}/admin/api/2026-10/graphql.json`);
+    expect((url as URL).href).toBe(`https://${shopDomain}/admin/api/2026-10/graphql.json`);
     expect(init!.headers).toMatchObject({ "X-Shopify-Access-Token": "a-1" });
     const sent = JSON.parse(init!.body as string) as { variables: object };
     expect(sent.variables).toEqual({ first: 50, filter: "id:>=90071992547409931" });

@@ -231,12 +231,41 @@ describe.skipIf(!baseUrl && !process.env.CI)("auth schema and invites", () => {
           "app.reservation_guard", // spec 0021: the trigger that refuses a wrong reservation
           "app.stock_ledger_differences", // spec 0017: the nightly check, pns_relay only
           "app.stock_reservation_differences", // spec 0021: the nightly check, pns_relay only
+          "app.store_tokens_to_renew", // spec 0022: the daily token job, pns_relay only
           "app.user_in_scope",
           "app.viewer_is_client", // spec 0018: hides a note from client users
         ]);
       });
     },
   );
+
+  it("store_tokens_to_renew is SECURITY DEFINER, pinned search_path, pns_relay only, and answers ids (spec 0022)", async () => {
+    await asOwner(async (c) => {
+      const { rows } = await c.query(
+        `select pg_get_userbyid(p.proowner) = current_user as mine, p.prosecdef as secdef,
+                p.proconfig as config, pg_get_function_result(p.oid) as answers,
+                has_function_privilege($1, p.oid, 'EXECUTE') as app,
+                has_function_privilege($2, p.oid, 'EXECUTE') as relay,
+                has_function_privilege($3, p.oid, 'EXECUTE') as auth,
+                exists (select 1 from aclexplode(p.proacl) a where a.grantee = 0) as pub
+           from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+          where n.nspname = 'app' and p.proname = 'store_tokens_to_renew'`,
+        [APP_ROLE, RELAY_ROLE, AUTH_ROLE],
+      );
+      expect(rows).toEqual([
+        {
+          mine: true,
+          secdef: true,
+          config: ["search_path=pg_catalog, pg_temp"],
+          answers: "TABLE(org_id uuid, client_id uuid, store_id uuid)",
+          app: false,
+          relay: true,
+          auth: false,
+          pub: false,
+        },
+      ]);
+    });
+  });
 
   it("open_invite finds an open invite by token hash with no scope, and nothing else", async () => {
     const lookup = (hash: string) =>

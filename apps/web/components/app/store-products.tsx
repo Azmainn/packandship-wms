@@ -181,7 +181,7 @@ export function StoreProductsDialog({
         if (!open) onClose();
       }}
     >
-      <DialogContent className="max-h-[calc(100dvh-2rem)] max-w-2xl grid-rows-[auto_auto_minmax(0,1fr)_auto]">
+      <DialogContent className="flex max-h-11/12 max-w-2xl flex-col">
         <DialogHeader>
           <DialogTitle className="wrap-anywhere">{`Products of ${store.name}`}</DialogTitle>
           <DialogDescription>
@@ -218,7 +218,7 @@ export function StoreProductsDialog({
           tabIndex={-1}
           role="region"
           aria-label="Products of the store"
-          className="min-h-40 overflow-y-auto outline-none"
+          className="min-h-0 flex-1 overflow-y-auto focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
         >
           {items === undefined ? (
             error ? (
