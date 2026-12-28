@@ -10,15 +10,19 @@ import {
   createDataProtection,
   Database,
   importOrder,
+  listOrdersWaitingForSku,
   manualSourceId,
   MigratorDatabase,
+  newestHoldersOfSku,
   postStock,
   readStockNumbers,
   requestScanId,
   schema as s,
   settleOrderStock,
+  takeBackOrderStock,
   type TenantScope,
   type Tx,
+  writeOrderFact,
 } from "../index";
 import {
   createTestDatabase,
@@ -520,6 +524,272 @@ describe.skipIf(!baseUrl && !process.env.CI)("stock reservations", () => {
       ]);
       expect(await freed(t)).toEqual([t.x]);
     });
+  });
+
+  const cancel = (t: Tenant, orderId: string) =>
+    apply(t, { orderId, command: { type: "cancel" }, note: { body: "Test cancel" } });
+  const hold = (t: Tenant, orderId: string) =>
+    apply(t, { orderId, command: { type: "hold", reason: "customer_request" } });
+  const release = async (t: Tenant, orderId: string) =>
+    apply(t, {
+      orderId,
+      command: { type: "release" },
+      expectedVersion: (await orderNow(orderId)).orderVersion,
+    });
+  const asks = async (t: Tenant) =>
+    (await all(t)).events.filter((e) => e.type === "order.stock_needed").length;
+  const takeBack = (t: Tenant, orderId: string, skuId = t.x) =>
+    app.withScope(t.system, (tx) => takeBackOrderStock(tx, { orderId, skuId }));
+
+  describe("AC-11: a cancel gives the stock back, once", () => {
+    it("releases every row with one event per product, and a repeat writes nothing", async () => {
+      const t = await makeTenant();
+      await stock(t, t.x, 5);
+      await stock(t, t.y, 5);
+      const id = await order(t, [
+        [t.x, 1],
+        [t.x, 2],
+        [t.y, 1],
+      ]);
+      await settle(t, id);
+      await cancel(t, id);
+      expect(await settle(t, id)).toEqual({ outcome: "released", freedSkuIds: [t.x, t.y] });
+      const rows = await rowsOf(id);
+      expect(rows).toHaveLength(3);
+      for (const row of rows) {
+        expect(row).toMatchObject({ status: "released", releaseReason: "order_cancelled" });
+      }
+      expect(new Set(rows.map((r) => r.releasedAt!.getTime())).size).toBe(1);
+      expect(await freed(t)).toEqual([t.x, t.y]);
+      const before = await all(t);
+      for (let i = 0; i < 4; i++) expect((await settle(t, id)).outcome).toBe("skipped");
+      expect(await all(t)).toEqual(before);
+    });
+
+    it("a cancel of an order without rows writes nothing", async () => {
+      const t = await makeTenant();
+      const id = await order(t, [[t.x, 1]]);
+      await cancel(t, id);
+      const before = await all(t);
+      expect((await settle(t, id)).outcome).toBe("skipped");
+      expect(await all(t)).toEqual(before);
+    });
+
+    it("an order that is told short while the units go back is seen by who hands them on", async () => {
+      const t = await makeTenant();
+      await stock(t, t.x, 1);
+      const [first, second] = [await order(t, [[t.x, 1]]), await order(t, [[t.x, 1]])];
+      await settle(t, first);
+      await cancel(t, first);
+      let giving: Promise<unknown> | undefined;
+      await app.withScope(t.system, async (tx) => {
+        expect((await settleOrderStock(tx, second)).outcome).toBe("short");
+        giving = settle(t, first);
+        // The release waits for the product, so its event comes after this order's answer.
+        const done = await Promise.race([
+          giving.then(() => "gave back"),
+          new Promise((r) => setTimeout(r, 300, "waits")),
+        ]);
+        expect(done).toBe("waits");
+      });
+      await giving;
+      const waiting = await app.withScope(t.system, (tx) =>
+        listOrdersWaitingForSku(tx, { ...t, skuId: t.x }, null, 10),
+      );
+      expect(waiting.map((w) => w.id)).toEqual([second]);
+    });
+  });
+
+  describe("AC-12: a hold keeps its stock", () => {
+    it("a Ready order keeps the same rows through a hold and its release, and asks nothing", async () => {
+      const t = await makeTenant();
+      await stock(t, t.x, 2);
+      const id = await order(t, [[t.x, 2]]);
+      await settle(t, id);
+      const rows = await rowsOf(id);
+      await hold(t, id);
+      expect((await settle(t, id)).outcome).toBe("kept");
+      await release(t, id);
+      expect(await shape(id)).toEqual(READY);
+      expect(await rowsOf(id)).toEqual(rows);
+      expect(await asks(t)).toBe(0);
+    });
+
+    it("an order held without stock gets none until its release asks", async () => {
+      const t = await makeTenant();
+      const id = await order(t, [[t.x, 1]]);
+      await settle(t, id);
+      await hold(t, id);
+      await stock(t, t.x, 1);
+      expect((await settle(t, id)).outcome).toBe("skipped");
+      expect(await numbers(t)).toMatchObject({ available: 1 });
+      await release(t, id);
+      expect(await asks(t)).toBe(1);
+      expect((await settle(t, id)).outcome).toBe("reserved");
+      expect(await shape(id)).toEqual(READY);
+    });
+  });
+
+  describe("AC-13: changed items give the stock back", () => {
+    const lineOf = (orderId: string) => eq(s.orderLines.orderId, orderId);
+
+    it("a Ready order that loses its product: its units free the way for another", async () => {
+      const t = await makeTenant();
+      await stock(t, t.x, 1);
+      const [first, second] = [await order(t, [[t.x, 1]]), await order(t, [[t.x, 1]])];
+      await settle(t, first);
+      await settle(t, second);
+      await app.withScope(t.scope, (tx) =>
+        writeOrderFact(
+          tx,
+          first,
+          async () => {
+            await tx.update(s.orderLines).set({ skuId: null }).where(lineOf(first));
+          },
+          { cause: "sku_mapping" },
+        ),
+      );
+      expect(await asks(t)).toBe(1); // though it does not want stock now
+      expect(await settle(t, first)).toEqual({ outcome: "released", freedSkuIds: [t.x] });
+      expect((await rowsOf(first))[0]).toMatchObject({ releaseReason: "order_changed" });
+      expect((await settle(t, second)).outcome).toBe("reserved");
+    });
+
+    it("an order that still wants stock gets rows for its new lines, or the answer short", async () => {
+      const t = await makeTenant();
+      await stock(t, t.x, 5);
+      await stock(t, t.y, 5);
+      const id = await order(t, [[t.x, 4]]);
+      await settle(t, id);
+      const edit = (skuId: string, quantity: number) =>
+        app.withScope(t.scope, (tx) =>
+          writeOrderFact(
+            tx,
+            id,
+            async () => {
+              await tx.update(s.orderLines).set({ skuId, quantity }).where(lineOf(id));
+            },
+            { cause: "edited" },
+          ),
+        );
+      // Its own old units count as free for it.
+      await edit(t.x, 5);
+      expect(await settle(t, id)).toEqual({ outcome: "reserved", freedSkuIds: [] });
+      expect(await freed(t)).toEqual([]);
+      await edit(t.y, 5);
+      expect(await settle(t, id)).toEqual({ outcome: "reserved", freedSkuIds: [t.x] });
+      await edit(t.y, 6);
+      expect(await settle(t, id)).toEqual({ outcome: "short", freedSkuIds: [t.y] });
+      expect(await active(id)).toEqual([]);
+      expect(await shape(id)).toEqual(AWAITING);
+    });
+
+    it("an order that falls back for its payment keeps its rows and returns without asking", async () => {
+      const t = await makeTenant();
+      await stock(t, t.x, 1);
+      const id = await order(t, [[t.x, 1]], {
+        storeId: t.shopId,
+        source: "shopify",
+        sourceId: `gid-${randomUUID()}`,
+        number: "#1",
+        channelPaid: true,
+      });
+      await settle(t, id);
+      const rows = await rowsOf(id);
+      const pay = (channelPaid: boolean) =>
+        app.withScope(t.scope, (tx) =>
+          writeOrderFact(
+            tx,
+            id,
+            async () => {
+              await tx.update(s.orders).set({ channelPaid }).where(eq(s.orders.id, id));
+            },
+            { cause: "payment" },
+          ),
+        );
+      await pay(false);
+      expect(await shape(id)).toEqual(["NEW", "reserved", "unpaid"]);
+      expect((await settle(t, id)).outcome).toBe("kept");
+      await pay(true);
+      expect(await shape(id)).toEqual(READY);
+      expect(await rowsOf(id)).toEqual(rows);
+      expect(await asks(t)).toBe(0);
+    });
+  });
+
+  describe("AC-15: the shelf holds less than was promised", () => {
+    it("takes everything back from an order that holds the product, on hold or not", async () => {
+      const t = await makeTenant();
+      await stock(t, t.x, 6);
+      await stock(t, t.y, 1);
+      const older = await order(t, [[t.x, 3]]);
+      const newer = await order(t, [
+        [t.x, 3],
+        [t.y, 1],
+      ]);
+      await settle(t, older);
+      await settle(t, newer);
+      expect((await takeBack(t, newer)).outcome).toBe("not_needed"); // 6 of 6
+      await stock(t, t.x, -2);
+      const product = { orgId: t.orgId, clientId: t.clientId, skuId: t.x };
+      const holders = await app.withScope(t.system, (tx) => newestHoldersOfSku(tx, product, 10));
+      expect(holders).toEqual([
+        { orderId: newer, status: "READY_TO_SHIP" },
+        { orderId: older, status: "READY_TO_SHIP" },
+      ]);
+      expect((await takeBack(t, newer)).outcome).toBe("taken");
+      expect(await shape(newer)).toEqual(AWAITING);
+      expect((await rowsOf(newer)).map((r) => [r.status, r.releaseReason])).toEqual([
+        ["released", "stock_short"],
+        ["released", "stock_short"],
+      ]);
+      expect(await freed(t)).toEqual([t.y]); // the product itself is what is short
+      expect(await numbers(t)).toMatchObject({ reserved: 3, available: 1 });
+      expect((await takeBack(t, newer)).outcome).toBe("skipped");
+
+      await hold(t, older);
+      await stock(t, t.x, -3);
+      expect((await takeBack(t, older)).outcome).toBe("taken");
+      expect(await shape(older)).toEqual(["ON_HOLD", "short", "stock_short"]);
+    });
+
+    it("a raised safety stock takes nothing back", async () => {
+      const t = await makeTenant();
+      await stock(t, t.x, 3);
+      const id = await order(t, [[t.x, 3]]);
+      await settle(t, id);
+      await asOwner(sql`update skus set safety_stock = 3 where id = ${t.x}`);
+      expect(await numbers(t)).toMatchObject({ reserved: 3, available: 0 });
+      expect((await takeBack(t, id)).outcome).toBe("not_needed");
+      expect((await settle(t, id)).outcome).toBe("kept");
+    });
+  });
+
+  it("AC-14: the waiting orders of a product come oldest first, page by page", async () => {
+    const t = await makeTenant();
+    const ids: string[] = [];
+    for (const lines of [
+      [[t.x, 1]],
+      [[t.y, 1]],
+      [
+        [t.x, 1],
+        [t.x, 1],
+      ],
+      [
+        [t.y, 1],
+        [t.x, 1],
+      ],
+    ]) {
+      ids.push(await order(t, lines as Lines));
+      await settle(t, ids.at(-1)!);
+    }
+    await order(t, [[t.x, 1]]); // not settled, so it does not wait for stock yet
+    const product = { orgId: t.orgId, clientId: t.clientId, skuId: t.x };
+    const page = (after: { placedAt: string; id: string } | null) =>
+      app.withScope(t.system, (tx) => listOrdersWaitingForSku(tx, product, after, 2));
+    const first = await page(null);
+    const second = await page(first.at(-1)!);
+    expect([...first, ...second].map((o) => o.id)).toEqual([ids[0], ids[2], ids[3]]);
   });
 
   describe("AC-3: what the database refuses by itself", () => {

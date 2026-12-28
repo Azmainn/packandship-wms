@@ -1568,7 +1568,8 @@ describe.skipIf(!baseUrl && !process.env.CI)("order lifecycle", () => {
         status: "NEW",
         readinessBlockers: ["sku_unmapped", "stock_pending"],
       });
-      expect(await asks(t)).toBe(0);
+      // Its stock was set aside for a product it no longer names: it must go back (spec 0021 AC-13).
+      expect(await asks(t)).toBe(1);
     });
 
     it("AC-9: an unchecked address leaves New only when an edit checks it", async () => {

@@ -217,7 +217,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("stock.check-ledger", () => {
         await expect(check({ timeoutMs: 300 })).rejects.toMatchObject({ code: "57014" });
         await expect.poll(left).toBe(0);
       });
-      expect((await check()).infos).toEqual(["stock ledger checked"]);
+      expect((await check()).infos).toEqual(["stock ledger checked", "stock reservations checked"]);
     });
 
     it("ends on the server when the queue gives the job up, so two never overlap", async () => {
