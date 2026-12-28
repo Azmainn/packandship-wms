@@ -7,6 +7,7 @@ import {
   Database,
   type DataProtection,
 } from "@pns/db";
+import { type ChannelConnector, createShopifyConnector } from "@pns/integrations-shopify";
 import { startWorker, type RunningWorker } from "@pns/worker";
 import type { ApiEnv } from "./config/env";
 import { BackgroundWork } from "./common/background";
@@ -16,6 +17,9 @@ export const DATABASE = Symbol("DATABASE");
 export const WORKER = Symbol("WORKER");
 /** Encrypts and reads customer details. The only reader of the two data keys (spec 0016). */
 export const DATA_PROTECTION = Symbol("DATA_PROTECTION");
+
+/** How sales channels are reached (spec 0022). Tests put a made up one here. */
+export const CHANNEL_CONNECTOR = Symbol("CHANNEL_CONNECTOR");
 
 type Config = ConfigService<ApiEnv, true>;
 
@@ -51,10 +55,15 @@ type Config = ConfigService<ApiEnv, true>;
           indexKey: config.get("DATA_INDEX_KEY"),
         }),
     },
+    { provide: CHANNEL_CONNECTOR, useFactory: () => createShopifyConnector() },
     {
       provide: WORKER,
-      inject: [ConfigService],
-      useFactory: async (config: Config) => {
+      inject: [ConfigService, DATA_PROTECTION, CHANNEL_CONNECTOR],
+      useFactory: async (
+        config: Config,
+        protection: DataProtection,
+        connector: ChannelConnector,
+      ) => {
         const logger = new Logger("Worker");
         return startWorker({
           connectionString: config.get("DATABASE_URL"),
@@ -64,6 +73,8 @@ type Config = ConfigService<ApiEnv, true>;
           relayConnectionString: config.get("DATABASE_RELAY_URL"),
           // The daily auth sweep opens one short lived pns_auth connection (ADR 0005).
           authConnectionString: config.get("DATABASE_AUTH_URL"),
+          // Reads products and renews tokens of connected stores (spec 0022).
+          channels: { protection, connector },
           // Dead letters go to Sentry as well as the log (spec 0006 AC-10, spec 0007 AC-9).
           reporter: { report: reportToSentry },
           logger: {
@@ -74,7 +85,7 @@ type Config = ConfigService<ApiEnv, true>;
       },
     },
   ],
-  exports: [DATABASE, DATA_PROTECTION, WORKER, BackgroundWork],
+  exports: [DATABASE, DATA_PROTECTION, CHANNEL_CONNECTOR, WORKER, BackgroundWork],
 })
 export class InfraModule implements OnApplicationShutdown {
   constructor(

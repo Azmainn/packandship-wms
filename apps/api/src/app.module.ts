@@ -5,6 +5,7 @@ import { LoggerModule } from "nestjs-pino";
 import { TerminusModule } from "@nestjs/terminus";
 import { AuditModule } from "./audit/audit.module";
 import { AuthModule } from "./auth/auth.module";
+import { ChannelsModule } from "./channels/channels.module";
 import { ClientsModule } from "./clients/clients.module";
 import { ApiErrorFilter } from "./common/error.filter";
 import { validateApiEnv, type ApiEnv } from "./config/env";
@@ -31,6 +32,7 @@ import { UsersModule } from "./users/users.module";
     UsersModule,
     AuditModule,
     ClientsModule,
+    ChannelsModule,
     SkusModule,
     OrdersModule,
     StockModule,
