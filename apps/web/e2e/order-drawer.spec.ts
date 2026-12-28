@@ -886,7 +886,7 @@ test.describe("pictures of every state, with axe", () => {
   test("an order with gaps, one on hold, and what is not there", async ({ page }) => {
     await openOrder(page, OPERATOR, orders.gaps);
     await shots(page, "staff-incomplete", top(page));
-    // No screen can hold an order yet, so the owner login writes one with its event and note.
+    // The system's own hold, which no screen makes: the owner login writes it with its event and note.
     await sql(
       `with o as (update orders set status = 'ON_HOLD', hold_reason = 'stock_problem',
                          held_at = now(), order_version = order_version + 1

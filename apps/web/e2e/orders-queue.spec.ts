@@ -173,14 +173,15 @@ test("AC-3, AC-5: four tabs, the oldest first on Ready to ship, and its count", 
     "Shipped",
     "All orders",
   ]);
-  await expect(page.getByRole("checkbox")).toHaveCount(0);
+  // One per row and the header's: an admin may hold orders here (spec 0023 AC-10).
+  await expect(page.getByRole("checkbox")).toHaveCount(3);
   await tab(page, "On hold").click();
   await expect(table(page)).toContainText(`No orders are on hold for ${A.name}`);
   await tab(page, "Shipped").click();
   await expect(table(page)).toContainText("No shipped orders yet");
   await tab(page, "All orders").click();
   await lists(page, made.waiting, made.mug, made.old);
-  await expect(page.getByRole("checkbox")).toHaveCount(0);
+  await expect(page.getByRole("checkbox")).toHaveCount(4);
 });
 
 test("AC-9, AC-10: each filter narrows the list, shows in the URL and survives a reload", async ({
@@ -358,6 +359,7 @@ test("AC-13, AC-15: a search finds whole words, and its words show in no URL", a
 test("AC-13: finance finds an order by its number and by nothing else", async ({ page }) => {
   await open(page, FINANCE, "/orders?tab=all");
   await lists(page, made.waiting, made.mug, made.old);
+  await expect(page.getByRole("checkbox")).toHaveCount(0); // Finance has no bulk action.
   await expect(searchField(page)).toHaveAttribute("placeholder", "Order number");
   for (const text of ["vandermeer", "ottilie@example.com", "85701", "Tucson"]) {
     await searchField(page).fill(text);
