@@ -16,6 +16,8 @@ import {
   storeConnectionSchema,
   storeMappingSchema,
   storeMappingsSchema,
+  syncRunSchema,
+  syncRunsSchema,
 } from "@pns/shared";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -32,8 +34,8 @@ import {
   startHarness,
 } from "../testing/harness";
 
-// Integration (spec 0022 AC-8 to AC-13): connecting a client's store and matching its products
-// over HTTP, against a made up store in memory. Made up shops, keys and people only.
+// Integration (spec 0022 AC-8 to AC-14): connecting a client's store, matching its products and
+// asking for its open orders over HTTP, against a made up store in memory. Made up shops, keys and people only.
 const baseUrl = testBaseUrl();
 type Org = Awaited<ReturnType<typeof makeOrg>>;
 type Res = { status: number; body: Record<string, unknown>; headers: Record<string, string> };
@@ -217,12 +219,21 @@ describe.skipIf(!baseUrl && !process.env.CI)("a client's store at its channel (s
   const refresh = (t: Store, cookie = cookies.admin) =>
     api(h, cookie).post(path(t, "mappings/refresh")) as unknown as Promise<Res>;
 
+  const today = (daysBack = 0) =>
+    new Date(Date.now() - daysBack * 86_400_000).toISOString().slice(0, 10);
+  const backfill = (t: Store, cookie = cookies.admin, body: object = { from: today(5) }) =>
+    api(h, cookie).post(path(t, "backfill"), body) as unknown as Promise<Res>;
+  const runs = (t: Store, cookie = cookies.admin, query = "") =>
+    api(h, cookie).get(path(t, `sync-runs${query}`)) as unknown as Promise<Res>;
+
   describe("who may do it", () => {
     const connection = (t: Store): [string, (cookie: string) => Promise<Res>][] => [
       ["save", (c) => save(t, c)],
       ["read", (c) => read(t, c)],
       ["disconnect", (c) => disconnect(t, c)],
       ["return", (c) => back({ code: "x" }, c)],
+      ["backfill", (c) => backfill(t, c)],
+      ["runs", (c) => runs(t, c)],
     ];
     const matching = (t: Store): [string, (cookie: string) => Promise<Res>][] => [
       ["list", (c) => api(h, c).get(path(t, "mappings"))],
@@ -254,7 +265,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("a client's store at its channel (s
     it("another org's store, and one outside a supervisor's clients, does not exist", async () => {
       const [own, foreign] = [await makeStore(), await makeStore(b)];
       const before = [await written(own), await written(foreign)];
-      for (const call of [save, read, disconnect]) {
+      for (const call of [save, read, disconnect, backfill, runs]) {
         const res = await call(foreign);
         expect(res.status).toBe(404);
         // The store of our own org under a client of the other org, and the other way round.
@@ -658,11 +669,121 @@ describe.skipIf(!baseUrl && !process.env.CI)("a client's store at its channel (s
     });
   });
 
+  describe("AC-14: the store's open orders", () => {
+    /** Connected, and its first reading of the products is over. */
+    async function ready() {
+      const t = await makeStore();
+      await connect(t);
+      await readProducts(t, []);
+      return t;
+    }
+
+    it("starts a run, with who asked and the event for the job, and lists it", async () => {
+      const t = await ready();
+      const from = today(5);
+      const res = await backfill(t, cookies.admin, { from });
+      expect(res.status, JSON.stringify(res.body)).toBe(201);
+      const run = syncRunSchema.parse(res.body);
+      expect(res.body).toEqual({
+        id: run.id,
+        kind: "backfill",
+        status: "running",
+        from,
+        seen: 0,
+        created: 0,
+        alreadyThere: 0,
+        skipped: 0,
+        refused: 0,
+        unreadable: 0,
+        startedAt: run.startedAt,
+        finishedAt: null,
+        errorCode: null,
+      });
+      expect(await lastAudit(t.storeId)).toEqual({
+        action: "store.backfill_requested",
+        actor_user_id: ids.admin,
+        details: { resumed: false },
+      });
+      expect(
+        await rows(
+          "select payload from outbox where client_id = $1 and type = 'store.backfill_requested' and payload->>'storeId' = $2",
+          [t.clientId, t.storeId],
+        ),
+      ).toEqual([{ payload: { storeId: t.storeId, runId: run.id } }]);
+      const { items } = syncRunsSchema.parse((await runs(t)).body);
+      expect(items.map((item) => item.kind)).toEqual(["backfill", "products"]);
+      expect(items[0]).toEqual(res.body);
+      expect((await runs(t, cookies.admin, "?limit=1")).body.items).toEqual([res.body]);
+    });
+
+    it("shows the counts, and carries on from the same day after a failure", async () => {
+      const t = await ready();
+      const from = today(9);
+      const first = (await backfill(t, cookies.admin, { from })).body;
+      await rows(
+        `update sync_runs set status = 'failed', error_code = 'STORE_NOT_ACTIVE', cursor = '41',
+                seen = 6, created = 2, already_there = 1, skipped = 1, refused = 1,
+                unreadable = 1, finished_at = now() where id = $1`,
+        [first.id],
+      );
+      const listed = await runs(t);
+      expect((listed.body.items as object[])[0]).toMatchObject({
+        status: "failed",
+        errorCode: "STORE_NOT_ACTIVE",
+        seen: 6,
+        created: 2,
+        alreadyThere: 1,
+        skipped: 1,
+        refused: 1,
+        unreadable: 1,
+      });
+      // Where it stopped is ours alone.
+      expect(JSON.stringify(listed.body)).not.toMatch(/cursor|"41"/);
+      const next = await backfill(t, cookies.admin, { from });
+      expect(next.status).toBe(201);
+      expect(await rows("select cursor from sync_runs where id = $1", [next.body.id])).toEqual([
+        { cursor: "41" },
+      ]);
+      expect((await lastAudit(t.storeId))!.details).toEqual({ resumed: true });
+    });
+
+    it("refuses a second run, a store that is not connected and a day out of range", async () => {
+      const t = await ready();
+      const bad = [{}, { from: "yesterday" }, { from: "2026-02-31" }, { from: today(), all: true }];
+      const before = await written(t);
+      for (const body of bad) {
+        expect((await backfill(t, cookies.admin, body)).status, JSON.stringify(body)).toBe(422);
+      }
+      expect(await backfill(t, cookies.admin, { from: today(62) })).toMatchObject({
+        status: 422,
+        body: { code: "FROM_TOO_OLD" },
+      });
+      expect(await backfill(t, cookies.admin, { from: today(-2) })).toMatchObject({
+        status: 422,
+        body: { code: "FROM_IN_FUTURE" },
+      });
+      expect((await runs(t, cookies.admin, "?limit=51")).status).toBe(422);
+      expect(await written(t)).toEqual(before);
+
+      const both = await Promise.all([backfill(t), backfill(t)]);
+      expect(both.map((res) => res.status).sort()).toEqual([201, 409]);
+      expect(both.find((res) => res.status === 409)!.body).toMatchObject({ code: "SYNC_RUNNING" });
+      // One reading at a time, whatever it reads.
+      expect(await refresh(t)).toMatchObject({ status: 409, body: { code: "SYNC_RUNNING" } });
+
+      expect(await backfill(await makeStore())).toMatchObject({
+        status: 409,
+        body: { code: "STORE_NOT_CONNECTED" },
+      });
+    });
+  });
+
   // Last on purpose: it reads what every test above logged.
   it("AC-8: no key, token, code, state or shop reached a log line", () => {
     const text = JSON.stringify(logged);
     expect(text).toContain("store.connected");
     expect(text).toContain("store.connect_refused");
+    expect(text).toContain("store.backfill_requested");
     expect(text).not.toMatch(/shpss|key-\d|access-token|refresh-token|code-\d|myshopify|hmac/);
   });
 });
