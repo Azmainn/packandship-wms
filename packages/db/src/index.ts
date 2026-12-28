@@ -9,6 +9,7 @@ export * from "./ship-to";
 export * from "./orders/index";
 export * from "./stock/index";
 export * from "./channels/index";
+export * from "./imports/index";
 export { MIGRATIONS_FOLDER, runMigrations, withDeployLock } from "./migrate";
 export { SEED_DEFAULTS, runSeed } from "./seed";
 export * from "./audit";

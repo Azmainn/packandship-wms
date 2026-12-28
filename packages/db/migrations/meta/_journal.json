@@ -127,6 +127,13 @@
       "when": 1798486440554,
       "tag": "0017_shopify_connect",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1798499197296,
+      "tag": "0018_csv_import",
+      "breakpoints": true
     }
   ]
 }

@@ -75,6 +75,9 @@ const GRANTS: Record<string, { app: Priv[]; relay: Priv[] }> = {
   sku_mappings: { app: ["SELECT", "INSERT"], relay: [] },
   sync_runs: { app: ["SELECT", "INSERT"], relay: [] },
   exceptions: { app: ["SELECT", "INSERT"], relay: [] },
+  // UPDATE on named columns only (migration 0018): pinned below.
+  import_jobs: { app: ["SELECT", "INSERT"], relay: [] },
+  import_rows: { app: ["SELECT", "INSERT"], relay: [] },
   org_settings: { app: SIU, relay: [] },
   org_counters: { app: SIU, relay: [] },
   idempotency_keys: { app: ALL_PRIVS, relay: [] },
@@ -322,11 +325,12 @@ describe.skipIf(!baseUrl && !process.env.CI)("tenancy and row level security", (
             "app.stock_reservation_differences(interval)",
             "app.reservation_guard()",
             "app.store_tokens_to_renew(timestamptz, uuid, integer)",
+            "app.imports_to_purge(timestamptz, uuid, integer)",
           ],
           [APP_ROLE, RELAY_ROLE, AUTH_ROLE, AUTH_FN_ROLE],
         ],
       );
-      expect(runners.map((r) => r.role)).toEqual([RELAY_ROLE, RELAY_ROLE, RELAY_ROLE]);
+      expect(runners.map((r) => r.role)).toEqual(Array<string>(4).fill(RELAY_ROLE));
       expect(runners.map((r) => r.fn)).not.toContain("app.reservation_guard()");
       // A store never changes client, channel or shop domain (spec 0015 AC-12).
       expect(await updatable("stores")).toEqual(
@@ -365,6 +369,21 @@ describe.skipIf(!baseUrl && !process.env.CI)("tenancy and row level security", (
           "source_ref",
           "store_id",
         ],
+        // Spec 0025: the file, its owner and its purge day stay; so does a row's place.
+        import_jobs: [
+          "client_id",
+          "created_at",
+          "created_by",
+          "file_name",
+          "file_sha256",
+          "header",
+          "id",
+          "org_id",
+          "purge_after",
+          "row_count",
+          "store_id",
+        ],
+        import_rows: ["client_id", "job_id", "org_id", "row_no"],
       };
       for (const [table, columns] of Object.entries(fixed)) {
         const { rows: all } = await c.query<{ column_name: string }>(

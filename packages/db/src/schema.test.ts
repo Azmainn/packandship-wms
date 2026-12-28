@@ -51,6 +51,8 @@ const TABLE_CLASSES: Record<string, "global" | "org" | "client"> = {
   sku_mappings: "client",
   sync_runs: "client",
   exceptions: "client",
+  import_jobs: "client",
+  import_rows: "client",
 };
 
 const dp = createDataProtection({ encryptionKeys: `k1:${testKey()}`, indexKey: testKey() });

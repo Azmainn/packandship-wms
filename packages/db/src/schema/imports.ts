@@ -79,8 +79,10 @@ export const importJobs = pgTable(
     check("import_jobs_mapping_object", sql`jsonb_typeof(mapping) = 'object'`),
     check(
       "import_jobs_counts_check",
-      sql`least(ready_count, waiting_count, duplicate_count, error_count) >= 0
-          AND ready_count + waiting_count + duplicate_count + error_count = row_count`,
+      sql.raw(
+        "least(ready_count, waiting_count, duplicate_count, error_count) >= 0 AND " +
+          "ready_count + waiting_count + duplicate_count + error_count = row_count",
+      ),
     ),
   ],
 );
