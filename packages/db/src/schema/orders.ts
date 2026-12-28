@@ -220,6 +220,8 @@ export const orderLines = pgTable(
       foreignColumns: [skus.id, skus.clientId, skus.orgId],
     }).onDelete("restrict"),
     unique("order_lines_order_id_line_no_key").on(t.orderId, t.lineNo),
+    // The target of `reservations`: a row's line is one of the same order.
+    unique("order_lines_id_order_id_key").on(t.id, t.orderId),
     uniqueIndex("order_lines_order_id_source_line_id_key")
       .on(t.orderId, t.sourceLineId)
       .where(sql`source_line_id IS NOT NULL`),

@@ -1,15 +1,15 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import type { HoldReason } from "@pns/domain";
 import type { ImportOrderInput } from "@pns/shared";
-import { and, eq, sql } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 import { Client } from "pg";
 import { APP_ROLE, AUTH_ROLE, type MigratorDatabase, RELAY_ROLE, type Tx } from "./database";
 import { runMigrations } from "./migrate";
 import { applyOrderCommand, importOrder, manualSourceId, type OrderRow } from "./orders/index";
 import type { DataProtection } from "./protection";
 import { setupRoles, urlForRole, type RolePasswords } from "./roles";
-import { skus, stores } from "./schema";
-import { defaultStockLocation } from "./stock/index";
+import { orderLines, orders, skus, stores } from "./schema";
+import { defaultStockLocation, postStock, requestScanId, settleOrderStock } from "./stock/index";
 import { ensureDefaultStockLocation } from "./stock/reads";
 
 /**
@@ -124,8 +124,10 @@ const TEST_SHIP_TO = {
  * An order made through the real functions, so it has its history and passes the status
  * guard as `pns_app` (spec 0013 AC-23). Tests never insert an order row themselves.
  * `NEW` (the default) has one line no product matches. `READY_TO_SHIP` and `AWAITING_STOCK`
- * need an active client with an active SKU; the stock answer is made up here, and
- * `AWAITING_STOCK` needs a client that is not shipping only. `ON_HOLD` and `CANCELLED` go
+ * need an active client with an active SKU. For a client with stock control `READY_TO_SHIP`
+ * posts the units its lines need and reserves them, so its warehouse needs a default location
+ * (`ensureTestStockLocation`); `AWAITING_STOCK` holds nothing, so its short answer is given
+ * here, and it needs a client that is not shipping only. `ON_HOLD` and `CANCELLED` go
  * through the real commands with their note (spec 0018), and a cancel needs a scope with a
  * user. `order` overrides any input field.
  */
@@ -162,9 +164,12 @@ export async function createTestOrder(
     lines: [{ title: "Tee", quantity: 1, skuId }],
     ...options.order,
   });
+  if (status === "READY_TO_SHIP" && order.readinessBlockers.join() === "stock_pending") {
+    order = await reserveForTestOrder(tx, order);
+  }
   if (order.status !== status) {
     const next = {
-      READY_TO_SHIP: { command: { type: "stock_reserved" } },
+      READY_TO_SHIP: undefined,
       AWAITING_STOCK: { command: { type: "stock_short" } },
       ON_HOLD: { command: { type: "hold", reason: holdReason }, note: { body: noteBody } },
       CANCELLED: { command: { type: "cancel" }, note: { body: noteBody ?? "Test cancel" } },
@@ -179,6 +184,38 @@ export async function createTestOrder(
     );
   }
   return order;
+}
+
+/** Puts the units of the order's lines on the shelf and settles it, as the worker would. */
+async function reserveForTestOrder(tx: Tx, order: OrderRow): Promise<OrderRow> {
+  const location = await defaultStockLocation(tx, order.warehouseId).catch(() => {
+    throw new Error(
+      "createTestOrder: the warehouse has no default stock location; call ensureTestStockLocation first",
+    );
+  });
+  const lines = await tx
+    .select({
+      skuId: sql<string>`${orderLines.skuId}`,
+      quantity: sql`sum(${orderLines.quantity})`.mapWith(Number),
+    })
+    .from(orderLines)
+    .where(eq(orderLines.orderId, order.id))
+    .groupBy(orderLines.skuId)
+    .orderBy(asc(orderLines.skuId));
+  await postStock(tx, {
+    clientId: order.clientId,
+    scanId: requestScanId(randomUUID()),
+    lines: lines.map(({ skuId, quantity }) => ({
+      skuId,
+      quantity,
+      type: "adjustment",
+      toLocationId: location.id,
+      reasonCode: "received",
+    })),
+  });
+  await settleOrderStock(tx, order.id);
+  const [settled] = await tx.select().from(orders).where(eq(orders.id, order.id));
+  return settled!;
 }
 
 /**
@@ -204,5 +241,18 @@ export async function expectLedgerMatches(owner: MigratorDatabase): Promise<void
   );
   if (rows.length > 0) {
     throw new Error(`Stock balances differ from the ledger: ${JSON.stringify(rows)}`);
+  }
+}
+
+/**
+ * Fails when any order and its reservations disagree, or a product holds more than its shelf
+ * (spec 0021 AC-19), with no time to settle. Every reservation test calls it when it ends.
+ */
+export async function expectReservationsMatch(owner: MigratorDatabase): Promise<void> {
+  const { rows } = await owner.transaction((tx) =>
+    tx.execute(sql`select * from app.stock_reservation_differences('0 seconds')`),
+  );
+  if (rows.length > 0) {
+    throw new Error(`Reservations differ from the orders: ${JSON.stringify(rows)}`);
   }
 }

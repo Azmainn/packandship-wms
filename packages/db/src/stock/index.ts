@@ -6,3 +6,4 @@ export {
   lockSkusForStock,
   readSellableOnHand,
 } from "./reads";
+export { readStockNumbers, settleOrderStock, type SettleResult } from "./reservations";

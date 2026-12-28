@@ -74,6 +74,14 @@ export const events = {
     }),
     routes: [],
   },
+  /**
+   * Units an order held went back and were not taken again (spec 0021): once per product. A
+   * waiting order may take them.
+   */
+  "stock.released": {
+    payload: z.strictObject({ skuId: z.uuid() }),
+    routes: [],
+  },
   /** A product's stock went in or out (spec 0017 AC-16). Feature 18 will listen. */
   "stock.changed": {
     payload: z.strictObject({ skuId: z.uuid() }),

@@ -68,6 +68,8 @@ const GRANTS: Record<string, { app: Priv[]; relay: Priv[] }> = {
   locations: { app: ["SELECT"], relay: [] },
   stock_movements: { app: ["SELECT", "INSERT"], relay: [] },
   stock_balances: { app: ["SELECT"], relay: [] },
+  // UPDATE on three columns only (migration 0015): pinned below.
+  reservations: { app: ["SELECT", "INSERT"], relay: [] },
   org_settings: { app: SIU, relay: [] },
   org_counters: { app: SIU, relay: [] },
   idempotency_keys: { app: ALL_PRIVS, relay: [] },
@@ -303,6 +305,23 @@ describe.skipIf(!baseUrl && !process.env.CI)("tenancy and row level security", (
         ].sort(),
       );
       expect(await updatable("sku_barcodes")).toEqual(["removed_at"]);
+      // A reservation is only released (spec 0021 AC-2).
+      expect(await updatable("reservations")).toEqual(["release_reason", "released_at", "status"]);
+      // The functions that read across orgs are the relay's alone.
+      const { rows: runners } = await c.query<{ fn: string; role: string }>(
+        `select f.fn, r.role from unnest($1::text[]) f(fn), unnest($2::text[]) r(role)
+          where has_function_privilege(r.role, f.fn, 'EXECUTE')`,
+        [
+          [
+            "app.orders_to_settle(text, timestamptz, uuid, integer)",
+            "app.stock_reservation_differences(interval)",
+            "app.reservation_guard()",
+          ],
+          [APP_ROLE, RELAY_ROLE, AUTH_ROLE, AUTH_FN_ROLE],
+        ],
+      );
+      expect(runners.map((r) => r.role)).toEqual([RELAY_ROLE, RELAY_ROLE]);
+      expect(runners.map((r) => r.fn)).not.toContain("app.reservation_guard()");
       // A store never changes client, channel or shop domain (spec 0015 AC-12).
       expect(await updatable("stores")).toEqual(
         ["name", "status", "last_synced_at", "archived_at"].sort(),
