@@ -19,11 +19,16 @@ spec [0015](../specs/0015-client-store-management/index.md) (approved by Ayaz, 2
 - [x] Review it (fresh model): `/check review client & store management`
 - [ ] Document it: `/document client & store management`
 
-### 12. User management & invites · planned · Alif
+### 12. User management & invites · in-progress · Alif
 Invite staff and client users, assign a role and its warehouse or client scope, deactivate users.
 **Done when:** an invited user can accept and sign in with the right role and scope, MFA is enforced for privileged roles, and deactivating a user ends their sessions.
 spec [0024](../specs/0024-user-management.md) (approved by Ayaz, 27 Dec 2026)
 - [x] Design it (spec): `/architect user management & invites`
+- [x] Build it: `/develop user management & invites`; code in `apps/api/src/users/`, `packages/domain/src/users/`, `apps/web/app/(app)/users/`
+- [x] Verify it: `/check verify user management & invites` ([ledger](../reviews/2026-12-28-user-management-verify.md) PASS)
+- [x] Test it: `/test user management & invites`
+- [ ] Review it (fresh model): `/check review user management & invites`
+- [ ] Document it: `/document user management & invites`
 
 ### 13. Product catalog (SKUs) · done · Ayaz · two key
 SKUs per client: SKU code unique per client, name, barcodes, weight, dimensions, handling flags, reorder level and safety stock. Photos arrive with the sales channel connection (23), package presets with 30, archive after 14.

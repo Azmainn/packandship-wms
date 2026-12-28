@@ -1,0 +1,57 @@
+# Verify: user management (feature 12, spec 0024)
+
+**Date**: 28 Dec 2026 · **Branch**: `phase-1/0024-user-management`, from `main` at `792771a` · **By**: builder agent (Opus 5.6)
+**Contract**: [spec 0024](../specs/0024-user-management.md), all of it.
+**Verdict**: PASS on every criterion, with the tests named here. The full suites have not run yet: GitHub runs them on the pull request.
+
+"API test" is `apps/api/src/users/user-management.e2e.test.ts` (30 tests on the real API and PostgreSQL 16). "Rules" is `packages/domain/src/users/manage.test.ts`. "Browser test" is `apps/web/e2e/user-management.spec.ts` (8 tests).
+
+## For the reviewer: two places to look at
+
+1. **The widened transaction** (`UsersService.#commandScope`). The user list shows a client admin a colleague who also holds an archived client of the caller's own, but row level security refuses to write that person under the caller's scope. So deactivate and reactivate run with the caller's own archived clients added. The ids come from the caller's scope rows in the database, never from input. The API test `only the command's own transaction is widened…` records every scope the app opens: one transaction is wide, it changes one status and writes one audit row, and no other call of the same person sees the archived client. A colleague whose archived client the caller does not hold answers `404`.
+2. **The lock** (`UsersService.#lockPeople`). The target, the caller and every active admin are locked in id order, then the caller is read again. With `FOR UPDATE` taken out, 6 API tests fail; with the widening taken out, 3 fail.
+
+## Evidence ledger
+
+| AC | Check | Where | Result |
+| --- | --- | --- | --- |
+| 1 | The permission | `policy.test.ts` snapshot; API test `AC-1, AC-11` | `users.manage`: admin and client admin |
+| 2 | Deactivate | API test `the old cookie dies at once…`; browser test | the old cookie is `401` on the next call, the session rows are gone, and it stays dead after a reactivation; signing in again gives nothing that works |
+| 2 | Password reset | API test `a password reset asked for…` | no mail while deactivated, a mail again afterwards |
+| 3 | Reactivate | API tests; browser test | signs in with the old password; the old second factor is still asked for and works |
+| 4 | Other statuses | API test `each status takes its own command…`; rules | `invited` is `409 USER_NOT_ACTIVE` "Revoke the invite instead" on all three routes; `archived` is `404`; nothing written |
+| 5 | Change role and access | API tests `a new role and access apply…`, `refusals name the field…` | the same session sees the new clients on its next request; `ROLE_KIND_CHANGE`, `SCOPE_INVALID` and `CLIENT_ARCHIVED` are `422` with the field, and nothing is saved |
+| 5 | Two factor | API test `a supervisor moved to finance…` | next request `403 MFA_ENROLLMENT_REQUIRED`; after the set up they are finance |
+| 5 | A client archived at the same moment | API test `waits for an archive…` | the save waits for the archive and is then refused |
+| 6 | Yourself | API test; rules | `409 CANNOT_CHANGE_SELF` on all three, for an admin and a client admin |
+| 6 | The last admin under a race | API tests `of two admins acting on each other…` (3 mixes of deactivate and role change), `with no lock held…` | both requests are past every guard and wait on the lock; one is `200`, the other `409 LAST_ADMIN`, one admin stays |
+| 6 | A caller who lost access while waiting | API tests | deactivated: `401`; moved to another role: `403`; the target is untouched |
+| 7 | Client admins | API tests `AC-7…`; browser test | a colleague: yes. Staff, another client's user, one who holds the caller's client and another one: `404`. Any change of role or access: `403`, also with a bad body |
+| 8 | Archived clients and invites | API tests `AC-8…` | left out of the options; an invite that names one, or a resend, is `422 CLIENT_ARCHIVED` and creates no user |
+| 9 | Audit | API tests | one row per change with the caller, in the same transaction; counts before and after; a save that changes nothing writes nothing; no email in the audit answer |
+| 10 | The screen | browser tests; `apps/web/lib/users.test.ts` | the menu by status and caller, both questions, the dialog, a refusal inside the dialog, a stale row, the archived client's notice, the message for a person with no client left; axe on the dialog, and at 390 px |
+| 11 | Roles and isolation | API tests | finance, supervisor, operator and client viewer `403` on all three routes; another org's user `404`; signed out `401` |
+| Migration | The grant and policy | `packages/db/src/rls.test.ts` | a client scope, an empty scope and another org delete no scope row; an all clients scope does |
+
+An open menu fails axe's `aria-hidden-focus`. That is the shared Radix menu, and the rule is set aside for open menus as `apps/web/e2e/a11y.spec.ts` already does, with its reason.
+
+## Differences from the spec, and gaps filled
+
+1. **There is a migration.** `pns_app` could not delete a `user_scopes` row, so access could not be taken away. The file is `0015_user_scopes_delete.sql` here because it was made right after 0014; it holds slot 0016 and is made again if spec 0021 merges first.
+2. **The colleague with an archived client** (above): the spec did not say how the write gets past row level security.
+3. **Editing people who aren't active.** `invited` is `409` and `archived` `404` on all three routes; a deactivated person can be edited, so their access can be fixed before they come back.
+4. **A person who holds an archived client.** The dialog leaves that client out and says it will be removed on save. The server refuses an archived client that is named.
+5. `GET /users` and the commands also return `clientIds` and `warehouseIds`, only to a caller with every client who holds `users.manage`.
+6. A client admin who invites to their own archived client gets `422 CLIENT_ARCHIVED`; to anyone else's, the plain `403` as before.
+7. `user.scopes_changed` already existed; it keeps its two counts (now "after") and gains two for "before".
+8. A client admin's refused change (`403`) writes no `authz.denied` audit row: the guard's writer is private to the guard, and the guard was not changed.
+9. Resending an open invite whose client was archived since is now refused for admins too (`422`); before, it was sent.
+10. The page says "deactivated" where the API says `disabled`, and "Reset two factor" is hidden for a person who isn't active, since the server refuses it.
+11. The message for a person with no client left is on Overview (`apps/web/app/(app)/page.tsx`, `your-clients.tsx`), next to "No clients yet".
+12. The invite form and the edit dialog share one role and access picker (`access-fields.tsx`), so the invite form's file changed too.
+
+**Known limit**: two admins who edit the same person at the same time both succeed, and the later save wins.
+
+## Runs
+
+Not run here: the full API, database and worker suites, and the browser files not listed.
