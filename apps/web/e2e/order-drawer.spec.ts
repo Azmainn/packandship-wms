@@ -313,7 +313,8 @@ test("AC-21, AC-22, AC-25: the operator adds an Internal note and one the client
 
   // The row behind it has the newer one.
   await page.keyboard.press("Escape");
-  await expect(row(page, orders.full).getByRole("cell").first()).toContainText(
+  // The first cell is the checkbox, for an operator may hold orders in bulk (spec 0023 AC-10).
+  await expect(row(page, orders.full).getByRole("cell").nth(1)).toContainText(
     "Customer issue · Joan wants the blue snickerdoodle ribbon",
   );
 });

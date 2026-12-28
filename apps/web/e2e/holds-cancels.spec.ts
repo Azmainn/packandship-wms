@@ -116,6 +116,21 @@ async function meanwhile(page: Page, email: string, run: (other: Page) => Promis
   await context.close();
 }
 
+// The next spec file starts on a Ready to ship tab with no order in it.
+test.afterAll(async ({ browser }) => {
+  const page = await browser.newPage();
+  await signInAs(page, ADMIN);
+  for (const { id } of await sql(
+    "select id from orders where client_id = $1 and status = 'READY_TO_SHIP'",
+    [CLIENT.id || null],
+  )) {
+    const made = { id: id!, number: "" };
+    const expectedVersion = await versionOf(page, made);
+    await act(page, made, "cancel", { expectedVersion, reason: "End of the test" });
+  }
+  await page.close();
+});
+
 test("setup: a client with its admin, a supervisor and orders that are ready", async ({
   page,
   browser,

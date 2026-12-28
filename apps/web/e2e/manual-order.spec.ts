@@ -36,6 +36,8 @@ interface OrderJson {
   shipTo: { name: string };
   placedAt: string;
 }
+/** The cells of a row that say something of the order: not the one with the checkbox. */
+const CELL = "td:not(:has([role=checkbox]))";
 const table = (page: Page) => page.getByRole("table", { name: "Orders" });
 const rows = (page: Page) => table(page).locator("[data-row-id]");
 /** On All orders a warehouse role also sees the orders of other specs' clients. */
@@ -268,21 +270,21 @@ test("the admin enters a complete order for A and sees it under Ready to ship", 
   await expect(page).toHaveURL(/\/orders$/);
   const row = rows(page).first();
   await expect(rows(page)).toHaveCount(1);
-  await expect(row.getByRole("cell")).toHaveText([
+  await expect(row.locator(CELL)).toHaveText([
     /^PS-\d{6}now · 3 units$/,
     /^Maple tee × 2\+1 more1 lb 14 oz$/,
     /^Jane QuillfeatherAustin, TX$/,
     /^Maple OrdersManual and CSV$/,
   ]);
   await expect(table(page).getByRole("columnheader")).toHaveText([
+    "", // The checkbox: an admin may hold orders in bulk (spec 0023 AC-10).
     "Order",
     "Item",
     "Ship to",
     "Store",
   ]);
-  // The order's cell is the one link, to its drawer (spec 0018), and there is no checkbox.
+  // The order's cell is the one link, to its drawer (spec 0018).
   await expect(row.getByRole("link")).toHaveText(/^PS-\d{6}/);
-  await expect(table(page).getByRole("checkbox")).toHaveCount(0);
 });
 
 test("an order for B is checked for stock: the toast says so, then why it waits", async ({
@@ -378,6 +380,7 @@ test("an order with gaps is saved after a warning, and waits under All orders", 
     "page",
   );
   await expect(table(page).getByRole("columnheader")).toHaveText([
+    "", // The checkbox: an admin may hold orders in bulk (spec 0023 AC-10).
     "Order",
     "Status",
     "Item",
@@ -385,7 +388,7 @@ test("an order with gaps is saved after a warning, and waits under All orders", 
     "Store",
   ]);
   await expect(ourRows(page)).toHaveCount(3);
-  await expect(rows(page).nth(0).getByRole("cell")).toHaveText([
+  await expect(rows(page).nth(0).locator(CELL)).toHaveText([
     /^PS-\d{6}.* · 2 units$/,
     /^NewAddress incomplete \+1$/,
     /^Hand painted sign × 2Not in catalog$/,
@@ -397,10 +400,8 @@ test("an order with gaps is saved after a warning, and waits under All orders", 
       .nth(0)
       .getByTitle(/^Address incomplete, Product not matched$/),
   ).toBeVisible();
-  await expect(rows(page).nth(1).getByRole("cell").nth(1)).toHaveText(
-    "Awaiting stockNot enough stock",
-  );
-  await expect(rows(page).nth(2).getByRole("cell").nth(1)).toHaveText("Ready to ship");
+  await expect(rows(page).nth(1).locator(CELL).nth(1)).toHaveText("Awaiting stockNot enough stock");
+  await expect(rows(page).nth(2).locator(CELL).nth(1)).toHaveText("Ready to ship");
 });
 
 test("Save anyway goes away once the order can ship, and a new gap warns again", async ({
@@ -469,7 +470,7 @@ test("an order with no address and no product is kept, and says so", async ({ pa
   await form(page).getByRole("button", { name: "Save anyway" }).click();
   await expect(toastOf(page, /saved as incomplete/)).toBeVisible();
   await page.getByRole("link", { name: "All orders" }).click();
-  await expect(rows(page).first().getByRole("cell").nth(3)).toHaveText("No address");
+  await expect(rows(page).first().locator(CELL).nth(3)).toHaveText("No address");
 });
 
 test("the sidebar's client narrows the list, and a new order starts on it", async ({ page }) => {
@@ -520,7 +521,7 @@ test("A's client admin sees A's orders only, and enters one", async ({ page }) =
   await openOrders(page, CLIENT_ADMIN_A);
   await expect(rows(page)).toHaveCount(1);
   // One client, so its name is not said again on every row.
-  await expect(rows(page).first().getByRole("cell").last()).toHaveText("Manual and CSV");
+  await expect(rows(page).first().locator(CELL).last()).toHaveText("Manual and CSV");
   await page.getByRole("button", { name: "New order" }).click();
   await expect(form(page).getByRole("combobox", { name: "Client" })).toHaveCount(0);
   await expect(form(page).getByText(A.name, { exact: true })).toBeVisible();
@@ -568,7 +569,7 @@ for (const theme of ["light", "dark"] as const) {
         expect(await whole.evaluate((el) => el.scrollWidth <= el.clientWidth), text).toBe(true);
       }
       // On a phone the second part of a cell sits under the first, else beside it.
-      const cell = rows(page).first().getByRole("cell").first();
+      const cell = rows(page).first().locator(CELL).first();
       const number = (await cell.getByText(/^PS-/).boundingBox())!;
       const units = (await cell.getByText(/unit/).boundingBox())!;
       if (width === 390) expect(units.y).toBeGreaterThanOrEqual(number.y + number.height - 1);
@@ -1240,7 +1241,7 @@ test("a cancelled order gives no reason to wait, and its quantity follows its na
 }) => {
   const sign = "title = 'Hand painted sign'";
   const [line] = await sql(`select order_id as id from order_lines where ${sign} limit 1`);
-  const cell = page.locator(`[data-row-id="${line!.id}"]`).getByRole("cell");
+  const cell = page.locator(`[data-row-id="${line!.id}"]`).locator(CELL);
   await openOrders(page, ADMIN);
   await page.getByRole("link", { name: "All orders" }).click();
   await expect(cell.nth(1)).toHaveText("NewAddress incomplete +1");

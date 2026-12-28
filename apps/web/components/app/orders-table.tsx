@@ -125,7 +125,8 @@ const holdColumn = (now: number): DataTableColumn<OrderListItem> => ({
   cell: ({ hold, shipTo }) => (
     <>
       {hold ? (
-        <span className="flex flex-wrap items-center gap-2">
+        // On a phone the mark goes under the text, so it takes no width from the item.
+        <span className="grid gap-1 md:flex md:items-center md:gap-2">
           <Parts
             stacked
             first={HOLD_REASON_LABELS[hold.reason]}
