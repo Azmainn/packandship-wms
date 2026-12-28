@@ -3,6 +3,7 @@ import {
   ORDER_TIME_RANGES,
   type OrderStatus,
   type OrderTimeRange,
+  READINESS_BLOCKERS,
   STORE_CHANNELS,
   STORE_STATUSES,
 } from "@pns/domain/browser";
@@ -29,11 +30,17 @@ const filters = {
   storeId: z.uuid().optional(),
   range: z.enum(Object.keys(ORDER_TIME_RANGES) as OrderTimeRange[]).optional(),
   skuId: z.uuid().optional(),
+  /** One gate the order waits for (spec 0022 AC-6). */
+  reason: z.enum(READINESS_BLOCKERS).optional(),
 };
 /** The other tabs hold their own statuses, so a second list of them would fight the first. */
 const statusFits = ({ tab, status }: { tab: string; status?: unknown }) =>
   status === undefined || tab === "all";
 const atStatus = { path: ["status"], message: "Only with tab=all" };
+/** An order that waits for a gate shows only under All orders. */
+const reasonFits = ({ tab, reason }: { tab: string; reason?: unknown }) =>
+  reason === undefined || tab === "all";
+const atReason = { path: ["reason"], message: "Only with tab=all" };
 
 /** The query of `GET /api/v1/orders`, without its paging: `status` is a comma list there. */
 export const orderFilterQuerySchema = z
@@ -45,7 +52,8 @@ export const orderFilterQuerySchema = z
       .pipe(statusList)
       .optional(),
   })
-  .refine(statusFits, atStatus);
+  .refine(statusFits, atStatus)
+  .refine(reasonFits, atReason);
 
 /** The longest search text. */
 export const ORDER_SEARCH_MAX = 200;
@@ -67,7 +75,8 @@ export const orderSearchInputSchema = z
     cursor: z.string().max(200).optional(),
     limit: z.number().int().min(1).max(100).default(50),
   })
-  .refine(statusFits, atStatus);
+  .refine(statusFits, atStatus)
+  .refine(reasonFits, atReason);
 
 /** `GET /api/v1/orders/counts` (AC-5): how many orders the two work tabs hold. */
 export const orderCountsSchema = z.object({
@@ -110,8 +119,10 @@ const orderViewParamsSchema = z
     range: filters.range,
     status: statusList.optional(),
     skuId: filters.skuId,
+    reason: filters.reason,
   })
-  .refine(statusFits, atStatus);
+  .refine(statusFits, atStatus)
+  .refine(reasonFits, atReason);
 
 /** The body of `POST /api/v1/orders/views`. The name is one line of visible text. */
 export const savedViewInputSchema = z.strictObject({
@@ -146,9 +157,11 @@ const savedViewSchema = z.object({
       range: filters.range.catch(undefined),
       status: statusList.optional().catch(undefined),
       skuId: filters.skuId.catch(undefined),
+      reason: filters.reason.catch(undefined),
     })
-    .transform(({ status, ...rest }) => ({
+    .transform(({ status, reason, ...rest }) => ({
       ...rest,
+      ...(reason && reasonFits({ ...rest, reason }) ? { reason } : {}),
       ...(status && statusFits({ ...rest, status }) ? { status } : {}),
     })),
   updatedAt: z.iso.datetime({ offset: true }),

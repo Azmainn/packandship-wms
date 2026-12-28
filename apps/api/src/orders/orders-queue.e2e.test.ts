@@ -405,6 +405,52 @@ describe.skipIf(!baseUrl && !process.env.CI)("the Orders queue over HTTP (spec 0
       expect(await names(`&tab=all${other}`)).toEqual([]);
     });
 
+    it("spec 0022 AC-4, AC-6: an order outside our area is found by its reason, in scope", async () => {
+      const ids: Record<string, string> = {};
+      for (const client of [a.c1.id, a.c2.id, b.c1.id]) {
+        const { id } = await h.owner.transaction((tx) =>
+          createTestOrder(tx, dp, {
+            storeId: stores[client]!,
+            order: {
+              shipTo: { ...QUILLON, region: "ON", postalCode: "K1A 0B1", country: "CA" },
+              lines: [{ title: "Tee", quantity: 1, skuId: products[client] }],
+            },
+          }),
+        );
+        ids[client] = id;
+      }
+      const [first, second] = [ids[a.c1.id]!, ids[a.c2.id]!];
+      const abroad = "&tab=all&reason=outside_area";
+      const seen: Record<Role, string[]> = {
+        admin: [second, first],
+        finance: [second, first],
+        supervisor: [first],
+        operator: [first],
+        client_admin: [first],
+        client_viewer: [second],
+      };
+      for (const role of ROLES) {
+        expect(await idsOf(cookies[role], abroad), role).toEqual(seen[role]);
+      }
+      expect(await idsOf(adminB, abroad)).toEqual([ids[b.c1.id]]);
+      // Staff and the client read the same reason, and it is on no work tab.
+      for (const cookie of [cookies.admin, cookies.client_admin]) {
+        const row = (await listed(cookie, abroad)).find(({ id }) => id === first);
+        expect(row?.status).toBe("NEW");
+        expect(row?.blockers).toEqual(["outside_area"]);
+        for (const tab of ["ready", "hold", "shipped"]) {
+          expect(await idsOf(cookie, `&tab=${tab}`)).not.toContain(first);
+        }
+      }
+      // Together with the other filters, and in a search.
+      const own = `${abroad}&clientId=${a.c1.id}`;
+      expect(await idsOf(cookies.admin, `${own}&status=NEW`)).toEqual([first]);
+      expect(await idsOf(cookies.admin, `${own}&status=ON_HOLD`)).toEqual([]);
+      expect(await idsOf(cookies.admin, "&tab=all&reason=unpaid")).toEqual([]);
+      const reason = { reason: "outside_area" };
+      expect(await found(cookies.client_admin, "quillon", reason)).toEqual([first]);
+    });
+
     it("AC-6: a bad value is 422 at its parameter; an id nobody has is an empty list", async () => {
       for (const [query, at] of [
         ["storeId=x", "storeId"],
@@ -415,6 +461,9 @@ describe.skipIf(!baseUrl && !process.env.CI)("the Orders queue over HTTP (spec 0
         ["tab=all&status=NEW,NEW", "status"],
         ["tab=ready&status=READY_TO_SHIP", "status"],
         ["status=NEW", "status"],
+        ["tab=all&reason=abroad", "reason"],
+        ["tab=ready&reason=outside_area", "reason"],
+        ["reason=outside_area", "reason"],
       ] as const) {
         const res = await get(cookies.admin, `?${query}`);
         expect([res.status, res.body.code, paths(res)], query).toEqual([
@@ -654,6 +703,8 @@ describe.skipIf(!baseUrl && !process.env.CI)("the Orders queue over HTTP (spec 0
         [{ text: "marked", store: "x" }, ""],
         [{ text: "marked", tab: "ready", status: ["NEW"] }, "status"],
         [{ text: "marked", tab: "all", status: ["PAID"] }, "status"],
+        [{ text: "marked", tab: "hold", reason: "outside_area" }, "reason"],
+        [{ text: "marked", tab: "all", reason: "abroad" }, "reason"],
         [{ text: "marked", limit: 101 }, "limit"],
         [{ text: "marked", cursor: "x" }, "cursor"],
       ] as const) {

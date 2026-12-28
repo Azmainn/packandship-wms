@@ -4,8 +4,10 @@ import {
   ORDER_TAB_STATUSES,
   ORDER_TIME_RANGES,
   orderNumberCandidates,
+  READINESS_BLOCKERS,
   type OrderStatus,
   type OrderTimeRange,
+  type ReadinessBlocker,
 } from "@pns/domain";
 import type { OrderTab } from "@pns/shared";
 import { and, asc, desc, eq, inArray, or, type SQL, sql } from "drizzle-orm";
@@ -21,6 +23,8 @@ export interface QueueFilter {
   /** Only with the tab that holds every status. */
   status?: readonly OrderStatus[] | undefined;
   skuId?: string | undefined;
+  /** Only with the tab that holds every status. */
+  reason?: ReadinessBlocker | undefined;
 }
 
 /** The statuses of a tab. `all` adds no condition, because it is every status there is. */
@@ -55,10 +59,21 @@ export const rangeStart = (range: OrderTimeRange, now: Date): SQL<string> => sql
             (select w.timezone from ${s.warehouses} w where w.is_default),
             ${FALLBACK_ZONE}) as zone) z)`;
 
+/**
+ * The orders that wait for a gate (spec 0022 AC-6). The reason is written into the query, not
+ * sent as a value: Postgres uses `orders_outside_area_idx` only for the very words of its
+ * condition. Safe, because it is one of our own constants, whatever the caller sent.
+ */
+const waitsFor = (reason: ReadinessBlocker): SQL => {
+  const known = READINESS_BLOCKERS.find((blocker) => blocker === reason);
+  if (!known) throw new Error("not a readiness blocker");
+  return sql`${sql.raw(`'${known}'`)} = any (${s.orders.readinessBlockers})`;
+};
+
 /** Which orders a list holds, inside the caller's scope. */
 export const queueWhere = (
   scope: TenantScope,
-  { tab, clientId, storeId, range, status, skuId }: QueueFilter,
+  { tab, clientId, storeId, range, status, skuId, reason }: QueueFilter,
   now: Date,
 ): SQL | undefined =>
   and(
@@ -72,6 +87,7 @@ export const queueWhere = (
       ? sql`exists (select 1 from ${s.orderLines} l
                      where l.order_id = ${s.orders.id} and l.sku_id = ${skuId})`
       : undefined,
+    reason ? waitsFor(reason) : undefined,
   );
 
 /**

@@ -3,6 +3,8 @@ import {
   ORDER_TIME_RANGES,
   type OrderStatus,
   type OrderTimeRange,
+  READINESS_BLOCKERS,
+  type ReadinessBlocker,
 } from "@pns/domain/browser";
 import type { Me } from "@pns/shared";
 import {
@@ -42,6 +44,8 @@ export interface QueueState {
   /** Only on All orders; empty is every status. In the order of `ORDER_STATUSES`. */
   status: readonly OrderStatus[];
   skuId: string | null;
+  /** The gate its orders wait for. Only on All orders; null is any or none. */
+  reason: ReadinessBlocker | null;
 }
 
 /** A tab with no filter. */
@@ -51,10 +55,18 @@ export const plainTab = (tab: OrderTab): QueueState => ({
   range: null,
   status: [],
   skuId: null,
+  reason: null,
 });
 
 /** The search params, in the order they are written. */
-const PARAMS = { tab: "tab", store: "store", range: "range", status: "status", sku: "sku" };
+const PARAMS = {
+  tab: "tab",
+  store: "store",
+  range: "range",
+  status: "status",
+  sku: "sku",
+  reason: "reason",
+};
 
 /** In small letters, so one id always gives the same URL. */
 const idOf = (raw: string | null): string | null =>
@@ -71,6 +83,10 @@ export function queueStateOf(params: { get(name: string): string | null }): Queu
     range: (Object.keys(ORDER_TIME_RANGES) as OrderTimeRange[]).find((r) => r === range) ?? null,
     status: tab === "all" ? ORDER_STATUSES.filter((s) => statuses.includes(s)) : [],
     skuId: idOf(params.get(PARAMS.sku)),
+    reason:
+      tab === "all"
+        ? (READINESS_BLOCKERS.find((known) => known === params.get(PARAMS.reason)) ?? null)
+        : null,
   };
 }
 
@@ -78,7 +94,7 @@ export function queueStateOf(params: { get(name: string): string | null }): Queu
  * The URL of a state, start values left out and always in one order, so two equal states give
  * the same URL. Other pages link to a queue with it too.
  */
-export function queueHref({ tab, storeId, range, status, skuId }: QueueState): string {
+export function queueHref({ tab, storeId, range, status, skuId, reason }: QueueState): string {
   const q = new URLSearchParams();
   if (tab !== "ready") q.set(PARAMS.tab, tab);
   if (storeId) q.set(PARAMS.store, storeId);
@@ -87,6 +103,7 @@ export function queueHref({ tab, storeId, range, status, skuId }: QueueState): s
   const chosen = tab === "all" ? ORDER_STATUSES.filter((s) => status.includes(s)) : [];
   if (chosen.length > 0) q.set(PARAMS.status, chosen.join(","));
   if (skuId) q.set(PARAMS.sku, skuId);
+  if (tab === "all" && reason) q.set(PARAMS.reason, reason);
   return q.size > 0 ? `/orders?${q.toString()}` : "/orders";
 }
 
@@ -211,7 +228,7 @@ export type SavedViewParams = SavedView["params"];
 
 /** What "Save current view" stores (AC-18). The words of a search are never part of it. */
 export const viewParamsOf = (
-  { tab, storeId, range, status, skuId }: QueueState,
+  { tab, storeId, range, status, skuId, reason }: QueueState,
   /** The sidebar's pick; null for every client, and for a caller who has only one. */
   clientId: string | null,
 ): SavedViewParams => ({
@@ -221,6 +238,7 @@ export const viewParamsOf = (
   ...(range ? { range } : {}),
   ...(tab === "all" && status.length > 0 ? { status: [...status] } : {}),
   ...(skuId ? { skuId } : {}),
+  ...(tab === "all" && reason ? { reason } : {}),
 });
 
 /** The clients the caller can pick from. With one there is no pick. */
@@ -234,8 +252,8 @@ export const pickOf = (clients: Clients, clientId: string | null): string | null
  */
 export function openView({ clientId, ...params }: SavedViewParams, clients: Clients) {
   const gone = clientId !== null && !clients.some(({ id }) => id === clientId);
-  const { tab, range = null, status = [], storeId = null, skuId = null } = params;
-  const state = { tab, range, status, storeId, skuId };
+  const { tab, range = null, status = [], storeId = null, skuId = null, reason = null } = params;
+  const state = { tab, range, status, storeId, skuId, reason };
   return {
     href: queueHref(gone ? { ...state, storeId: null, skuId: null } : state),
     clientId: gone ? null : pickOf(clients, clientId),

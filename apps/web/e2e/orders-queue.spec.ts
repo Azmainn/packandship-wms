@@ -255,6 +255,28 @@ test("AC-9, AC-10: each filter narrows the list, shows in the URL and survives a
   await expect.poll(() => query(page).tab).toBeUndefined();
 });
 
+test("spec 0022 AC-6: Reason shows the orders outside our area, and survives a reload", async ({
+  page,
+}) => {
+  // No form takes an address in another country, so the database says it of one order.
+  const blockers = "update orders set readiness_blockers = $2 where id = $1";
+  await sql(blockers, [made.waiting.id, ["outside_area", "address_incomplete"]]);
+  await open(page, ADMIN, "/orders?tab=all");
+  await lists(page, made.waiting, made.mug, made.old);
+  await more(page).click();
+  const reason = moreFilters(page).getByRole("combobox", { name: "Reason" });
+  await expect(reason).toHaveText("Any reason");
+  await reason.click();
+  await page.getByRole("option", { name: "Outside our area" }).click();
+  await lists(page, made.waiting);
+  expect(query(page)).toEqual({ tab: "all", reason: "outside_area" });
+  await page.reload();
+  await lists(page, made.waiting);
+  await clearAll(page).click();
+  await lists(page, made.waiting, made.mug, made.old);
+  await sql(blockers, [made.waiting.id, ["address_incomplete"]]);
+});
+
 test("AC-10: a store and a product of another client are dropped with the pick", async ({
   page,
 }) => {

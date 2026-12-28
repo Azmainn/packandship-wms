@@ -19,6 +19,8 @@ const ORDERS = 200_000;
 const LINES = 500_000;
 const CLIENTS = 20;
 const SKUS_PER_CLIENT = 50;
+/** The call that lists the orders outside our area (spec 0022). */
+const ABROAD = "reason=outside_area";
 /** The slowest a list, a search or a count may be. Never raise it: fix the query. */
 const TARGET_MS = 2_000;
 const DAY = 86_400_000;
@@ -157,6 +159,15 @@ describe.skipIf(!baseUrl && !process.env.CI)("the Orders queue at pilot size (sp
         hold_reason: status === "ON_HOLD" ? "address_problem" : null,
         held_at: status === "ON_HOLD" ? placedAt : null,
         channel_paid: true,
+        // One order in 500 is for another country, and stays New whatever its age.
+        ...(n % 500 === 7
+          ? {
+              status: "NEW",
+              hold_reason: null,
+              held_at: null,
+              readiness_blockers: ["outside_area"],
+            }
+          : { readiness_blockers: [] }),
         placed_at: placedAt,
         ...Object.fromEntries(
           Object.entries(address).map(([key, value]) => [
@@ -251,6 +262,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("the Orders queue at pilot size (sp
         "status=CANCELLED": list({ status: ["CANCELLED"] }),
         "status=NEW,DELIVERED": list({ status: ["NEW", "DELIVERED"] }),
         skuId: list({ skuId: skuOf[own]! }),
+        [ABROAD]: list({ reason: "outside_area" }),
         "search number": list({}, "#1234"),
         "search common name": list({}, "maria"),
         "search common name, ready": list({ tab: "ready" }, "maria"),
@@ -267,6 +279,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("the Orders queue at pilot size (sp
         },
       };
 
+      const indexes: Record<string, Set<string>> = {};
       const report: string[] = [];
       const slow: string[] = [];
       const scans: string[] = [];
@@ -324,6 +337,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("the Orders queue at pilot size (sp
             .flatMap((node) => node["Index Name"] ?? [])
             .filter((index) => /^orders?_/.test(index)),
         );
+        indexes[name] = via;
         report.push(
           `${name}: ${times.map((ms) => ms.toFixed(0)).join(" / ")} ms, ${found} found, ` +
             `${read} orders read, by ${[...via].join(" ")}`,
@@ -332,6 +346,9 @@ describe.skipIf(!baseUrl && !process.env.CI)("the Orders queue at pilot size (sp
       // The evidence itself: `vitest run --reporter=verbose` shows it.
       process.stdout.write(`${label}, ${ORDERS} orders\n${report.join("\n")}\n`);
       expect({ slow, scans }).toEqual({ slow: [], scans: [] });
+      // Spec 0022 AC-6: the partial index serves the filter, under row level security. For the
+      // few orders of one small client its own index is as good, and Postgres takes that one.
+      if (own === big) expect([...indexes[ABROAD]!]).toContain("orders_outside_area_idx");
     },
     300_000,
   );

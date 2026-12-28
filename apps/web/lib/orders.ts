@@ -68,7 +68,7 @@ export const orderKeys = {
  */
 export function ordersCall(
   cursor: string | null,
-  { tab, clientId, storeId, range, status, skuId, words }: OrderFilter,
+  { tab, clientId, storeId, range, status, skuId, reason, words }: OrderFilter,
 ): { path: string; body?: Record<string, unknown>; readOnly?: true } {
   const filters = {
     tab,
@@ -76,6 +76,7 @@ export function ordersCall(
     ...(storeId ? { storeId } : {}),
     ...(range ? { range } : {}),
     ...(skuId ? { skuId } : {}),
+    ...(reason ? { reason } : {}),
   };
   if (words) {
     return {

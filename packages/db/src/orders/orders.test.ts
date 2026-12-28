@@ -239,6 +239,11 @@ describe.skipIf(!baseUrl && !process.env.CI)("order lifecycle", () => {
           .orderBy(asc(s.reservations.createdAt)),
       );
     expect(await holds()).toEqual([{ status: "active" }]);
+    // A write that stays inside the area resets nothing: the order keeps its stock.
+    expect((await moveTo("US")).order).toMatchObject({
+      status: "READY_TO_SHIP",
+      stockState: "reserved",
+    });
 
     expect((await moveTo("CA")).order).toMatchObject({
       status: "NEW",
@@ -246,6 +251,13 @@ describe.skipIf(!baseUrl && !process.env.CI)("order lifecycle", () => {
       readinessBlockers: ["outside_area", "stock_pending"],
     });
     expect((await settle()).outcome).toBe("released");
+    expect(await holds()).toEqual([{ status: "released" }]);
+    // From one country outside to another it waits as before, and takes no stock.
+    expect((await moveTo("MX")).order).toMatchObject({
+      status: "NEW",
+      readinessBlockers: ["outside_area", "stock_pending"],
+    });
+    await settle();
     expect(await holds()).toEqual([{ status: "released" }]);
 
     expect((await moveTo("US")).order).toMatchObject({

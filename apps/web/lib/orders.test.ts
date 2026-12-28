@@ -95,6 +95,19 @@ describe("the list's texts", () => {
         cursor: "abc",
       },
     });
+    // Spec 0022 AC-6: the reason, in both kinds of call.
+    const abroad = {
+      ...plainTab("all"),
+      clientId: null,
+      words: "",
+      reason: "outside_area",
+    } as const;
+    expect(ordersCall(null, abroad).path).toBe(
+      "/api/v1/orders?limit=50&tab=all&reason=outside_area",
+    );
+    expect(ordersCall(null, { ...abroad, words: "x" }).body).toMatchObject({
+      reason: "outside_area",
+    });
   });
 
   it("knows a refusal of the words from any other", () => {
