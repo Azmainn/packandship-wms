@@ -1,30 +1,20 @@
 import {
-  ChannelRefusedError,
-  failRun,
   finishProductsRun,
   handleEventOnce,
   listOrdersToMatch,
   lockRunningRun,
   matchOrderToStore,
   saveVariantPage,
-  storeAccess,
   type StoreRef,
-  StoreTokenRefusedError,
 } from "@pns/db";
-import { ConnectorError, type VariantPage } from "@pns/integrations-shopify";
 import { events, jobs } from "@pns/shared";
-import { type ChannelContext, isRefusal, renewalWith } from "./channel-connection";
+import type { ChannelContext } from "./channel-connection";
+import { askStore, endingRun, type JobTry } from "./channel-run";
 import type { WorkerLogger } from "./worker";
 
 const ORDER_PAGE = 100;
 /** As in `orders-recheck.ts`: an order locked for longer waits for the retry. */
 const LOCK_TIMEOUT = "3s";
-
-/** Which try of a job this is, so the last one can end what it could not finish. */
-interface JobTry {
-  signal?: AbortSignal | undefined;
-  lastTry: boolean;
-}
 
 /**
  * Gives matched products to the waiting orders of a store, each in its own transaction
@@ -73,34 +63,9 @@ async function matchOrders(
 }
 
 /**
- * One page of the store's variants. When the store does not accept the token, it is renewed once
- * and the page is asked for again: only a renewal that is refused disconnects the store. A new
- * token that is not accepted either is the answer's own error, and the store keeps its tokens.
- */
-async function readPage(
-  { db, protection, connector }: ChannelContext,
-  ref: StoreRef,
-  place: string | null,
-): Promise<VariantPage> {
-  const renewal = renewalWith(connector);
-  const access = await storeAccess(db, protection, ref, renewal);
-  try {
-    return await connector.listVariants(access, place);
-  } catch (error) {
-    if (!isRefusal(error)) throw error;
-    const rejected = access.accessToken;
-    return connector.listVariants(
-      await storeAccess(db, protection, ref, renewal, { rejected }),
-      place,
-    );
-  }
-}
-
-/**
  * `channels.refresh-products` (spec 0022 AC-12): reads the store's variants page by page into
  * `sku_mappings`, matches them, and gives the matched products to the orders that wait for one.
- * Each page is saved with its place, so a retry goes on from there. An answer that will not change ends the run as failed; any other error is
- * tried again, and the last try ends the run, so it never blocks the next one.
+ * Each page is saved with its place, so a retry goes on from there. How it fails: `endingRun`.
  */
 export async function refreshProducts(
   context: ChannelContext,
@@ -108,7 +73,7 @@ export async function refreshProducts(
   logger: WorkerLogger,
   { signal, lastTry }: JobTry,
 ): Promise<void> {
-  const { db } = context;
+  const { db, connector } = context;
   const ev = jobs.channelsRefreshProducts.payload.parse(data);
   const { storeId, runId } = events["store.products_requested"].payload.parse(ev.payload);
   const { orgId, clientId } = ev;
@@ -116,17 +81,15 @@ export async function refreshProducts(
   const ref = { orgId, clientId, storeId };
   // The whole org, so that the run is locked after its store (`lockRunningRun`).
   const scope = { orgId, clientIds: "all" as const, userId: null };
-  const fail = (errorCode: string) =>
-    db.withScope(scope, (tx) => failRun(tx, ref, { runId, kind: "products", errorCode }));
-
-  try {
+  await endingRun(context, ref, { runId, kind: "products", lastTry }, logger, async () => {
     let run = await db.withScope(scope, (tx) => lockRunningRun(tx, ref, runId, "products"));
     // `read` tells a run that has read its last page from one that has not started.
     let place = run?.cursor ?? null;
     let reading = run !== undefined && !(run.cursor === null && run.seen > 0);
     while (reading) {
       signal?.throwIfAborted();
-      const page = await readPage(context, ref, place);
+      const after = place;
+      const page = await askStore(context, ref, (access) => connector.listVariants(access, after));
       const saved = await db.withScope(scope, (tx) => saveVariantPage(tx, ref, runId, page));
       place = page.next;
       reading = saved && place !== null;
@@ -137,19 +100,7 @@ export async function refreshProducts(
       await db.withScope(scope, (tx) => finishProductsRun(tx, ref, runId));
       logger.info("store products read", { storeId, runId, variants: run.seen, orders });
     }
-  } catch (error) {
-    // The store is disconnected, which has ended the run: nothing is left to do.
-    if (error instanceof StoreTokenRefusedError || error instanceof ChannelRefusedError) {
-      logger.info("store products not read", { storeId, runId, code: error.code });
-      await fail(error.code);
-    } else if (error instanceof ConnectorError && error.code !== "UNAVAILABLE") {
-      logger.error("store products not read", { storeId, runId, code: error.code });
-      await fail(error.code);
-    } else {
-      if (lastTry) await fail(error instanceof ConnectorError ? error.code : "INTERNAL");
-      throw error;
-    }
-  }
+  });
   await db.withScope(scope, (tx) =>
     handleEventOnce(tx, jobs.channelsRefreshProducts.name, ev, () => Promise.resolve()),
   );

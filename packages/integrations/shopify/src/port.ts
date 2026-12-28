@@ -22,6 +22,11 @@ export interface ChannelConnector {
   renewTokens(shop: ShopApp & { refreshToken: string }): Promise<TokenPair>;
   /** One page of the store's variants, lowest id first, after the given variant's id. */
   listVariants(shop: ShopAccess, after: string | null): Promise<VariantPage>;
+  /**
+   * One page of the store's open orders placed at `since` or later, lowest id first, which is
+   * the order they were made in, after the given order's id.
+   */
+  listOrders(shop: ShopAccess, page: { since: Date; after: string | null }): Promise<OrderPage>;
 }
 
 /** A store and the keys of its own app. */
@@ -58,6 +63,50 @@ export interface VariantPage {
   /** The store's own id at the channel. */
   shopId: string;
   variants: StoreVariant[];
+  /** Where the next page starts; null at the end. */
+  next: string | null;
+}
+
+/** An order as the store has it now. What it means for us is decided elsewhere. */
+export interface StoreOrder {
+  id: string;
+  number: string;
+  placedAt: Date;
+  cancelled: boolean;
+  /** The store took the money: paid, or paid and refunded in part. */
+  paid: boolean;
+  /** The store's own word for it; null when it has none. */
+  paymentStatus: string | null;
+  /** The store holds all of it back, or plans it for later. */
+  held: boolean;
+  /** The delivery the customer chose. */
+  service: string | null;
+  tags: string[];
+  note: string | null;
+  /** Null when the store has no address for it. Codes for the country and the region. */
+  shipTo: {
+    name: string | null;
+    company: string | null;
+    address1: string | null;
+    address2: string | null;
+    city: string | null;
+    region: string | null;
+    postalCode: string | null;
+    country: string | null;
+    phone: string | null;
+  } | null;
+  /** Only what must be shipped and still has units to fulfil, with those units. */
+  lines: {
+    id: string;
+    title: string;
+    quantity: number;
+    sku: string | null;
+    variantId: string | null;
+  }[];
+}
+
+export interface OrderPage {
+  orders: StoreOrder[];
   /** Where the next page starts; null at the end. */
   next: string | null;
 }

@@ -6,6 +6,7 @@ import { DEAD_LETTER_QUEUE, PGBOSS_SCHEMA, queueDefinitions } from "./queues";
 import { startRelay, type RunningRelay } from "./relay";
 import { allQueueNames } from "./setup";
 import { runAuthCleanup } from "./auth-cleanup";
+import { backfillOrders } from "./channel-backfill";
 import type { ChannelWork } from "./channel-connection";
 import { applyMapping, refreshProducts } from "./channel-products";
 import { renewStoreTokens } from "./channel-tokens";
@@ -260,6 +261,18 @@ export async function startWorker(options: StartWorkerOptions): Promise<RunningW
         cleanHandler(async (batch: JobWithMetadata<unknown>[]) => {
           for (const job of batch) {
             await refreshProducts(channels, job.data, logger, {
+              signal: job.signal,
+              lastTry: job.retryCount >= job.retryLimit,
+            });
+          }
+        }),
+      );
+      await boss.work(
+        jobs.channelsBackfillOrders.name,
+        { includeMetadata: true, pollingIntervalSeconds: 5 },
+        cleanHandler(async (batch: JobWithMetadata<unknown>[]) => {
+          for (const job of batch) {
+            await backfillOrders(channels, job.data, logger, {
               signal: job.signal,
               lastTry: job.retryCount >= job.retryLimit,
             });

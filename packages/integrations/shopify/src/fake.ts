@@ -2,6 +2,7 @@ import {
   type ChannelConnector,
   ConnectorError,
   type ConnectorErrorCode,
+  type StoreOrder,
   type StoreVariant,
   type TokenPair,
 } from "./port";
@@ -16,6 +17,7 @@ export interface FakeShop {
   appSecret: string;
   scopes: string[];
   variants: StoreVariant[];
+  orders: StoreOrder[];
   /** Codes of the approval page that were not used yet. */
   codes: Set<string>;
   /** The access tokens it accepts, and the refresh token that is good now. */
@@ -25,7 +27,7 @@ export interface FakeShop {
   failNext: ConnectorErrorCode | null;
   accessTokenMs: number;
   refreshTokenMs: number;
-  calls: { exchange: number; renew: number; variants: number };
+  calls: { exchange: number; renew: number; variants: number; orders: number };
 }
 
 /** The connector for tests: stores in memory, with the rules of Shopify's own token flow. */
@@ -33,7 +35,7 @@ export class FakeShopify implements ChannelConnector {
   readonly apiVersion = "fake";
   readonly requiredScopes = ["read_orders", "read_products"];
   readonly shops = new Map<string, FakeShop>();
-  /** Variants on one page. */
+  /** Variants or orders on one page. */
   pageSize = 50;
   #made = 0;
 
@@ -43,13 +45,14 @@ export class FakeShopify implements ChannelConnector {
       appSecret: "app-secret",
       scopes: [...this.requiredScopes],
       variants: [],
+      orders: [],
       codes: new Set(),
       accessTokens: new Set(),
       refreshToken: null,
       failNext: null,
       accessTokenMs: HOUR,
       refreshTokenMs: 90 * DAY,
-      calls: { exchange: 0, renew: 0, variants: 0 },
+      calls: { exchange: 0, renew: 0, variants: 0, orders: 0 },
       ...over,
     };
     this.shops.set(shopDomain, shop);
@@ -116,6 +119,20 @@ export class FakeShopify implements ChannelConnector {
         variants,
         next: rest.length > variants.length ? variants.at(-1)!.variantId : null,
       };
+    });
+  }
+
+  listOrders(
+    { shopDomain, accessToken }: Parameters<ChannelConnector["listOrders"]>[0],
+    { since, after }: Parameters<ChannelConnector["listOrders"]>[1],
+  ) {
+    return this.#answer(shopDomain, "orders", (shop) => {
+      if (!shop.accessTokens.has(accessToken)) throw new ConnectorError("REFUSED");
+      const rest = shop.orders
+        .filter(({ id, placedAt }) => placedAt >= since && BigInt(id) > BigInt(after ?? 0))
+        .sort((a, b) => (BigInt(a.id) < BigInt(b.id) ? -1 : 1));
+      const orders = rest.slice(0, this.pageSize);
+      return { orders, next: rest.length > orders.length ? orders.at(-1)!.id : null };
     });
   }
 

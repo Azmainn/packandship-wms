@@ -3,7 +3,9 @@ import {
   type ChannelConnector,
   ConnectorError,
   type ConnectorErrorCode,
+  type OrderPage,
   type ShopAccess,
+  type StoreOrder,
   type TokenPair,
   type VariantPage,
 } from "./port";
@@ -27,6 +29,15 @@ const FAILURES: Readonly<Record<number, ConnectorErrorCode>> = {
 const TIMEOUT_MS = 10_000;
 /** Shopify plans a query's cost ahead, at most 1,000 points: 50 variants stay far below it. */
 const VARIANTS_PER_PAGE = 50;
+/** The page of spec 0022 AC-15. */
+const ORDERS_PER_PAGE = 50;
+/**
+ * The lines asked for with each order of a page. At one point per object, 50 orders with 6 lines
+ * plan about 750 points. An order with more lines is asked for by itself.
+ */
+const LINES_WITH_ORDER = 6;
+/** The most that Shopify answers at once. */
+const LINES_PER_PAGE = 250;
 
 /** The only hosts a key or token is ever sent to. */
 const SHOP_DOMAIN = /^[a-z0-9][a-z0-9-]*\.myshopify\.com$/;
@@ -81,6 +92,113 @@ const VARIANTS_QUERY = `query Variants($first: Int!, $filter: String) {
     }
   }
 }`;
+
+const linesSchema = z.object({
+  pageInfo: z.object({ hasNextPage: z.boolean(), endCursor: z.string().nullable() }),
+  nodes: z.array(
+    z.object({
+      id: z.string(),
+      name: z.string(),
+      sku: z.string().nullable(),
+      requiresShipping: z.boolean(),
+      unfulfilledQuantity: z.number().int(),
+      variant: z.object({ legacyResourceId: z.string().regex(/^\d+$/) }).nullable(),
+    }),
+  ),
+});
+const LINE_FIELDS = `pageInfo { hasNextPage endCursor }
+      nodes {
+        id
+        name
+        sku
+        requiresShipping
+        unfulfilledQuantity
+        variant { legacyResourceId }
+      }`;
+
+const ordersSchema = z.object({
+  orders: z.object({
+    pageInfo: z.object({ hasNextPage: z.boolean() }),
+    nodes: z.array(
+      z.object({
+        id: z.string(),
+        legacyResourceId: z.string().regex(/^\d+$/),
+        name: z.string(),
+        createdAt: z.iso.datetime({ offset: true }),
+        cancelledAt: z.string().nullable(),
+        displayFinancialStatus: z.string().nullable(),
+        displayFulfillmentStatus: z.string(),
+        note: z.string().nullable(),
+        tags: z.array(z.string()),
+        shippingLine: z.object({ title: z.string() }).nullable(),
+        shippingAddress: z
+          .object({
+            name: z.string().nullable(),
+            company: z.string().nullable(),
+            address1: z.string().nullable(),
+            address2: z.string().nullable(),
+            city: z.string().nullable(),
+            provinceCode: z.string().nullable(),
+            province: z.string().nullable(),
+            zip: z.string().nullable(),
+            countryCodeV2: z.string().nullable(),
+            phone: z.string().nullable(),
+          })
+          .nullable(),
+        lineItems: linesSchema,
+      }),
+    ),
+  }),
+});
+
+// By id and not by cursor, as with the variants: an id never changes, so a run can go on from its
+// place days later, and no order is passed or read twice when one changes meanwhile.
+const ORDERS_QUERY = `query OpenOrders($first: Int!, $lines: Int!, $filter: String!) {
+  orders(first: $first, sortKey: ID, query: $filter) {
+    pageInfo { hasNextPage }
+    nodes {
+      id
+      legacyResourceId
+      name
+      createdAt
+      cancelledAt
+      displayFinancialStatus
+      displayFulfillmentStatus
+      note
+      tags
+      shippingLine { title }
+      shippingAddress {
+        name
+        company
+        address1
+        address2
+        city
+        provinceCode
+        province
+        zip
+        countryCodeV2
+        phone
+      }
+      lineItems(first: $lines) {
+      ${LINE_FIELDS}
+      }
+    }
+  }
+}`;
+
+const moreLinesSchema = z.object({ order: z.object({ lineItems: linesSchema }).nullable() });
+const MORE_LINES_QUERY = `query OrderLines($id: ID!, $first: Int!, $after: String) {
+  order(id: $id) {
+    lineItems(first: $first, after: $after) {
+      ${LINE_FIELDS}
+    }
+  }
+}`;
+
+/** Paid, for our gate (spec 0022, Value sourcing). Every other status waits. */
+const PAID: readonly string[] = ["PAID", "PARTIALLY_REFUNDED"];
+/** All that is left of the order is on hold, or planned for a later day. */
+const HELD: readonly string[] = ["ON_HOLD", "SCHEDULED"];
 
 /**
  * Shopify behind the port (spec 0022): the approval flow with expiring tokens, and the Admin
@@ -217,6 +335,79 @@ export function createShopifyConnector(
         variants,
         next: productVariants.pageInfo.hasNextPage ? (variants.at(-1)?.variantId ?? null) : null,
       };
+    },
+
+    async listOrders(shop, { since, after }): Promise<OrderPage> {
+      const filter = [
+        "status:open",
+        `created_at:>='${since.toISOString()}'`,
+        ...(after === null ? [] : [`id:>=${BigInt(after) + 1n}`]),
+      ].join(" ");
+      const { nodes, pageInfo } = (
+        await query(shop, ordersSchema, ORDERS_QUERY, {
+          first: ORDERS_PER_PAGE,
+          lines: LINES_WITH_ORDER,
+          filter,
+        })
+      ).orders;
+      const orders: StoreOrder[] = [];
+      let place = after === null ? 0n : BigInt(after);
+      for (const node of nodes) {
+        const id = BigInt(node.legacyResourceId);
+        const placedAt = new Date(node.createdAt);
+        // Shopify passes over a filter it does not understand. Then this is not our question's
+        // answer: the run would import orders nobody asked for, or never end.
+        if (id <= place || placedAt < since) throw new ConnectorError("BAD_ANSWER");
+        place = id;
+        let { nodes: lines, pageInfo: more } = node.lineItems;
+        while (more.hasNextPage) {
+          const { order } = await query(shop, moreLinesSchema, MORE_LINES_QUERY, {
+            id: node.id,
+            first: LINES_PER_PAGE,
+            after: more.endCursor,
+          });
+          // Deleted since the page was read: the next try reads a page without it.
+          if (!order) throw new ConnectorError("UNAVAILABLE");
+          // A page that leads nowhere would never end.
+          if (order.lineItems.nodes.length === 0) throw new ConnectorError("BAD_ANSWER");
+          lines = [...lines, ...order.lineItems.nodes];
+          more = order.lineItems.pageInfo;
+        }
+        const to = node.shippingAddress;
+        orders.push({
+          id: node.legacyResourceId,
+          number: node.name,
+          placedAt,
+          cancelled: node.cancelledAt !== null,
+          paid: PAID.includes(node.displayFinancialStatus ?? ""),
+          paymentStatus: node.displayFinancialStatus,
+          held: HELD.includes(node.displayFulfillmentStatus),
+          service: node.shippingLine?.title ?? null,
+          tags: node.tags,
+          note: node.note,
+          shipTo: to && {
+            name: to.name,
+            company: to.company,
+            address1: to.address1,
+            address2: to.address2,
+            city: to.city,
+            region: to.provinceCode ?? to.province,
+            postalCode: to.zip,
+            country: to.countryCodeV2,
+            phone: to.phone,
+          },
+          lines: lines
+            .filter((line) => line.requiresShipping && line.unfulfilledQuantity > 0)
+            .map((line) => ({
+              id: line.id,
+              title: line.name,
+              quantity: line.unfulfilledQuantity,
+              sku: line.sku?.trim() || null,
+              variantId: line.variant?.legacyResourceId ?? null,
+            })),
+        });
+      }
+      return { orders, next: pageInfo.hasNextPage ? (orders.at(-1)?.id ?? null) : null };
     },
   };
 }
