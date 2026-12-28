@@ -80,15 +80,40 @@ describe.skipIf(!baseUrl && !process.env.CI)("orders API and isolation (spec 001
     expect(res.status, JSON.stringify(res.body)).toBe(201);
     return orderCreateResultSchema.parse(res.body).order;
   };
+  /**
+   * The worker runs in this process and answers an order that waits for a stock check in its own
+   * time, with a row of history (spec 0021). An earlier test's order must not be answered between
+   * two counts.
+   */
+  const stockAnswered = () =>
+    expect
+      .poll(
+        () =>
+          sql1(
+            `select number from orders
+              where status = 'NEW' and readiness_blockers = array['stock_pending'] order by 1`,
+          ),
+        {
+          timeout: 10_000,
+          interval: 50,
+          message: "the worker never answered these orders for stock",
+        },
+      )
+      .toEqual([]);
   /** Everything a create could leave behind, so "writes nothing" is one comparison. */
-  const written = async () => ({
-    orders: await count("orders"),
-    lines: await count("order_lines"),
-    history: await count("order_events"),
-    audit: await count("audit_log"),
-    events: await count("outbox"),
-    numbers: (await sql1("select org_id, name, value from org_counters order by 1, 2")) as unknown,
-  });
+  const written = async () => {
+    await stockAnswered();
+    return {
+      orders: await count("orders"),
+      lines: await count("order_lines"),
+      history: await count("order_events"),
+      audit: await count("audit_log"),
+      events: await count("outbox"),
+      numbers: (await sql1(
+        "select org_id, name, value from org_counters order by 1, 2",
+      )) as unknown,
+    };
+  };
   const paths = (res: Res) =>
     (res.body.details as { issues: { path: string }[] }).issues.map((i) => i.path);
 
@@ -879,7 +904,17 @@ describe.skipIf(!baseUrl && !process.env.CI)("orders API and isolation (spec 001
       const first = orderCreateResultSchema.parse(
         (await post(cookies.admin, bodyFor(clientId), key)).body,
       );
-      const before = await written();
+      const { id } = first.order;
+      /** The order itself, row by row, and how many its client has. */
+      const own = async () => ({
+        order: await sql1("select * from orders where id = $1", [id]),
+        lines: await sql1("select * from order_lines where order_id = $1 order by id", [id]),
+        history: await sql1("select * from order_events where order_id = $1 order by id", [id]),
+        audit: await sql1("select id from audit_log where target_id = $1 order by id", [id]),
+        orders: await count("orders where client_id = $1", [clientId]),
+        events: await count("outbox where client_id = $1", [clientId]),
+      });
+      const before = [await written(), await own()];
       const repeat = async (over: object) => {
         const res = await post(cookies.admin, bodyFor(clientId, over), key);
         expect([res.status, res.body]).toEqual([200, { order: first.order, created: false }]);
@@ -890,7 +925,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("orders API and isolation (spec 001
         clientId,
       ]);
       await repeat({});
-      expect(await written()).toEqual(before);
+      expect([await written(), await own()]).toEqual(before);
     });
 
     it("the answer carries the latest note: none on a new order, the real one on a repeat", async () => {
