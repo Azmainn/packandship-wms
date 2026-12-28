@@ -93,7 +93,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("audit log (spec 0006)", () => {
     expect(enabled[0]).toMatchObject({ actorKind: "user", actorUserId: adminId });
   });
 
-  it("AC-4: invite created, accepted and scopes granted: one row each, counts not ids", async () => {
+  it("AC-4: invite created, accepted and scopes granted: one row each, ids and no names", async () => {
     const { body } = await invite({ role: "client_viewer", clientIds: [o.c1.id, o.c2.id] });
     const [inv] = await h.owner.transaction((tx) =>
       tx.select().from(s.invites).where(eq(s.invites.userId, body.userId)),
@@ -111,8 +111,11 @@ describe.skipIf(!baseUrl && !process.env.CI)("audit log (spec 0006)", () => {
     expect(scopes[0]).toMatchObject({
       actorKind: "system",
       changedFields: ["user_scopes"],
-      details: { clientCount: 2, warehouseCount: 0 },
+      details: { clientCount: 2, warehouseCount: 0, warehousesAdded: [] },
     });
+    // Spec 0024 AC-9: which clients, by id.
+    const { clientsAdded } = scopes[0]!.details as { clientsAdded: string[] };
+    expect([...clientsAdded].sort()).toEqual([o.c1.id, o.c2.id].sort());
     expect(await rows({ action: "invite.accepted", targetId: body.userId })).toHaveLength(1);
     await noEmailInLog();
   });

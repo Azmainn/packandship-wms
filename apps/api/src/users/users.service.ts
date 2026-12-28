@@ -28,6 +28,7 @@ import type { RequestAuth } from "../auth/request-auth";
 import { afterCursor, exactTime, toPage } from "../common/cursor";
 import { ApiError } from "../common/errors";
 import { DATABASE } from "../infra.module";
+import { pgError } from "../invites/invite-errors";
 import { auditClientId } from "../invites/invite-rules";
 
 /**
@@ -147,7 +148,8 @@ interface ClientRow {
  * Users of the org: the list (spec 0005) and the commands of spec 0024. Who may do what to
  * whom is decided by `refuseUserCommand` in the domain; this loads the people under a lock
  * and saves. A change applies from the person's next request, because the session guard reads
- * the status, role and access every time; no auth table is written here.
+ * the status, role and access every time. The one auth table touched is the sessions, on the
+ * auth login and never in the tenant transaction.
  */
 @Injectable()
 export class UsersService {
@@ -176,12 +178,12 @@ export class UsersService {
     return userListSchema.parse({ items: await this.#withTwoFactor(page), nextCursor });
   }
 
-  /** `POST /users/:id/deactivate`: they are signed out at their next request (AC-2). */
+  /** `POST /users/:id/deactivate`: their sessions end, and they can't sign in (AC-2). */
   deactivate(auth: RequestAuth, id: string): Promise<User> {
     return this.#command(auth, id, { type: "deactivate" });
   }
 
-  /** `POST /users/:id/reactivate`: their old password and second factor work again (AC-3). */
+  /** `POST /users/:id/reactivate`: they sign in again, with what they had (AC-3). */
   reactivate(auth: RequestAuth, id: string): Promise<User> {
     return this.#command(auth, id, { type: "reactivate" });
   }
@@ -210,6 +212,8 @@ export class UsersService {
     const id = rawId.toLowerCase();
     const archived = await this.#ownArchivedClients(auth);
     const scope = this.#commandScope(auth, archived);
+    const seen =
+      command.type === "reactivate" ? await this.#endSessionsFirst(auth, scope, id) : undefined;
     const saved = await this.db.withScope(scope, async (tx) => {
       const grant =
         command.type === "change"
@@ -230,26 +234,13 @@ export class UsersService {
               .orderBy(asc(s.clients.id))
               .for("share")
           : [];
-      const people = await this.#lockPeople(tx, auth, id);
-      const target = people.find((p) => p.id === id);
-      const grants = await readGrants(tx, target ? [id] : []);
-      const before = grants.get(id) ?? { clientIds: [], warehouseIds: [] };
-      const caller = await this.#readCaller(tx, auth, people);
-      const refusal = refuseUserCommand(
-        command,
-        { id: auth.userId, role: auth.role, ...caller.reach },
-        target && { id, role: target.role, status: target.status, ...before },
-        people.filter((p) => p.role === "admin" && p.status === "active").length,
-      );
-      // The last admin first: of two admins who deactivate each other the slower one is told so.
-      if (refusal?.code !== "LAST_ADMIN") {
-        if (caller.status !== "active")
-          throw new ApiError(401, "UNAUTHENTICATED", "Sign in to continue");
-        if (caller.role !== auth.role) throw notAllowed();
-      }
-      if (refusal) throw refusalError(refusal, target?.status);
-
-      const row = target!;
+      const { target: row, before } = await this.#decide(tx, auth, id, command);
+      if (seen !== undefined && row.version !== seen)
+        throw new ApiError(
+          409,
+          "USER_CHANGED",
+          "Someone else changed this person a moment ago. Try again",
+        );
       const audit = {
         orgId,
         // The client when the person has exactly one, as for their invite.
@@ -286,8 +277,63 @@ export class UsersService {
       return user!;
     });
     this.#log.log({ event: `user.${command.type}`, orgId, userId: id, by: auth.userId });
+    // Best effort: the guard refuses them anyway, and a reactivation deletes again first.
+    if (command.type === "deactivate")
+      await this.#endSessions(id).catch((e: unknown) =>
+        this.#log.error({
+          event: "user.sessions_not_ended",
+          orgId,
+          userId: id,
+          code: pgError(e)?.code,
+        }),
+      );
     const [user] = await this.#withTwoFactor([saved]);
     return userSchema.parse(user);
+  }
+
+  /** Locks the people, and refuses the command or returns the person as they are now. */
+  async #decide(tx: Tx, auth: RequestAuth, id: string, command: UserCommand) {
+    const people = await this.#lockPeople(tx, auth, id);
+    const target = people.find((p) => p.id === id);
+    const grants = await readGrants(tx, target ? [id] : []);
+    const before = grants.get(id) ?? { clientIds: [], warehouseIds: [] };
+    const caller = await this.#readCaller(tx, auth, people);
+    const refusal = refuseUserCommand(
+      command,
+      { id: auth.userId, role: auth.role, ...caller.reach },
+      target && { id, role: target.role, status: target.status, ...before },
+      people.filter((p) => p.role === "admin" && p.status === "active").length,
+    );
+    // The last admin first: of two admins who deactivate each other the slower one is told so.
+    if (refusal?.code !== "LAST_ADMIN") {
+      if (caller.status !== "active")
+        throw new ApiError(401, "UNAUTHENTICATED", "Sign in to continue");
+      if (caller.role !== auth.role) throw notAllowed();
+    }
+    // `refuseUserCommand` never lets a missing person through.
+    if (refusal || !target) throw refusalError(refusal ?? { code: "NOT_FOUND" }, target?.status);
+    return { target, before };
+  }
+
+  /**
+   * Ends every session of someone who is about to be active again (Ayaz, 28 Dec 2026: they
+   * always sign in again). Sessions belong to the auth login, which has its own few
+   * connections, so no tenant transaction is open while we wait for one: a first transaction
+   * checks that the caller may do this, and the second one, which writes, checks it all again
+   * and that the person was not touched in between (`version`). If the delete fails, the
+   * error ends the request here and the person stays deactivated.
+   */
+  async #endSessionsFirst(auth: RequestAuth, scope: TenantScope, id: string): Promise<string> {
+    const { target } = await this.db.withScope(scope, (tx) =>
+      this.#decide(tx, auth, id, { type: "reactivate" }),
+    );
+    await this.#endSessions(id);
+    return target.version;
+  }
+
+  /** As the session guard does for someone who isn't active, on the auth login. */
+  async #endSessions(userId: string): Promise<void> {
+    await this.db.authDb.delete(s.authSession).where(eq(s.authSession.userId, userId));
   }
 
   /** Adds and takes away only what differs; the same access again writes nothing. */
@@ -303,23 +349,20 @@ export class UsersService {
     )
       return;
     const { orgId, targetId: userId } = audit;
+    const without = (a: readonly string[], b: readonly string[]) => a.filter((x) => !b.includes(x));
+    const clientsAdded = without(after.clientIds, before.clientIds);
+    const clientsRemoved = without(before.clientIds, after.clientIds);
+    const warehousesAdded = without(after.warehouseIds, before.warehouseIds);
+    const warehousesRemoved = without(before.warehouseIds, after.warehouseIds);
     const gone = [
-      ...before.clientIds
-        .filter((c) => !after.clientIds.includes(c))
-        .map((c) => eq(s.userScopes.clientId, c)),
-      ...before.warehouseIds
-        .filter((w) => !after.warehouseIds.includes(w))
-        .map((w) => eq(s.userScopes.warehouseId, w)),
+      ...clientsRemoved.map((c) => eq(s.userScopes.clientId, c)),
+      ...warehousesRemoved.map((w) => eq(s.userScopes.warehouseId, w)),
     ];
     if (gone.length > 0)
       await tx.delete(s.userScopes).where(and(eq(s.userScopes.userId, userId), or(...gone)));
     const added = [
-      ...after.clientIds
-        .filter((c) => !before.clientIds.includes(c))
-        .map((clientId) => ({ orgId, userId, clientId, warehouseId: null })),
-      ...after.warehouseIds
-        .filter((w) => !before.warehouseIds.includes(w))
-        .map((warehouseId) => ({ orgId, userId, clientId: null, warehouseId })),
+      ...clientsAdded.map((clientId) => ({ orgId, userId, clientId, warehouseId: null })),
+      ...warehousesAdded.map((warehouseId) => ({ orgId, userId, clientId: null, warehouseId })),
     ];
     if (added.length > 0) await tx.insert(s.userScopes).values(added);
     await recordAudit(tx, {
@@ -331,6 +374,10 @@ export class UsersService {
         warehouseCount: after.warehouseIds.length,
         clientCountBefore: before.clientIds.length,
         warehouseCountBefore: before.warehouseIds.length,
+        clientsAdded,
+        clientsRemoved,
+        warehousesAdded,
+        warehousesRemoved,
       },
     });
   }
@@ -344,7 +391,7 @@ export class UsersService {
    */
   #lockPeople(tx: Tx, auth: RequestAuth, id: string) {
     return tx
-      .select(userColumns)
+      .select({ ...userColumns, version: sql<string>`${s.users.updatedAt}::text` })
       .from(s.users)
       .where(
         or(

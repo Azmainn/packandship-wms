@@ -132,9 +132,9 @@ Not covered:
 | --- | --- |
 | Minor 1 | Fixed. People are locked with `FOR NO KEY UPDATE`; the comment on the lock order is corrected. New test through the real archive route: with the old lock it answers `500` (a real deadlock), now both are `200`. With no lock at all 10 tests fail, the last admin races among them |
 | Minor 2 | Fixed. The caller's own clients, and which of them are archived, are read again under the lock, and reach is decided on those. New tests with a waiting client admin: client lost or archived `404`, deactivated `401`, moved to viewer `403`, nothing written. One who is given a client meanwhile no longer hears a false `401` |
-| Minor 3 | Open: the owner is being asked (sessions that come back after a reactivation) |
+| Minor 3 | Fixed (Ayaz, 28 Dec 2026: always sign in again). Deactivate deletes the sessions after its commit, best effort. Reactivate checks the command, deletes the sessions on the auth login with no tenant transaction open, then checks everything again and saves; a failed delete leaves the person deactivated, and a change in between answers `409 USER_CHANGED` |
 | Minor 4 | Recorded, stays as it is: a client admin's refused change writes no `authz.denied` row |
-| Minor 5 | Open: the owner is being asked (client ids in the audit row) |
+| Minor 5 | Fixed (Ayaz, 28 Dec 2026). `user.scopes_changed` also holds the ids added and removed, clients and warehouses, also when an invite is accepted. A list may be as long as a count may say (10,000) |
 | Nit: ids in capitals | Fixed, with a test |
 | Nit: `assertMayChange` twice | Fixed: the controller asks once, and the domain rule still refuses |
 | Nit: `LAST_ADMIN` before the caller's own state | Recorded: kept, so the slower of two admins who deactivate each other hears why, as AC-6 says |

@@ -77,7 +77,7 @@ export function UserActions({
         open={dialog === "deactivate"}
         onOpenChange={close}
         title={`Deactivate ${user.name}?`}
-        description="They are signed out at their next click and can't sign in until someone reactivates them. Nothing they did is removed."
+        description="They are signed out right away and can't sign in until someone reactivates them. Nothing they did is removed."
         actionLabel="Deactivate"
         variant="danger"
         onConfirm={() => run("deactivate")}
@@ -86,7 +86,7 @@ export function UserActions({
         open={dialog === "reactivate"}
         onOpenChange={close}
         title={`Reactivate ${user.name}?`}
-        description="They can sign in again with the password and two factor they had, and see what they saw before."
+        description="They have to sign in again, with the password and two factor they had. They then see what they saw before."
         actionLabel="Reactivate"
         onConfirm={() => run("reactivate")}
       />

@@ -1,3 +1,4 @@
+import { Logger } from "@nestjs/common";
 import { type Database, schema as s, type TenantScope } from "@pns/db";
 import { testBaseUrl } from "@pns/db/testing";
 import { can, type Role, ROLES } from "@pns/domain";
@@ -166,6 +167,92 @@ describe.skipIf(!baseUrl && !process.env.CI)("user management API (spec 0024)", 
       expect((await me(cookiesFrom(verified, cookie))).status).toBe(200);
     });
 
+    const sessions = (userId: string) =>
+      rows("select id from auth.session where user_id = $1", [userId]);
+
+    it("AC-2, AC-3: a session nobody used while deactivated is dead after the reactivation", async () => {
+      const p = await viewer(a.c1.id);
+      ok(await act(cookies.admin, p.body.userId, "deactivate"));
+      // Gone with the command, before the person asks for anything.
+      expect(await sessions(p.body.userId)).toEqual([]);
+      ok(await act(cookies.admin, p.body.userId, "reactivate"));
+      expect((await me(p.cookie)).status).toBe(401);
+      expect((await me((await signIn(h, p.email)).cookie)).status).toBe(200);
+    });
+
+    it("AC-2, AC-3: a session the deactivation could not delete dies with the reactivation", async () => {
+      const p = await viewer(a.c1.id);
+      const { authDb } = h.app.get<Database>(DATABASE);
+      const log = vi.spyOn(Logger.prototype, "error").mockImplementation(() => undefined);
+      vi.spyOn(authDb, "delete").mockImplementationOnce(() => {
+        throw new Error("auth pool is busy");
+      });
+      ok(await act(cookies.admin, p.body.userId, "deactivate"));
+      expect(await sessions(p.body.userId)).toHaveLength(1);
+      expect(log).toHaveBeenCalledWith({
+        event: "user.sessions_not_ended",
+        orgId: a.org.id,
+        userId: p.body.userId,
+        code: undefined,
+      });
+      ok(await act(cookies.admin, p.body.userId, "reactivate"));
+      expect(await sessions(p.body.userId)).toEqual([]);
+      expect((await me(p.cookie)).status).toBe(401);
+    });
+
+    it("AC-3: when the sessions can't be deleted the person stays deactivated", async () => {
+      const p = await viewer(a.c1.id);
+      ok(await act(cookies.admin, p.body.userId, "deactivate"));
+      const before = await snapshot();
+      const { authDb } = h.app.get<Database>(DATABASE);
+      vi.spyOn(Logger.prototype, "error").mockImplementation(() => undefined);
+      vi.spyOn(authDb, "delete").mockImplementationOnce(() => {
+        throw new Error("auth pool is busy");
+      });
+      expect((await act(cookies.admin, p.body.userId, "reactivate")).status).toBe(500);
+      expect(await statusOf(p.body.userId)).toBe("disabled");
+      expect(await snapshot()).toEqual(before);
+      expect(ok(await act(cookies.admin, p.body.userId, "reactivate")).status).toBe("active");
+    });
+
+    it("AC-3: waiting for the sessions holds no tenant transaction, and a change meanwhile is noticed", async () => {
+      const p = await viewer(a.c1.id);
+      const id = p.body.userId;
+      await rows("update users set status = 'disabled' where id = $1", [id]);
+      const other = new Client({ connectionString: h.tdb.url });
+      await other.connect();
+      try {
+        await other.query("begin");
+        await other.query("select id from auth.session where user_id = $1 for update", [id]);
+        const answer = act(cookies.admin, id, "reactivate").then((r) => r);
+        await waiting(1);
+        const open = await rows(
+          `select state from pg_stat_activity where datname = current_database()
+             and usename = 'pns_app' and state <> 'idle'`,
+        );
+        expect(open).toEqual([]);
+        // Someone reactivates and deactivates them again before the delete is done.
+        await rows("update users set status = 'active' where id = $1", [id]);
+        await rows("update users set status = 'disabled' where id = $1", [id]);
+        await other.query("commit");
+        expect(await answer).toMatchObject(refused(409, "USER_CHANGED"));
+        expect(await statusOf(id)).toBe("disabled");
+      } finally {
+        await other.end();
+      }
+    });
+
+    it("a reactivation that is refused ends nobody's session", async () => {
+      const theirs = await viewer(a.c2.id);
+      expect(await act(cookies.client_admin, theirs.body.userId, "reactivate")).toMatchObject(
+        NOT_FOUND,
+      );
+      expect(await act(cookies.admin, theirs.body.userId, "reactivate")).toMatchObject(
+        refused(409, "USER_NOT_DISABLED"),
+      );
+      expect((await me(theirs.cookie)).status).toBe(200);
+    });
+
     it("AC-2: a password reset asked for a deactivated person sends no mail", async () => {
       const p = await viewer(a.c1.id);
       const ask = () =>
@@ -269,6 +356,10 @@ describe.skipIf(!baseUrl && !process.env.CI)("user management API (spec 0024)", 
             warehouseCount: 0,
             clientCountBefore: 2,
             warehouseCountBefore: 0,
+            clientsAdded: [],
+            clientsRemoved: [a.c1.id],
+            warehousesAdded: [],
+            warehousesRemoved: [],
           },
         }),
       ]);

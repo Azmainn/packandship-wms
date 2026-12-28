@@ -27,7 +27,7 @@ spec [0024](../specs/0024-user-management.md) (approved by Ayaz, 27 Dec 2026)
 - [x] Build it: `/develop user management & invites`; code in `apps/api/src/users/`, `packages/domain/src/users/`, `apps/web/app/(app)/users/`
 - [x] Verify it: `/check verify user management & invites` ([ledger](../reviews/2026-12-28-user-management-verify.md) PASS)
 - [x] Test it: `/test user management & invites`
-- [x] Review it (fresh model): `/check review user management & invites` ([Fable review](../reviews/2026-12-28-user-management.md) approve with nits; two owner questions open)
+- [x] Review it (fresh model): `/check review user management & invites` ([Fable review](../reviews/2026-12-28-user-management.md) approve with nits, resolved)
 - [ ] Document it: `/document user management & invites`
 
 ### 13. Product catalog (SKUs) · done · Ayaz · two key
