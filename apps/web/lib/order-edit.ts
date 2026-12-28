@@ -76,7 +76,7 @@ export function shipToDraftOf(shipTo: OrderDetail["shipTo"]): ShipToDraft {
 
 /** The address as it is sent, or what is wrong with it: the server's own checks, before the call. */
 export function readShipTo(draft: ShipToDraft, expectedVersion: number) {
-  const problems = checkAddress(normalizeShipTo({ ...draft, country: "US" }));
+  const problems = checkAddress(normalizeShipTo({ ...draft, country: "US" }), "US");
   const parsed = orderShipToInputSchema.safeParse({
     expectedVersion,
     // A field left empty is stored as none, also when it held a value before.

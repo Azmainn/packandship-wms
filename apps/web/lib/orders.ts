@@ -393,7 +393,7 @@ export function readOrder(d: OrderDraft, inactive: ReadonlySet<string> = new Set
       quantity: typedQuantity(quantity),
     })),
   });
-  const addressProblems = checkAddress(normalizeShipTo({ ...d.shipTo, country: "US" }));
+  const addressProblems = checkAddress(normalizeShipTo({ ...d.shipTo, country: "US" }), "US");
   const unmatched = d.lines.flatMap(({ product }, i) =>
     product && !inactive.has(product.id) ? [] : [i],
   );

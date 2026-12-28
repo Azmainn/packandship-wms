@@ -65,6 +65,7 @@ export const importOrderInputSchema = z
           quantity,
           skuId: uuid.optional(),
           externalSku: text(500).optional(),
+          externalVariantId: text(200).optional(),
           /** Its unique index holds about 2,700 bytes, so this limit may not grow much. */
           sourceLineId: text(500).min(1).optional(),
         }),

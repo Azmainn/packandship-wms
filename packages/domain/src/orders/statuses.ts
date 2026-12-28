@@ -76,7 +76,9 @@ export const isDirectOrderSource = (source: string): boolean =>
 
 /** The gates an order can fail, in the order the decision lists them (AC-3). */
 export const READINESS_BLOCKERS = [
+  "outside_area",
   "unpaid",
+  "channel_hold",
   "address_incomplete",
   "sku_unmapped",
   "client_inactive",
@@ -86,7 +88,9 @@ export const READINESS_BLOCKERS = [
 export type ReadinessBlocker = (typeof READINESS_BLOCKERS)[number];
 
 export const READINESS_BLOCKER_LABELS: Record<ReadinessBlocker, string> = {
+  outside_area: "Outside our area",
   unpaid: "Not paid on the store",
+  channel_hold: "On hold in the store",
   address_incomplete: "Address incomplete",
   sku_unmapped: "Product not matched",
   client_inactive: "Client not active",

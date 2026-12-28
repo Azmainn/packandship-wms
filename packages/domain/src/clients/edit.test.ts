@@ -108,7 +108,7 @@ describe("return address (spec 0015 AC-2)", () => {
       .flatMap((x) => letters.map((y) => x + y))
       .filter(
         (region) =>
-          checkAddress(normalizeShipTo({ ...ADDRESS, region, country: "US" })).length === 0,
+          checkAddress(normalizeShipTo({ ...ADDRESS, region, country: "US" }), "US").length === 0,
       );
     expect(US_REGIONS).toEqual(valid);
   });

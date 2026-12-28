@@ -211,7 +211,10 @@ export class OrdersService {
         input.lines.flatMap(({ skuId }, i) =>
           skuId !== undefined && now.get(skuId)?.status === "active" ? [] : [i],
         );
-      const addressProblems = checkAddress(normalizeShipTo({ ...shipTo, country: COUNTRY }));
+      const addressProblems = checkAddress(
+        normalizeShipTo({ ...shipTo, country: COUNTRY }),
+        COUNTRY,
+      );
       const unmatchedLines = unmatched(products);
       if (!input.allowIncomplete && addressProblems.length + unmatchedLines.length > 0) {
         throw incomplete(addressProblems, unmatchedLines);

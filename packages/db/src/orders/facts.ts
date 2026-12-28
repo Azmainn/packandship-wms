@@ -1,8 +1,8 @@
-import { type OrderFacts, stockWanted } from "@pns/domain";
+import { isInsideArea, type OrderFacts, stockWanted } from "@pns/domain";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Tx } from "../database";
-import { clients, orderLines, orders, skus } from "../schema";
+import { clients, orderLines, orders, skus, warehouses } from "../schema";
 import type { OrderRow } from "./create";
 
 /**
@@ -29,6 +29,17 @@ async function readClient(tx: Tx, order: OrderRow) {
   return client;
 }
 
+/** Whether the order's stored address is in the country of its warehouse (spec 0022 AC-2). */
+export async function readInsideArea(tx: Tx, orderId: string): Promise<boolean> {
+  const [row] = await tx
+    .select({ shipTo: orders.shipToCountry, warehouse: warehouses.country })
+    .from(orders)
+    .innerJoin(warehouses, eq(warehouses.id, orders.warehouseId))
+    .where(eq(orders.id, orderId));
+  if (!row) throw new Error("the order's warehouse is not readable in this scope");
+  return isInsideArea(row.shipTo, row.warehouse);
+}
+
 /** What the gates look at, read in the caller's transaction (spec 0013, Value sourcing). */
 export async function readOrderFacts(tx: Tx, order: OrderRow): Promise<OrderFacts> {
   const client = await readClient(tx, order);
@@ -40,6 +51,7 @@ export async function readOrderFacts(tx: Tx, order: OrderRow): Promise<OrderFact
   return {
     source: order.source,
     channelPaid: order.channelPaid,
+    insideArea: await readInsideArea(tx, order.id),
     addressComplete: order.addressProblems.length === 0,
     allLinesMapped: lines.length > 0 && lines.every((line) => line.skuStatus === "active"),
     clientActive: client.status === "active",

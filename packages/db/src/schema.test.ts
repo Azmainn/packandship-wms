@@ -47,6 +47,10 @@ const TABLE_CLASSES: Record<string, "global" | "org" | "client"> = {
   stock_movements: "client",
   stock_balances: "client",
   reservations: "client",
+  store_connections: "client",
+  sku_mappings: "client",
+  sync_runs: "client",
+  exceptions: "client",
 };
 
 const dp = createDataProtection({ encryptionKeys: `k1:${testKey()}`, indexKey: testKey() });
