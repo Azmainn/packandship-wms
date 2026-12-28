@@ -172,6 +172,27 @@ describe.skipIf(!baseUrl && !process.env.CI)("data model v0", () => {
     expect(nullable).toEqual([]);
   });
 
+  it("spec 0022 AC-1: a warehouse is in the US unless told, and its country is two capitals", async () => {
+    const warehouse = (code: string, country?: string) => ({
+      orgId: a.org.id,
+      code,
+      name: code,
+      ...(country === undefined ? {} : { country }),
+    });
+    await rollback(async (tx) => {
+      const rows = await tx
+        .insert(s.warehouses)
+        .values([warehouse("AREA-US"), warehouse("AREA-CA", "CA")])
+        .returning({ country: s.warehouses.country });
+      expect(rows).toEqual([{ country: "US" }, { country: "CA" }]);
+    });
+    for (const bad of ["ca", "C1", "C"]) {
+      await expectPgError("23514", (tx) =>
+        tx.insert(s.warehouses).values(warehouse("AREA-X", bad)),
+      );
+    }
+  });
+
   it("AC-3: the database rejects cross tenant links", async () => {
     // Order in A's client pointing at B's store.
     await expectPgError("23503", (tx) =>

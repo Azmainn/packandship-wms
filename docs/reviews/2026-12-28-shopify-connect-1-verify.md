@@ -12,7 +12,7 @@ Three tests are red on this Windows laptop. See "Red here".
 
 | AC | Where | What it shows |
 | --- | --- | --- |
-| 1 | `schema.test.ts`, `migrations.test.ts`; `orders.test.ts` "the area is the country of the order's own warehouse" | the column, its check and default; an order for the US from a warehouse in Canada is outside |
+| 1 | `schema.test.ts`; `orders.test.ts` "the area is the country of the order's own warehouse" | the column, its check and default; an order for the US from a warehouse in Canada is outside |
 | 2 | `area.test.ts`, `transition.test.ts`, `statuses.test.ts` | the pure rule; `outside_area` is first and keeps an order in New |
 | 3 | `address.test.ts`; `orders.test.ts` (Puerto Rico) | territories become US states; an address abroad has no problem |
 | 4 | `orders.test.ts`, one case each for manual, CSV and Shopify; `orders-queue.e2e.test.ts` | kept, New, no reservation; on no work tab; staff and client read the same reason |
@@ -35,7 +35,7 @@ Screens looked at: the drawer, the product list and the picker, light and dark, 
 - Typecheck, lint, format check, knip and `db:check`: clean.
 - Domain 281, shared 19, connector 25, web 762, worker 105: all pass.
 - API (channels, orders, clients, audit, policy): 280 pass, with 3 workers. The first run, with all workers, ran out of database connections and skipped 103 tests; it is not counted.
-- db: 444 pass, 2 fail.
+- db: 445 pass, 2 fail (444 in the full run, and one test for AC-1 added after it, run with its whole file).
 - Browser: `store-connect`, `orders-queue` and `client-management`, with the sign in setup: 76 pass.
 
 ### Red here
