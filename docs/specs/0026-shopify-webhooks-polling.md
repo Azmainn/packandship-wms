@@ -2,14 +2,15 @@
 
 **Date**: 2026-12-27
 **Status**: Accepted (Ayaz, 27 Dec 2026)
+**Changed on 29 Dec 2026**: edits F1 and F2 of the wave 6 plan (`docs/reviews/2026-12-29-wave-6-plan.md`). The migration is 0020, and spec 0028 now comes first (the swap, Ayaz, 29 Dec 2026). AC-8 and its "until PR 2 lands" text were written for the old order; whether AC-8 moves into PR 1 is decided at this spec's own plan (Q4), with the other points the wave 6 plan keeps for it.
 
 ## Summary
 
-After a store is connected (spec 0022), its new and changed orders must arrive by themselves. Shopify tells us with a signed message (a webhook) within about a minute; because such messages can be lost, we also ask Shopify every 15 minutes what changed, and staff have a "Sync orders" button. Every message only names an order: the worker then reads that order fresh from Shopify and applies the difference through the order code. Problems show in a "Needs attention" list on Overview. For building, it means one public route, an inbox table (migration 0019), three worker jobs and two small screens.
+After a store is connected (spec 0022), its new and changed orders must arrive by themselves. Shopify tells us with a signed message (a webhook) within about a minute; because such messages can be lost, we also ask Shopify every 15 minutes what changed, and staff have a "Sync orders" button. Every message only names an order: the worker then reads that order fresh from Shopify and applies the difference through the order code. Problems show in a "Needs attention" list on Overview. For building, it means one public route, an inbox table (migration 0020), three worker jobs and two small screens.
 
 **Owner basis (Ayaz, 27 Dec 2026, ADR 0006)**: an order cancelled in the store goes On hold as "Cancellation requested" and staff confirm it; a store order's items change only in the store and arrive here by sync; its address may be fixed here, and a later address from the store wins, with a note; sync problems show under "Needs attention" on Overview. The tables were confirmed.
 
-Scope row: 24 in `docs/scope/oms-core.md`. Build approach: Tracer Bullet. Tier: GA. Two PRs, both two key (the worker, `packages/db/`, a migration). Migration 0019. PR 2 comes after spec 0028.
+Scope row: 24 in `docs/scope/oms-core.md`. Build approach: Tracer Bullet. Tier: GA. Two PRs, both two key (the worker, `packages/db/`, a migration). Migration 0020, generated only after migration 0019 (spec 0028) is on `main`. PR 1 starts after the real store check of spec 0022 PR 2 and after spec 0028 is on `main`; PR 2 follows PR 1 (the swap, Ayaz, 29 Dec 2026).
 
 ## Context
 
@@ -96,7 +97,7 @@ Shopify itself advises to read the full order after each message and to fetch on
 
 ## Feature design
 
-**Data model sketch** (migration 0019; `webhook_inbox` has `org_id`, `client_id`, row level security, its policy and grants in the same file):
+**Data model sketch** (migration 0020; `webhook_inbox` has `org_id`, `client_id`, row level security, its policy and grants in the same file):
 
 | Table | Columns |
 | --- | --- |
@@ -161,14 +162,14 @@ New actions: `stores.sync` and `exceptions.read`, both admin and supervisor.
 
 ## Build plan
 
-**PR 1 (two key)**:
+**PR 1 (two key, after the real store check of spec 0022 PR 2 and after spec 0028 is on `main`)**:
 
-1. Migration 0019 and the lookup function, satisfies **AC-2**.
+1. Migration 0020 and the lookup function, satisfies **AC-2**.
 2. The route, the inbox and the job with `syncOrder` for new orders, payment, the store hold, the address and cancels, satisfies **AC-1** to **AC-7**, **AC-9**.
 3. The poll, the subscription check, pause and resume, and the purge, satisfies **AC-10** to **AC-12**, **AC-16**.
 4. "Sync orders", the "Needs attention" list, the store row, and the role tests, satisfies **AC-13** to **AC-15**, **AC-17**.
 
-**PR 2 (two key, after spec 0028)**:
+**PR 2 (two key, after PR 1)**:
 
 5. Item changes from the store through the line writer, satisfies **AC-8**.
 
