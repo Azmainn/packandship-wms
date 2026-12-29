@@ -41,6 +41,10 @@ const atStatus = { path: ["status"], message: "Only with tab=all" };
 const reasonFits = ({ tab, reason }: { tab: string; reason?: unknown }) =>
   reason === undefined || tab === "all";
 const atReason = { path: ["reason"], message: "Only with tab=all" };
+/** "Only this product" needs the product (spec 0027 AC-4). */
+const onlySkuFits = ({ skuId, onlySku }: { skuId?: unknown; onlySku?: unknown }) =>
+  onlySku === undefined || skuId !== undefined;
+const atOnlySku = { path: ["onlySku"], message: "Only with skuId" };
 
 /** The query of `GET /api/v1/orders`, without its paging: `status` is a comma list there. */
 export const orderFilterQuerySchema = z
@@ -51,9 +55,15 @@ export const orderFilterQuerySchema = z
       .transform((list) => list.split(","))
       .pipe(statusList)
       .optional(),
+    /** Every line of the order carries the product `skuId`. */
+    onlySku: z
+      .literal("true")
+      .transform(() => true as const)
+      .optional(),
   })
   .refine(statusFits, atStatus)
-  .refine(reasonFits, atReason);
+  .refine(reasonFits, atReason)
+  .refine(onlySkuFits, atOnlySku);
 
 /** The longest search text. */
 export const ORDER_SEARCH_MAX = 200;
@@ -66,6 +76,7 @@ export const orderSearchInputSchema = z
   .strictObject({
     ...filters,
     status: statusList.optional(),
+    onlySku: z.literal(true).optional(),
     text: z
       .string()
       .trim()
@@ -76,7 +87,8 @@ export const orderSearchInputSchema = z
     limit: z.number().int().min(1).max(100).default(50),
   })
   .refine(statusFits, atStatus)
-  .refine(reasonFits, atReason);
+  .refine(reasonFits, atReason)
+  .refine(onlySkuFits, atOnlySku);
 
 /** `GET /api/v1/orders/counts` (AC-5): how many orders the two work tabs hold. */
 export const orderCountsSchema = z.object({
@@ -102,6 +114,47 @@ export const orderStoresSchema = z.object({
   truncated: z.boolean(),
 });
 export type OrderStores = z.infer<typeof orderStoresSchema>;
+
+/** How many products the By SKU view asks for at first, and at most (spec 0027 AC-3). */
+const ORDERS_BY_SKU_START = 50;
+export const ORDERS_BY_SKU_MAX = 500;
+/** The query of `GET /api/v1/orders/by-sku`. An id is only a filter. */
+export const ordersBySkuQuerySchema = z.object({
+  clientId: filters.clientId,
+  storeId: filters.storeId,
+  range: filters.range,
+  limit: z.coerce.number().int().min(1).max(ORDERS_BY_SKU_MAX).default(ORDERS_BY_SKU_START),
+});
+export type OrdersBySkuQuery = z.infer<typeof ordersBySkuQuerySchema>;
+
+const count = z.number().int().min(0);
+/**
+ * `GET /api/v1/orders/by-sku` (spec 0027 AC-1 to AC-3): the Ready to ship orders that hold one
+ * product only, per client and product. No customer detail and no price.
+ */
+export const ordersBySkuSchema = z.object({
+  groups: z.array(
+    z.object({
+      sku: z.object({
+        id: z.uuid(),
+        sku: z.string(),
+        name: z.string(),
+        imageUrl: z.string().nullable(),
+      }),
+      client: z.object({ id: z.uuid(), code: z.string(), name: z.string() }),
+      orders: count,
+      units: count,
+      /** Orders of 1 unit, and of 2 or more. Together they are `orders`. */
+      singleUnitOrders: count,
+      multiUnitOrders: count,
+    }),
+  ),
+  /** Orders with several products, which are in no group. */
+  mixedOrders: count,
+  /** There are more groups than were asked for. */
+  truncated: z.boolean(),
+});
+export type OrdersBySku = z.infer<typeof ordersBySkuSchema>;
 
 /** The most views one person holds, and the longest name (AC-17). */
 export const SAVED_VIEWS_MAX = 20;
