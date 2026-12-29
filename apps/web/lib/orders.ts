@@ -360,8 +360,7 @@ export function withoutErrors(errors: OrderErrors, path: string): OrderErrors {
 }
 
 /** A typed quantity: digits only, else NaN, which the rule refuses. */
-export const typedQuantity = (text: string): number =>
-  /^\d+$/.test(text.trim()) ? Number(text) : NaN;
+const typedQuantity = (text: string): number => (/^\d+$/.test(text.trim()) ? Number(text) : NaN);
 
 /** The lines that have no active product, as errors at those lines. */
 const unmatchedErrors = (lines: readonly OrderLine[], unmatched: readonly number[]): OrderErrors =>

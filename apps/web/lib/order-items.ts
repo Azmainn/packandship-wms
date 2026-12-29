@@ -6,7 +6,6 @@ import {
   type OrderLine,
   type OrderProduct,
   productLine,
-  typedQuantity,
 } from "./orders";
 
 /** What the items form of the drawer holds and sends (spec 0028 AC-9). Pure. */
@@ -40,6 +39,9 @@ export function withProduct(
   const was = order.lines.find(({ sku }) => sku?.id === product.id);
   return [...items, was ? itemOf(was) : { ...productLine(product), lineId: null }];
 }
+
+/** A typed quantity: digits only, else NaN, which the rule refuses. */
+const typedQuantity = (text: string): number => (/^\d+$/.test(text.trim()) ? Number(text) : NaN);
 
 /** The full list as it is sent, or what is wrong with it: the API's own rules, before the call. */
 export function readItems(items: readonly ItemLine[], expectedVersion: number) {
