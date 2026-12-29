@@ -14,8 +14,8 @@ const READERS: Record<string, readonly [reads: number, liveOnly: number]> = {
   "apps/api/src/channels/mappings.service.ts": [1, 1],
   "apps/api/src/orders/order-detail.service.ts": [1, 1],
   "apps/api/src/orders/order-list-query.ts": [1, 1],
-  // The columns over all lines, and the first line, joined by the lowest live number.
-  "apps/api/src/orders/orders.service.ts": [3, 2],
+  // The columns over all lines, and the first line.
+  "apps/api/src/orders/orders.service.ts": [2, 2],
   // Both reads share one condition.
   "packages/db/src/channels/mappings.ts": [2, 1],
   // The next line number is the one read that counts removed lines too.
