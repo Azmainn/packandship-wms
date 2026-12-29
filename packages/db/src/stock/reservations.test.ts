@@ -631,6 +631,35 @@ describe.skipIf(!baseUrl && !process.env.CI)("stock reservations", () => {
       expect(waitsFor).toEqual([]);
     });
 
+    it("a removed line that still holds stock is reported, and settling the order frees it", async () => {
+      const t = await makeTenant();
+      await stock(t, t.x, 5);
+      await stock(t, t.y, 5);
+      const id = await order(t, [
+        [t.x, 1],
+        [t.y, 2],
+      ]);
+      await settle(t, id);
+      const [x, y] = await linesOf(id);
+      // Nothing of ours does this: the line goes, and the stock is not asked for again.
+      await asOwner(sql`update order_lines set removed_at = now() where id = ${y!.id}`);
+      const differences = async (settledFor: string) =>
+        (
+          await asOwner(
+            sql`select kind, order_id, sku_id
+                  from app.stock_reservation_differences(${settledFor}::interval)`,
+          )
+        ).rows;
+      expect(await differences("0 seconds")).toEqual([
+        { kind: "stock_without_order", order_id: id, sku_id: t.y },
+      ]);
+      // Like the others, not before the order has rested.
+      expect(await differences("15 minutes")).toEqual([]);
+      await settle(t, id);
+      expect((await active(id)).map((r) => [r.orderLineId, r.qty])).toEqual([[x!.id, 1]]);
+      await expectReservationsMatch(owner);
+    });
+
     it("an order that waits is found by the products it has now, not by one taken off", async () => {
       const t = await makeTenant();
       const id = await order(t, [

@@ -20,11 +20,13 @@ ALTER TABLE "order_events" ADD CONSTRAINT "order_events_changed_parts_check" CHE
 ALTER TABLE "order_events" ADD CONSTRAINT "order_events_changed_parts_only_edited" CHECK (cardinality(changed_parts) = 0 OR cause IS NOT DISTINCT FROM 'edited');--> statement-breakpoint
 -- 3. ISOLATED, WAITS FOR AYAZ (Q1 of docs/reviews/2026-12-29-wave-6-plan.md, edit E3). The two
 -- functions of migration 0016 that read `order_lines` learn that a removed line is none. Each is
--- the body of 0016 with one more condition, `l.removed_at IS NULL`, and nothing else. CREATE OR
--- REPLACE keeps the owner and the grants; the name, the arguments, SECURITY DEFINER and the
--- `search_path` are written as they were.
+-- the body of 0016 with one more condition, `l.removed_at IS NULL`; 3a has a second one, which
+-- its own note names. Nothing else differs. CREATE OR REPLACE keeps the owner and the grants; the
+-- name, the arguments, SECURITY DEFINER and the `search_path` are written as they were.
 -- 3a. Needed (AC-4): without it the nightly check reports every order with a removed line as
--- `order_without_stock`, and the sweep settles it again and again.
+-- `order_without_stock`, and the sweep settles it again and again. Second condition: a removed
+-- line that still holds stock is reported as `stock_without_order`. No other part would see it,
+-- and nothing of ours makes one.
 CREATE OR REPLACE FUNCTION app.stock_reservation_differences(p_settled_for interval DEFAULT '15 minutes')
   RETURNS TABLE (kind text, org_id uuid, client_id uuid, order_id uuid, sku_id uuid)
   LANGUAGE sql STABLE SECURITY DEFINER
@@ -44,7 +46,9 @@ CREATE OR REPLACE FUNCTION app.stock_reservation_differences(p_settled_for inter
   UNION ALL
   SELECT 'stock_without_order', r.org_id, r.client_id, r.order_id, r.sku_id
     FROM public.reservations r JOIN public.orders o ON o.id = r.order_id
-   WHERE r.status = 'active' AND (o.status = 'CANCELLED' OR o.stock_state <> 'reserved')
+   WHERE r.status = 'active' AND (o.status = 'CANCELLED' OR o.stock_state <> 'reserved'
+           OR EXISTS (SELECT 1 FROM public.order_lines l
+                       WHERE l.id = r.order_line_id AND l.removed_at IS NOT NULL))
      AND o.updated_at <= now() - p_settled_for
   UNION ALL
   SELECT 'reserved_above_shelf', held.org_id, held.client_id, NULL::uuid, held.sku_id

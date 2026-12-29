@@ -240,7 +240,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("auth schema and invites", () => {
     },
   );
 
-  it("a function of ours that reads order_lines leaves removed lines out (spec 0028)", async () => {
+  it("a function of ours that reads order_lines says for each read what it does with removed lines (spec 0028)", async () => {
     await asOwner(async (c) => {
       const { rows } = await c.query<{ name: string; body: string }>(
         `select p.proname as name, p.prosrc as body from pg_proc p
@@ -254,7 +254,10 @@ describe.skipIf(!baseUrl && !process.env.CI)("auth schema and invites", () => {
       ]);
       for (const { name, body } of rows) {
         const reads = body.match(/\border_lines\b/g);
-        expect(body.match(/\bremoved_at IS NULL\b/g), name).toHaveLength(reads!.length);
+        expect(body.match(/\bremoved_at IS (NOT )?NULL\b/g), name).toHaveLength(reads!.length);
+        // The nightly check looks for a removed line that still holds stock; nothing else may.
+        const removed = body.match(/\bremoved_at IS NOT NULL\b/g) ?? [];
+        expect(removed, name).toHaveLength(name === "stock_reservation_differences" ? 1 : 0);
       }
     });
   });
