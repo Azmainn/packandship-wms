@@ -48,8 +48,8 @@ Phase 1 is running again since 28 Dec 2026 (Ayaz's second device, a Windows lapt
 | 1 | Done: 0021 slice 3 (#150), 0023 PR 1 (#151), 0022 PR 1 (#152) | 0017, merged |
 | 2 | Done: 0023 PR 2 (#158), 0025 PR 1 (#156). 0022 PR 2 (#157) waits for the real store check | 0018, merged |
 | 3 | Done: 0027 (#161). Waiting for Ayaz: 0028 (#164, Q1) and 0025 PR 2 (#162, defaults) | 0019 for 0028, open in #164 |
-| 4 | 0026 PR 1 (webhooks and polling), after the real store check passes | 0020 |
-| 5 | 0026 PR 2, then the end of Phase 1: document it, and show Alif the list in ADR 0006, "Owed" | none |
+| 4 | 0026 PR 1 (the whole server side, AC-8 included), after the real store check, #164 and Q1 of the wave 7 plan | 0020 |
+| 5 | 0026 PR 2 (the screens), then the end of Phase 1: document it, and show Alif the list in ADR 0006, "Owed" | none |
 
 **Ayaz owes:**
 
@@ -62,6 +62,7 @@ Phase 1 is running again since 28 Dec 2026 (Ayaz's second device, a Windows lapt
 
 - **#164 (0028), Q1:** may migration 0019 give `app.stock_reservation_differences` (needed) and `app.reservation_guard` (a guard, can be dropped) new bodies that skip removed lines? Its last commit, which makes the nightly check also report a reservation left on a removed line, is a separate choice: keep it or drop that commit. Also the defaults in spec 0028 AC-8 and the builder's choice that the stock warning shows only for clients whose stock we keep.
 - **#162 (0025 PR 2):** the defaults H1, H2, H4, H5 and H6 in spec 0025, and the builder's choices in the PR body (a purge of a running import ends it `failed`, or `done` if every row was tried).
+- **0026 (wave 7, `docs/reviews/2026-12-29-wave-7-plan.md`):** Q1, three new SECURITY DEFINER functions for PR 1; Q2 to Q5 and the marked defaults in spec 0026. PR 1 starts when #164 and #157 are merged and Q1 is answered.
 - After #164 merges, #157 must rebase and teach its new readers of `order_lines` the live line filter (`live-lines.test.ts` will say where).
 
 **Azman owes:** a yes on ADR 0006 items 2 and 3 (issue 19).
