@@ -262,7 +262,7 @@ export type SavedViewParams = SavedView["params"];
 
 /** What "Save current view" stores (AC-18). The words of a search are never part of it. */
 export const viewParamsOf = (
-  { tab, storeId, range, status, skuId, reason }: QueueState,
+  { tab, storeId, range, status, skuId, onlySku, reason }: QueueState,
   /** The sidebar's pick; null for every client, and for a caller who has only one. */
   clientId: string | null,
 ): SavedViewParams => ({
@@ -272,6 +272,7 @@ export const viewParamsOf = (
   ...(range ? { range } : {}),
   ...(tab === "all" && status.length > 0 ? { status: [...status] } : {}),
   ...(skuId ? { skuId } : {}),
+  ...(skuId && onlySku ? { onlySku } : {}),
   ...(tab === "all" && reason ? { reason } : {}),
 });
 
@@ -286,10 +287,11 @@ export const pickOf = (clients: Clients, clientId: string | null): string | null
  */
 export function openView({ clientId, ...params }: SavedViewParams, clients: Clients) {
   const gone = clientId !== null && !clients.some(({ id }) => id === clientId);
-  const { tab, range = null, status = [], storeId = null, skuId = null, reason = null } = params;
-  const state = { ...plainTab(tab), range, status, storeId, skuId, reason };
+  const { tab, range = null, status = [], reason = null } = params;
+  const { storeId = null, skuId = null, onlySku = false } = params;
+  const state = { ...plainTab(tab), range, status, storeId, skuId, onlySku, reason };
   return {
-    href: queueHref(gone ? { ...state, storeId: null, skuId: null } : state),
+    href: queueHref(gone ? { ...state, storeId: null, skuId: null, onlySku: false } : state),
     clientId: gone ? null : pickOf(clients, clientId),
     gone,
   };

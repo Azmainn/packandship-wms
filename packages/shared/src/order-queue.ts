@@ -172,10 +172,12 @@ const orderViewParamsSchema = z
     range: filters.range,
     status: statusList.optional(),
     skuId: filters.skuId,
+    onlySku: z.literal(true).optional(),
     reason: filters.reason,
   })
   .refine(statusFits, atStatus)
-  .refine(reasonFits, atReason);
+  .refine(reasonFits, atReason)
+  .refine(onlySkuFits, atOnlySku);
 
 /** The body of `POST /api/v1/orders/views`. The name is one line of visible text. */
 export const savedViewInputSchema = z.strictObject({
@@ -210,10 +212,12 @@ const savedViewSchema = z.object({
       range: filters.range.catch(undefined),
       status: statusList.optional().catch(undefined),
       skuId: filters.skuId.catch(undefined),
+      onlySku: z.literal(true).optional().catch(undefined),
       reason: filters.reason.catch(undefined),
     })
-    .transform(({ status, reason, ...rest }) => ({
+    .transform(({ status, reason, onlySku, ...rest }) => ({
       ...rest,
+      ...(onlySku && onlySkuFits({ ...rest, onlySku }) ? { onlySku } : {}),
       ...(reason && reasonFits({ ...rest, reason }) ? { reason } : {}),
       ...(status && statusFits({ ...rest, status }) ? { status } : {}),
     })),

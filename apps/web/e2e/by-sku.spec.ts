@@ -227,6 +227,36 @@ test("AC-8, AC-4: a card opens exactly its orders, under the same filters", asyn
   expect(query(page)).toEqual({});
 });
 
+test("spec 0020 AC-19: a view saved from a card's list brings back only this product", async ({
+  page,
+}) => {
+  // This file's own person: a view of the admin would show up in the other spec files.
+  await open(page, VIEWER, "/orders?view=by_sku", null);
+  await card(page, TEE.name).getByRole("link").click();
+  await lists(page, made.old, made.tee, made.many);
+  const views = page.getByRole("button", { name: /^Views/ });
+  await views.click();
+  await page.getByRole("button", { name: "Save current view" }).click();
+  const form = page.getByRole("dialog", { name: "Save current view" });
+  await form.getByLabel("Name").fill("Tees alone");
+  await form.getByRole("button", { name: "Save view" }).click();
+  await expect(views).toHaveText("Views, Tees alone");
+
+  // Every order with the product, also the one with the mug beside it, is another list.
+  await page.goto(`/orders?sku=${TEE.id}`);
+  await lists(page, made.old, made.tee, made.many, made.mixed);
+  await expect(views).toHaveText("Views");
+  await views.click();
+  await page.getByRole("button", { name: "Tees alone", exact: true }).click();
+  await lists(page, made.old, made.tee, made.many);
+  expect(query(page)).toEqual({ sku: TEE.id, only: "1" });
+  await expect(views).toHaveText("Views, Tees alone");
+  await page.reload();
+  await expect(views).toHaveText("Views, Tees alone");
+  await more(page).click();
+  await expect(moreFilters(page)).toContainText("Only this product");
+});
+
 test("AC-8: words typed on the list never narrow a card's orders", async ({ page }) => {
   await open(page, ADMIN, "/orders");
   await searchField(page).fill("nobody");
