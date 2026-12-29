@@ -225,6 +225,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("auth schema and invites", () => {
           "app.auth_set_credential",
           "app.auth_set_invited_name",
           "app.author_side", // spec 0018: whose side a note's author is on
+          "app.imports_to_purge", // spec 0025: the daily purge job, pns_relay only
           "app.open_invite",
           "app.orders_by_name_words", // spec 0020: search by name; applies the orders policy itself
           "app.orders_to_settle", // spec 0021: the stock sweeps, pns_relay only
@@ -258,6 +259,34 @@ describe.skipIf(!baseUrl && !process.env.CI)("auth schema and invites", () => {
           secdef: true,
           config: ["search_path=pg_catalog, pg_temp"],
           answers: "TABLE(org_id uuid, client_id uuid, store_id uuid)",
+          app: false,
+          relay: true,
+          auth: false,
+          pub: false,
+        },
+      ]);
+    });
+  });
+
+  it("imports_to_purge is SECURITY DEFINER, pinned search_path, pns_relay only, and answers ids (spec 0025)", async () => {
+    await asOwner(async (c) => {
+      const { rows } = await c.query(
+        `select pg_get_userbyid(p.proowner) = current_user as mine, p.prosecdef as secdef,
+                p.proconfig as config, pg_get_function_result(p.oid) as answers,
+                has_function_privilege($1, p.oid, 'EXECUTE') as app,
+                has_function_privilege($2, p.oid, 'EXECUTE') as relay,
+                has_function_privilege($3, p.oid, 'EXECUTE') as auth,
+                exists (select 1 from aclexplode(p.proacl) a where a.grantee = 0) as pub
+           from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+          where n.nspname = 'app' and p.proname = 'imports_to_purge'`,
+        [APP_ROLE, RELAY_ROLE, AUTH_ROLE],
+      );
+      expect(rows).toEqual([
+        {
+          mine: true,
+          secdef: true,
+          config: ["search_path=pg_catalog, pg_temp"],
+          answers: "TABLE(org_id uuid, client_id uuid, job_id uuid)",
           app: false,
           relay: true,
           auth: false,

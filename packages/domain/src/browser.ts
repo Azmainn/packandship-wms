@@ -111,3 +111,11 @@ export {
   type StockReason,
 } from "./stock/movement";
 export { openingStockInputSchema, stockCorrectionInputSchema } from "./stock/inputs";
+export {
+  IMPORT_FIELD_LABELS,
+  IMPORT_FIELDS,
+  type ImportField,
+  type ImportMapping,
+  REQUIRED_IMPORT_FIELDS,
+} from "./imports/columns";
+export { IMPORT_ROW_ERROR_LABELS, IMPORT_ROW_ERRORS } from "./imports/errors";

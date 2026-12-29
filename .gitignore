@@ -10,4 +10,5 @@ coverage/
 next-env.d.ts
 playwright-report/
 test-results/
+.vitest/
 .claude/worktrees/

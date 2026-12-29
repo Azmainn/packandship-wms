@@ -532,6 +532,69 @@ describe.skipIf(!baseUrl && !process.env.CI)("migrations on a database that hold
     });
   });
 
+  // Spec 0025: two new tables, beside rows that exist and a session that reads them.
+  it("the import migration changes no order and waits for no reader", async () => {
+    const { url, pg } = await stoppedAt(indexOf("_csv_import") - 1, ["ACME"]);
+    await pg.query(
+      `insert into stores (org_id, client_id, channel, name)
+       select org_id, id, 'manual', 'Manual' from clients`,
+    );
+    await pg.query(
+      `insert into orders (org_id, client_id, store_id, warehouse_id, source, source_id, number,
+                           placed_at)
+       select c.org_id, c.id, st.id, c.warehouse_id, 'csv', 'csv:1001', 'PS-000001', now()
+         from clients c join stores st on st.client_id = c.id`,
+    );
+    const read = async () =>
+      (await pg.query<Record<string, unknown>>("select o.* from orders o")).rows;
+    const before = await read();
+    await pg.query("begin");
+    await read();
+    await migrateTo(url, MIGRATIONS_FOLDER);
+    await pg.query("commit");
+    expect(before).toHaveLength(1);
+    expect(await read()).toEqual(before);
+
+    await pg.query(
+      `insert into users (org_id, email, name, role)
+       select id, 'person@example.com', 'Person', 'admin' from organizations`,
+    );
+    const add = (columns: string, values: string) =>
+      pg.query(
+        `insert into import_jobs (org_id, client_id, store_id, file_name, file_sha256, header,
+                                  mapping, created_by, ${columns})
+         select st.org_id, st.client_id, st.id, 'f.csv', 'x', '["a"]', '{}', u.id, ${values}
+           from stores st, users u
+         returning id, status, purge_after - created_at = interval '30 days' as month`,
+        [],
+      );
+    expect((await add("row_count, ready_count", "2, 2")).rows).toEqual([
+      { id: expect.any(String) as string, status: "previewed", month: true },
+    ]);
+    // The four counts always add up to the rows.
+    await expect(add("row_count, ready_count", "2, 1")).rejects.toMatchObject({ code: "23514" });
+  });
+
+  it("the import migration gives up on a stuck order write, and goes through the next time", async () => {
+    const { url, pg } = await stoppedAt(indexOf("_csv_import") - 1, ["ACME"]);
+    // The same file with a shorter wait, so the test does not take the real ten seconds.
+    const quick = foldersUpTo(indexOf("_csv_import"));
+    cleanup.push(() => rmSync(quick, { recursive: true, force: true }));
+    const file = path.join(quick, "0018_csv_import.sql");
+    const text = readFileSync(file, "utf8");
+    expect(text).toContain("SET LOCAL lock_timeout = '10s';");
+    writeFileSync(file, text.replace("lock_timeout = '10s'", "lock_timeout = '200ms'"));
+    await pg.query("begin");
+    await pg.query("lock table orders in row exclusive mode");
+    await expect(migrateTo(url, quick)).rejects.toMatchObject({
+      cause: { code: "55P03" },
+    });
+    expect((await pg.query("select to_regclass('import_jobs') as t")).rows).toEqual([{ t: null }]);
+    await pg.query("commit");
+    await migrateTo(url, MIGRATIONS_FOLDER);
+    expect((await pg.query("select count(*)::int as n from import_jobs")).rows).toEqual([{ n: 0 }]);
+  });
+
   // Spec 0015 AC-12: rows made before the client and store rules.
   describe("the client and store rules", () => {
     /** Stopped just before them, with one client per code. */
