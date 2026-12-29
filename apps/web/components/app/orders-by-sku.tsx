@@ -60,7 +60,7 @@ export function OrdersViewSwitch({
 }
 
 /** One product's orders. The whole card is the link to them; it starts nothing (AC-7, AC-8). */
-export function SkuCard({
+function SkuCard({
   group,
   href,
   withClient,
