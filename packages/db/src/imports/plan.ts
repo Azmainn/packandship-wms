@@ -226,6 +226,7 @@ export async function planImport(
       {
         source: "csv",
         channelPaid: false,
+        channelHold: false,
         insideArea: isInsideArea(shipTo.country!, warehouseCountry),
         addressComplete: checkAddress(shipTo, warehouseCountry).length === 0,
         allLinesMapped: input.lines.every((line) => line.skuId !== undefined),
