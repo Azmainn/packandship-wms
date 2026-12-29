@@ -16,10 +16,13 @@ describe("CsvUploadInterceptor", () => {
   let server: Server;
   /** What each upload ended with, in the order they ended. */
   let ended: unknown[];
+  /** How many uploads went into the gate. */
+  let uploads: number;
   let route: () => Promise<unknown>;
 
   beforeEach(async () => {
     ended = [];
+    uploads = 0;
     route = () => Promise.resolve("stored");
     // `FileInterceptor` answers a class whose constructor takes the module's options.
     const interceptor = new (CsvUploadInterceptor as new () => CsvUploadInterceptor)();
@@ -27,8 +30,9 @@ describe("CsvUploadInterceptor", () => {
       const context = {
         switchToHttp: () => ({ getRequest: () => req, getResponse: () => res }),
       } as unknown as ExecutionContext;
-      interceptor
-        .intercept(context, { handle: () => from(route()) })
+      const answered = interceptor.intercept(context, { handle: () => from(route()) });
+      uploads += 1;
+      answered
         .then((answer) => firstValueFrom(answer))
         .then(
           (value: unknown) => [200, value],
@@ -64,20 +68,13 @@ describe("CsvUploadInterceptor", () => {
     return req;
   };
   const ends = (count: number) => vi.waitFor(() => expect(ended).toHaveLength(count), 5_000);
-  const started = (count: number) =>
-    vi.waitFor(async () => {
-      const open = await new Promise<number>((done, fail) =>
-        server.getConnections((error, n) => (error ? fail(error) : done(n))),
-      );
-      expect(open).toBe(count);
-    }, 5_000);
+  /** The gate counts an upload in the same step that enters it. */
+  const entered = (count: number) => vi.waitFor(() => expect(uploads).toBe(count), 5_000);
 
   it("an upload that is cut off is a 400 of its own, and gives its place back", async () => {
     for (let i = 1; i <= 3; i++) {
       const req = begin();
-      await started(1);
-      // The body has to be on its way, or the server never saw a request.
-      await new Promise((done) => setTimeout(done, 50));
+      await entered(i);
       req.destroy();
       await ends(i);
     }
@@ -93,8 +90,7 @@ describe("CsvUploadInterceptor", () => {
 
   it("a third upload at once is turned away before its body is read", async () => {
     const [one, two] = [begin(), begin()];
-    await started(2);
-    await new Promise((done) => setTimeout(done, 50));
+    await entered(2);
     begin(); // Never ends its body.
     await ends(1);
     expect(ended).toEqual([[429, "TOO_MANY_UPLOADS"]]);
