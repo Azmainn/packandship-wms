@@ -1,6 +1,6 @@
 # Verify: CSV order import, PR 2 (spec 0025, tasks 3 to 5)
 
-**Date**: 29 Dec 2026 · **Branch**: `phase-1/0025-csv-import-2`, on `main` at `232a169` · **By**: builder B (Opus 5.6)
+**Date**: 29 Dec 2026 · **Branch**: `phase-1/0025-csv-import-2`, on `main` at `78fe32f` · **By**: builder B (Opus 5.6)
 **Contract**: [spec 0025](../specs/0025-csv-order-import.md) with edits H1 to H7: AC-6, AC-7, AC-9 (the purge), AC-10, and the screens for AC-1, AC-2, AC-4, AC-8 and AC-11. No migration.
 **Verdict**: every criterion has a passing test, on PostgreSQL 16 as the app login and in the built app in a browser. GitHub was red on the first push (60ec84e): the upload gate test of PR 1 failed by chance, as on `main`. It is fixed here; see "After the review".
 
