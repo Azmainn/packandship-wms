@@ -22,6 +22,12 @@
 
 Not run: the other browser specs and suites (GitHub runs them).
 
+## The red CI run on 48c5a2d
+
+`by-sku.spec.ts` "AC-8: words typed on the list never narrow a card's orders" failed once in CI. It was not this change: the test typed into Search at once, before the browser had taken over that part of the page, and such words are dropped. Shown with a throwaway probe, 12 loads per speed: at normal and 4 times slower processor speed no words were lost, at 10 and 20 times slower all were, and none at any speed once the list's rows had been waited for. The test now waits for the rows first, as the other search tests do; nothing it checked was taken out. `by-sku` and `orders-queue` then passed together twice, 39 each time.
+
+Left open, for a person too: words typed in the first moments of a slow page load are lost, and the field is empty again. It is as old as the search field (spec 0020).
+
 ## Differences from the specs
 
 - Spec 0027 AC-4 says "Saved views stay as spec 0020 AC-18 says, without `only`", and spec 0020 AC-18 lists what a view holds without `onlySku`. This change does the opposite on purpose. Both texts are to be edited once Ayaz confirms.

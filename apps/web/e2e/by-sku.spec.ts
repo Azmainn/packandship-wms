@@ -259,6 +259,8 @@ test("spec 0020 AC-19: a view saved from a card's list brings back only this pro
 
 test("AC-8: words typed on the list never narrow a card's orders", async ({ page }) => {
   await open(page, ADMIN, "/orders");
+  // Rows are read by the browser only, so the field works by now: before that it drops the words.
+  await lists(page, made.old, made.tee, made.many, made.mug, made.mixed);
   await searchField(page).fill("nobody");
   await expect(page.locator("[data-slot=data-table]")).toContainText("No orders found");
   await choice(page, "By SKU").click();
