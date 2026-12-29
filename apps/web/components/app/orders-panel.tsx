@@ -33,6 +33,7 @@ import { ACTION_LABELS, type BulkAction, type PickedOrder } from "@/lib/order-ac
 import { usePagedList } from "@/lib/paged-list";
 import { OrderBulkDialog } from "./order-action-bulk";
 import { OrderDrawer } from "./order-drawer";
+import { OrdersBySku } from "./orders-by-sku";
 import { clearFilters, OrdersFilters, useOrderFilters, useOrderSearch } from "./orders-filters";
 import { OrdersTable } from "./orders-table";
 import { useClientFilter } from "./use-client-filter";
@@ -259,27 +260,41 @@ function PickedList({
       onClearAll={onClear}
     />
   );
+  // The caller's one client is no narrowing: there is nothing else to choose.
+  const narrowedTo =
+    clients.length > 1 ? (clients.find((c) => c.id === clientId)?.name ?? null) : null;
+  const cards = (
+    <OrdersBySku
+      state={state}
+      clientId={clientId}
+      waiting={context.isPending || known.checking}
+      withClient={clients.length > 1 && narrowedTo === null}
+      // The list behind a card holds what the card counted, so no words may narrow it.
+      onOpen={search.clear}
+    />
+  );
   if (context.isPending) {
     // Until the clients are known, the pick is not: asking now would show, for a moment,
     // the orders of every client.
     return (
       <>
         {filters}
-        <OrdersTable
-          tab={state.tab}
-          rows={undefined}
-          state="loading"
-          oneClient={false}
-          masked={masked}
-          now={0}
-          empty={{ title: "" }}
-        />
+        {state.view === "by_sku" ? (
+          cards
+        ) : (
+          <OrdersTable
+            tab={state.tab}
+            rows={undefined}
+            state="loading"
+            oneClient={false}
+            masked={masked}
+            now={0}
+            empty={{ title: "" }}
+          />
+        )}
       </>
     );
   }
-  // The caller's one client is no narrowing: there is nothing else to choose.
-  const narrowedTo =
-    clients.length > 1 ? (clients.find((c) => c.id === clientId)?.name ?? null) : null;
   return (
     <>
       {filters}
@@ -292,16 +307,20 @@ function PickedList({
           </Button>
         </div>
       ) : null}
-      <OrdersList
-        me={me}
-        filter={{ ...state, clientId, words: search.words }}
-        checking={known.checking}
-        oneClient={clients.length === 1}
-        masked={masked}
-        emptyAt={{ client: narrowedTo, canCreate }}
-        onClear={onClear}
-        drawer={drawer}
-      />
+      {state.view === "by_sku" ? (
+        cards
+      ) : (
+        <OrdersList
+          me={me}
+          filter={{ ...state, clientId, words: search.words }}
+          checking={known.checking}
+          oneClient={clients.length === 1}
+          masked={masked}
+          emptyAt={{ client: narrowedTo, canCreate }}
+          onClear={onClear}
+          drawer={drawer}
+        />
+      )}
     </>
   );
 }
