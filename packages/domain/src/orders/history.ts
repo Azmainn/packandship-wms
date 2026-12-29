@@ -78,7 +78,7 @@ export function describeOrderEvent(
       changed ?? "Order updated.",
       moved
         ? describeOrderEvent({ ...event, cause: null }, audience)
-        : (cantShip(blockers) ?? "Nothing is failing."),
+        : (cantShip(blockers) ?? (changed ? null : "Nothing is failing.")),
     );
   }
   if (moved && toStatus === "READY_TO_SHIP") {

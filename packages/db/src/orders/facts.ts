@@ -1,5 +1,5 @@
 import { isInsideArea, type OrderFacts, stockWanted } from "@pns/domain";
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Tx } from "../database";
 import { clients, orderLines, orders, skus, warehouses } from "../schema";
@@ -29,16 +29,26 @@ async function readClient(tx: Tx, order: OrderRow) {
   return client;
 }
 
-/** Whether the order's stored address is in the country of its warehouse (spec 0022 AC-2). */
-export async function readInsideArea(tx: Tx, orderId: string): Promise<boolean> {
+/** The country an order ships to, and that of its warehouse. */
+export async function readCountries(tx: Tx, orderId: string) {
   const [row] = await tx
     .select({ shipTo: orders.shipToCountry, warehouse: warehouses.country })
     .from(orders)
     .innerJoin(warehouses, eq(warehouses.id, orders.warehouseId))
     .where(eq(orders.id, orderId));
   if (!row) throw new Error("the order's warehouse is not readable in this scope");
-  return isInsideArea(row.shipTo, row.warehouse);
+  return row;
 }
+
+/** Whether the order's stored address is in the country of its warehouse (spec 0022 AC-2). */
+export async function readInsideArea(tx: Tx, orderId: string): Promise<boolean> {
+  const { shipTo, warehouse } = await readCountries(tx, orderId);
+  return isInsideArea(shipTo, warehouse);
+}
+
+/** The lines the order has now: one that an edit took off stays stored, and is none (spec 0028). */
+export const liveLinesOf = (orderId: string) =>
+  and(eq(orderLines.orderId, orderId), isNull(orderLines.removedAt));
 
 /** What the gates look at, read in the caller's transaction (spec 0013, Value sourcing). */
 export async function readOrderFacts(tx: Tx, order: OrderRow): Promise<OrderFacts> {
@@ -47,7 +57,7 @@ export async function readOrderFacts(tx: Tx, order: OrderRow): Promise<OrderFact
     .select({ skuId: skus.id, skuStatus: skus.status })
     .from(orderLines)
     .leftJoin(skus, and(eq(skus.id, orderLines.skuId), eq(skus.clientId, orderLines.clientId)))
-    .where(eq(orderLines.orderId, order.id));
+    .where(liveLinesOf(order.id));
   return {
     source: order.source,
     channelPaid: order.channelPaid,
@@ -64,7 +74,7 @@ export const readLines = (tx: Tx, orderId: string) =>
   tx
     .select({ id: orderLines.id, skuId: orderLines.skuId, quantity: orderLines.quantity })
     .from(orderLines)
-    .where(eq(orderLines.orderId, orderId))
+    .where(liveLinesOf(orderId))
     .orderBy(asc(orderLines.lineNo));
 
 /**

@@ -7,6 +7,7 @@ import { Client } from "pg";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import {
   applyOrderCommand,
+  changeOrderLines,
   createDataProtection,
   Database,
   importOrder,
@@ -553,6 +554,135 @@ describe.skipIf(!baseUrl && !process.env.CI)("stock reservations", () => {
       const before = await all(t);
       for (const id of [held, empty]) expect((await settle(t, id)).outcome).toBe("skipped");
       expect(await all(t)).toEqual(before);
+    });
+  });
+
+  describe("spec 0028 AC-6: an edit of the items brings the stock in line", () => {
+    type Lines = { id?: string; skuId?: string; quantity?: number }[];
+    const edit = async (t: Tenant, orderId: string, lines: Lines) => {
+      const { orderVersion } = await orderNow(orderId);
+      return app.withScope(t.scope, (tx) =>
+        changeOrderLines(tx, {
+          orderId,
+          expectedVersion: orderVersion,
+          requestKey: randomUUID(),
+          lines,
+        }),
+      );
+    };
+    const linesOf = (orderId: string) =>
+      owner.transaction((tx) =>
+        tx
+          .select()
+          .from(s.orderLines)
+          .where(eq(s.orderLines.orderId, orderId))
+          .orderBy(asc(s.orderLines.lineNo)),
+      );
+
+    it("1 raised to 3 with one unit free: it waits, holds nothing, and keeps its place", async () => {
+      const t = await makeTenant();
+      await stock(t, t.x, 2);
+      const id = await order(t, [[t.x, 1]]);
+      await settle(t, id);
+      expect(await shape(id)).toEqual(READY);
+      const before = await orderNow(id);
+      const [line] = await linesOf(id);
+      await edit(t, id, [{ id: line!.id, quantity: 3 }]);
+      expect(await shape(id)).toEqual(["NEW", "pending", "stock_pending"]);
+      expect(await settle(t, id)).toEqual({ outcome: "short", freedSkuIds: [t.x] });
+      expect(await shape(id)).toEqual(AWAITING);
+      expect(await active(id)).toEqual([]);
+      const after = await orderNow(id);
+      expect(after.placedAt).toEqual(before.placedAt);
+      // The edit, and then the answer of the stock.
+      expect(after.orderVersion).toBe(before.orderVersion + 2);
+      const { history } = await all(t);
+      const edited = history.filter((e) => e.orderId === id && e.changedParts.length > 0);
+      expect(edited.map((e) => [e.cause, e.changedParts])).toEqual([["edited", ["lines"]]]);
+    });
+
+    it("a line taken off gives its units back, and the order is Ready with what is left", async () => {
+      const t = await makeTenant();
+      await stock(t, t.x, 5);
+      await stock(t, t.y, 5);
+      const id = await order(t, [
+        [t.x, 1],
+        [t.y, 2],
+      ]);
+      const waiting = await order(t, [[t.y, 5]]);
+      await settle(t, id);
+      await settle(t, waiting);
+      const [x, y] = await linesOf(id);
+      await edit(t, id, [{ id: x!.id }]);
+      expect(await settle(t, id)).toEqual({ outcome: "reserved", freedSkuIds: [t.y] });
+      expect(await shape(id)).toEqual(READY);
+      expect((await active(id)).map((r) => [r.orderLineId, r.qty])).toEqual([[x!.id, 1]]);
+      expect((await rowsOf(id)).filter((r) => r.orderLineId === y!.id)).toMatchObject([
+        { status: "released", releaseReason: "order_changed" },
+      ]);
+      // The nightly check and a second look agree: the removed line asks for nothing.
+      await expectReservationsMatch(owner);
+      expect((await settle(t, id)).outcome).toBe("kept");
+      expect((await settle(t, waiting)).outcome).toBe("reserved");
+      // An order is no longer found by a product it does not hold any more.
+      const waitsFor = await app.withScope(t.system, (tx) =>
+        listOrdersWaitingForSku(tx, { ...t, skuId: t.y }, null, 10),
+      );
+      expect(waitsFor).toEqual([]);
+    });
+
+    it("an order that waits is found by the products it has now, not by one taken off", async () => {
+      const t = await makeTenant();
+      const id = await order(t, [
+        [t.x, 1],
+        [t.y, 1],
+      ]);
+      await settle(t, id);
+      const [, y] = await linesOf(id);
+      await edit(t, id, [{ id: y!.id }, { skuId: t.z, quantity: 1 }]);
+      await settle(t, id);
+      expect(await shape(id)).toEqual(AWAITING);
+      const found = async (skuId: string) =>
+        (
+          await app.withScope(t.system, (tx) =>
+            listOrdersWaitingForSku(tx, { ...t, skuId }, null, 10),
+          )
+        ).map((o) => o.id);
+      expect([await found(t.x), await found(t.y), await found(t.z)]).toEqual([[], [id], [id]]);
+    });
+
+    it("on hold it gives back what it held, and gets its stock when it is released", async () => {
+      const t = await makeTenant();
+      await stock(t, t.x, 5);
+      const id = await order(t, [[t.x, 1]]);
+      await settle(t, id);
+      await apply(t, { orderId: id, command: { type: "hold", reason: "customer_request" } });
+      const [line] = await linesOf(id);
+      await edit(t, id, [{ id: line!.id, quantity: 4 }]);
+      await settle(t, id);
+      expect(await active(id)).toEqual([]);
+      expect((await orderNow(id)).status).toBe("ON_HOLD");
+      const { orderVersion } = await orderNow(id);
+      await apply(t, { orderId: id, command: { type: "release" }, expectedVersion: orderVersion });
+      await settle(t, id);
+      expect(await shape(id)).toEqual(READY);
+      expect((await active(id)).map((r) => r.qty)).toEqual([4]);
+    });
+
+    it("the database refuses a reservation for a line that was taken off", async () => {
+      const t = await makeTenant();
+      await stock(t, t.x, 5);
+      const id = await order(t, [
+        [t.x, 1],
+        [t.y, 1],
+      ]);
+      const [x, y] = await linesOf(id);
+      await edit(t, id, [{ id: y!.id }]);
+      await expect(
+        asOwner(sql`insert into reservations
+            (org_id, client_id, order_id, order_line_id, sku_id, warehouse_id, qty, created_at)
+          values (${t.orgId}, ${t.clientId}, ${id}, ${x!.id}, ${t.x}, ${t.warehouseId}, 1, now())`),
+      ).rejects.toMatchObject({ cause: { code: "PS003" } });
     });
   });
 

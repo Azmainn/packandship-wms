@@ -73,11 +73,11 @@ const incomplete = (addressProblems: AddressProblem[], unmatchedLines: number[])
 /** What an incomplete order waits with. The other gates (client, stock) are no fault in it. */
 const INCOMPLETE: readonly ReadinessBlocker[] = ["address_incomplete", "sku_unmapped"];
 
-/** One value over all lines of the order in the outer query. */
+/** One value over all live lines of the order in the outer query. */
 const overLines = <T>(value: SQL) =>
   sql<T>`(select ${value} from ${s.orderLines} l
             left join ${s.skus} k on k.id = l.sku_id
-           where l.order_id = ${s.orders.id})`;
+           where l.order_id = ${s.orders.id} and l.removed_at is null)`;
 
 const itemColumns = {
   id: s.orders.id,
@@ -115,8 +115,16 @@ const items = (tx: Tx) =>
     .from(s.orders)
     .innerJoin(s.clients, eq(s.clients.id, s.orders.clientId))
     .innerJoin(s.stores, eq(s.stores.id, s.orders.storeId))
-    // Left, so an order stays in the list even if a later feature removes its first line.
-    .leftJoin(s.orderLines, and(eq(s.orderLines.orderId, s.orders.id), eq(s.orderLines.lineNo, 1)))
+    // The line that came first of those an edit left on the order (spec 0028 AC-4). Left, so an
+    // order stays in the list whatever its lines say.
+    .leftJoin(
+      s.orderLines,
+      and(
+        eq(s.orderLines.orderId, s.orders.id),
+        sql`${s.orderLines.lineNo} = (select min(l.line_no) from ${s.orderLines} l
+              where l.order_id = ${s.orders.id} and l.removed_at is null)`,
+      ),
+    )
     .leftJoin(s.skus, eq(s.skus.id, s.orderLines.skuId))
     .leftJoin(s.users, eq(s.users.id, s.orders.heldBy))
     .$dynamic();

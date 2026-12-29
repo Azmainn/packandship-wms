@@ -87,7 +87,8 @@ export const queueWhere = (
     status ? inArray(s.orders.status, [...status]) : undefined,
     skuId
       ? sql`exists (select 1 from ${s.orderLines} l
-                     where l.order_id = ${s.orders.id} and l.sku_id = ${skuId})`
+                     where l.order_id = ${s.orders.id} and l.sku_id = ${skuId}
+                       and l.removed_at is null)`
       : undefined,
     // A line without a product is something else too.
     skuId && onlySku
