@@ -405,6 +405,13 @@ html [data-sonner-toaster] [data-sonner-toast][data-styled="true"] {
   box-shadow: var(--shadow-sheet);
   font-size: var(--text-sm);
 }
+/*
+ * While a drawer shows its footer, toasts stand above it, so they never hide its actions:
+ * the footer's one row of buttons with its padding, the drawer's inset and a gap.
+ */
+html:has([data-slot="detail-drawer"] > footer) [data-sonner-toaster][data-y-position="bottom"] {
+  bottom: calc(var(--control-h) + var(--spacing) * 14);
+}
 /* In a contrast theme the toast's shadow is gone too, so it gets the same real line. */
 @media (forced-colors: active) {
   html [data-sonner-toaster] [data-sonner-toast][data-styled="true"] {
