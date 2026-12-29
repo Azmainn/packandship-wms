@@ -20,8 +20,8 @@ const PASSWORD = "cedar imports long passphrase 8";
 const HEADER = "Order,Name,Address 1,City,State,ZIP,Country,Code,Quantity";
 const row = (
   reference: string,
-  { address = "1 Zebulon St", sku = "CED-TEE", quantity = "2" } = {},
-) => `${reference},Jane Quillfeather,${address},Austin,TX,78701,,${sku},${quantity}`;
+  { address = "1 Fernhollow St", sku = "CED-TEE", quantity = "2" } = {},
+) => `${reference},Jane Marblewick,${address},Austin,TX,78701,,${sku},${quantity}`;
 const csv = (...rows: string[]) => Buffer.from([HEADER, ...rows].join("\n"));
 /** `Code` is not a name we know for the SKU, so the person has to choose it. */
 const MIXED = csv(
@@ -102,6 +102,14 @@ async function mapSku(page: Page) {
   await page.getByRole("combobox", { name: "SKU code (required)" }).click();
   await page.getByRole("option", { name: "Code", exact: true }).click();
 }
+
+// The next spec file starts on a Ready to ship tab with no order in it. Not through the API: the
+// large file leaves 5,000 of them.
+test.afterAll(async () => {
+  await sql("update orders set status = 'CANCELLED' where client_id = any($1::uuid[])", [
+    [CEDAR.id, OTHER.id].filter(Boolean),
+  ]);
+});
 
 test("setup: two clients, products and a client admin", async ({ page, browser }) => {
   await signInAs(page, ADMIN);
@@ -195,7 +203,7 @@ test("AC-2, AC-4, AC-8: the preview, a column chosen by hand and the error file"
   await expect(rows(page).nth(2)).toContainText("Address incomplete");
   await expect(rows(page).nth(4)).toContainText("The quantity is missing");
   // No cell of a customer is on the page.
-  await expect(page.locator("main")).not.toContainText(/Quillfeather|Zebulon/);
+  await expect(page.locator("main")).not.toContainText(/Marblewick|Fernhollow/);
   await page.getByRole("tab", { name: "Can't be read" }).click();
   await expect(rows(page)).toHaveCount(1);
   expect(await seriousAxe(page)).toEqual([]);
@@ -205,7 +213,7 @@ test("AC-2, AC-4, AC-8: the preview, a column chosen by hand and the error file"
   const lines = readFileSync(await (await download).path(), "utf8").split("\r\n");
   expect(lines).toEqual([
     `\ufeff${HEADER},Error`,
-    "'=C-4,Jane Quillfeather,1 Zebulon St,Austin,TX,78701,,CED-TEE,,The quantity is missing",
+    "'=C-4,Jane Marblewick,1 Fernhollow St,Austin,TX,78701,,CED-TEE,,The quantity is missing",
     "",
   ]);
 
