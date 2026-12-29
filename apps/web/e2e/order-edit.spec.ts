@@ -154,7 +154,8 @@ test("setup: two clients with two products each, and two people of the first", a
     const invite = { name: "Larch Person", email, role, clientIds: [A.id] };
     await call(page, "POST", "/api/v1/invites", invite);
     const context = await browser.newContext();
-    await acceptInvite(await context.newPage(), email, PASSWORD, { needsTwoFactor: true });
+    const needsTwoFactor = role === "client_admin";
+    await acceptInvite(await context.newPage(), email, PASSWORD, { needsTwoFactor });
     await context.close();
   }
 });
