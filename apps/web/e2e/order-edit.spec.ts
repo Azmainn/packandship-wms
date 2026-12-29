@@ -22,10 +22,10 @@ const A = {
 };
 const B = {
   id: "",
-  code: "BIRCH",
-  name: "Birch Orders",
-  tee: product("BIR-TEE", "Birch tee"),
-  mug: product("BIR-MUG", "Birch mug"),
+  code: "HEMLOCK",
+  name: "Hemlock Orders",
+  tee: product("HEM-TEE", "Hemlock tee"),
+  mug: product("HEM-MUG", "Hemlock mug"),
 };
 const CLIENT_ADMIN = "larch.admin@example.com";
 const CLIENT_VIEWER = "larch.viewer@example.com";
