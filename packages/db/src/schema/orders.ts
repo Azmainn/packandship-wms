@@ -7,6 +7,7 @@ import {
   NOTE_AUTHOR_KINDS,
   ORDER_COMMANDS,
   ORDER_NOTE_TYPES,
+  ORDER_PARTS,
   ORDER_SOURCES,
   ORDER_STATUSES,
   READINESS_BLOCKERS,
@@ -216,6 +217,11 @@ export const orderLines = pgTable(
     externalVariantId: text("external_variant_id"),
     title: text("title").notNull(),
     quantity: integer("quantity").notNull(),
+    /**
+     * Set when an edit took the line off the order (spec 0028 AC-4). Such a line is never
+     * deleted and never brought back, and every reader leaves it out.
+     */
+    removedAt: timestamp("removed_at", { withTimezone: true }),
     ...timestamps(),
   },
   (t) => [
@@ -234,11 +240,11 @@ export const orderLines = pgTable(
     unique("order_lines_id_order_id_key").on(t.id, t.orderId),
     uniqueIndex("order_lines_order_id_source_line_id_key")
       .on(t.orderId, t.sourceLineId)
-      .where(sql`source_line_id IS NOT NULL`),
-    // The orders that hold a product (specs 0020 and 0021).
+      .where(sql`source_line_id IS NOT NULL AND removed_at IS NULL`),
+    // The orders that hold a product (specs 0020 and 0021). A query must ask for live lines.
     index("order_lines_sku_idx")
       .on(t.skuId, t.orderId)
-      .where(sql`sku_id IS NOT NULL`),
+      .where(sql`sku_id IS NOT NULL AND removed_at IS NULL`),
     // The lines a store's mapping can still give a product (spec 0022 AC-13).
     index("order_lines_unmatched_variant_idx")
       .on(t.externalVariantId, t.orderId)
@@ -281,6 +287,11 @@ export const orderEvents = pgTable(
       sql`nullif(current_setting('app.user_id', true), '')::uuid`,
     ),
     requestKey: text("request_key"),
+    /** What an edit changed (spec 0028 AC-5); empty for every other event. */
+    changedParts: text("changed_parts", { enum: ORDER_PARTS })
+      .array()
+      .notNull()
+      .default(emptyTextArray),
     /** Read by the status guard: an event counts only in the transaction that wrote it. */
     xactId: xid8("xact_id")
       .notNull()
@@ -314,6 +325,11 @@ export const orderEvents = pgTable(
     check("order_events_reason_code_check", inList("reason_code", HOLD_REASONS)),
     check("order_events_hold_has_reason", sql`(command = 'hold') = (reason_code IS NOT NULL)`),
     check("order_events_blockers_check", allInList("blockers", READINESS_BLOCKERS)),
+    check("order_events_changed_parts_check", allInList("changed_parts", ORDER_PARTS)),
+    check(
+      "order_events_changed_parts_only_edited",
+      sql`cardinality(changed_parts) = 0 OR cause IS NOT DISTINCT FROM 'edited'`,
+    ),
     check("order_events_actor_kind_check", inList("actor_kind", AUDIT_ACTOR_KINDS)),
     check("order_events_actor_check", sql`(actor_kind = 'user') = (actor_user_id IS NOT NULL)`),
   ],
