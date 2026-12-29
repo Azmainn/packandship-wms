@@ -1,6 +1,6 @@
 "use client";
 
-import { HOLD_REASON_LABELS } from "@pns/domain/browser";
+import { HOLD_REASON_LABELS, isHoldOverdue } from "@pns/domain/browser";
 import { type ComponentProps, type ReactNode, useMemo } from "react";
 import {
   ADDRESS_UNREADABLE,
@@ -115,21 +115,32 @@ function UnreadableOnPhone({ shipTo }: Pick<OrderListItem, "shipTo">) {
   ) : null;
 }
 
-/** Why an order is on hold, and under it since when (spec 0020 AC-3). */
+/**
+ * Why an order is on hold, and under it since when and by whom (spec 0023 AC-9). The server names
+ * a person as the reader may see one: a client reads the organization.
+ */
 const holdColumn = (now: number): DataTableColumn<OrderListItem> => ({
   id: "hold",
   header: "Hold",
   cell: ({ hold, shipTo }) => (
     <>
       {hold ? (
-        <Parts stacked first={HOLD_REASON_LABELS[hold.reason]} second={ageText(hold.heldAt, now)} />
+        // On a phone the mark goes under the text, so it takes no width from the item.
+        <span className="grid gap-1 md:flex md:items-center md:gap-2">
+          <Parts
+            stacked
+            first={HOLD_REASON_LABELS[hold.reason]}
+            second={`${ageText(hold.heldAt, now)} · ${hold.by.name ?? "System"}`}
+          />
+          {isHoldOverdue(new Date(hold.heldAt), new Date(now)) ? <Tag>Overdue</Tag> : null}
+        </span>
       ) : null}
       <UnreadableOnPhone shipTo={shipTo} />
     </>
   ),
 });
 
-/** The status, and under it why the order waits. Always two lines, so the row stays narrow. */
+/** The status, and under it why the order waits; on a phone a long reason wraps. */
 const STATUS: DataTableColumn<OrderListItem> = {
   id: "status",
   header: "Status",
@@ -139,7 +150,10 @@ const STATUS: DataTableColumn<OrderListItem> = {
       <span className="block">
         <OrderStatusPill status={status} />
         {reasons ? (
-          <span className="block text-xs text-muted-foreground" title={reasons.all}>
+          <span
+            className="block max-w-28 text-xs whitespace-normal text-muted-foreground md:max-w-none md:whitespace-nowrap"
+            title={reasons.all}
+          >
             {reasons.short}
           </span>
         ) : null}

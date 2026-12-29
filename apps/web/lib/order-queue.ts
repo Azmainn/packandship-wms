@@ -6,7 +6,9 @@ import {
   READINESS_BLOCKERS,
   type ReadinessBlocker,
 } from "@pns/domain/browser";
+import type { Action } from "@pns/domain";
 import type { Me } from "@pns/shared";
+import { ORDER_BULK_MAX } from "@pns/shared/order-actions";
 import {
   type OrderStores,
   type SavedView,
@@ -15,9 +17,10 @@ import {
   savedViewResultSchema,
   SAVED_VIEWS_MAX,
 } from "@pns/shared/order-queue";
-import { ORDER_TABS, type OrderTab } from "@pns/shared/orders";
+import { ORDER_TABS, type OrderListItem, type OrderTab } from "@pns/shared/orders";
 import { z } from "zod";
-import { ApiFailure, messageOf } from "./api";
+import { ApiFailure, meCan, messageOf } from "./api";
+import type { BulkAction, PickedOrder } from "./order-actions";
 import { outcomeUnknown } from "./skus";
 
 /**
@@ -294,32 +297,28 @@ export function viewFailure(error: unknown, done: "saved" | "deleted"): string {
   return messageOf(error);
 }
 
-/** How many orders one bulk action takes: a batch holds 100 (AC-20). */
-export const ORDER_SELECTION_MAX = 100;
+/** How many orders one bulk action takes: a batch holds 100 too (AC-20). */
+export const ORDER_SELECTION_MAX = ORDER_BULK_MAX;
 
-/** One action of the bulk bar. */
-export interface OrderBulkAction {
-  id: string;
-  label: string;
-  run: (orderIds: readonly string[]) => void;
-}
+/** Where each bulk action stands (spec 0023 AC-10). Cancel is one order at a time. */
+const BULK_ACTIONS = {
+  hold: { tabs: ["ready", "all"], needs: "orders.hold" },
+  release: { tabs: ["hold"], needs: "orders.release" },
+} as const satisfies Record<BulkAction, { tabs: readonly OrderTab[]; needs: Action }>;
 
-/**
- * The bulk actions this person has on a tab. None yet: no checkbox shows until a feature adds
- * its action here (holds and cancels, spec 0023, are the first).
- */
-export function bulkActionsFor(
-  _me: Pick<Me, "permissions">,
-  _tab: OrderTab,
-): readonly OrderBulkAction[] {
-  return [];
-}
+/** The bulk actions this person has on a tab. Without one there is no checkbox. */
+export const bulkActionsFor = (me: Pick<Me, "permissions">, tab: OrderTab): readonly BulkAction[] =>
+  (["hold", "release"] as const).filter((action) => {
+    const { tabs, needs } = BULK_ACTIONS[action];
+    return (tabs as readonly OrderTab[]).includes(tab) && meCan(me, needs);
+  });
 
-/** The picked orders, and the list they were picked on. */
+/** The picked orders as the person saw them, and the list they were picked on. */
 export interface OrderSelection {
   list: string;
-  ids: ReadonlySet<string>;
+  orders: ReadonlyMap<string, PickedOrder>;
 }
+export const NOTHING_PICKED: OrderSelection = { list: "", orders: new Map() };
 
 /**
  * The selection for the list on screen: kept over its pages, and empty again once the tab, a
@@ -327,5 +326,23 @@ export interface OrderSelection {
  */
 export function selectionOn(held: OrderSelection, filter: object): OrderSelection {
   const list = JSON.stringify(filter);
-  return held.list === list ? held : { list, ids: new Set() };
+  return held.list === list ? held : { list, orders: new Map() };
 }
+
+/**
+ * The picked orders with these ids. A row on screen says how its order is now, and that is what
+ * the person sees; one on another page stays as it was seen there.
+ */
+export const pickedOrders = (
+  orders: ReadonlyMap<string, PickedOrder>,
+  ids: Iterable<string>,
+  rows: readonly OrderListItem[] = [],
+): ReadonlyMap<string, PickedOrder> => {
+  const onScreen = new Map(rows.map((row) => [row.id, row]));
+  const next = new Map<string, PickedOrder>();
+  for (const id of ids) {
+    const seen = onScreen.get(id) ?? orders.get(id);
+    if (seen) next.set(id, { id, number: seen.number, orderVersion: seen.orderVersion });
+  }
+  return next;
+};

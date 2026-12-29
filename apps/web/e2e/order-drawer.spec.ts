@@ -313,7 +313,8 @@ test("AC-21, AC-22, AC-25: the operator adds an Internal note and one the client
 
   // The row behind it has the newer one.
   await page.keyboard.press("Escape");
-  await expect(row(page, orders.full).getByRole("cell").first()).toContainText(
+  // The first cell is the checkbox, for an operator may hold orders in bulk (spec 0023 AC-10).
+  await expect(row(page, orders.full).getByRole("cell").nth(1)).toContainText(
     "Customer issue · Joan wants the blue snickerdoodle ribbon",
   );
 });
@@ -886,7 +887,7 @@ test.describe("pictures of every state, with axe", () => {
   test("an order with gaps, one on hold, and what is not there", async ({ page }) => {
     await openOrder(page, OPERATOR, orders.gaps);
     await shots(page, "staff-incomplete", top(page));
-    // No screen can hold an order yet, so the owner login writes one with its event and note.
+    // The system's own hold, which no screen makes: the owner login writes it with its event and note.
     await sql(
       `with o as (update orders set status = 'ON_HOLD', hold_reason = 'stock_problem',
                          held_at = now(), order_version = order_version + 1

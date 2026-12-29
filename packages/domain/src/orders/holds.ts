@@ -19,3 +19,10 @@ export const HOLD_REASON_LABELS: Record<HoldReason, string> = {
   client_instruction: "Client instruction",
   other: "Other",
 };
+
+/** A hold older than this is marked "Overdue" in the queue (ADR 0006 item 3). One limit for every reason. */
+export const HOLD_OVERDUE_HOURS = 24;
+
+/** True once the hold is more than `HOLD_OVERDUE_HOURS` old. */
+export const isHoldOverdue = (heldAt: Date, now: Date): boolean =>
+  now.getTime() - heldAt.getTime() > HOLD_OVERDUE_HOURS * 60 * 60 * 1000;

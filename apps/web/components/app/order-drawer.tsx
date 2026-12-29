@@ -1,6 +1,7 @@
 "use client";
 
 import type { Role } from "@pns/domain";
+import type { Me } from "@pns/shared";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   type ComponentProps,
@@ -9,6 +10,7 @@ import {
   useContext,
   useEffect,
   useRef,
+  useState,
 } from "react";
 import { Button } from "@/components/ui/button";
 import { Tag } from "@/components/ui/tag";
@@ -28,10 +30,12 @@ import { isSavingNote } from "@/lib/note-state";
 import { editOpeners, type EditPart } from "@/lib/order-edit";
 import { isSavingEdit, type OrderEdit, useOrderEdit } from "@/lib/order-edit-state";
 import { useOrderDetail } from "@/lib/order-detail-query";
+import type { OrderAction } from "@/lib/order-actions";
 import { ADDRESS_UNREADABLE, NO_ADDRESS, NOT_IN_CATALOG, SHOWN_IN_PART } from "@/lib/orders";
 import { watchStockAnswer } from "@/lib/stock-answer";
 import { DetailDrawer } from "./detail-drawer";
 import { LocalDate } from "./local-date";
+import { OrderActionDialog, orderActionButtons } from "./order-action-dialog";
 import { OrderAddressForm } from "./order-address-form";
 import { OrderHistory } from "./order-history";
 import { OrderLineMatch } from "./order-line-match";
@@ -285,7 +289,8 @@ export function OrderDetailBody({
 
 /**
  * The order drawer (spec 0018 AC-19), opened by `?order=<id>` on every tab. Read only but for
- * the note form and the two that complete an incomplete order (spec 0019). An id out of the caller's scope, of another org, missing or not a UUID all
+ * the note form, the two that complete an incomplete order (spec 0019) and the actions of its
+ * footer, which stop an order and end the stop (spec 0023 AC-12). An id out of the caller's scope, of another org, missing or not a UUID all
  * show "Not available". Each name shows once: the number as the title, the client under it,
  * the store in Order details and the customer in Ship to.
  */
@@ -295,6 +300,7 @@ export function OrderDrawer({
   masked,
   canNote,
   canEdit = false,
+  permissions,
 }: {
   drawer: ReturnType<typeof useDrawerParam>;
   role: Role;
@@ -302,6 +308,7 @@ export function OrderDrawer({
   masked: boolean;
   canNote: boolean;
   canEdit?: boolean;
+  permissions: Me["permissions"];
 }) {
   const { id, query, state } = useOrderDetail(drawer.value);
   const order = state === "ready" ? query.data : undefined;
@@ -310,35 +317,49 @@ export function OrderDrawer({
   useEffect(() => {
     if (order) watchStockAnswer(queryClient, order);
   }, [queryClient, order]);
+  const me = { permissions };
+  /** The open action, with the order as the person saw it. */
+  const [acting, setActing] = useState<{ action: OrderAction; order: OrderDetail } | null>(null);
+  // Back, or another order: the dialog goes with the drawer it was opened from.
+  if (acting && acting.order.id !== id) setActing(null);
   return (
-    <DetailDrawer
-      open={state !== "closed"}
-      onClose={() => {
-        // A save of this very order on its way may still land: closing must not seem to stop it.
-        const saving =
-          id !== null && (isSavingNote(queryClient, id) || isSavingEdit(queryClient, id));
-        if (!saving) drawer.close();
-      }}
-      wide
-      title={order ? order.number : "Order"}
-      description={order ? order.client.name : undefined}
-      state={state === "closed" ? "loading" : state}
-      error={query.error}
-      onRetry={() => void query.refetch()}
-    >
-      {order && id ? (
-        <>
-          <OrderDetailBody
-            key={`body-${id}`}
-            order={order}
-            role={role}
-            masked={masked}
-            canEdit={canEdit}
-          />
-          <OrderNotes key={id} orderId={id} role={role} canNote={canNote} />
-          <OrderHistory key={`history-${id}`} orderId={id} role={role} />
-        </>
+    <>
+      <DetailDrawer
+        open={state !== "closed"}
+        onClose={() => {
+          // A save of this very order on its way may still land: closing must not seem to stop it.
+          const saving =
+            id !== null && (isSavingNote(queryClient, id) || isSavingEdit(queryClient, id));
+          if (!saving) drawer.close();
+        }}
+        wide
+        title={order ? order.number : "Order"}
+        description={order ? order.client.name : undefined}
+        state={state === "closed" ? "loading" : state}
+        error={query.error}
+        onRetry={() => void query.refetch()}
+        footer={
+          order ? orderActionButtons(order, me, (action) => setActing({ action, order })) : null
+        }
+      >
+        {order && id ? (
+          <>
+            <OrderDetailBody
+              key={`body-${id}`}
+              order={order}
+              role={role}
+              masked={masked}
+              canEdit={canEdit}
+            />
+            <OrderNotes key={id} orderId={id} role={role} canNote={canNote} />
+            <OrderHistory key={`history-${id}`} orderId={id} role={role} />
+          </>
+        ) : null}
+      </DetailDrawer>
+      {acting && acting.order.id === id ? (
+        // Beside the drawer: a read behind it must not take the form with it.
+        <OrderActionDialog {...acting} me={me} onClose={() => setActing(null)} />
       ) : null}
-    </DetailDrawer>
+    </>
   );
 }

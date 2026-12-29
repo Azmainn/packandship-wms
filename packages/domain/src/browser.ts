@@ -65,7 +65,13 @@ export {
   isDirectOrderSource,
   type OrderStatus,
 } from "./orders/statuses";
-export { HOLD_REASON_LABELS, HOLD_REASONS } from "./orders/holds";
+export {
+  HOLD_OVERDUE_HOURS,
+  HOLD_REASON_LABELS,
+  HOLD_REASONS,
+  type HoldReason,
+  isHoldOverdue,
+} from "./orders/holds";
 export {
   ORDER_TAB_DIRECTIONS,
   ORDER_TAB_STATUSES,

@@ -331,12 +331,16 @@ describe.skipIf(!baseUrl && !process.env.CI)("the Orders queue over HTTP (spec 0
     }
   });
 
-  it("AC-4: an order on hold says why and since when, the same to staff and to its client", async () => {
+  it("AC-4: an order on hold says why, since when and that no person held it, the same to every role", async () => {
     const held = await make(a.c1.id, "ON_HOLD", new Date(), "address_problem");
     const [row] = await sql1<{ at: Date }>("select held_at as at from orders where id = $1", [
       held,
     ]);
-    const hold = { reason: "address_problem", heldAt: row!.at.toISOString() };
+    const hold = {
+      reason: "address_problem",
+      heldAt: row!.at.toISOString(),
+      by: { kind: "system", name: null },
+    };
     for (const role of ["admin", "operator", "finance", "client_admin"] as const) {
       const items = await listed(cookies[role], "&tab=all");
       expect(items.find((o) => o.id === held)!.hold, role).toEqual(hold);
