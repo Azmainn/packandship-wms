@@ -157,7 +157,7 @@ Edit the ship to address or items before a label: bump the order version, releas
 **Done when:** an edit creates a new order version with its event, stock reservations match the new lines, and an edit on an order with an active label is refused with a clear message.
 spec [0028](../specs/0028-address-item-edits.md) (approved by Ayaz, 27 Dec 2026; migration 0019 since the swap of 29 Dec 2026) · [wave 6 plan](../reviews/2026-12-29-wave-6-plan.md)
 - [x] Design it (spec): `/architect address & item edits`
-- [ ] Build it: `/develop address & item edits` (one PR, migration 0019; its merge waits for Ayaz on Q1 of the wave 6 plan)
+- [ ] Build it: `/develop address & item edits` (one PR, migration 0019; built, reviewed and fixed in #164, which waits for Ayaz on Q1 of the wave 6 plan)
 
 ### 22. CSV order import · in-progress · two key
 Upload a CSV, preview the column mapping and row errors, create draft or ready orders with a unique import key, download an error file. No row is ever silently dropped.
@@ -166,7 +166,7 @@ spec [0025](../specs/0025-csv-order-import.md) (approved by Ayaz, 27 Dec 2026)
 - [x] Design it (spec): `/architect csv order import`
 - [ ] Build it: `/develop csv order import`
   - [x] PR 1: upload, preview, mapping and error file, migration 0018 (#156); code in `packages/db/src/imports/`, `apps/api/src/imports/`; [verify ledger](../reviews/2026-12-29-csv-import-1-verify.md), [Fable review](../reviews/2026-12-29-csv-import-1.md)
-  - [ ] PR 2: the worker job, the start route, the screens, the purge (wave 6)
+  - [ ] PR 2: the worker job, the start route, the screens, the purge (#162: built, reviewed and fixed; waits for Ayaz on the wave 6 defaults)
 
 ### 23. Shopify connect, SKU mapping & backfill · in-progress · Ayaz · two key
 Connect a client's Shopify store (credentials encrypted, server side), map Shopify variants to SKUs (with product photos), and backfill orders by date into the canonical order.
@@ -183,8 +183,10 @@ Signature verified webhooks on the raw body into a deduped inbox, processed in t
 spec [0026](../specs/0026-shopify-webhooks-polling.md) (approved by Ayaz, 27 Dec 2026)
 - [x] Design it (spec): `/architect shopify webhooks & reconciliation`
 
-### 25. By SKU view (groups only) · in-progress · wave 6 · Alif
+### 25. By SKU view (groups only) · in-progress · Alif
 The By SKU view of the Orders queue: one card per SKU with photo, order count, units, and single vs multi unit split. Listing only; Phase 4 adds batches.
 **Done when:** cards group eligible orders by SKU per client, counts match the list view, and mixed SKU orders are not counted in a single SKU card.
 spec [0027](../specs/0027-by-sku-view.md) (approved by Ayaz, 27 Dec 2026)
 - [x] Design it (spec): `/architect by sku view`
+- [x] Build it: `/develop by sku view` (#161); code in `apps/api/src/orders/order-by-sku.service.ts`, `apps/web/components/app/orders-by-sku.tsx`; [verify ledger](../reviews/2026-12-29-by-sku-view-verify.md)
+- [x] Verify it: `/check verify by sku view`
