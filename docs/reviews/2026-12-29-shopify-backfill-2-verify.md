@@ -1,6 +1,6 @@
 # Verify: Shopify backfill, PR 2 (spec 0022, tasks 5 and 6)
 
-**Date**: 29 Dec 2026 · **Branch**: `phase-1/0022-shopify-backfill-2`, from `main` at `8721c87` · **By**: builder A (Opus 5.6)
+**Date**: 29 Dec 2026 · **Branch**: `phase-1/0022-shopify-backfill-2`, now on `main` at `8785889` · **By**: builder A (Opus 5.6)
 **Contract**: [spec 0022](../specs/0022-shopify-connect-backfill.md), AC-14 to AC-20. No migration.
 **Review**: [2026-12-29-shopify-backfill-2.md](2026-12-29-shopify-backfill-2.md). Its major, 6 minors and nits are answered in this version.
 **Verdict**: every criterion has a passing test against made up stores. **No real shop was ever called.** The merge waits for a person's check on the real test store (Ayaz, 28 Dec 2026): see "Check on the real store".
@@ -24,10 +24,13 @@ The browser test finds no serious axe issue in the window, light and dark, at 12
 
 ## Results
 
-- Typecheck (14 tasks), lint, format check, knip and `db:check`: clean.
-- Connector 44, domain 282, shared 19, web 805: all pass.
-- db (`src/channels` and `orders.test.ts`): 131 pass. Worker: 118 pass. API (`src/channels`): 22 pass.
-- Browser: `store-backfill` with the sign in setup 16 pass; `store-connect` 10 pass.
+After the review fixes, on `main` at `8785889` (#158):
+
+- Typecheck, lint, format check, knip and `db:check`: clean.
+- Connector 50, domain 284, shared 19, web 834: all pass.
+- db (`src/channels` and `orders.test.ts`): 132 pass. Worker: 119 pass. API (`src/channels`): 23 pass.
+- Browser: `store-backfill` and `store-connect` with the sign in setup: 27 pass.
+- The test of a start and a disconnect at once fails when the store lock is taken out again.
 
 Not run: the other browser files, the other API folders, the full db suite, and any call to Shopify. GitHub runs the full suites.
 
