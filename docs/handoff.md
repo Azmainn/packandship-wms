@@ -37,18 +37,18 @@ export E2E_PORT_OFFSET=20                            # a different one per build
 
 ## Where things stand
 
-Phase 1 is running again since 28 Dec 2026 (Ayaz's second device, a Windows laptop). Step 1 is done; step 2 is next.
+Phase 1 is running again since 28 Dec 2026 (Ayaz's second device, a Windows laptop). Steps 1 and 2 are done, apart from 0022 PR 2 (#157), which is green and waits only for Ayaz's check against the real test store. Step 3 is next (29 Dec 2026).
 
-**Built and on main** (PRs up to 152): clients and stores (0015), manual orders (0016), catalog (0014), stock count and corrections (0017), order drawer and notes (0018), completing an order (0019), the orders queue with tabs, filters, search and saved views (0020), stock reservation (0021, slices 1 to 3), user management (0024), holds and cancels on the server (0023 PR 1), Shopify connect, products and matching, and orders outside our area (0022 PR 1). The last migration on main is 0017.
+**Built and on main** (PRs up to 158): clients and stores (0015), manual orders (0016), catalog (0014), stock count and corrections (0017), order drawer and notes (0018), completing an order (0019), the orders queue with tabs, filters, search and saved views (0020), stock reservation (0021, slices 1 to 3), user management (0024), holds and cancels on the server (0023 PR 1), Shopify connect, products and matching, and orders outside our area (0022 PR 1), the hold and cancel screens (0023 PR 2), CSV import on the server (0025 PR 1). The last migration on main is 0018.
 
 **Next, in this order.** Specs are in `docs/specs/`, all approved. At most one open migration at a time.
 
 | Step | Builds (side by side) | Migration |
 | --- | --- | --- |
 | 1 | Done: 0021 slice 3 (#150), 0023 PR 1 (#151), 0022 PR 1 (#152) | 0017, merged |
-| 2 | 0022 PR 2; 0023 PR 2; 0025 PR 1 (CSV import) | 0018 for 0025 |
-| 3 | 0026 PR 1 (webhooks and polling); 0025 PR 2; 0027 | 0019 for 0026 |
-| 4 | 0028 (address and item edits) | 0020 |
+| 2 | Done: 0023 PR 2 (#158), 0025 PR 1 (#156). 0022 PR 2 (#157) waits for the real store check | 0018, merged |
+| 3 | 0028 (address and item edits); 0025 PR 2 (CSV start and screens); 0027 (By SKU view) | 0019 for 0028 |
+| 4 | 0026 PR 1 (webhooks and polling), after the real store check passes | 0020 |
 | 5 | 0026 PR 2, then the end of Phase 1: document it, and show Alif the list in ADR 0006, "Owed" | none |
 
 **Ayaz owes:**
@@ -92,6 +92,9 @@ Phase 1 is running again since 28 Dec 2026 (Ayaz's second device, a Windows lapt
 - Red only on the Windows laptop, green in CI (don't change them): `orders-queue.perf.test.ts` AC-21 word search (about 2.6 s against 2 s); `order-drawer.spec.ts:855` axe staff (93 px sideways overflow after other specs); the two "nothing outside packages/db/src/stock" tests (`EISDIR`: their path filter knows only `/`); API e2e at default workers runs out of Postgres connections (use `--maxWorkers=3`).
 
 ## Open items (close or move to a Phase 1 issue)
+- A supervisor's "Refresh products" can deadlock with a disconnect of the same store; Postgres ends one of them and the user retries. It predates #152.
+- No cap on how many different CSV files one client may upload (the same file returns the same import; two uploads at a time).
+- Deploy the API before the web app: the orders list of #158 reads new fields (`orderVersion`, `hold.by`).
 - Blocked invites: decided and built (spec 0010; audit S-8). Still open there: an expired invite keeps its email until an admin revokes it; an admin who replaces another client's open invite is not told, and that writes no audit row.
 - Idempotency-Key on `POST /invites`.
 - `project()` trusts the caller's schema (feature 11, first money endpoint).
