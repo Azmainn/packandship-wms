@@ -115,7 +115,12 @@ export async function backfillOrders(
           .withScope(scope, (tx) =>
             saveBackfillProgress(tx, ref, runId, { ...progress, next: place, done: false }),
           )
-          .catch(() => undefined);
+          .catch((failure: unknown) => {
+            // The next try counts these orders as already here. The code only: a database
+            // error's text can hold values.
+            const { name, cause } = failure as { name?: string; cause?: { code?: string } };
+            logger.error("store progress not saved", { storeId, runId, code: cause?.code ?? name });
+          });
       }
       throw error;
     }
@@ -136,7 +141,7 @@ export async function backfillOrders(
       signal?.throwIfAborted();
       const place = after;
       const page = await askStore(context, ref, (access) =>
-        connector.listOrders(access, { since, after: place }),
+        connector.listOrders(access, { since, after: place }, signal),
       );
       after = await importPage(place, page);
     } while (after !== null);

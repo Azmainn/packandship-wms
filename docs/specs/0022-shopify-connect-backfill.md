@@ -56,7 +56,7 @@ Matching:
 
 Backfill:
 
-- **AC-14**: An admin starts a backfill from a day not more than 60 days back. One run per store at a time (`409 SYNC_RUNNING`). The run shows its counts while it works.
+- **AC-14**: An admin starts a backfill from a day not more than 59 days back, because of the 60th day a part of the orders is already out of the app's reach (Ayaz's spec, review 29 Dec 2026). One run per store at a time (`409 SYNC_RUNNING`). The run shows its counts while it works.
 - **AC-15**: The run reads the store's open orders placed on or after that day, oldest first, 50 a page, and saves its place after each page. For each order it takes the lines that need shipping and still have units to fulfill; an order with no such line, or one cancelled in the store, is counted as skipped.
 - **AC-16**: Each order goes through `importOrder` with source `shopify`, the store's order id as `sourceId` and the store's order name as `number`. The same order imported five times exists once. `channelPaid` is true for `PAID` and `PARTIALLY_REFUNDED` only. The store's fulfillment hold (`ON_HOLD` or `SCHEDULED` for the whole order) sets `channel_hold`, a new gate with the label "On hold in the store".
 - **AC-17**: When the order is new and carries a note, that note is written as the first order note in the same transaction: type `channel_note`, system author, shown to the client. A note longer than our 2,000 characters is cut to 2,000, the last of them "…"; the order arrives all the same (Ayaz, 28 Dec 2026).
@@ -145,7 +145,7 @@ A paged query is enough for 60 days of open orders and saves its place page by p
 | `/clients/:id/stores/:storeId/mappings` | GET | `state` (`unmatched`, `all`), `cursor`, `limit` | variants with `neededByOrders` | `catalog.manage` | `404` |
 | `/clients/:id/stores/:storeId/mappings/:mappingId` | PUT | `skuId` or null | the mapping | `catalog.manage` | `404`; `409 SKU_NOT_ACTIVE` |
 | `/clients/:id/stores/:storeId/mappings/refresh` | POST | none | `202` | `catalog.manage` | `409 SYNC_RUNNING` |
-| `/clients/:id/stores/:storeId/backfill` | POST | `from` (a date) | the run | `clients.manage` | `409 SYNC_RUNNING`; `422 FROM_TOO_OLD` |
+| `/clients/:id/stores/:storeId/backfill` | POST | `from` (a date) | the run | `clients.manage` | `409 SYNC_RUNNING`; `409 STORE_NOT_CONNECTED`; `422 FROM_TOO_OLD`; `422 FROM_IN_FUTURE` (Ayaz's spec, review 29 Dec 2026) |
 | `/clients/:id/stores/:storeId/sync-runs` | GET | `limit` | runs with counts | `clients.manage` | `404` |
 | `/orders`, `/orders/search` | (exists) | adds `reason` | unchanged | `orders.read` | `422` |
 
@@ -157,14 +157,14 @@ A paged query is enough for 60 days of open orders and saves its place page by p
 | approval page | `state` | 32 random bytes; stored as a hash of the value and the caller's user id, so only that caller can finish |
 | token exchange | address and body | `POST https://{shop_domain}/admin/oauth/access_token` with the code, the keys and `expiring=1`; the answer's `expires_in` and `refresh_token_expires_in`, never fixed numbers |
 | import | `sourceId`, `number`, `placedAt` | the order's `legacyResourceId`, `name`, `createdAt` |
-| import | lines | per line item with `requiresShipping` and `unfulfilledQuantity` above 0: `title` from `name`, `quantity` from `unfulfilledQuantity`, `sourceLineId` from its id, `externalSku` from `sku`, `externalVariantId` from the variant's id, `skuId` from `sku_mappings` |
+| import | lines | per line item with `requiresShipping` and units left: `title` from `name`, `quantity` the smaller of `unfulfilledQuantity` and `currentQuantity`, so no refunded unit is taken (Ayaz's spec, review 29 Dec 2026), `sourceLineId` from its id, `externalSku` from `sku`, `externalVariantId` from the variant's id, `skuId` from `sku_mappings` |
 | import | paid | `displayFinancialStatus` in `PAID`, `PARTIALLY_REFUNDED`; the value itself goes to `channel_payment_status` |
 | import | `channel_hold` | `displayFulfillmentStatus` in `ON_HOLD`, `SCHEDULED` |
 | import | ship to, service, tags, note | `shippingAddress` (country and state as codes), the shipping line's title, `tags`, `note`; the builder confirms the address and shipping line field names in the docs before coding |
 | import | `channel_address_hash` | one function in `packages/db/src/orders/` makes a keyed hash of the normalized address the source sent; `insertOrder` stores it for every source that is not direct; spec 0026 reuses the function (Ayaz, 28 Dec 2026) |
 | import | inside the area | `orders.ship_to_country` after normalizing, against `warehouses.country` of the order's warehouse |
 | import | the note's text | the order's `note`; one longer than 2,000 characters is cut to 2,000, the last of them "…" (Ayaz, 28 Dec 2026) |
-| backfill | `from` limit | today minus 60 days on the warehouse's clock (`warehouses.timezone`) |
+| backfill | `from` limit | today minus 59 days on the warehouse's clock (`warehouses.timezone`) (Ayaz's spec, review 29 Dec 2026) |
 | backfill | where a run starts | the `cursor` of the store's last backfill that ended `failed`, when its `from_date` equals the new `from`; else the beginning (Ayaz, 28 Dec 2026) |
 | matching | "needed" | open order lines of the store with this `external_variant_id` and no product |
 | photo | `image_url` | the variant's first media image; the builder confirms the field path, because `image` on a variant is deprecated |
@@ -237,6 +237,7 @@ PR 2 is built and tested against the fake now. It merges only after the check ag
 - [ ] Spec 0013: add `outside_area` and `channel_hold` to the gate list and order of AC-3, `channelHold` and `externalVariantId` to the input of `importOrder`, and the area fact to `readiness()`.
 - [ ] Spec 0020: add `reason` to AC-6, AC-10 and AC-12, and the choice under More filters to AC-9.
 - [ ] Spec 0016: the manual form keeps no country field; a manual order over the API may still name one.
+- [ ] Spec 0026: the poll goes by `updated_at`, never from the backfill's last order id: an order that is reopened or indexed late can have a lower id (Ayaz's spec, review 29 Dec 2026).
 - [ ] Phase 2: write access for fulfillments, asked from each store once more.
 - [ ] `/sync`: `ARCHITECTURE.md` sections 7 and 8 (the area gate, `store_connections`), `AGENTS.md`.
 

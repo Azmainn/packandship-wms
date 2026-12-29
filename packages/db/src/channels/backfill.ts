@@ -12,8 +12,11 @@ import { ChannelRefusedError } from "./errors";
 import { reportException } from "./exceptions";
 import { insertRun, lockRunningRun, prepareRun, resolveRunFailure, type SyncRunRow } from "./runs";
 
-/** How far back an app may read a store's orders without Shopify's extra approval. */
-const DAYS_BACK = 60;
+/**
+ * Without Shopify's extra approval an app reads the orders of the last 60 days, counted from now.
+ * Of the 60th day a part is gone already, without a word, so the 59th is the first one allowed.
+ */
+const DAYS_BACK = 59;
 
 /**
  * Starts bringing in a store's open orders from a day on (spec 0022 AC-14): the run row, its

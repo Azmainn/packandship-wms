@@ -1,5 +1,5 @@
 import type { SyncRunKind } from "@pns/shared";
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import { emitEvent, recordAudit } from "../audit";
 import type { Tx } from "../database";
 import { exceptions, storeConnections, stores, syncRuns } from "../schema";
@@ -12,14 +12,50 @@ import { reportException } from "./exceptions";
  * killed, not failed), so it may not block the next one.
  */
 const LOST_AFTER = "2 hours";
+const isLost = sql<boolean>`(${syncRuns.status} = 'running'
+  and ${syncRuns.updatedAt} < now() - ${LOST_AFTER}::interval)`;
 
 export type SyncRunRow = typeof syncRuns.$inferSelect;
+
+/**
+ * The newest runs of a store. A lost one is shown as failed at once; its row changes when the
+ * next run starts.
+ */
+export async function readRuns(
+  tx: Tx,
+  storeId: string,
+  { kind, limit }: { kind?: SyncRunKind; limit: number },
+): Promise<SyncRunRow[]> {
+  const rows = await tx
+    .select({ run: syncRuns, lost: isLost })
+    .from(syncRuns)
+    .where(and(eq(syncRuns.storeId, storeId), kind && eq(syncRuns.kind, kind)))
+    .orderBy(desc(syncRuns.startedAt), desc(syncRuns.id))
+    .limit(limit);
+  return rows.map(({ run, lost }) =>
+    lost ? { ...run, status: "failed", errorCode: "RUN_LOST", finishedAt: run.updatedAt } : run,
+  );
+}
+
+/**
+ * The store before any of its runs, the order of a disconnect. A scope that lists clients (a
+ * supervisor's) locks nothing here, because row level security lets it change no store.
+ */
+async function lockStoreForRun(tx: Tx, { clientId, storeId }: StoreRef): Promise<void> {
+  await tx
+    .select({ id: stores.id })
+    .from(stores)
+    .where(and(eq(stores.id, storeId), eq(stores.clientId, clientId)))
+    .for("key share");
+}
 
 /**
  * What every new run needs first: a store that is connected, and no lost run in its way. One run
  * per store at a time, whatever its kind; `insertRun` decides that.
  */
-export async function prepareRun(tx: Tx, { clientId, storeId }: StoreRef): Promise<void> {
+export async function prepareRun(tx: Tx, ref: StoreRef): Promise<void> {
+  const { clientId, storeId } = ref;
+  await lockStoreForRun(tx, ref);
   const [connection] = await tx
     .select({
       connected: sql<boolean>`${storeConnections.accessTokenEnc} is not null
@@ -32,13 +68,7 @@ export async function prepareRun(tx: Tx, { clientId, storeId }: StoreRef): Promi
   await tx
     .update(syncRuns)
     .set({ status: "failed", errorCode: "RUN_LOST", finishedAt: sql`now()` })
-    .where(
-      and(
-        eq(syncRuns.storeId, storeId),
-        eq(syncRuns.status, "running"),
-        sql`${syncRuns.updatedAt} < now() - ${LOST_AFTER}::interval`,
-      ),
-    );
+    .where(and(eq(syncRuns.storeId, storeId), isLost));
 }
 
 /** The run's row. The unique index on running runs decides between two at once. */
@@ -91,11 +121,7 @@ export async function lockRunningRun(
   runId: string,
   kind: SyncRunKind,
 ): Promise<SyncRunRow | undefined> {
-  await tx
-    .select({ id: stores.id })
-    .from(stores)
-    .where(and(eq(stores.id, ref.storeId), eq(stores.clientId, ref.clientId)))
-    .for("key share");
+  await lockStoreForRun(tx, ref);
   const [run] = await tx
     .select()
     .from(syncRuns)

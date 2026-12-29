@@ -113,7 +113,7 @@ export function StoreBackfillDialog({
             hint={
               carriesOn(last, from)
                 ? "Carries on where the last import stopped."
-                : "At most 60 days ago."
+                : "At most 59 days ago."
             }
             error={errors.from}
           >

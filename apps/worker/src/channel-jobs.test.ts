@@ -688,6 +688,35 @@ describe.skipIf(!baseUrl && !process.env.CI)("the store jobs (spec 0022)", () =>
       expect(await runRow(runId)).toMatchObject({ status: "done", created: 3 });
     });
 
+    it("two tries at once bring each order and note once, and count each once", async () => {
+      shopify.pageSize = 2;
+      const t = await makeStore();
+      t.shop.orders = range(1, 5).map((order) => ({ ...order, note: "Secret gift" }));
+      const { runId, run } = await askOrders(t);
+      const list = shopify.listOrders.bind(shopify);
+      // Both have read the first page before either of them imports.
+      let both = 0;
+      shopify.listOrders = async (access, page) => {
+        const answer = await list(access, page);
+        if (page.after === null && ++both <= 2) await expect.poll(() => both).toBe(2);
+        return answer;
+      };
+      const tries = await Promise.allSettled([run(), run()]);
+      expect(both).toBe(2);
+      // The one that was overtaken stops, or finds the run ended; the queue would try it again.
+      expect(tries.some((one) => one.status === "fulfilled")).toBe(true);
+      await run();
+      expect(await runRow(runId)).toMatchObject({ status: "done", seen: 5, unreadable: 0 });
+      expect((await ordersOf(t)).map((o) => o.source_id)).toEqual(["1", "2", "3", "4", "5"]);
+      expect(
+        await one(
+          `select count(*)::int as notes, count(distinct n.order_id)::int as orders
+             from order_notes n join orders o on o.id = n.order_id where o.store_id = $1`,
+          [t.ref.storeId],
+        ),
+      ).toEqual({ notes: 5, orders: 5 });
+    });
+
     it("AC-20: another org's store with the same order ids is not touched", async () => {
       const [t, other] = [await makeStore(), await makeStore()];
       for (const store of [t, other]) store.shop.orders = range(1, 2);

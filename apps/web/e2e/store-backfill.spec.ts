@@ -121,14 +121,14 @@ test("setup: a connected store and a supervisor", async ({ page, browser }) => {
 test("AC-14: the day is asked for, and a refused day is said at its field", async ({ page }) => {
   await openImport(page);
   await expect(form(page).getByRole("status")).toHaveText("No orders were imported yet.");
-  await expect(form(page)).toContainText("At most 60 days ago.");
+  await expect(form(page)).toContainText("At most 59 days ago.");
   await submit(page).click();
   await expect(form(page)).toContainText("Pick a day.");
   await expect(from(page)).toBeFocused();
   await expect(from(page)).toHaveAttribute("aria-invalid", "true");
   // Both of these are the API's own answers.
   for (const [value, text] of [
-    [day(70), "Pick a day in the last 60 days."],
+    [day(70), "Pick a day in the last 59 days."],
     [day(-3), "Pick today or an earlier day."],
   ] as const) {
     await from(page).fill(value);
@@ -198,12 +198,27 @@ test("AC-18: after a failure the reason is said and its day is filled in", async
   await expect(from(page)).toHaveValue(day(5));
   await expect(form(page)).toContainText("Carries on where the last import stopped.");
   await from(page).fill(day(4));
-  await expect(form(page)).toContainText("At most 60 days ago.");
+  await expect(form(page)).toContainText("At most 59 days ago.");
   // The API's own refusal: somebody else started one in the meantime.
   const other = await addRun(day(4), "running");
   await submit(page).click();
   await expect(form(page).getByRole("alert")).toContainText("being read now");
   await sql("delete from sync_runs where id = $1", [other]);
+});
+
+test("AC-18: an import that got lost says so and can be started again", async ({ page }) => {
+  await sql(
+    `insert into sync_runs (org_id, client_id, store_id, kind, status, from_date, updated_at)
+     select org_id, client_id, id, 'backfill', 'running', $2::date, now() - interval '3 hours'
+       from stores where id = $1`,
+    [made.store, day(6)],
+  );
+  await openImport(page);
+  await expect(form(page).getByRole("status")).toContainText("no progress for 2 hours");
+  await expect(from(page)).toHaveValue(day(6));
+  await expect(form(page)).toContainText("Carries on where the last import stopped.");
+  await expect(submit(page)).toBeEnabled();
+  await sql("delete from sync_runs where store_id = $1 and status = 'running'", [made.store]);
 });
 
 test("a supervisor has no import, and the API refuses one", async ({ page }) => {

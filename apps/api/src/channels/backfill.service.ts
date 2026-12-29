@@ -1,7 +1,6 @@
 import { Inject, Injectable, Logger } from "@nestjs/common";
-import { type Database, schema as s, startBackfillRun, type SyncRunRow } from "@pns/db";
+import { type Database, readRuns, startBackfillRun, type SyncRunRow } from "@pns/db";
 import { type BackfillInput, type SyncRun, syncRunSchema, syncRunsSchema } from "@pns/shared";
-import { desc, eq } from "drizzle-orm";
 import type { z } from "zod";
 import type { RequestAuth } from "../auth/request-auth";
 import { DATABASE } from "../infra.module";
@@ -32,7 +31,7 @@ export class BackfillService {
     return toRun(run);
   }
 
-  /** `GET .../sync-runs`: the newest runs of every kind. */
+  /** `GET .../sync-runs`: the newest runs of every kind; a lost one is failed (AC-18). */
   runs(
     actor: RequestAuth,
     clientId: string,
@@ -42,12 +41,7 @@ export class BackfillService {
     return answering(
       this.db.withScope(actor.scope, async (tx) => {
         await requireStore(tx, clientId, storeId);
-        const rows = await tx
-          .select()
-          .from(s.syncRuns)
-          .where(eq(s.syncRuns.storeId, storeId))
-          .orderBy(desc(s.syncRuns.startedAt), desc(s.syncRuns.id))
-          .limit(limit);
+        const rows = await readRuns(tx, storeId, { limit });
         return syncRunsSchema.parse({ items: rows.map(toRun) });
       }),
     );

@@ -747,6 +747,31 @@ describe.skipIf(!baseUrl && !process.env.CI)("a client's store at its channel (s
       expect((await lastAudit(t.storeId))!.details).toEqual({ resumed: true });
     });
 
+    it("a run without progress for 2 hours is shown as failed, and the next one starts", async () => {
+      const t = await ready();
+      const from = today(3);
+      const add = (kind: string, day: string | null, cursor: string | null) =>
+        rows(
+          `insert into sync_runs (org_id, client_id, store_id, kind, from_date, cursor, updated_at)
+           values ($1, $2, $3, $4, $5, $6, now() - interval '3 hours')`,
+          [t.orgId, t.clientId, t.storeId, kind, day, cursor],
+        );
+      await add("products", null, null);
+      expect((await list(t)).lastRead).toMatchObject({ status: "failed", errorCode: "RUN_LOST" });
+      expect((await refresh(t)).status).toBe(202);
+      await rows(
+        "update sync_runs set status = 'done', finished_at = now() where store_id = $1 and status = 'running'",
+        [t.storeId],
+      );
+      await add("backfill", from, "7");
+      const lost = syncRunsSchema.parse((await runs(t)).body).items[0]!;
+      expect(lost).toMatchObject({ kind: "backfill", status: "failed", errorCode: "RUN_LOST" });
+      expect(lost.finishedAt).not.toBeNull();
+      const next = await backfill(t, cookies.admin, { from });
+      expect(next.status, JSON.stringify(next.body)).toBe(201);
+      expect((await lastAudit(t.storeId))!.details).toEqual({ resumed: true });
+    });
+
     it("refuses a second run, a store that is not connected and a day out of range", async () => {
       const t = await ready();
       const bad = [{}, { from: "yesterday" }, { from: "2026-02-31" }, { from: today(), all: true }];
@@ -754,7 +779,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("a client's store at its channel (s
       for (const body of bad) {
         expect((await backfill(t, cookies.admin, body)).status, JSON.stringify(body)).toBe(422);
       }
-      expect(await backfill(t, cookies.admin, { from: today(62) })).toMatchObject({
+      expect(await backfill(t, cookies.admin, { from: today(61) })).toMatchObject({
         status: 422,
         body: { code: "FROM_TOO_OLD" },
       });

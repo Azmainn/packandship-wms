@@ -40,7 +40,7 @@ describe("the day", () => {
 
   it("a refused day is said at its field, anything else on the form", () => {
     const refusal = (code: string) => fromErrors(new ApiFailure(422, code, "No."));
-    expect(refusal("FROM_TOO_OLD")).toEqual({ from: "Pick a day in the last 60 days." });
+    expect(refusal("FROM_TOO_OLD")).toEqual({ from: "Pick a day in the last 59 days." });
     expect(refusal("FROM_IN_FUTURE")).toEqual({ from: "Pick today or an earlier day." });
     expect(refusal("SYNC_RUNNING")).toEqual({ form: "No." });
     expect(fromErrors(new Error("x")).form).toBeTruthy();
@@ -77,6 +77,7 @@ describe("the last import", () => {
     ["TOKEN_REFUSED", "Connect it"],
     ["ACCESS_MISSING", "customer data"],
     ["BLOCKED", "Then import again."],
+    ["RUN_LOST", "no progress for 2 hours"],
     ["UNAVAILABLE", "Import again."],
     ["SOMETHING_NEW", "Import again."],
   ])("a failure with %s says what to do", (code, text) => {

@@ -171,6 +171,8 @@ describe("open orders (spec 0022 AC-15, AC-16)", () => {
     sku: " TEE-1 ",
     requiresShipping: true,
     unfulfilledQuantity: 2,
+    currentQuantity: 2,
+    nonFulfillableQuantity: 0,
     variant: { legacyResourceId: "45" },
     ...over,
   });
@@ -183,6 +185,7 @@ describe("open orders (spec 0022 AC-15, AC-16)", () => {
     legacyResourceId: id,
     name: `#${id}`,
     createdAt: "2026-12-01T10:00:00Z",
+    closed: false,
     cancelledAt: null,
     displayFinancialStatus: "PAID",
     displayFulfillmentStatus: "UNFULFILLED",
@@ -217,7 +220,8 @@ describe("open orders (spec 0022 AC-15, AC-16)", () => {
         query: string;
         variables: Record<string, unknown>;
       };
-    return { shopify: createShopifyConnector({ fetch }), sent, fetch };
+    const wait = vi.fn(() => Promise.resolve());
+    return { shopify: createShopifyConnector({ fetch, wait }), sent, fetch, wait };
   }
 
   it("asks for a page of 50 open orders from the day on, lowest id first", async () => {
@@ -311,6 +315,80 @@ describe("open orders (spec 0022 AC-15, AC-16)", () => {
     });
   });
 
+  it("never takes more units than the order still has, whatever counts as unfulfilled", async () => {
+    const units = (unfulfilledQuantity: number, currentQuantity: number, gone: number) => ({
+      unfulfilledQuantity,
+      currentQuantity,
+      nonFulfillableQuantity: gone,
+    });
+    const { shopify, sent } = answers(
+      answer([
+        node("1", {
+          lineItems: lines([
+            line(1, units(3, 2, 1)), // one of three refunded, still told as unfulfilled
+            line(2, units(3, 0, 3)), // taken off the order
+            line(3, units(2, 3, 0)), // one of three shipped
+          ]),
+        }),
+      ]),
+    );
+    const { orders } = await shopify.listOrders(shop, { since, after: null });
+    expect(orders[0]!.lines.map(({ id, quantity }) => [id.split("/").at(-1), quantity])).toEqual([
+      ["1", 2],
+      ["3", 2],
+    ]);
+    for (const field of ["currentQuantity", "nonFulfillableQuantity", "closed"]) {
+      expect(sent(0).query).toContain(field);
+    }
+  });
+
+  describe("when the store has too few points for the query", () => {
+    const throttled = (requested: number, available: number, restoreRate = 100) => ({
+      errors: [{ message: "Throttled", extensions: { code: "THROTTLED" } }],
+      extensions: {
+        cost: {
+          requestedQueryCost: requested,
+          actualQueryCost: null,
+          throttleStatus: {
+            maximumAvailable: 2000,
+            currentlyAvailable: available,
+            restoreRate,
+          },
+        },
+      },
+    });
+
+    it.each([
+      [throttled(750, 250), 5_000],
+      [throttled(750, 745), 1_000],
+      [throttled(900, 0, 10), 20_000],
+    ])("%j waits for the missing ones and asks the same again", async (body, ms) => {
+      const { shopify, sent, fetch, wait } = answers(body, answer([node("1")]));
+      const { signal } = new AbortController();
+      const { orders } = await shopify.listOrders(shop, { since, after: null }, signal);
+      expect(orders).toHaveLength(1);
+      expect(wait.mock.calls).toEqual([[ms, signal]]);
+      expect(fetch).toHaveBeenCalledTimes(2);
+      expect(sent(1)).toEqual(sent(0));
+    });
+
+    it("asks once more only, then it is UNAVAILABLE", async () => {
+      const { shopify, fetch } = answers(throttled(750, 0), throttled(750, 0));
+      expect(await codeOf(shopify.listOrders(shop, { since, after: null }))).toBe("UNAVAILABLE");
+      expect(fetch).toHaveBeenCalledTimes(2);
+    });
+
+    it("the real wait ends at a shutdown", async () => {
+      const { shopify, fetch } = connector(200, throttled(2000, 0));
+      const over = new AbortController();
+      const asked = codeOf(shopify.listOrders(shop, { since, after: null }, over.signal));
+      await vi.waitFor(() => expect(fetch).toHaveBeenCalled());
+      over.abort();
+      expect(await asked).toBe("UNAVAILABLE");
+      expect(fetch).toHaveBeenCalledTimes(1);
+    });
+  });
+
   it("paid is PAID or PARTIALLY_REFUNDED, and held is ON_HOLD or SCHEDULED, nothing else", async () => {
     // Every value of Shopify's two lists (2026-10).
     const payments =
@@ -349,7 +427,11 @@ describe("open orders (spec 0022 AC-15, AC-16)", () => {
     expect(sent(2).variables).toMatchObject({ after: "c2" });
   });
 
-  it("an answer to another question is BAD_ANSWER: an older order, or one already passed", async () => {
+  it("an answer to another question is BAD_ANSWER: an older order, a closed one, or one already passed", async () => {
+    const closed = answers(answer([node("7", { closed: true })]));
+    expect(await codeOf(closed.shopify.listOrders(shop, { since, after: null }))).toBe(
+      "BAD_ANSWER",
+    );
     const old = answers(answer([node("7", { createdAt: "2026-10-31T10:00:00Z" })]));
     expect(await codeOf(old.shopify.listOrders(shop, { since, after: null }))).toBe("BAD_ANSWER");
     const passed = answers(answer([node("7")]));
@@ -360,6 +442,10 @@ describe("open orders (spec 0022 AC-15, AC-16)", () => {
     const page = answer([node("1", { lineItems: lines([line(1)], "c1") })]);
     const empty = answers(page, { data: { order: { lineItems: lines([], "c1") } } });
     expect(await codeOf(empty.shopify.listOrders(shop, { since, after: null }))).toBe("BAD_ANSWER");
+    // More lines, and no place to go on from.
+    const more = { ...lines([line(1)]), pageInfo: { hasNextPage: true, endCursor: null } };
+    const lost = answers(answer([node("1", { lineItems: more })]));
+    expect(await codeOf(lost.shopify.listOrders(shop, { since, after: null }))).toBe("BAD_ANSWER");
     const gone = answers(page, { data: { order: null } });
     expect(await codeOf(gone.shopify.listOrders(shop, { since, after: null }))).toBe("UNAVAILABLE");
   });

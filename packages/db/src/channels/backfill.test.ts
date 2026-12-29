@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   createDataProtection,
   Database,
+  disconnectStore,
   failRun,
   importStoreOrder,
   listOrdersToMatch,
@@ -11,6 +12,7 @@ import {
   NO_COUNTS,
   readBackfill,
   readOrderNotes,
+  readRuns,
   saveBackfillProgress,
   schema as s,
   setMapping,
@@ -226,13 +228,13 @@ describe.skipIf(!baseUrl && !process.env.CI)("a store's backfill (spec 0022)", (
 
     // Two clocks that are never on the same day.
     it.each(["Pacific/Kiritimati", "Pacific/Pago_Pago"])(
-      "from today to 60 days back, on the clock of a warehouse in %s",
+      "from today to 59 days back, all of whose orders Shopify still gives, on the clock of a warehouse in %s",
       async (timezone) => {
         const t = await makeTenant(timezone);
-        await expect(start(t, 61)).rejects.toMatchObject({ code: "FROM_TOO_OLD" });
+        await expect(start(t, 60)).rejects.toMatchObject({ code: "FROM_TOO_OLD" });
         await expect(start(t, -1)).rejects.toMatchObject({ code: "FROM_IN_FUTURE" });
         expect((await kept(t)).runs).toEqual([]);
-        for (const back of [60, 0]) {
+        for (const back of [59, 0]) {
           const run = await start(t, back);
           const read = await as(t, (tx) => readBackfill(tx, t.ref, run.id), null);
           const [midnight] = await own<{ at: string }>(
@@ -310,6 +312,10 @@ describe.skipIf(!baseUrl && !process.env.CI)("a store's backfill (spec 0022)", (
         await age("119 minutes");
         await expect(start(t), kind).rejects.toMatchObject({ code: "SYNC_RUNNING" });
         await age("121 minutes");
+        // Whoever looks sees it as failed before the next start changes the row.
+        const seen = await as(t, (tx) => readRuns(tx, t.ref.storeId, { limit: 1 }));
+        expect(seen).toMatchObject([{ kind, status: "failed", errorCode: "RUN_LOST" }]);
+        expect((await kept(t)).runs.at(-1)).toMatchObject({ kind, status: "running" });
         const run = await start(t);
         await save(t, run.id, { from: run.cursor, next: kind });
         await age("121 minutes");
@@ -328,6 +334,38 @@ describe.skipIf(!baseUrl && !process.env.CI)("a store's backfill (spec 0022)", (
     });
   });
 
+  it("a start over a lost run and a disconnect at the same moment do not lock each other out", async () => {
+    const t = await makeTenant();
+    await own(
+      sql`insert into sync_runs (org_id, client_id, store_id, kind, updated_at)
+          values (${t.ref.orgId}, ${t.ref.clientId}, ${t.ref.storeId}, 'products',
+                  now() - interval '3 hours')`,
+    );
+    const fromDate = await day(t, 1);
+    let starting: Promise<unknown> | undefined;
+    await as(t, async (tx) => {
+      // The disconnect has the store; the start comes in between and must wait for it.
+      await tx.execute(sql`select 1 from stores where id = ${t.ref.storeId} for update`);
+      starting = as(t, (other) =>
+        startBackfillRun(other, t.ref, { fromDate, startedBy: t.userId }),
+      ).catch((error: unknown) => error);
+      await expect
+        .poll(async () => {
+          const [row] = await own<{ n: number }>(
+            sql`select count(*)::int as n from pg_stat_activity
+                 where datname = current_database() and wait_event_type = 'Lock'`,
+          );
+          return row!.n;
+        })
+        .toBe(1);
+      await disconnectStore(tx, t.ref);
+    });
+    expect(await starting).toMatchObject({ code: "STORE_NOT_CONNECTED" });
+    expect((await kept(t)).runs).toMatchObject([
+      { status: "failed", errorCode: "STORE_DISCONNECTED" },
+    ]);
+  });
+
   describe("AC-15: the counts and the place", () => {
     it("add up over the pages, and the end is in the audit log", async () => {
       const t = await makeTenant();
@@ -344,8 +382,12 @@ describe.skipIf(!baseUrl && !process.env.CI)("a store's backfill (spec 0022)", (
           resolvedAt: null,
         },
       ]);
-      // A try that is overtaken by the next one counts nothing twice.
-      await expect(save(t, id, { next: "50", counts })).rejects.toThrow("another try");
+      // A try that is overtaken by another one counts nothing twice and moves no place.
+      const late = { from: null, next: "40", counts, unreadable: ["8"] };
+      await expect(save(t, id, late)).rejects.toThrow("another try");
+      const unchanged = await kept(t);
+      expect(unchanged.runs).toEqual(runs);
+      expect(unchanged.exceptions).toEqual(exceptions);
       await save(t, id, {
         from: "50",
         done: true,

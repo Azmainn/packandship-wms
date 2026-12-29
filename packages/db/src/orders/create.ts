@@ -112,7 +112,11 @@ export async function findOrderOnce(
 /**
  * A keyed hash of the address a sales channel sent, normalized as we store it (spec 0022). It
  * tells whether the store's own address changed since, also after ours was corrected here, so
- * it is made from what the store sent and never from the stored fields.
+ * it is made from what the store sent and never from the stored fields. Every caller passes the
+ * whole address as the store sends it: name, company, both street lines, city, region, postal
+ * code, country and phone, since a field left out by one of them reads as a change. An email is
+ * the customer's contact and no part of it, so it changes nothing. A new rule here or in
+ * `normalizeShipTo` needs a new number in front, to tell an old hash from a changed address.
  */
 export function channelAddressHash(dp: DataProtection, orgId: string, sent: ShipTo): string {
   const to = normalizeShipTo({ ...sent, country: sent.country ?? "US" });
@@ -126,10 +130,9 @@ export function channelAddressHash(dp: DataProtection, orgId: string, sent: Ship
     to.postalCode,
     to.country,
     to.phone,
-    to.email,
   ];
   // Never null: the text of a list is not empty.
-  return dp.blindIndex(orgId, "channel_address", JSON.stringify(parts))!;
+  return `v1:${dp.blindIndex(orgId, "channel_address", JSON.stringify(parts))!}`;
 }
 
 /** Inserts the order and its lines as `NEW`. The address is checked here, while it is readable. */

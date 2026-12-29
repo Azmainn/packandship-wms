@@ -1,5 +1,12 @@
 import { Inject, Injectable, Logger } from "@nestjs/common";
-import { type Database, schema as s, setMapping, startProductsRun, type Tx } from "@pns/db";
+import {
+  type Database,
+  readRuns,
+  schema as s,
+  setMapping,
+  startProductsRun,
+  type Tx,
+} from "@pns/db";
 import { EARLY_ORDER_STATUSES } from "@pns/domain";
 import {
   type StoreMapping,
@@ -68,18 +75,7 @@ export class MappingsService {
           .limit(query.limit + 1);
         const items = found.slice(0, query.limit).map(toMapping);
         const last = items.at(-1);
-        const [run] = await tx
-          .select({
-            status: s.syncRuns.status,
-            startedAt: s.syncRuns.startedAt,
-            finishedAt: s.syncRuns.finishedAt,
-            seen: s.syncRuns.seen,
-            errorCode: s.syncRuns.errorCode,
-          })
-          .from(s.syncRuns)
-          .where(and(eq(s.syncRuns.storeId, storeId), eq(s.syncRuns.kind, "products")))
-          .orderBy(desc(s.syncRuns.startedAt))
-          .limit(1);
+        const [run] = await readRuns(tx, storeId, { kind: "products", limit: 1 });
         return storeMappingsSchema.parse({
           items,
           nextCursor:

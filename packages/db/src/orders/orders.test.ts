@@ -5,6 +5,7 @@ import { asc, eq, sql } from "drizzle-orm";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
+  channelAddressHash,
   applyOrderCommand,
   createDataProtection,
   csvSourceId,
@@ -23,7 +24,7 @@ import {
   withBootstrapScope,
   writeOrderFact,
 } from "../index";
-import { channelAddressHash, createOrderOnce } from "./create";
+import { createOrderOnce } from "./create";
 import {
   createTestDatabase,
   createTestOrder,
@@ -478,9 +479,12 @@ describe.skipIf(!baseUrl && !process.env.CI)("order lifecycle", () => {
       const hash = await hashOf(channel(t));
       // The next sync hashes what the store sends, as it sends it.
       expect(hash).toBe(channelAddressHash(dp, t.orgId, shipTo));
-      expect(hash).toMatch(/^[\w-]{43}$/);
+      expect(hash).toMatch(/^v1:[\w-]{43}$/);
       const same = { ...shipTo, region: " TX", postalCode: "78701-0001", country: "USA" };
       expect(await hashOf(channel(t, { shipTo: same }))).toBe(hash);
+      // The customer's email is no part of the address.
+      expect(await hashOf(channel(t, { shipTo: { ...shipTo, email: "a@b.test" } }))).toBe(hash);
+      expect(await hashOf(channel(t, { shipTo: { ...shipTo, email: "" } }))).toBe(hash);
       for (const other of [
         { ...shipTo, address1: "2 Main St" },
         { ...shipTo, address2: "Apt 1" },

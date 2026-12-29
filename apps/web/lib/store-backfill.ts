@@ -30,7 +30,7 @@ export function readFrom(
 /** A refused start: a day out of range at its field, anything else on the form. */
 export function fromErrors(error: unknown): FromErrors {
   if (error instanceof ApiFailure) {
-    if (error.code === "FROM_TOO_OLD") return { from: "Pick a day in the last 60 days." };
+    if (error.code === "FROM_TOO_OLD") return { from: "Pick a day in the last 59 days." };
     if (error.code === "FROM_IN_FUTURE") return { from: "Pick today or an earlier day." };
   }
   return { form: messageOf(error) };
@@ -55,6 +55,8 @@ function failureText(errorCode: string | null): string {
       return "Shopify did not let us read the orders. Check the app's access to orders and customer data in Shopify, then import again.";
     case "BLOCKED":
       return `${BLOCKED} Then import again.`;
+    case "RUN_LOST":
+      return "The import made no progress for 2 hours, so it was stopped. Import again and it carries on from there.";
     default:
       return "The import stopped before the end. Import again.";
   }

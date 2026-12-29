@@ -89,7 +89,9 @@ export async function refreshProducts(
     while (reading) {
       signal?.throwIfAborted();
       const after = place;
-      const page = await askStore(context, ref, (access) => connector.listVariants(access, after));
+      const page = await askStore(context, ref, (access) =>
+        connector.listVariants(access, after, signal),
+      );
       const saved = await db.withScope(scope, (tx) => saveVariantPage(tx, ref, runId, page));
       place = page.next;
       reading = saved && place !== null;

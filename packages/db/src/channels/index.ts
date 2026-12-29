@@ -25,5 +25,5 @@ export {
   saveVariantPage,
   setMapping,
 } from "./mappings";
-export { failRun, lockRunningRun, startProductsRun, type SyncRunRow } from "./runs";
+export { failRun, lockRunningRun, readRuns, startProductsRun, type SyncRunRow } from "./runs";
 export { storeAccess, StoreTokenRefusedError, type TokenRenewal } from "./tokens";

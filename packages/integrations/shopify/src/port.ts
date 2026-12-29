@@ -20,13 +20,20 @@ export interface ChannelConnector {
   exchangeCode(shop: ShopApp & { code: string }): Promise<TokenPair>;
   /** Both tokens change. Safe to repeat with the same token until the new pair is used. */
   renewTokens(shop: ShopApp & { refreshToken: string }): Promise<TokenPair>;
-  /** One page of the store's variants, lowest id first, after the given variant's id. */
-  listVariants(shop: ShopAccess, after: string | null): Promise<VariantPage>;
+  /**
+   * One page of the store's variants, lowest id first, after the given variant's id. When the
+   * store wants us to slow down it waits a moment, which `signal` ends.
+   */
+  listVariants(shop: ShopAccess, after: string | null, signal?: AbortSignal): Promise<VariantPage>;
   /**
    * One page of the store's open orders placed at `since` or later, lowest id first, which is
-   * the order they were made in, after the given order's id.
+   * the order they were made in, after the given order's id. Waits like `listVariants`.
    */
-  listOrders(shop: ShopAccess, page: { since: Date; after: string | null }): Promise<OrderPage>;
+  listOrders(
+    shop: ShopAccess,
+    page: { since: Date; after: string | null },
+    signal?: AbortSignal,
+  ): Promise<OrderPage>;
 }
 
 /** A store and the keys of its own app. */
@@ -95,7 +102,7 @@ export interface StoreOrder {
     country: string | null;
     phone: string | null;
   } | null;
-  /** Only what must be shipped and still has units to fulfil, with those units. */
+  /** Only what must be shipped and still has units to ship, with those units: none refunded. */
   lines: {
     id: string;
     title: string;
