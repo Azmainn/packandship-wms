@@ -41,7 +41,7 @@ const ANOTHER_FILE = (
 );
 
 /** The four numbers, which add up to the rows of the file (AC-4). */
-export function ImportCounts({ job }: { job: ImportJob }) {
+function ImportCounts({ job }: { job: ImportJob }) {
   return (
     <dl className="grid grid-cols-2 gap-x-6 gap-y-4 lg:grid-cols-4">
       {countsOf(job).map(({ label, count, note }) => (
