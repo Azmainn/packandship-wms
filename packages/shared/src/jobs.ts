@@ -58,6 +58,13 @@ export const jobs = {
     name: "channels.renew-tokens",
     payload: z.object({}),
   },
+  /** Makes the orders of a started file (spec 0025 AC-6). */
+  ordersImportFile: { name: "orders.import-file", payload: eventJob },
+  /** Once a day: empties the rows of files uploaded over 30 days ago (spec 0025 AC-9). */
+  importsPurge: {
+    name: "imports.purge",
+    payload: z.object({}),
+  },
 } as const;
 
 /**

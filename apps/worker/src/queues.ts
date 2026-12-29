@@ -38,6 +38,8 @@ export const queueDefinitions = [
   { name: jobs.stockSweepNightly.name, options: { ...options, retryLimit: 1, retryDelay: 60 } },
   { name: jobs.authCleanup.name, options: { ...options, retryLimit: 2, retryDelay: 60 } },
   { name: jobs.stockCheckLedger.name, options: { ...options, retryLimit: 2, retryDelay: 60 } },
+  { name: jobs.ordersImportFile.name, options: patient },
+  { name: jobs.importsPurge.name, options: { ...options, retryLimit: 2, retryDelay: 60 } },
 ] as const;
 
 /**
@@ -51,4 +53,6 @@ export const scheduleDefinitions = [
   { name: jobs.stockSweepNightly.name, cron: "7 8 * * *" },
   { name: jobs.stockCheckLedger.name, cron: "37 8 * * *" },
   { name: jobs.channelsRenewTokens.name, cron: "47 8 * * *" },
+  // Spec 0025: the order files whose 30 days are over.
+  { name: jobs.importsPurge.name, cron: "57 8 * * *" },
 ] as const;

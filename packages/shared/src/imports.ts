@@ -58,6 +58,13 @@ export const importJobSchema = z.object({
     alreadyImported: z.number().int(),
     error: z.number().int(),
   }),
+  /** The rows at each outcome of the import; they add up to `rowCount` too. */
+  outcomes: z.object({
+    pending: z.number().int(),
+    created: z.number().int(),
+    alreadyImported: z.number().int(),
+    error: z.number().int(),
+  }),
   /** The names of the file's columns, in their order. */
   header: z.array(z.string()),
   /** The column of each field, counted from 0; null for none. */
