@@ -9,6 +9,7 @@ import {
   Post,
   Put,
   Query,
+  Res,
   UploadedFile,
   UseInterceptors,
 } from "@nestjs/common";
@@ -17,6 +18,7 @@ import {
   importRowsQuerySchema,
   importUploadInputSchema,
 } from "@pns/shared";
+import type { Response } from "express";
 import { Can } from "../auth/decorators";
 import { CurrentAuth, type RequestAuth } from "../auth/request-auth";
 import { ApiError, parseInput } from "../common/errors";
@@ -30,13 +32,15 @@ const CSV = "text/csv; charset=utf-8";
 export class ImportsController {
   constructor(@Inject(ImportsService) private readonly imports: ImportsService) {}
 
+  /** 201 for a new import, 200 for the one this file made before. */
   @Post()
   @Can("orders.create")
   @UseInterceptors(CsvUploadInterceptor)
-  upload(
+  async upload(
     @CurrentAuth() auth: RequestAuth,
     @Body() body: unknown,
     @UploadedFile() file: UploadedCsv | undefined,
+    @Res({ passthrough: true }) res: Response,
   ) {
     const { clientId } = parseInput(importUploadInputSchema, { ...(body as object | undefined) });
     if (!file) {
@@ -44,7 +48,9 @@ export class ImportsController {
         issues: [{ path: "file", code: "invalid_type" }],
       });
     }
-    return this.imports.upload(auth, clientId, file);
+    const { job, created } = await this.imports.upload(auth, clientId, file);
+    res.status(created ? 201 : 200);
+    return job;
   }
 
   /** Before `:id`, which would take the name for an id. */
@@ -85,9 +91,15 @@ export class ImportsController {
 
   @Get(":id/errors.csv")
   @Can("orders.create")
-  @Header("content-type", CSV)
-  @Header("content-disposition", 'attachment; filename="import-errors.csv"')
-  errors(@CurrentAuth() auth: RequestAuth, @Param("id", ParseUUIDPipe) id: string) {
-    return this.imports.errorFile(auth, id);
+  async errors(
+    @CurrentAuth() auth: RequestAuth,
+    @Param("id", ParseUUIDPipe) id: string,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const file = await this.imports.errorFile(auth, id);
+    // Not as `@Header`: a 404 or 410 would be saved as a file too.
+    res.setHeader("content-type", CSV);
+    res.setHeader("content-disposition", 'attachment; filename="import-errors.csv"');
+    return file;
   }
 }

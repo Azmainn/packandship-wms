@@ -110,7 +110,8 @@ function toOrderInput(
       return {
         title: row.title ?? product?.name ?? row.sku!,
         quantity: row.quantity!,
-        skuId: product?.id,
+        // An archived product would stay on the line, and nobody could match it to another.
+        skuId: product?.active ? product.id : undefined,
         externalSku: row.sku!,
       };
     }),

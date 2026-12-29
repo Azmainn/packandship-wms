@@ -51,7 +51,16 @@ describe("columns (AC-2)", () => {
 
   it("a row of data is no header", () => {
     expect(isImportHeader(HEADER)).toBe(true);
-    for (const cells of [GOOD, ["", " "], [], ["a", "jane@example.com"], ["a", " 2 "], ["9.5"]]) {
+    for (const cells of [
+      GOOD,
+      ["", " "],
+      [],
+      ["a", "jane@example.com"],
+      ["a", " 2 "],
+      ["9.5"],
+      ["a", "78701-1234"],
+      ["+1 (512) 555-0100"],
+    ]) {
       expect(isImportHeader(cells), cells.join()).toBe(false);
     }
   });
@@ -142,7 +151,7 @@ describe("rows and orders (AC-3, AC-5)", () => {
     const groups = group([
       row(2),
       row(3, { 0: "1002" }),
-      row(4, { 0: " 1001\u200b", 7: "MUG", 4: "Texas" }),
+      row(4, { 0: " \u200e1001\u202c\u200b", 7: "MUG", 4: "Texas" }),
       row(5, { 0: "" }),
       row(6, { 0: "" }),
     ]);
@@ -188,16 +197,17 @@ describe("rows and orders (AC-3, AC-5)", () => {
 
 describe("the CSV we write (AC-8)", () => {
   it("defuses a formula and quotes what needs it", () => {
-    expect(csvLine(["=1+1", "+1 512", "-2", "@x", " =1", "a", 'say "hi"', "x,y", "l\nm"])).toBe(
-      `'=1+1,'+1 512,'-2,'@x,' =1,a,"say ""hi""","x,y","l\nm"\r\n`,
-    );
+    expect(
+      csvLine(["=1+1", "+1 512", "-2", "@x", " =1", "\uff1d1", "a", 'say "hi"', "x,y", "l\nm"]),
+    ).toBe(`'=1+1,'+1 512,'-2,'@x,' =1,'\uff1d1,a,"say ""hi""","x,y","l\nm"\r\n`);
   });
 
   it("reads a defused cell back as it was, and leaves a real apostrophe", () => {
-    expect(["'=1+1", "'+1 512", "' =1", "'tis", "O'Neil"].map(unguardCell)).toEqual([
+    expect(["'=1+1", "'+1 512", "' =1", "'\uff1d1", "'tis", "O'Neil"].map(unguardCell)).toEqual([
       "=1+1",
       "+1 512",
       " =1",
+      "\uff1d1",
       "'tis",
       "O'Neil",
     ]);

@@ -56,6 +56,8 @@ ALTER TABLE "import_jobs" ADD CONSTRAINT "import_jobs_store_fk" FOREIGN KEY ("st
 ALTER TABLE "import_jobs" ADD CONSTRAINT "import_jobs_created_by_fk" FOREIGN KEY ("created_by","org_id") REFERENCES "public"."users"("id","org_id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "import_rows" ADD CONSTRAINT "import_rows_job_fk" FOREIGN KEY ("job_id","client_id","org_id") REFERENCES "public"."import_jobs"("id","client_id","org_id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "import_rows" ADD CONSTRAINT "import_rows_order_fk" FOREIGN KEY ("order_id","client_id","org_id") REFERENCES "public"."orders"("id","client_id","org_id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
+CREATE INDEX "import_jobs_client_file_idx" ON "import_jobs" USING btree ("client_id","file_sha256");--> statement-breakpoint
+CREATE INDEX "import_jobs_client_newest_idx" ON "import_jobs" USING btree ("client_id","created_at" DESC NULLS FIRST,"id" DESC NULLS FIRST);--> statement-breakpoint
 CREATE INDEX "import_jobs_to_purge_idx" ON "import_jobs" USING btree ("purge_after") WHERE purged_at IS NULL;--> statement-breakpoint
 -- 2. Who sees what: every role that may import, inside its own clients.
 ALTER TABLE import_jobs ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
@@ -66,10 +68,12 @@ ALTER TABLE import_rows ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
 CREATE POLICY import_rows_app ON import_rows FOR ALL TO pns_app
   USING (org_id = app.org_id() AND app.client_visible(client_id))
   WITH CHECK (org_id = app.org_id() AND app.client_visible(client_id));--> statement-breakpoint
--- An import never moves to another org, client or store, and its file is never another one. A
--- row is emptied, never deleted. No DELETE and no TRUNCATE.
-GRANT SELECT, INSERT, UPDATE (mapping, status, ready_count, waiting_count, duplicate_count,
-  error_count, error_code, started_at, finished_at, purged_at) ON import_jobs TO pns_app;--> statement-breakpoint
+-- An import never moves to another org, client or store, and its hash is never another one. A
+-- row is emptied, never deleted. No DELETE and no TRUNCATE. The file name, the header and
+-- order_ref are plain text that may hold a customer's details: the purge empties them too.
+GRANT SELECT, INSERT, UPDATE (file_name, header, mapping, status, ready_count, waiting_count,
+  duplicate_count, error_count, error_code, started_at, finished_at, purged_at)
+  ON import_jobs TO pns_app;--> statement-breakpoint
 GRANT SELECT, INSERT, UPDATE (order_ref, preview, outcome, reason_codes, order_id, cells_enc)
   ON import_rows TO pns_app;--> statement-breakpoint
 -- 3. The imports whose rows are to be emptied before a time, over every org, after the given

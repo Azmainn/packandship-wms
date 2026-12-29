@@ -79,10 +79,17 @@ export class ImportsService {
     @Inject(DATA_PROTECTION) private readonly dp: DataProtection,
   ) {}
 
-  /** `POST /imports` (AC-1, AC-2, AC-4). A refused file keeps nothing. */
-  async upload(actor: RequestAuth, clientId: string, file: UploadedCsv): Promise<ImportJob> {
+  /**
+   * `POST /imports` (AC-1, AC-2, AC-4). A refused file keeps nothing, and a file the client has
+   * already answers the import that is there.
+   */
+  async upload(
+    actor: RequestAuth,
+    clientId: string,
+    file: UploadedCsv,
+  ): Promise<{ job: ImportJob; created: boolean }> {
     const { header, rows } = readCsvFile(file.buffer);
-    const job = await this.#scoped(actor, (tx) =>
+    const { job, created } = await this.#scoped(actor, (tx) =>
       createImport(tx, this.dp, {
         clientId,
         userId: actor.userId,
@@ -92,9 +99,11 @@ export class ImportsService {
         rows,
       }),
     );
-    const { id: importId, orgId, rowCount } = job;
-    this.#log.log({ event: "import.created", orgId, clientId, importId, rowCount });
-    return toImport(job);
+    if (created) {
+      const { id: importId, orgId, rowCount } = job;
+      this.#log.log({ event: "import.created", orgId, clientId, importId, rowCount });
+    }
+    return { job: toImport(job), created };
   }
 
   /** `GET /imports/:id`. */

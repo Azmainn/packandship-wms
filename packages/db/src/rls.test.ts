@@ -369,14 +369,12 @@ describe.skipIf(!baseUrl && !process.env.CI)("tenancy and row level security", (
           "source_ref",
           "store_id",
         ],
-        // Spec 0025: the file, its owner and its purge day stay; so does a row's place.
+        // Spec 0025: the file's hash, its owner and its purge day stay; so does a row's place.
         import_jobs: [
           "client_id",
           "created_at",
           "created_by",
-          "file_name",
           "file_sha256",
-          "header",
           "id",
           "org_id",
           "purge_after",

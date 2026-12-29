@@ -27,7 +27,10 @@ import { users } from "./tenancy";
 const at = (name: string) => timestamp(name, { withTimezone: true });
 const count = (name: string) => integer(name).notNull().default(0);
 
-/** A file of orders for one client and what the preview says of it (spec 0025). */
+/**
+ * A file of orders for one client and what the preview says of it (spec 0025). The file name and
+ * the header are plain text, as is `order_ref` of a row: the purge empties them with the cells.
+ */
 export const importJobs = pgTable(
   "import_jobs",
   {
@@ -71,6 +74,13 @@ export const importJobs = pgTable(
       foreignColumns: [users.id, users.orgId],
     }).onDelete("restrict"),
     unique("import_jobs_id_client_id_org_id_key").on(t.id, t.clientId, t.orgId),
+    /** The same file again (AC-1), and the client's last import (AC-2). */
+    index("import_jobs_client_file_idx").on(t.clientId, t.fileSha256),
+    index("import_jobs_client_newest_idx").on(
+      t.clientId,
+      t.createdAt.desc().nullsFirst(),
+      t.id.desc().nullsFirst(),
+    ),
     index("import_jobs_to_purge_idx")
       .on(t.purgeAfter)
       .where(sql`purged_at IS NULL`),

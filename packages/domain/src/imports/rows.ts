@@ -2,38 +2,7 @@ import { type NormalizedShipTo, normalizeShipTo } from "../orders/address";
 import type { ImportField, ImportMapping } from "./columns";
 import { countryCode } from "./countries";
 import { unguardCell } from "./csv";
-
-/** Why a row of an order file can't be read (spec 0025 AC-3, AC-5). */
-export const IMPORT_ROW_ERRORS = [
-  "REFERENCE_MISSING",
-  "SKU_MISSING",
-  "QUANTITY_MISSING",
-  "QUANTITY_INVALID",
-  "COUNTRY_UNKNOWN",
-  "DATE_INVALID",
-  "VALUE_TOO_LONG",
-  "TOO_MANY_CELLS",
-  "TOO_MANY_LINES",
-  "ROWS_DISAGREE",
-  "ORDER_HAS_ERRORS",
-] as const;
-export type ImportRowError = (typeof IMPORT_ROW_ERRORS)[number];
-
-/** How each reads, in the error file and on the screen. The only such map. */
-export const IMPORT_ROW_ERROR_LABELS: Record<ImportRowError, string> = {
-  REFERENCE_MISSING: "The order reference is missing",
-  SKU_MISSING: "The SKU code is missing",
-  QUANTITY_MISSING: "The quantity is missing",
-  QUANTITY_INVALID: "The quantity is not a whole number from 1 to 100,000",
-  COUNTRY_UNKNOWN: "The country is not a two letter code or an English name we know",
-  DATE_INVALID: "The placed date is not a date we can read (use YYYY-MM-DD or MM/DD/YYYY)",
-  VALUE_TOO_LONG: "A value is too long",
-  TOO_MANY_CELLS:
-    "The row has more cells than the header (put a value that holds a comma in quotes)",
-  TOO_MANY_LINES: "The order has more than 500 lines",
-  ROWS_DISAGREE: "The rows of this order have different addresses",
-  ORDER_HAS_ERRORS: "Another row of this order can't be read",
-};
+import type { ImportRowError } from "./errors";
 
 export interface ImportCells {
   rowNo: number;
@@ -62,8 +31,11 @@ export interface ImportGroup {
   rows: ImportRow[];
 }
 
-/** Marks that show nothing and come along when a cell is pasted; one would hide a repeat. */
-const UNSEEN = /[\u00ad\u200b\u2060\ufeff]/g;
+/**
+ * Marks that show nothing and come along when a cell is pasted; one would hide a repeat. The
+ * same as `normalizeShipTo` takes off an address.
+ */
+const UNSEEN = /[\u00ad\u061c\u200b\u200e\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/g;
 const clean = (cell: string | undefined): string | null =>
   unguardCell((cell ?? "").replace(UNSEEN, "").trim()).trim() || null;
 

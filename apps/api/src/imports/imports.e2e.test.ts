@@ -1,4 +1,7 @@
 import { randomUUID } from "node:crypto";
+import { type ClientRequest, request as httpRequest } from "node:http";
+import type { AddressInfo } from "node:net";
+import { inspect } from "node:util";
 import { Logger } from "@nestjs/common";
 import { csvSourceId, Database, importOrder } from "@pns/db";
 import { testBaseUrl } from "@pns/db/testing";
@@ -110,13 +113,17 @@ describe.skipIf(!baseUrl && !process.env.CI)("order files over HTTP (spec 0025)"
     request(h.app.getHttpServer())
       .post("/api/v1/imports")
       .set({ cookie, origin: ORIGIN, "sec-fetch-site": "same-origin" });
+  let files = 0;
+  /** A text gets some empty lines at its end, so each is another file; `same` sends it as it is. */
   const upload = async (
     file: string | Buffer,
-    { cookie = cookies.admin, clientId = a.c1.id, name = "orders.csv" } = {},
-  ) =>
-    (await multipart(cookie)
+    { cookie = cookies.admin, clientId = a.c1.id, name = "orders.csv", same = false } = {},
+  ) => {
+    const bytes = typeof file === "string" && !same ? file + "\n".repeat(++files) : file;
+    return (await multipart(cookie)
       .field("clientId", clientId)
-      .attach("file", Buffer.from(file as string), name)) as unknown as Res;
+      .attach("file", Buffer.from(bytes as string), name)) as unknown as Res;
+  };
   const uploaded = async (file: string | Buffer, options?: Parameters<typeof upload>[1]) => {
     const res = await upload(file, options);
     expect(res.status, res.text).toBe(201);
@@ -302,12 +309,65 @@ describe.skipIf(!baseUrl && !process.env.CI)("order files over HTTP (spec 0025)"
       const text = csv(line("1"));
       const padded = `${text}\n${"\n".repeat(IMPORT_FILE_BYTES_MAX - text.length - 1)}`;
       expect(Buffer.byteLength(padded)).toBe(IMPORT_FILE_BYTES_MAX);
-      expect((await uploaded(padded)).rowCount).toBe(1);
+      expect((await uploaded(padded, { same: true })).rowCount).toBe(1);
       const many = Array.from({ length: 5_000 }, (_, i) => line(`N-${i}`));
       const job = await uploaded(csv(...many));
       expect(job.counts.ready).toBe(5_000);
       expect((await remap(job.id, job.mapping)).status).toBe(200);
     }, 60_000);
+
+    it("the same file again answers the import that is there, until it is purged", async () => {
+      const file = csv(line("SAME-1"));
+      const first = await uploaded(file, { same: true });
+      const before = await written();
+      for (const cookie of [cookies.admin, cookies.client_admin]) {
+        const res = await upload(file, { same: true, cookie, name: "other-name.csv" });
+        expect([res.status, importJobSchema.parse(res.body)]).toEqual([200, first]);
+      }
+      expect(await written()).toEqual(before);
+      const other = await uploaded(file, { same: true, clientId: a.c2.id });
+      expect(other.id).not.toBe(first.id);
+      await rows("update import_jobs set purged_at = now() where id = $1", [first.id]);
+      expect((await uploaded(file, { same: true })).id).not.toBe(first.id);
+    });
+
+    it("two uploads at a time; one that is cut off frees its place and is no error of ours", async () => {
+      const server = await h.app.listen(0, "127.0.0.1").then(() => h.app.getHttpServer());
+      const open: ClientRequest[] = [];
+      const from = logged.length;
+      for (let i = 0; i < 2; i++) {
+        const req = httpRequest({
+          host: "127.0.0.1",
+          port: (server.address() as AddressInfo).port,
+          method: "POST",
+          path: "/api/v1/imports",
+          headers: {
+            cookie: cookies.admin,
+            origin: ORIGIN,
+            "sec-fetch-site": "same-origin",
+            "content-type": "multipart/form-data; boundary=b",
+          },
+        });
+        req.on("error", () => undefined);
+        req.write(
+          '--b\r\ncontent-disposition: form-data; name="file"; filename="a.csv"\r\n\r\nOrder,',
+        );
+        open.push(req);
+      }
+      await vi.waitFor(
+        async () => {
+          const res = await upload(csv(line("GATE-1")));
+          expect([res.status, res.body.code]).toEqual([429, "TOO_MANY_UPLOADS"]);
+        },
+        { timeout: 10_000, interval: 100 },
+      );
+      for (const req of open) req.destroy();
+      await vi.waitFor(async () => expect((await upload(csv(line("GATE-2")))).status).toBe(201), {
+        timeout: 10_000,
+        interval: 100,
+      });
+      expect(inspect(logged.slice(from), { depth: 6 })).not.toMatch(/abort|unexpected|Error/i);
+    }, 30_000);
 
     it("needs a file and a client id, and nothing else", async () => {
       const post = () => multipart(cookies.admin);
@@ -567,6 +627,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("order files over HTTP (spec 0025)"
     ]) {
       expect(res.status).toBe(410);
       expect((JSON.parse(res.text) as { code: string }).code).toBe("ROWS_PURGED");
+      expect(res.headers["content-disposition"]).toBeUndefined();
     }
   });
 

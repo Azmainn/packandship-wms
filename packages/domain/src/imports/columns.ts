@@ -151,9 +151,9 @@ export function guessImportMapping(header: readonly string[]): ImportMapping {
 
 /**
  * Whether the first row of a file names its columns: it has a name, and none that is only a
- * number, as every row of data has (its quantity). Such a row would lose an order and store a
+ * number, a phone or a ZIP, as every row of data has (its quantity). Such a row would lose an order and store a
  * customer's details as column names.
  */
 export const isImportHeader = (cells: readonly string[]): boolean =>
   cells.some((cell) => cell.trim() !== "") &&
-  !cells.some((cell) => /^\s*\d+(?:[.,]\d+)?\s*$/.test(cell) || cell.includes("@"));
+  !cells.some((cell) => /^(?=.*\d)[\d\s().,+/-]+$/.test(cell) || cell.includes("@"));

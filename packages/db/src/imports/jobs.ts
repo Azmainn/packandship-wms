@@ -1,6 +1,6 @@
 import { guessImportMapping, type ImportCells, type ImportMapping } from "@pns/domain";
 import type { ImportPreview } from "@pns/shared";
-import { and, asc, desc, eq, gt, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, isNull, or, sql } from "drizzle-orm";
 import { recordAudit } from "../audit";
 import type { Tx } from "../database";
 import type { DataProtection } from "../protection";
@@ -42,7 +42,8 @@ async function lastMapping(tx: Tx, clientId: string, header: readonly string[]) 
 
 /**
  * Stores a file that was read, its rows encrypted, with the first preview (spec 0025 AC-1 to
- * AC-4). Makes no order. The caller's route checks `orders.create`; row level security limits
+ * AC-4). Makes no order. The same file for the same client answers the import that is there, as
+ * it is, until that one is purged. The caller's route checks `orders.create`; row level security limits
  * the client.
  */
 export async function createImport(
@@ -56,11 +57,27 @@ export async function createImport(
     header: string[];
     rows: readonly ImportCells[];
   },
-): Promise<ImportJobRow> {
-  const { header, rows } = input;
+): Promise<{ job: ImportJobRow; created: boolean }> {
+  const { header, rows, fileSha256 } = input;
   const target = await readImportTarget(tx, input.clientId);
   if (target.clientStatus === "archived") throw new ImportJobError("CLIENT_ARCHIVED");
   const { orgId, clientId } = target;
+  // Two uploads of one file at once make one import: the second waits here for the first.
+  await tx.execute(
+    sql`select pg_advisory_xact_lock(hashtextextended(${`import|${clientId}|${fileSha256}`}, 0))`,
+  );
+  const [same] = await tx
+    .select()
+    .from(importJobs)
+    .where(
+      and(
+        eq(importJobs.clientId, clientId),
+        eq(importJobs.fileSha256, fileSha256),
+        isNull(importJobs.purgedAt),
+      ),
+    )
+    .limit(1);
+  if (same) return { job: same, created: false };
   const mapping = (await lastMapping(tx, clientId, header)) ?? guessImportMapping(header);
   const planned = await planImport(tx, target, {
     rows,
@@ -75,7 +92,7 @@ export async function createImport(
       clientId,
       storeId: target.storeId,
       fileName: input.fileName,
-      fileSha256: input.fileSha256,
+      fileSha256,
       rowCount: rows.length,
       header,
       mapping,
@@ -110,7 +127,7 @@ export async function createImport(
     targetId: job.id,
     details: { rowCount: rows.length },
   });
-  return job;
+  return { job, created: true };
 }
 
 /** The import, or undefined when this scope does not see it. */

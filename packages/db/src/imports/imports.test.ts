@@ -58,17 +58,19 @@ describe.skipIf(!baseUrl && !process.env.CI)("stored order files", () => {
     clientIds,
     userId: org.userId,
   });
-  const store = (org: Org, clientId: string) =>
+  const storeFile = (org: Org, clientId: string, fileSha256: string) =>
     app.withScope(scope(org), (tx) =>
       createImport(tx, dp, {
         clientId,
         userId: org.userId,
         fileName: "orders.csv",
-        fileSha256: "0".repeat(64),
+        fileSha256,
         header: HEADER,
         rows: [{ rowNo: 2, cells: ["1001", "Jane Smith", "TEE", "1"] }],
       }),
     );
+  const store = async (org: Org, clientId: string) =>
+    (await storeFile(org, clientId, randomUUID())).job;
   const codeOf = async (work: Promise<unknown>) => {
     try {
       await work;
@@ -149,11 +151,36 @@ describe.skipIf(!baseUrl && !process.env.CI)("stored order files", () => {
     for (const table of [s.importJobs, s.importRows]) {
       expect(await codeOf(app.withScope(scope(a), (tx) => tx.delete(table)))).toBe("42501");
     }
-    for (const set of [{ fileName: "x" }, { purgeAfter: new Date() }, { clientId: a.c1 }]) {
+    for (const set of [{ fileSha256: "x" }, { purgeAfter: new Date() }, { clientId: a.c1 }]) {
       expect(await codeOf(app.withScope(scope(a), (tx) => tx.update(s.importJobs).set(set)))).toBe(
         "42501",
       );
     }
+  });
+
+  it("the same file is one import, also at once, until it is purged", async () => {
+    const sha = randomUUID();
+    const both = await Promise.all([storeFile(a, a.c1, sha), storeFile(a, a.c1, sha)]);
+    expect(both.map((r) => r.created).sort()).toEqual([false, true]);
+    expect(both[0].job).toEqual(both[1].job);
+    const { job } = both[0];
+    const other = await storeFile(a, a.c2, sha);
+    expect(other.created).toBe(true);
+    expect(other.job.id).not.toBe(job.id);
+    // The purge empties all that is plain text too, as the app login.
+    await app.withScope(scope(a), async (tx) => {
+      await tx
+        .update(s.importJobs)
+        .set({ fileName: "", header: [], purgedAt: new Date() })
+        .where(eq(s.importJobs.id, job.id));
+      await tx
+        .update(s.importRows)
+        .set({ cellsEnc: null, orderRef: null })
+        .where(eq(s.importRows.jobId, job.id));
+    });
+    const again = await storeFile(a, a.c1, sha);
+    expect(again.created).toBe(true);
+    expect(again.job.id).not.toBe(job.id);
   });
 
   it("a row's cells decrypt in their own place only", async () => {

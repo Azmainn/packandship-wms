@@ -77,15 +77,64 @@ describe("readCsvFile", () => {
     ["NOT_UTF8", Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from("Order,Qty", "utf16le")])],
     ["NOT_CSV", Buffer.from([0x50, 0x4b, 0x03, 0x04, 0x14, 0x20, 0x08])],
     ["NOT_CSV", Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1, 0x00])],
-    ["NOT_CSV", `${HEADER}\n${"a,".repeat(501)}`],
+    ["NOT_CSV", `${HEADER}\n${"a,".repeat(101)}`],
+    ["NOT_CSV", "<!DOCTYPE html>\n<html><body>Sign in, please</body></html>"],
+    ["NOT_CSV", '[{"order": "1001", "sku": "TEE"}]'],
+    ["NOT_CSV", '{\n  "orders": []\n}'],
     ["WRONG_SEPARATOR", "Order;Name;SKU\n1;a;b"],
     ["WRONG_SEPARATOR", "Order\tName\tSKU\n1\ta\tb"],
     ["NO_HEADER", ""],
     ["NO_HEADER", "\n,,\n"],
     ["NO_HEADER", "1001,Jane Smith,TEE,2\n1002,John Smith,TEE,1"],
-    ["NO_HEADER", "a,".repeat(501)],
+    ["NO_HEADER", "a,".repeat(101)],
     ["NO_HEADER", `Order,${"a".repeat(201)}`],
   ])("%s", (code, text) => expect(refusal(text).code).toBe(code));
+
+  it("reads 100 columns", () => {
+    const names = Array.from(
+      { length: 100 },
+      (_, i) => `Column ${String.fromCharCode(65 + (i % 26))}`,
+    );
+    expect(read(names.join(",")).header).toHaveLength(100);
+  });
+
+  it.each([
+    ["looks like a row of data", "1001,Jane Smith,TEE,2"],
+    ["at most 100", "a,".repeat(101)],
+    ["at most 200 characters", "a".repeat(201)],
+    ["is empty", ""],
+  ])("says what is wrong with the first row: %s", (why, text) =>
+    expect(refusal(text).message).toContain(why),
+  );
+
+  it("says so when too many rows have another width, not that there are 5,000", () => {
+    const { code, message } = refusal(`${HEADER}\n${"1\n".repeat(4_000)}${" \n".repeat(6_001)}`);
+    expect([code, message]).toEqual([
+      "TOO_MANY_ROWS",
+      expect.stringContaining("More than 10,000 rows are blank") as string,
+    ]);
+  });
+
+  // The relaxed parser would make one order of these two, with the first one's reference.
+  it.each(["\n", "\r\n", "\r"])(
+    "a quote closed in a later row is refused with its line (%j)",
+    (end) => {
+      const answer = refusal(
+        [
+          "Order,Name,Address 1,City,State,ZIP,SKU,Quantity",
+          '1000,"Ann\nLee",2 Elm St,Austin,TX,78701,TEE,1'.replace("\n", end),
+          '1001,"Jane Smith,1 Main St,Austin,TX,78701,TEE,1',
+          '1002,Bob "Bobby" Lee,9 Oak Ave,Dallas,TX,75001,MUG,3',
+        ].join(end),
+      );
+      expect(answer).toMatchObject({ code: "NOT_CSV", details: { line: 4 } });
+      expect(JSON.stringify(answer)).not.toMatch(/Jane|Bob|Ann/);
+    },
+  );
+
+  it("a value that begins with a quote of its own is read", () => {
+    expect(read(`${HEADER}\n1,a,"""Big"" tee, red",1`).rows[0]!.cells[2]).toBe('"Big" tee, red');
+  });
 
   it("a quote that never closes is refused with its line, and quotes no cell", () => {
     const answer = refusal(`${HEADER}\n1,a,b,1\n2,"Jane Smith,TEE,2\n3,a,b,1`);

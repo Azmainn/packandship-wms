@@ -1,5 +1,5 @@
 {
-  "id": "90051631-ab64-459f-9ca7-0da452ec271d",
+  "id": "884bec30-02cb-479a-9d33-19b88d90faea",
   "prevId": "6f69f735-0275-4d3f-a08e-bad3b4fc5636",
   "version": "7",
   "dialect": "postgresql",
@@ -3649,6 +3649,54 @@
         }
       },
       "indexes": {
+        "import_jobs_client_file_idx": {
+          "name": "import_jobs_client_file_idx",
+          "columns": [
+            {
+              "expression": "client_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "file_sha256",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "import_jobs_client_newest_idx": {
+          "name": "import_jobs_client_newest_idx",
+          "columns": [
+            {
+              "expression": "client_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "first"
+            },
+            {
+              "expression": "id",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "first"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "import_jobs_to_purge_idx": {
           "name": "import_jobs_to_purge_idx",
           "columns": [

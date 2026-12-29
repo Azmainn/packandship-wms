@@ -118,4 +118,4 @@ export {
   type ImportMapping,
   REQUIRED_IMPORT_FIELDS,
 } from "./imports/columns";
-export { IMPORT_ROW_ERROR_LABELS, IMPORT_ROW_ERRORS } from "./imports/rows";
+export { IMPORT_ROW_ERROR_LABELS, IMPORT_ROW_ERRORS } from "./imports/errors";
