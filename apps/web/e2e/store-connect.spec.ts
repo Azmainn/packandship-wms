@@ -328,5 +328,7 @@ test("AC-11: a disconnect asks first, keeps the orders, and the store can be con
   await button(page, `Connect ${STORE}`).click();
   // The secret is never shown again.
   await expect(connectForm(page).getByLabel("Client secret")).toHaveValue("");
+  // A toast that is fading out fails the contrast check; read the page once it has gone.
+  await expect(page.locator("[data-sonner-toast]")).toHaveCount(0, { timeout: 15_000 });
   expect(await seriousAxe(page)).toEqual([]);
 });
