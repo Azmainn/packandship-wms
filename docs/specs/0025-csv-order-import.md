@@ -2,10 +2,11 @@
 
 **Date**: 2026-12-27
 **Status**: Accepted (Ayaz, 27 Dec 2026)
+**Changed on 29 Dec 2026**: edits H1 to H7 of the wave 6 plan (`docs/reviews/2026-12-29-wave-6-plan.md`), all for PR 2: the start route, the import answer, the job, the purge, the screens and what PR 1's review left owed. Sentences that end with "(agent default, Ayaz to confirm)" fill a silence in this spec and wait for Ayaz.
 
 ## Summary
 
-A person uploads a CSV file of orders for one client, checks a preview that shows how the columns were read and what will happen to every row, and then starts the import. Rows that can ship become Ready to ship, rows that are readable but can't ship yet wait in New with their reason, and rows that can't be read go to an error file. The same file imported five times creates each order once. For building, it means two tables (migration 0018), seven routes (six in PR 1; Ayaz, 28 Dec 2026), one worker job and one screen.
+A person uploads a CSV file of orders for one client, checks a preview that shows how the columns were read and what will happen to every row, and then starts the import. Rows that can ship become Ready to ship, rows that are readable but can't ship yet wait in New with their reason, and rows that can't be read go to an error file. The same file imported five times creates each order once. For building, it means two tables (migration 0018), seven routes (six in PR 1; Ayaz, 28 Dec 2026), two worker jobs (the import and the purge) and one screen at two addresses.
 
 **Owner basis (Ayaz, 27 Dec 2026, ADR 0006)**: a readable row is imported and waits in New with its reason, like a manual order saved incomplete; the preview shows three counts first (ready, will wait, can't be read). The people who create orders may import: admins, supervisors and client admins. The tables were confirmed.
 
@@ -38,7 +39,7 @@ The scope row and the blueprint speak of "draft or ready orders". There is no dr
 - **AC-7 (once)**: The same file started five times, or two people starting it at the same moment, creates each order once; the other rows end as "Already imported". A reference that exists is skipped, never updated.
 - **AC-8 (error file)**: After the preview and after the import the person can download a CSV of the rows that can't be read: the file's own columns in their order plus a last column "Error" with the reasons in plain words. A cell that starts with `=`, `+`, `-` or `@` is written with a leading apostrophe, so a spreadsheet never runs it. The full width forms of these signs count too.
 - **AC-9 (privacy)**: The rows are stored encrypted with the data keys and are emptied 30 days after the upload by a daily job; counts, outcomes and order links stay. The purge also empties what is stored as plain text and may hold a customer's details: the file name, the header and the order references (Ayaz, 29 Dec 2026). No log line holds a cell.
-- **AC-10 (stops)**: If the client is archived or the import is refused for another reason that hits every order, the job stops, marks the import `failed` with the code, and the rows not yet tried keep the outcome `pending`. It can be started again.
+- **AC-10 (stops)**: If the client is archived or the import is refused for another reason that hits every order, the job stops, marks the import `failed` with the code, and the rows not yet tried keep the outcome `pending`. It can be started again. When the job itself keeps failing, its last attempt marks the import `failed` with `INTERNAL_ERROR` before it throws (agent default, Ayaz to confirm).
 - **AC-11 (roles and isolation)**: Operators, finance and client viewers get `403`. A client admin can upload only for their own client and sees only their own client's imports; another client's import answers `404`.
 
 ## Options considered
@@ -116,11 +117,23 @@ The purge sets `file_name` to `''` and `header` to `[]`, sets `cells_enc` and `o
 | `/:id` | GET | none | status, counts, mapping, header | `404` |
 | `/:id/rows` | GET | `preview?`, `cursor`, `limit` | rows: number, reference, outcome, reasons, order link | `404`; `410 ROWS_PURGED` |
 | `/:id/mapping` | PUT | `mapping` | the import, worked out again | `409 IMPORT_STARTED`; `422` |
-| `/:id/start` | POST | header `idempotency-key` | the import | `409 MAPPING_INCOMPLETE`, `IMPORT_RUNNING` |
+| `/:id/start` | POST | header `idempotency-key` | the import | `409 MAPPING_INCOMPLETE`, `IMPORT_RUNNING`; `410 ROWS_PURGED` |
 | `/:id/errors.csv` | GET | none | the error file | `404`; `410 ROWS_PURGED` |
 | `/template.csv` | GET | none | the template | none |
 
 The template route is declared before `/:id`, because `GET /imports/template.csv` would otherwise match `GET /imports/:id`; a test shows it (Ayaz, 28 Dec 2026).
+
+The start route (PR 2): the `idempotency-key` header is required and checked for shape but not stored, because the status makes a start once only; an import that is `importing` answers `409 IMPORT_RUNNING`, one that is `done` answers `200` and writes nothing, and a purged one answers `410 ROWS_PURGED` (agent default, Ayaz to confirm).
+
+The import answer (PR 2) gains `outcomes` (`pending`, `created`, `alreadyImported`, `error`), counted from the rows, and the four preview counts stay (agent default, Ayaz to confirm).
+
+**Jobs and events** (PR 2):
+
+- The event `import.started` (`{ importId }`) routes to the job `orders.import-file`, on the patient queue options of `apps/worker/src/queues.ts`.
+- The job `imports.purge` runs daily from `scheduleDefinitions`.
+- The import job runs as the system, under the import's org and its one client; each batch locks the import row first and reads its `pending` rows under that lock; the person who started is in the audit row (agent default, Ayaz to confirm).
+
+**Screens** (PR 2): `/orders/import` and `/orders/import/[id]`, under the nav key `orders` plus `orders.create`; a secondary button "Import CSV" sits beside "New order"; there is no list of earlier imports (agent default, Ayaz to confirm).
 
 **Value sourcing**:
 
@@ -147,7 +160,7 @@ Fields a column may fill: order reference, name, company, address 1, address 2, 
 - A row is never changed after the import wrote its outcome, except the emptying of `cells_enc` and `order_ref` at the purge (Ayaz, 29 Dec 2026).
 - The file is never executed, never rendered as HTML, and never logged.
 
-**Security model**: `orders.create` (admin, supervisor, client admin within their clients). The upload is limited to 5 MB before it is parsed. Customer details are encrypted; the error file is built on request for a caller in scope and is not stored. Audit rows (Ayaz, 28 Dec 2026): PR 1 appends `import.created` (details `{ rowCount }`) and `import.mapping_changed` (no details); PR 2 appends `import.started` and `import.purged`. None ever holds a cell, a header text or a file name.
+**Security model**: `orders.create` (admin, supervisor, client admin within their clients). The upload is limited to 5 MB before it is parsed. Customer details are encrypted; the error file is built on request for a caller in scope and is not stored. Audit rows (Ayaz, 28 Dec 2026): PR 1 appends `import.created` (details `{ rowCount }`) and `import.mapping_changed` (no details); PR 2 appends `import.started` (details `{ rowCount }`) and `import.purged` (no details). None ever holds a cell, a header text or a file name.
 
 **Critical test scenarios**:
 
@@ -169,6 +182,7 @@ Fields a column may fill: order reference, name, company, address 1, address 2, 
 
 3. The job `orders.import-file`, the start route and the purge job, satisfies **AC-6**, **AC-7**, **AC-9**, **AC-10**.
 4. The import screen (upload, columns, counts, rows, progress, downloads) and browser tests, satisfies **AC-2**, **AC-4**, **AC-6**.
+5. Owed from PR 1's review: a line for an archived product is stored without a product (test); the screen says dates are read month first; a `404` or `410` from `errors.csv` is never saved as a file; a 5 MB file passes the Next proxy (test).
 
 ## Consequences
 

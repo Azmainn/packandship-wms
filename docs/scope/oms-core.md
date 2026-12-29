@@ -137,7 +137,7 @@ spec [0023](../specs/0023-holds-cancels-exceptions.md) (approved by Ayaz, 27 Dec
 - [x] Design it (spec): `/architect holds, cancellations & exception queue`
 - [ ] Build it: `/develop holds, cancellations & exception queue`
   - [x] PR 1: the permissions, the seven routes and the decline writer (#151); code in `packages/db/src/orders/cancellation.ts`, `apps/api/src/orders/order-actions.*.ts`, `apps/api/src/orders/order-bulk.controller.ts`; [verify ledger](../reviews/2026-12-28-holds-cancels-1-verify.md), [Fable review](../reviews/2026-12-28-holds-cancels-1.md) (fixes landed in #151)
-  - [ ] PR 2: the screens, the list item's `orderVersion` and `hold.by`, the Overdue mark
+  - [x] PR 2: the screens, the list item's `orderVersion` and `hold.by`, the Overdue mark (#158); [verify ledger](../reviews/2026-12-29-holds-cancels-2-verify.md)
 
 ### 21a. Complete an incomplete order · in-progress · first in wave 3 · two key (slice 1)
 Split from 21 (Ayaz, 25 Dec 2026), because a manual order may be saved incomplete: fill in a missing address, or match a typed line to a product. Only on an order that is incomplete, both through `writeOrderFact`. No migration expected.
@@ -152,17 +152,21 @@ spec [0019](../specs/0019-complete-incomplete-order.md) (approved by Ayaz, 27 De
 - [ ] Review it (fresh model): `/check review complete an incomplete order`
 - [ ] Document it: `/document complete an incomplete order`
 
-### 21. Address & item edits · planned
+### 21. Address & item edits · in-progress · wave 6 · two key
 Edit the ship to address or items before a label: bump the order version, release and reserve again the affected items, invalidate quotes; blocked while a label is active.
 **Done when:** an edit creates a new order version with its event, stock reservations match the new lines, and an edit on an order with an active label is refused with a clear message.
-spec [0028](../specs/0028-address-item-edits.md) (approved by Ayaz, 27 Dec 2026)
+spec [0028](../specs/0028-address-item-edits.md) (approved by Ayaz, 27 Dec 2026; migration 0019 since the swap of 29 Dec 2026) · [wave 6 plan](../reviews/2026-12-29-wave-6-plan.md)
 - [x] Design it (spec): `/architect address & item edits`
+- [ ] Build it: `/develop address & item edits` (one PR, migration 0019; its merge waits for Ayaz on Q1 of the wave 6 plan)
 
-### 22. CSV order import · planned · Alif
+### 22. CSV order import · in-progress · two key
 Upload a CSV, preview the column mapping and row errors, create draft or ready orders with a unique import key, download an error file. No row is ever silently dropped.
 **Done when:** the same file imported 5 times creates each order once; bad rows appear in the preview and the error file; good rows reach Ready to Ship.
 spec [0025](../specs/0025-csv-order-import.md) (approved by Ayaz, 27 Dec 2026)
 - [x] Design it (spec): `/architect csv order import`
+- [ ] Build it: `/develop csv order import`
+  - [x] PR 1: upload, preview, mapping and error file, migration 0018 (#156); code in `packages/db/src/imports/`, `apps/api/src/imports/`; [verify ledger](../reviews/2026-12-29-csv-import-1-verify.md), [Fable review](../reviews/2026-12-29-csv-import-1.md)
+  - [ ] PR 2: the worker job, the start route, the screens, the purge (wave 6)
 
 ### 23. Shopify connect, SKU mapping & backfill · in-progress · Ayaz · two key
 Connect a client's Shopify store (credentials encrypted, server side), map Shopify variants to SKUs (with product photos), and backfill orders by date into the canonical order.
@@ -179,7 +183,7 @@ Signature verified webhooks on the raw body into a deduped inbox, processed in t
 spec [0026](../specs/0026-shopify-webhooks-polling.md) (approved by Ayaz, 27 Dec 2026)
 - [x] Design it (spec): `/architect shopify webhooks & reconciliation`
 
-### 25. By SKU view (groups only) · planned · Alif
+### 25. By SKU view (groups only) · in-progress · wave 6 · Alif
 The By SKU view of the Orders queue: one card per SKU with photo, order count, units, and single vs multi unit split. Listing only; Phase 4 adds batches.
 **Done when:** cards group eligible orders by SKU per client, counts match the list view, and mixed SKU orders are not counted in a single SKU card.
 spec [0027](../specs/0027-by-sku-view.md) (approved by Ayaz, 27 Dec 2026)

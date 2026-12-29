@@ -2,6 +2,7 @@
 
 **Date**: 2026-12-27
 **Status**: Accepted (Ayaz, 27 Dec 2026)
+**Changed on 29 Dec 2026**: edits G1 to G4 of the wave 6 plan (`docs/reviews/2026-12-29-wave-6-plan.md`): who adds the removed line filter, where the route is declared, the card's link without a client, and how the list shows "only this product".
 
 ## Summary
 
@@ -29,11 +30,11 @@ The scope row asks that counts match the list and that an order with several dif
 - **AC-1 (the route)**: `GET /api/v1/orders/by-sku` answers, for the caller's scope and the filters `clientId`, `storeId` and `range` (as in spec 0020), one group per client and product over orders in `READY_TO_SHIP` whose lines all carry that one product: `sku` (`id`, `sku`, `name`, `imageUrl`), `client` (`id`, `code`, `name`), `orders`, `units`, `singleUnitOrders` (orders whose units of the product add up to 1) and `multiUnitOrders` (2 or more). `singleUnitOrders` plus `multiUnitOrders` equals `orders`.
 - **AC-2 (mixed orders)**: The answer also holds `mixedOrders`: how many Ready to ship orders under the same filters have two or more different products. No such order is counted in any group. The groups' `orders` plus `mixedOrders` equals the Ready to ship count under the same filters; a test proves it.
 - **AC-3 (order and size)**: Groups come with the most orders first, then by SKU code, then by id. The route returns 50 groups, or up to 500 with `limit`, and says `truncated: true` when there are more.
-- **AC-4 (the list filter)**: `GET /api/v1/orders` and `POST /api/v1/orders/search` gain `onlySku` (true or left out), allowed only together with `skuId`, else `422`. With it the list holds only orders whose lines all carry that product. The URL key is `only`, handled by `queueStateOf` and `queueHref`.
+- **AC-4 (the list filter)**: `GET /api/v1/orders` and `POST /api/v1/orders/search` gain `onlySku` (true or left out), allowed only together with `skuId`, else `422`. With it the list holds only orders whose lines all carry that product. The URL key is `only`, handled by `queueStateOf` and `queueHref`. With `only=1` the product filter shows as set with "only this product"; clearing the product clears `only`. Saved views stay as spec 0020 AC-18 says, without `only`.
 - **AC-5 (counts match)**: For every group, paging through `tab=ready`, that `skuId`, `onlySku=true` and the same filters returns exactly `orders` rows. A test checks it on mixed data with two clients.
 - **AC-6 (the view)**: Ready to ship shows a switch "List" and "By SKU". The choice lives in the URL as `view=by_sku`, through `queueStateOf` and `queueHref`; on another tab it is ignored. The Store and time filters apply to the cards; Search and More filters are hidden in this view.
 - **AC-7 (the card)**: A card shows the photo (`ProductPhoto`, the neutral tile when there is none), the product's name and code, the client's name when the caller sees more than one client, "N orders", "N units", and the split "1 unit: N" and "2 or more: N". Below the cards one line reads "N orders with several products are in the list" and links to the list. Cards are not selectable and start nothing.
-- **AC-8 (the click)**: A card links to the list view with `tab=ready`, its product, `only=1`, its client and the current store and time filters.
+- **AC-8 (the click)**: A card links to the list view with `tab=ready`, its product (`sku`), `only=1` and the current store and time filters (`store`, `range`). The link carries no client and leaves the client pick alone: the pick is a cookie (spec 0020 AC-10), and the product already pins the client.
 - **AC-9 (states)**: An empty result reads "No single product orders are ready to ship". "Show more" loads up to 500 when the answer was cut off. The view refreshes with the lists (it lives under `orderKeys.lists`).
 - **AC-10 (roles and isolation)**: The route needs `orders.read`. A client user sees only their own clients' groups; a client outside the scope gives an empty answer; no group ever adds up orders of two clients. The view passes the axe check in both themes at 1280 and 390 px.
 
@@ -84,7 +85,7 @@ The extra list filter is what makes the scope row's "counts match the list view"
 
 ## Feature design
 
-**Data model sketch**: no change. Read: `orders` (`status`, `client_id`, `store_id`, `placed_at`), `order_lines` (`sku_id`, `quantity`), `skus`, `clients`. Once spec 0028 adds `order_lines.removed_at`, a removed line is not counted (that spec changes this query).
+**Data model sketch**: no change. Read: `orders` (`status`, `client_id`, `store_id`, `placed_at`), `order_lines` (`sku_id`, `quantity`), `skus`, `clients`. Once spec 0028 adds `order_lines.removed_at`, a removed line is not counted: of this spec and spec 0028, the PR that merges second adds `removed_at IS NULL` to the By SKU query and to `onlySku`, with a test, and adds those files to the reader list of spec 0028 AC-4.
 
 **API surface**:
 
@@ -92,6 +93,8 @@ The extra list filter is what makes the scope row's "counts match the list view"
 | --- | --- | --- | --- | --- | --- |
 | `/api/v1/orders/by-sku` | GET | `clientId?`, `storeId?`, `range?`, `limit?` (1 to 500, default 50) | `groups`, `mixedOrders`, `truncated` | `orders.read` | `422 VALIDATION_FAILED` |
 | `/api/v1/orders`, `/api/v1/orders/search` | (exist) | adds `onlySku` | unchanged | `orders.read` | `422` without `skuId` |
+
+`GET /orders/by-sku` is declared in `OrdersController`, before the `:id` controllers, because it would otherwise match `GET /orders/:id`; a test shows it.
 
 **Value sourcing**:
 
@@ -144,5 +147,6 @@ The extra list filter is what makes the scope row's "counts match the list view"
 ## Follow-up
 
 - [ ] Spec 0020: add `onlySku` to AC-6, AC-10 and AC-12, and `view` to AC-10.
-- [ ] Spec 0028: leave removed lines out of this query.
+- [ ] Removed lines (spec 0028): whichever of the two PRs merges second leaves them out of this query and of `onlySku`, with a test.
+- [ ] A view saved from a card's list drops "only" (Q3 of the wave 6 plan, not built now): `onlySku` could join `orderViewParamsSchema`.
 - [ ] Phase 4: the stored item signature, kits, and selecting a card to claim a batch.

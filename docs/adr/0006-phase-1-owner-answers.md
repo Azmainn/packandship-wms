@@ -95,7 +95,7 @@ Asked in one sitting, as "Finishing Phase 1 faster" item 3 says. Specs 0022 to 0
 - **Users (12):** admins manage everyone; client admins deactivate and reactivate the users of their own clients.
 - **Smaller choices and tables:** confirmed as shown. Each spec lists the calls of the spec writer that were not shown word for word, so they can still be overruled.
 
-Migrations, one open at a time: 0015 (spec 0024, one missing right), 0016 (spec 0021), 0017 (spec 0022), 0018 (spec 0025), 0019 (spec 0026), 0020 (spec 0028). Specs 0023 and 0027 have none.
+Migrations, one open at a time: 0015 (spec 0024, one missing right), 0016 (spec 0021), 0017 (spec 0022), 0018 (spec 0025), 0019 (spec 0026), 0020 (spec 0028); swapped on 29 Dec 2026, see Overnight rules: 0019 is spec 0028 and 0020 is spec 0026. Specs 0023 and 0027 have none.
 
 ### What Ayaz sets up for Shopify
 
@@ -130,3 +130,4 @@ Migrations, one open at a time: 0015 (spec 0024, one missing right), 0016 (spec 
 - **The swap:** step 3 builds 0028 (with migration 0019), 0025 PR 2 and 0027. 0026 PR 1 comes after the real store check of 0022 PR 2, with migration 0020; 0026 PR 2 after it.
 - **Questions while Ayaz is away:** take the moderator's recommendation and mark it "(agent default, Ayaz to confirm)" in the spec and here. A question about money, stock rules, sign in, permissions, tenant isolation or a new SECURITY DEFINER function pauses that one build until Ayaz answers. A PR that relies on a default is built but not merged.
 - **Merges:** 0027 merges on green CI. 0025 PR 2 and 0028, migration included, merge on the standing rule (item 4 of "Finishing Phase 1 faster"). A PR with a difference from the spec or a default waits for Ayaz, green and ready.
+- **Wave 6 defaults (agent default, Ayaz to confirm):** spec 0025 edits H1 (what a repeat start answers), H2 (`outcomes` counts), H4 (the job runs as the system, one batch at a time under the import's lock), H5 (the last attempt marks the import `failed`) and H6 (the screens' place and the "Import CSV" button). Waiting for Ayaz: Q1, whether migration 0019 may give `app.stock_reservation_differences` and `app.reservation_guard` new bodies that skip removed lines. Plan: `docs/reviews/2026-12-29-wave-6-plan.md`.
