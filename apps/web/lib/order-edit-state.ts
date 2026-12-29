@@ -13,24 +13,32 @@ import {
   editSavedToast,
   editUnclearText,
   editUrl,
+  NOT_SAVED,
   ORDER_CHANGED,
+  PART_MOVED,
   partIsOpen,
+  partMoved,
   readShipTo,
   type ShipToDraft,
   shipToDraftOf,
 } from "./order-edit";
+import { type ItemLine, itemsOf, readItems } from "./order-items";
 import { type OrderErrors, orderKeys, type OrderProduct, withoutErrors } from "./orders";
 import { awaitsStockAnswer, stockAnswerSlow, tellInToast, watchStockAnswer } from "./stock-answer";
 
 /**
- * The open form that completes one part of an order (spec 0019). `unclear`: a save got no clear
+ * The open form that edits one part of an order (specs 0019 and 0028). `unclear`: a save got no clear
  * answer, so it may be done. The form stays locked and the one thing to do is to ask again,
  * with the same key and body.
  */
 export interface EditState {
   part: EditPart;
+  /** The order as the form last showed it, to notice what someone else changed since. */
+  seen: OrderDetail;
   /** Of the address form. */
   shipTo: ShipToDraft;
+  /** Of the items form. */
+  items: readonly ItemLine[];
   /** Something was typed or chosen since the form opened. */
   touched: boolean;
   /** Of the match: what is typed in the search, and the product that was picked. */
@@ -94,7 +102,9 @@ export function useOrderEdit(order: OrderDetail) {
   const open = (part: EditPart) =>
     write({
       part,
+      seen: order,
       shipTo: shipToDraftOf(order.shipTo),
+      items: itemsOf(order),
       touched: false,
       search: "",
       product: null,
@@ -107,7 +117,7 @@ export function useOrderEdit(order: OrderDetail) {
     });
 
   const change = (
-    next: Partial<Pick<EditState, "shipTo" | "search" | "product">>,
+    next: Partial<Pick<EditState, "shipTo" | "items" | "search" | "product">>,
     path = "form",
   ) => {
     const now = read();
@@ -129,6 +139,21 @@ export function useOrderEdit(order: OrderDetail) {
     };
   }
 
+  /** The form after it learned that the order is now `now`: what was typed, where it still fits. */
+  const caughtUp = (state: EditState, now: OrderDetail): EditState => {
+    const { kind } = state.part;
+    if (kind === "line" || !partMoved(state.seen, now, state.part)) {
+      return { ...state, seen: now, errors: { form: ORDER_CHANGED } };
+    }
+    return {
+      ...state,
+      seen: now,
+      // The list is sent whole, so an old one would undo what the other person did.
+      ...(kind === "items" ? { items: itemsOf(now) } : {}),
+      errors: { form: PART_MOVED[kind] },
+    };
+  };
+
   /** `expectedVersion` is that of the order on screen as the button is pressed (AC-15). */
   async function save(expectedVersion: number) {
     const start = read();
@@ -137,8 +162,16 @@ export function useOrderEdit(order: OrderDetail) {
     const again = start.phase === "unclear";
     let { body } = start;
     if (!again || !body) {
-      if (part.kind === "address") {
-        const parsed = readShipTo(start.shipTo, expectedVersion);
+      // The page may have read the order again behind the form.
+      if (partMoved(start.seen, order, part)) {
+        write({ ...caughtUp(start, order), answered: start.answered + 1 });
+        return;
+      }
+      if (part.kind !== "line") {
+        const parsed =
+          part.kind === "address"
+            ? readShipTo(start.shipTo, expectedVersion)
+            : readItems(start.items, expectedVersion);
         if (!parsed.ok) {
           write({ ...start, errors: parsed.errors, answered: start.answered + 1 });
           return;
@@ -186,7 +219,7 @@ export function useOrderEdit(order: OrderDetail) {
       const { errors, productRefused } = failure;
       write({ ...editing, errors, ...(productRefused ? { product: null } : {}) });
       if (!onScreen()) {
-        const what = sent.part.kind === "address" ? "Address not saved." : "Product not matched.";
+        const what = NOT_SAVED[sent.part.kind];
         toast.error(endedAfterUnclear(error) ? messageOf(error) : `${what} ${messageOf(error)}`);
       }
       return;
@@ -206,14 +239,15 @@ export function useOrderEdit(order: OrderDetail) {
         : null;
     // Not read: the form stays, for nothing says that its part is done.
     if (failure.kind === "conflict" && (now === null || partIsOpen(now, sent.part))) {
-      write({ ...editing, errors: { form: ORDER_CHANGED } });
+      const next = now ? caughtUp(editing, now) : { ...editing, errors: { form: ORDER_CHANGED } };
+      write(next);
       readAgain(now ?? undefined);
-      if (!onScreen()) toast.error(ORDER_CHANGED);
+      if (!onScreen()) toast.error(next.errors.form ?? ORDER_CHANGED);
       return;
     }
     write(null);
     readAgain(now ?? undefined);
-    toast.error(CHANGED_BY_OTHER);
+    toast.error(failure.kind === "closed" ? failure.text : CHANGED_BY_OTHER);
   }
 
   return { state, open, change, save, cancel: () => write(null) };

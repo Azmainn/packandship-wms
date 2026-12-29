@@ -8,7 +8,7 @@ import type { EditState } from "@/lib/order-edit-state";
 import { useOpenForm } from "@/lib/use-open-form";
 
 /**
- * What the two forms that complete an order share (spec 0019 AC-15): the save rules of the New
+ * What the forms that edit an order share (spec 0019 AC-15): the save rules of the New
  * order form. Inert while a save runs or its outcome is not known, and then "Check again" only.
  * Nothing is ever sent again by itself.
  */

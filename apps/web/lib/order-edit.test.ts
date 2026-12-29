@@ -10,6 +10,7 @@ import {
   editUrl,
   matchQuestion,
   partIsOpen,
+  partMoved,
   readShipTo,
   shipToDraftOf,
 } from "./order-edit";
@@ -41,8 +42,6 @@ const line = (id: string, matched: boolean) =>
 const order = {
   status: "NEW" as OrderDetail["status"],
   source: "manual" as OrderDetail["source"],
-  addressProblems: ["postal_code_missing"] as OrderDetail["addressProblems"],
-  shipTo: { ...FULL, postalCode: null } as OrderDetail["shipTo"],
   lines: [line("l-1", true), line("l-2", false), line("l-3", false)],
 };
 const openers = (
@@ -50,31 +49,30 @@ const openers = (
   at: Partial<Parameters<typeof editOpeners>[1]> = {},
 ) => {
   const o = editOpeners({ ...order, ...over }, { canEdit: true, formIsOpen: false, ...at });
-  return [o.address, [...o.lines]];
+  return [o.address, o.items, [...o.lines]];
 };
 
-describe("which openers show (spec 0019 AC-12)", () => {
-  it("one at each gap, only while the order is New or On hold", () => {
-    expect(openers()).toEqual(["Fix address", ["l-2", "l-3"]]);
-    const some = ORDER_STATUSES.filter((status) => openers({ status })[0] !== null);
-    expect(some).toEqual(["NEW", "ON_HOLD"]);
-    expect(openers({ status: "READY_TO_SHIP" })).toEqual([null, []]);
+describe("which openers show (specs 0019 AC-12 and 0028 AC-9)", () => {
+  it("the address and the items until the order is in work, a match only while it waits", () => {
+    expect(openers()).toEqual([true, "edit", ["l-2", "l-3"]]);
+    const some = ORDER_STATUSES.filter((status) => openers({ status })[0]);
+    expect([...some].sort()).toEqual(["AWAITING_STOCK", "NEW", "ON_HOLD", "READY_TO_SHIP"]);
+    expect(openers({ status: "ON_HOLD" })).toEqual([true, "edit", ["l-2", "l-3"]]);
+    expect(openers({ status: "READY_TO_SHIP" })).toEqual([true, "edit", []]);
+    for (const status of ["PROCESSING", "SHIPPED", "CANCELLED"] as const) {
+      expect(openers({ status })).toEqual([false, null, []]);
+      expect(openers({ status, source: "shopify" })).toEqual([false, null, []]);
+    }
   });
 
   it("none without the permission, or while a form is open", () => {
-    expect(openers({}, { canEdit: false })).toEqual([null, []]);
-    expect(openers({}, { formIsOpen: true })).toEqual([null, []]);
+    expect(openers({}, { canEdit: false })).toEqual([false, null, []]);
+    expect(openers({}, { formIsOpen: true })).toEqual([false, null, []]);
   });
 
-  it("says Add when nothing of an address is stored, or it can't be read", () => {
-    expect(openers({ shipTo: EMPTY })[0]).toBe("Add address");
-    expect(openers({ shipTo: { ...EMPTY, unreadable: true } })[0]).toBe("Add address");
-    expect(openers({ addressProblems: [] })[0]).toBeNull();
-  });
-
-  it("a store's order gets its address fixed, and never a match by hand", () => {
-    expect(openers({ source: "shopify" })).toEqual(["Fix address", []]);
-    expect(openers({ source: "csv" })).toEqual(["Fix address", ["l-2", "l-3"]]);
+  it("a store's order gets its address edited; its items change in the store", () => {
+    expect(openers({ source: "shopify" })).toEqual([true, "in-store", []]);
+    expect(openers({ source: "csv" })).toEqual([true, "edit", ["l-2", "l-3"]]);
   });
 
   it("knows whether a part is still open", () => {
@@ -82,7 +80,33 @@ describe("which openers show (spec 0019 AC-12)", () => {
     for (const lineId of ["l-1", "gone"]) {
       expect(partIsOpen(order, { kind: "line", lineId })).toBe(false);
     }
-    expect(partIsOpen({ ...order, status: "CANCELLED" }, { kind: "address" })).toBe(false);
+    for (const kind of ["address", "items"] as const) {
+      expect(partIsOpen(order, { kind })).toBe(true);
+      expect(partIsOpen({ ...order, status: "CANCELLED" }, { kind })).toBe(false);
+    }
+    expect(partIsOpen({ ...order, source: "shopify" }, { kind: "items" })).toBe(false);
+  });
+
+  it("notices that someone else changed the part that is being edited, and only that part", () => {
+    const seen = { shipTo: FULL, lines: order.lines };
+    const moved = { ...seen, shipTo: { ...FULL, city: "Dallas" } };
+    const fewer = { ...seen, lines: order.lines.slice(1) };
+    const more = { ...seen, lines: order.lines.map((l) => ({ ...l, quantity: 9 })) };
+    const [address, items] = [{ kind: "address" }, { kind: "items" }] as const;
+    expect([seen, moved, fewer, more].map((now) => partMoved(seen, now, address))).toEqual([
+      false,
+      true,
+      false,
+      false,
+    ]);
+    expect([seen, moved, fewer, more].map((now) => partMoved(seen, now, items))).toEqual([
+      false,
+      false,
+      true,
+      true,
+    ]);
+    // The server refuses a match that came too late by itself.
+    expect(partMoved(seen, fewer, { kind: "line", lineId: "l-2" })).toBe(false);
   });
 });
 
@@ -149,13 +173,45 @@ describe("what a failed save means (AC-15)", () => {
     expect(kind(refusal(409, "ORDER_VERSION_CONFLICT"), true)).toBe("conflict");
     for (const code of [
       "ORDER_NOT_EDITABLE",
-      "ADDRESS_ALREADY_COMPLETE",
+      "ORDER_IN_PROCESS",
+      "ORDER_HAS_ACTIVE_LABEL",
+      "ITEMS_CHANGE_IN_STORE",
       "LINE_ALREADY_MATCHED",
       "LINE_MATCH_NOT_ALLOWED",
       "ORDER_REQUEST_KEY_CONFLICT",
     ]) {
       expect(kind(refusal(409, code)), code).toBe("closed");
     }
+  });
+
+  it("says why an order in work or with a label can't be edited (spec 0028 AC-1)", () => {
+    const text = (code: string) => {
+      const failure = editFailure(refusal(409, code), false);
+      return failure.kind === "closed" ? failure.text : null;
+    };
+    for (const code of ["ORDER_IN_PROCESS", "ORDER_HAS_ACTIVE_LABEL", "ITEMS_CHANGE_IN_STORE"]) {
+      expect(text(code)).toBe("The server's words");
+    }
+    expect(text("ORDER_NOT_EDITABLE")).toMatch(/changed by someone else/);
+  });
+
+  it("keeps the items form for a product or a line that is refused (spec 0028)", () => {
+    for (const [status, code] of [
+      [409, "SKU_NOT_ACTIVE"],
+      [409, "SKU_ON_ORDER"],
+      [404, "SKU_NOT_FOUND"],
+      [404, "LINE_NOT_FOUND"],
+    ] as const) {
+      expect(editFailure(refusal(status, code), false), code).toEqual({
+        kind: "refused",
+        errors: { form: "The server's words" },
+        productRefused: false,
+      });
+    }
+    const issues = { issues: [{ path: "lines.1.quantity", code: "too_big" }] };
+    expect(editFailure(refusal(422, "VALIDATION_FAILED", issues), false)).toMatchObject({
+      errors: { "lines.1.quantity": "Enter a whole number from 1 to 100,000." },
+    });
   });
 
   it("shows a refusal at its field, and a refused product leads back to the search", () => {
@@ -184,7 +240,7 @@ describe("what a failed save means (AC-15)", () => {
 
 describe("the toast after a save (AC-16)", () => {
   const saved = (over: Partial<Pick<OrderDetail, "status" | "blockers">>, part = "address") =>
-    editSavedToast(part as "address" | "line", {
+    editSavedToast(part as "address" | "items" | "line", {
       number: "PS-000123",
       status: "NEW",
       blockers: [],
@@ -201,6 +257,9 @@ describe("the toast after a save (AC-16)", () => {
     expect(saved({ blockers: ["sku_unmapped", "stock_pending"] })).toBe(
       "Address saved. Order PS-000123 still can't ship: Product not matched, Waiting for stock check.",
     );
+    expect(saved({ blockers: ["stock_pending"] }, "items")).toBe(
+      "Items saved. Order PS-000123 is being checked for stock.",
+    );
     // Spec 0021 AC-25: the last gap is closed, and the worker answers in a moment.
     expect(saved({ blockers: ["stock_pending"] })).toBe(
       "Address saved. Order PS-000123 is being checked for stock.",
@@ -212,11 +271,12 @@ describe("the toast after a save (AC-16)", () => {
   });
 });
 
-it("the texts and the URLs of the two forms", () => {
+it("the texts and the URLs of the forms", () => {
   expect(matchQuestion("Blue mug", { sku: "MUG-1", name: "Mug, blue" })).toBe(
     'Match "Blue mug" to MUG-1, Mug, blue?',
   );
   expect(editUrl("o-1", { kind: "address" })).toBe("/api/v1/orders/o-1/ship-to");
+  expect(editUrl("o-1", { kind: "items" })).toBe("/api/v1/orders/o-1/lines");
   expect(editUrl("o-1", { kind: "line", lineId: "l-2" })).toBe("/api/v1/orders/o-1/lines/l-2/sku");
   expect(INCOMPLETE_WARNING).toMatch(/You can complete it later from the order\.$/);
 });

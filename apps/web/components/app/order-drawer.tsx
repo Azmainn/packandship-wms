@@ -38,6 +38,7 @@ import { LocalDate } from "./local-date";
 import { OrderActionDialog, orderActionButtons } from "./order-action-dialog";
 import { OrderAddressForm } from "./order-address-form";
 import { OrderHistory } from "./order-history";
+import { OrderItemsForm } from "./order-items-form";
 import { OrderLineMatch } from "./order-line-match";
 import { OrderNotes } from "./order-notes";
 import { DrawerSection } from "./order-part";
@@ -94,6 +95,13 @@ function Item({
 function Items({ order, openers }: { order: OrderDetail; openers: Openers }) {
   const edit = useContext(EditContext);
   const part = edit?.state?.part;
+  if (edit?.state && part?.kind === "items") {
+    return (
+      <DrawerSection title="Items">
+        <OrderItemsForm edit={edit} state={edit.state} order={order} />
+      </DrawerSection>
+    );
+  }
   return (
     <DrawerSection title="Items">
       <ul className="grid gap-3">
@@ -109,6 +117,13 @@ function Items({ order, openers }: { order: OrderDetail; openers: Openers }) {
           </li>
         ))}
       </ul>
+      {openers.items === "edit" ? (
+        <div>
+          <Opener part={{ kind: "items" }}>Edit items</Opener>
+        </div>
+      ) : openers.items === "in-store" ? (
+        <p className="text-muted-foreground">Change items in the store</p>
+      ) : null}
     </DrawerSection>
   );
 }
@@ -161,7 +176,7 @@ function ShipTo({
       ) : null}
       {openers.address ? (
         <div>
-          <Opener part={{ kind: "address" }}>{openers.address}</Opener>
+          <Opener part={{ kind: "address" }}>Edit address</Opener>
         </div>
       ) : null}
     </DrawerSection>
@@ -213,7 +228,7 @@ function Details({ order }: { order: OrderDetail }) {
   );
 }
 
-/** The open form of the order on screen; null for a person who may not complete one. */
+/** The open form of the order on screen; null for a person who may not edit one. */
 const EditContext = createContext<OrderEdit | null>(null);
 type Openers = ReturnType<typeof editOpeners>;
 
@@ -227,6 +242,7 @@ function Body({ order, role, masked }: { order: OrderDetail; role: Role; masked:
     // The form of a line that is gone has no place to show, and must not hide the others.
     formIsOpen:
       part?.kind === "address" ||
+      part?.kind === "items" ||
       (part?.kind === "line" && order.lines.some((line) => line.id === part.lineId)),
   });
   return (
@@ -281,7 +297,7 @@ export function OrderDetailBody({
   canEdit = false,
   ...props
 }: ComponentProps<typeof Body> & {
-  /** The caller holds `orders.edit`: what is incomplete can be completed here (spec 0019). */
+  /** The caller holds `orders.edit`: the address and the items can be edited here. */
   canEdit?: boolean;
 }) {
   return canEdit ? <EditableBody {...props} /> : <Body {...props} />;
@@ -289,8 +305,8 @@ export function OrderDetailBody({
 
 /**
  * The order drawer (spec 0018 AC-19), opened by `?order=<id>` on every tab. Read only but for
- * the note form, the two that complete an incomplete order (spec 0019) and the actions of its
- * footer, which stop an order and end the stop (spec 0023 AC-12). An id out of the caller's scope, of another org, missing or not a UUID all
+ * the note form, the ones that edit the order (specs 0019 and 0028) and the actions of its footer,
+ * which stop an order and end the stop (spec 0023 AC-12). An id out of the caller's scope, of another org, missing or not a UUID all
  * show "Not available". Each name shows once: the number as the title, the client under it,
  * the store in Order details and the customer in Ship to.
  */

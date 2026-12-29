@@ -1,5 +1,6 @@
 import {
   checkAddress,
+  EARLY_ORDER_STATUSES,
   isDirectOrderSource,
   normalizeShipTo,
   ORDER_STATUS_LABELS,
@@ -21,45 +22,49 @@ import {
 } from "./orders";
 
 /**
- * Completing an incomplete order (spec 0019): which parts the drawer offers to complete, what
- * the two forms hold and send, and what an answer means. Pure.
+ * Editing an order in its drawer (specs 0019 and 0028): which parts may be edited, what the
+ * forms hold and send, and what an answer means. Pure.
  */
 
 /** The part of an order a form is open for. */
-export type EditPart = { kind: "address" } | { kind: "line"; lineId: string };
+export type EditPart = { kind: "address" } | { kind: "items" } | { kind: "line"; lineId: string };
 export type ShipToDraft = Record<ShipToField, string>;
 
-/** Only an order that still waits, or is held, may be completed. */
-const EDITABLE: readonly OrderDetail["status"][] = ["NEW", "ON_HOLD"];
+type Editable = Pick<OrderDetail, "status" | "source" | "lines">;
+/** Until it is in work or has a label. */
+const isEditable = ({ status }: Editable): boolean =>
+  (EARLY_ORDER_STATUSES as readonly OrderDetail["status"][]).includes(status);
+/** Where a typed line waits for its product. */
+const MATCHABLE: readonly OrderDetail["status"][] = ["NEW", "ON_HOLD"];
 
-/** True while this part of the order still has its gap, so it may be completed. */
-export function partIsOpen(
-  order: Pick<OrderDetail, "status" | "source" | "addressProblems" | "lines">,
-  part: EditPart,
-): boolean {
-  if (!EDITABLE.includes(order.status)) return false;
-  if (part.kind === "address") return order.addressProblems.length > 0;
-  // A store's lines are matched by that store's own mapping (feature 23), never by hand.
+/** True while this part of the order may be edited. */
+export function partIsOpen(order: Editable, part: EditPart): boolean {
+  if (part.kind === "address") return isEditable(order);
+  // A store's items change in the store, and are matched by its own mapping, never by hand.
+  if (!isDirectOrderSource(order.source)) return false;
+  if (part.kind === "items") return isEditable(order);
   return (
-    isDirectOrderSource(order.source) &&
+    MATCHABLE.includes(order.status) &&
     order.lines.some((line) => line.id === part.lineId && line.sku === null)
   );
 }
 
-/** The buttons that open a form (AC-12): the address's words, and the lines that have one. */
+/**
+ * The buttons that open a form (0019 AC-12, 0028 AC-9): one for the address, one for the items
+ * or the words that say where they change, and one at each line without a product.
+ */
 export function editOpeners(
-  order: Pick<OrderDetail, "status" | "source" | "addressProblems" | "lines" | "shipTo">,
+  order: Editable,
   { canEdit, formIsOpen }: { canEdit: boolean; formIsOpen: boolean },
-): { address: "Add address" | "Fix address" | null; lines: ReadonlySet<string> } {
-  if (!canEdit || formIsOpen) return { address: null, lines: new Set() };
-  const { country: _, unreadable, ...fields } = order.shipTo;
-  const stored = !unreadable && Object.values(fields).some(Boolean);
+): { address: boolean; items: "edit" | "in-store" | null; lines: ReadonlySet<string> } {
+  if (!canEdit || formIsOpen) return { address: false, items: null, lines: new Set() };
   return {
-    address: partIsOpen(order, { kind: "address" })
-      ? stored
-        ? "Fix address"
-        : "Add address"
-      : null,
+    address: partIsOpen(order, { kind: "address" }),
+    items: partIsOpen(order, { kind: "items" })
+      ? "edit"
+      : isEditable(order) && !isDirectOrderSource(order.source)
+        ? "in-store"
+        : null,
     lines: new Set(
       order.lines.flatMap(({ id }) => (partIsOpen(order, { kind: "line", lineId: id }) ? id : [])),
     ),
@@ -90,14 +95,39 @@ export function readShipTo(draft: ShipToDraft, expectedVersion: number) {
 export const editUrl = (orderId: string, part: EditPart): string =>
   part.kind === "address"
     ? `${orderUrl(orderId)}/ship-to`
-    : `${orderUrl(orderId)}/lines/${part.lineId}/sku`;
+    : part.kind === "items"
+      ? `${orderUrl(orderId)}/lines`
+      : `${orderUrl(orderId)}/lines/${part.lineId}/sku`;
 
 export const matchQuestion = (title: string, product: Pick<OrderProduct, "sku" | "name">): string =>
   `Match "${title}" to ${product.sku}, ${product.name}?`;
 
 /** Said when the order moved on, and the part is still open: what was typed stays. */
 export const ORDER_CHANGED = "This order changed. Check it and save again.";
-/** Said when it moved on and there is nothing left to complete here. */
+/**
+ * Whether someone else changed the very part that is being edited since the form saw the order.
+ * A save names the order's newest version, so without this it would undo their work unseen.
+ */
+export function partMoved(
+  seen: Pick<OrderDetail, "shipTo" | "lines">,
+  now: Pick<OrderDetail, "shipTo" | "lines">,
+  { kind }: EditPart,
+): boolean {
+  const partOf = ({ shipTo, lines }: typeof seen) =>
+    JSON.stringify(
+      kind === "address" ? shipTo : lines.map(({ id, quantity, sku }) => [id, quantity, sku?.id]),
+    );
+  return kind !== "line" && partOf(seen) !== partOf(now);
+}
+/** Said then. The typed address stays; the items start again from what the order has now. */
+export const PART_MOVED = {
+  address:
+    "Someone else changed this address meanwhile. Save again to replace it, or cancel to keep theirs.",
+  items:
+    "Someone else changed these items meanwhile. This is what the order has now. Make your change again.",
+} as const;
+
+/** Said when it moved on and there is nothing left to do here. */
 export const CHANGED_BY_OTHER = "This order was changed by someone else. Nothing was saved.";
 const PRODUCT_REFUSED = "This product can't be used. Pick another.";
 
@@ -107,8 +137,16 @@ const PRODUCT_REFUSED = "This product can't be used. Pick another.";
  * is not. `refused`: the form stays, with the errors.
  */
 export type EditFailure =
-  | { kind: "unclear" | "conflict" | "closed" }
+  | { kind: "unclear" | "conflict" }
+  | { kind: "closed"; text: string }
   | { kind: "refused"; errors: OrderErrors; productRefused: boolean };
+
+/** Refusals whose own words say why, and what to do. */
+const SAYS_WHY: ReadonlySet<string> = new Set([
+  "ORDER_IN_PROCESS",
+  "ORDER_HAS_ACTIVE_LABEL",
+  "ITEMS_CHANGE_IN_STORE",
+]);
 
 const addressSchema = z.object({ addressProblems: z.array(z.string()) });
 const issuesSchema = z.object({ issues: z.array(z.object({ path: z.string() })) });
@@ -122,8 +160,14 @@ export function editFailure(error: unknown, again: boolean): EditFailure {
   });
   const form = refused({ form: messageOf(error) });
   if (!(error instanceof ApiFailure)) return form;
+  if (error.code === "ORDER_VERSION_CONFLICT") return { kind: "conflict" };
+  // Of the items form: another product is all it needs.
+  if (error.code === "SKU_NOT_ACTIVE" || error.code === "SKU_ON_ORDER") return form;
   if (error.status === 409) {
-    return { kind: error.code === "ORDER_VERSION_CONFLICT" ? "conflict" : "closed" };
+    return {
+      kind: "closed",
+      text: SAYS_WHY.has(error.code) ? messageOf(error) : CHANGED_BY_OTHER,
+    };
   }
   if (error.code === "ADDRESS_INCOMPLETE") {
     const parsed = addressSchema.safeParse(error.details);
@@ -142,6 +186,7 @@ export function editFailure(error: unknown, again: boolean): EditFailure {
 
 const MAY_NOT_BE_SAVED = {
   address: "The address may not be saved.",
+  items: "The items may not be saved.",
   line: "The match may not be saved.",
 } as const;
 
@@ -156,7 +201,16 @@ export function editUnclearText(kind: EditPart["kind"], error: unknown): string 
 export const editMayExist = (kind: EditPart["kind"]): string =>
   `${MAY_NOT_BE_SAVED[kind]} Open the order again and choose Check again.`;
 
-const SAVED = { address: "Address saved.", line: "Product matched." } as const;
+const SAVED = {
+  address: "Address saved.",
+  items: "Items saved.",
+  line: "Product matched.",
+} as const;
+export const NOT_SAVED = {
+  address: "Address not saved.",
+  items: "Items not saved.",
+  line: "Product not matched.",
+} as const;
 
 /** The toast after a save, from the answer alone (AC-16). */
 export function editSavedToast(
