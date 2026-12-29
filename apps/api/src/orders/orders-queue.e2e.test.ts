@@ -279,7 +279,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("the Orders queue over HTTP (spec 0
                      (select count(*) from outbox) as outbox,
                      (select count(*) from audit_log) as audit`);
       const before = await written();
-      for (const path of ["", "/counts", "/stores"]) {
+      for (const path of ["", "/counts", "/stores", "/by-sku"]) {
         expect((await get("", path)).status, path).toBe(401);
         expect((await get(cookies.finance, path)).status, path).toBe(200);
       }
@@ -468,6 +468,8 @@ describe.skipIf(!baseUrl && !process.env.CI)("the Orders queue over HTTP (spec 0
         ["tab=all&reason=abroad", "reason"],
         ["tab=ready&reason=outside_area", "reason"],
         ["reason=outside_area", "reason"],
+        ["onlySku=true", "onlySku"],
+        [`skuId=${products[clientId]}&onlySku=false`, "onlySku"],
       ] as const) {
         const res = await get(cookies.admin, `?${query}`);
         expect([res.status, res.body.code, paths(res)], query).toEqual([
@@ -709,6 +711,8 @@ describe.skipIf(!baseUrl && !process.env.CI)("the Orders queue over HTTP (spec 0
         [{ text: "marked", tab: "all", status: ["PAID"] }, "status"],
         [{ text: "marked", tab: "hold", reason: "outside_area" }, "reason"],
         [{ text: "marked", tab: "all", reason: "abroad" }, "reason"],
+        [{ text: "marked", onlySku: true }, "onlySku"],
+        [{ text: "marked", skuId: crypto.randomUUID(), onlySku: "true" }, "onlySku"],
         [{ text: "marked", limit: 101 }, "limit"],
         [{ text: "marked", cursor: "x" }, "cursor"],
       ] as const) {

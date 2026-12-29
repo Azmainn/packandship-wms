@@ -3,6 +3,7 @@ import {
   manualOrderInputSchema,
   orderFilterQuerySchema,
   orderSearchInputSchema,
+  ordersBySkuQuerySchema,
 } from "@pns/shared";
 import type { Response } from "express";
 import { z } from "zod";
@@ -11,6 +12,7 @@ import { CurrentAuth, type RequestAuth } from "../auth/request-auth";
 import { pageQuerySchema } from "../common/cursor";
 import { parseInput } from "../common/errors";
 import { IDEMPOTENCY_KEY_HEADER, idempotencyKey } from "../common/idempotency-key";
+import { OrdersBySkuService } from "./order-by-sku.service";
 import { OrdersService } from "./orders.service";
 
 const clientQuerySchema = z.object({ clientId: z.uuid().optional() });
@@ -19,7 +21,10 @@ const listQuerySchema = pageQuerySchema.and(orderFilterQuerySchema);
 /** Orders (spec 0016): admins, supervisors and client admins enter them, every role reads. */
 @Controller("v1/orders")
 export class OrdersController {
-  constructor(@Inject(OrdersService) private readonly orders: OrdersService) {}
+  constructor(
+    @Inject(OrdersService) private readonly orders: OrdersService,
+    @Inject(OrdersBySkuService) private readonly bySkuGroups: OrdersBySkuService,
+  ) {}
 
   /** `201` for a new order, `200` with the stored one when this key already made it. */
   @Post()
@@ -57,6 +62,13 @@ export class OrdersController {
   @Can("orders.read")
   stores(@CurrentAuth() auth: RequestAuth, @Query() query: unknown) {
     return this.orders.stores(auth, parseInput(clientQuerySchema, query).clientId);
+  }
+
+  /** The Ready to ship orders of one product each, per product (spec 0027 AC-1). */
+  @Get("by-sku")
+  @Can("orders.read")
+  bySku(@CurrentAuth() auth: RequestAuth, @Query() query: unknown) {
+    return this.bySkuGroups.groups(auth, parseInput(ordersBySkuQuerySchema, query));
   }
 
   /** A read: the words travel in the body so that no URL or log ever holds them (AC-12). */

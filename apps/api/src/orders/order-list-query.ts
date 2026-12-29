@@ -23,6 +23,8 @@ export interface QueueFilter {
   /** Only with the tab that holds every status. */
   status?: readonly OrderStatus[] | undefined;
   skuId?: string | undefined;
+  /** Only with `skuId`: no line of the order is anything else (spec 0027 AC-4). */
+  onlySku?: true | undefined;
   /** Only with the tab that holds every status. */
   reason?: ReadinessBlocker | undefined;
 }
@@ -73,7 +75,7 @@ const waitsFor = (reason: ReadinessBlocker): SQL => {
 /** Which orders a list holds, inside the caller's scope. */
 export const queueWhere = (
   scope: TenantScope,
-  { tab, clientId, storeId, range, status, skuId, reason }: QueueFilter,
+  { tab, clientId, storeId, range, status, skuId, onlySku, reason }: QueueFilter,
   now: Date,
 ): SQL | undefined =>
   and(
@@ -86,6 +88,11 @@ export const queueWhere = (
     skuId
       ? sql`exists (select 1 from ${s.orderLines} l
                      where l.order_id = ${s.orders.id} and l.sku_id = ${skuId})`
+      : undefined,
+    // A line without a product is something else too.
+    skuId && onlySku
+      ? sql`not exists (select 1 from ${s.orderLines} l
+                         where l.order_id = ${s.orders.id} and l.sku_id is distinct from ${skuId})`
       : undefined,
     reason ? waitsFor(reason) : undefined,
   );

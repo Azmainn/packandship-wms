@@ -110,6 +110,20 @@ describe("the list's texts", () => {
     });
   });
 
+  it("spec 0027 AC-4: asks for only this product, and never without one", () => {
+    const only = { ...plainTab("ready"), clientId: null, words: "", skuId: "p-1", onlySku: true };
+    expect(ordersCall(null, only).path).toBe(
+      "/api/v1/orders?limit=50&tab=ready&skuId=p-1&onlySku=true",
+    );
+    expect(ordersCall(null, { ...only, words: "x" }).body).toMatchObject({
+      skuId: "p-1",
+      onlySku: true,
+    });
+    expect(ordersCall(null, { ...only, skuId: null }).path).toBe(
+      "/api/v1/orders?limit=50&tab=ready",
+    );
+  });
+
   it("knows a refusal of the words from any other", () => {
     const at = (path: string) => refusal(422, "VALIDATION_FAILED", { issues: [{ path }] });
     expect([at("text"), at("cursor"), new Error("x")].map(wordsRefused)).toEqual([

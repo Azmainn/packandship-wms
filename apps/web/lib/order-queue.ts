@@ -38,15 +38,23 @@ export const ORDER_TAB_LABELS: Record<OrderTab, string> = {
   all: "All orders",
 };
 
+/** How Ready to ship shows its orders: a list, or a card per product (spec 0027 AC-6). */
+export type QueueView = "list" | "by_sku";
+
 /** What the page shows, and with the sidebar's pick all that a link to it needs. */
 export interface QueueState {
   tab: OrderTab;
+  /** Only Ready to ship has another view than the list. */
+  view: QueueView;
   storeId: string | null;
   /** Null is every time. */
   range: OrderTimeRange | null;
   /** Only on All orders; empty is every status. In the order of `ORDER_STATUSES`. */
   status: readonly OrderStatus[];
+  /** Never in the By SKU view, which shows every product. */
   skuId: string | null;
+  /** Every line is that product (spec 0027 AC-4). Only with one. */
+  onlySku: boolean;
   /** The gate its orders wait for. Only on All orders; null is any or none. */
   reason: ReadinessBlocker | null;
 }
@@ -54,20 +62,24 @@ export interface QueueState {
 /** A tab with no filter. */
 export const plainTab = (tab: OrderTab): QueueState => ({
   tab,
+  view: "list",
   storeId: null,
   range: null,
   status: [],
   skuId: null,
+  onlySku: false,
   reason: null,
 });
 
 /** The search params, in the order they are written. */
 const PARAMS = {
   tab: "tab",
+  view: "view",
   store: "store",
   range: "range",
   status: "status",
   sku: "sku",
+  only: "only",
   reason: "reason",
 };
 
@@ -75,17 +87,24 @@ const PARAMS = {
 const idOf = (raw: string | null): string | null =>
   z.uuid().safeParse(raw).success ? raw!.toLowerCase() : null;
 
+const viewOn = (tab: OrderTab, view: string | null): QueueView =>
+  tab === "ready" && view === "by_sku" ? view : "list";
+
 /** What a URL asks for (AC-10). A value that is not known is dropped, never an error. */
 export function queueStateOf(params: { get(name: string): string | null }): QueueState {
   const tab = ORDER_TABS.find((known) => known === params.get(PARAMS.tab)) ?? "ready";
+  const view = viewOn(tab, params.get(PARAMS.view));
   const range = params.get(PARAMS.range);
+  const skuId = view === "list" ? idOf(params.get(PARAMS.sku)) : null;
   const statuses = params.get(PARAMS.status)?.split(",") ?? [];
   return {
     tab,
+    view,
     storeId: idOf(params.get(PARAMS.store)),
     range: (Object.keys(ORDER_TIME_RANGES) as OrderTimeRange[]).find((r) => r === range) ?? null,
     status: tab === "all" ? ORDER_STATUSES.filter((s) => statuses.includes(s)) : [],
-    skuId: idOf(params.get(PARAMS.sku)),
+    skuId,
+    onlySku: skuId !== null && params.get(PARAMS.only) === "1",
     reason:
       tab === "all"
         ? (READINESS_BLOCKERS.find((known) => known === params.get(PARAMS.reason)) ?? null)
@@ -97,22 +116,34 @@ export function queueStateOf(params: { get(name: string): string | null }): Queu
  * The URL of a state, start values left out and always in one order, so two equal states give
  * the same URL. Other pages link to a queue with it too.
  */
-export function queueHref({ tab, storeId, range, status, skuId, reason }: QueueState): string {
+export function queueHref(state: QueueState): string {
+  const { tab, storeId, range, status, skuId, onlySku, reason } = state;
+  const view = viewOn(tab, state.view);
   const q = new URLSearchParams();
   if (tab !== "ready") q.set(PARAMS.tab, tab);
+  if (view !== "list") q.set(PARAMS.view, view);
   if (storeId) q.set(PARAMS.store, storeId);
   if (range) q.set(PARAMS.range, range);
   // The other tabs hold their own statuses.
   const chosen = tab === "all" ? ORDER_STATUSES.filter((s) => status.includes(s)) : [];
   if (chosen.length > 0) q.set(PARAMS.status, chosen.join(","));
-  if (skuId) q.set(PARAMS.sku, skuId);
+  if (skuId && view === "list") {
+    q.set(PARAMS.sku, skuId);
+    if (onlySku) q.set(PARAMS.only, "1");
+  }
   if (tab === "all" && reason) q.set(PARAMS.reason, reason);
   return q.size > 0 ? `/orders?${q.toString()}` : "/orders";
 }
 
+/** The same tab and view with every filter back at its start. */
+export const withoutFilters = ({ tab, view }: QueueState): QueueState => ({
+  ...plainTab(tab),
+  view,
+});
+
 /** True when a filter narrows the tab. */
 export const isFiltered = (state: QueueState): boolean =>
-  queueHref(state) !== queueHref(plainTab(state.tab));
+  queueHref(state) !== queueHref(withoutFilters(state));
 
 /**
  * The state without a store or a product that does not belong to it (AC-10): the pick moved to
@@ -145,7 +176,7 @@ export function fittingState(
   return {
     ...state,
     ...(foreignStore ? { storeId: null } : {}),
-    ...(foreignProduct ? { skuId: null } : {}),
+    ...(foreignProduct ? { skuId: null, onlySku: false } : {}),
   };
 }
 
@@ -256,7 +287,7 @@ export const pickOf = (clients: Clients, clientId: string | null): string | null
 export function openView({ clientId, ...params }: SavedViewParams, clients: Clients) {
   const gone = clientId !== null && !clients.some(({ id }) => id === clientId);
   const { tab, range = null, status = [], storeId = null, skuId = null, reason = null } = params;
-  const state = { tab, range, status, storeId, skuId, reason };
+  const state = { ...plainTab(tab), range, status, storeId, skuId, reason };
   return {
     href: queueHref(gone ? { ...state, storeId: null, skuId: null } : state),
     clientId: gone ? null : pickOf(clients, clientId),

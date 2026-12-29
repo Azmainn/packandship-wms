@@ -25,6 +25,7 @@ import {
   storeOptions,
   viewFailure,
   viewParamsOf,
+  withoutFilters,
 } from "./order-queue";
 
 const stateOf = (query: string) => queueStateOf(new URLSearchParams(query));
@@ -84,6 +85,44 @@ describe("the filters in the URL (AC-10)", () => {
     expect(queueHref({ ...stateOf(full), tab: "hold" })).toBe(
       `/orders?tab=hold&store=${STORE}&range=week&sku=${SKU}`,
     );
+  });
+
+  it("spec 0027 AC-4: `only` stands and falls with the product", () => {
+    const only = stateOf(`only=1&sku=${SKU}`);
+    expect(only).toEqual({ ...plainTab("ready"), skuId: SKU, onlySku: true });
+    expect(queueHref(only)).toBe(`/orders?sku=${SKU}&only=1`);
+    expect(queueHref({ ...only, tab: "hold" })).toBe(`/orders?tab=hold&sku=${SKU}&only=1`);
+    expect(stateOf("only=1")).toEqual(plainTab("ready"));
+    expect(queueHref({ ...only, skuId: null })).toBe("/orders");
+    for (const value of ["0", "true", ""])
+      expect(stateOf(`sku=${SKU}&only=${value}`).onlySku, value).toBe(false);
+    const known = { stores: undefined, productClientId: "c1", clientId: "c2" };
+    expect(fittingState(only, known)).toEqual(plainTab("ready"));
+  });
+
+  it("spec 0027 AC-6: the By SKU view is Ready to ship's, with the store and the time only", () => {
+    const cards = stateOf(`view=by_sku&range=week&store=${STORE}`);
+    expect(cards).toEqual({
+      ...plainTab("ready"),
+      view: "by_sku",
+      range: "week",
+      storeId: STORE,
+    });
+    expect(queueHref(cards)).toBe(`/orders?view=by_sku&store=${STORE}&range=week`);
+    // Its Product filter is hidden, so none is in effect.
+    expect(stateOf(`view=by_sku&range=week&store=${STORE}&sku=${SKU}&only=1`)).toEqual(cards);
+    expect(queueHref({ ...cards, skuId: SKU, onlySku: true })).toBe(queueHref(cards));
+    // Ignored on another tab, and a value nobody knows is the list.
+    for (const tab of ["hold", "shipped", "all"] as const) {
+      expect(stateOf(`tab=${tab}&view=by_sku`)).toEqual(plainTab(tab));
+      expect(queueHref({ ...cards, tab })).toBe(`/orders?tab=${tab}&store=${STORE}&range=week`);
+    }
+    expect(stateOf("view=cards").view).toBe("list");
+    // The view is no filter, and Clear all stays in it.
+    expect(isFiltered(stateOf("view=by_sku"))).toBe(false);
+    expect(isFiltered(cards)).toBe(true);
+    expect(queueHref(withoutFilters(cards))).toBe("/orders?view=by_sku");
+    expect(withoutFilters(stateOf(full))).toEqual(plainTab("all"));
   });
 
   it("knows a filtered tab from a plain one", () => {
@@ -206,6 +245,16 @@ describe("saved views (AC-18, AC-19)", () => {
     );
   });
 
+  it("spec 0027 AC-4: holds neither `only` nor the By SKU view", () => {
+    const params = viewParamsOf(stateOf(`sku=${SKU}&only=1`), C1);
+    expect(params).toEqual({ tab: "ready", clientId: C1, skuId: SKU });
+    expect(openView(params, two).href).toBe(`/orders?sku=${SKU}`);
+    // So a card's list is not taken for the view that was saved from it.
+    const views = [view("Card", params)];
+    expect(currentView(views, stateOf(`sku=${SKU}&only=1`), C1, two)).toBeUndefined();
+    expect(viewParamsOf(stateOf("view=by_sku"), null)).toEqual({ tab: "ready", clientId: null });
+  });
+
   it("opens without the client that is gone, and without its store and product", () => {
     const params = viewParamsOf(stateOf(query), C2);
     expect(openView(params, [{ id: C1 }])).toEqual({
@@ -274,6 +323,7 @@ describe("the selection (AC-20)", () => {
       { range: "week" },
       { status: ["NEW"] },
       { skuId: SKU },
+      { onlySku: true },
       { reason: "outside_area" },
       { words: "smith" },
       { clientId: "c1" },

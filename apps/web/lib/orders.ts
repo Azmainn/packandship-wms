@@ -58,6 +58,8 @@ export const orderKeys = {
   list: (f: OrderFilter) => ["orders", "list", f] as const,
   /** Under the lists, so whatever makes them read again makes the numbers read again too. */
   counts: (clientId: string | null) => ["orders", "list", "counts", clientId] as const,
+  /** The By SKU view, by its call (spec 0027 AC-9). Under the lists for the same reason. */
+  bySku: (path: string) => ["orders", "list", "by-sku", path] as const,
   /** What the Store filter offers. */
   stores: (clientId: string | null) => ["orders", "stores", clientId] as const,
 };
@@ -68,7 +70,7 @@ export const orderKeys = {
  */
 export function ordersCall(
   cursor: string | null,
-  { tab, clientId, storeId, range, status, skuId, reason, words }: OrderFilter,
+  { tab, clientId, storeId, range, status, skuId, onlySku, reason, words }: OrderFilter,
 ): { path: string; body?: Record<string, unknown>; readOnly?: true } {
   const filters = {
     tab,
@@ -83,6 +85,7 @@ export function ordersCall(
       path: "/api/v1/orders/search",
       body: {
         ...filters,
+        ...(skuId && onlySku ? { onlySku } : {}),
         ...(status.length > 0 ? { status } : {}),
         text: words,
         limit: 50,
@@ -93,6 +96,7 @@ export function ordersCall(
   }
   const query = new URLSearchParams({
     ...filters,
+    ...(skuId && onlySku ? { onlySku: "true" } : {}),
     ...(status.length > 0 ? { status: status.join(",") } : {}),
   });
   return { path: `${pageUrl("/api/v1/orders", cursor)}&${query.toString()}` };

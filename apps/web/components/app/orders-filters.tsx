@@ -28,17 +28,18 @@ import { isNotFound } from "@/lib/drawer-param";
 import {
   fittingState,
   isFiltered,
-  plainTab,
   queueHref,
   type QueueState,
   queueStateOf,
   storeOptions,
+  withoutFilters,
 } from "@/lib/order-queue";
 import { orderKeys } from "@/lib/orders";
 import { skuKeys, skuSchema } from "@/lib/skus";
 import { cn } from "@/lib/utils";
 import { Combobox } from "./combobox";
 import { OrderViewsMenu } from "./order-views-menu";
+import { OrdersViewSwitch } from "./orders-by-sku";
 import { FilterBar, type FilterBarItem, TimeRange } from "./filter-bar";
 import { ProductPicker } from "./product-picker";
 
@@ -129,7 +130,8 @@ export function useOrderFilters(
 /**
  * The filter row over the queue (AC-9): the search, the time range and the store in the row,
  * the status, the reason and the product behind More filters, and the saved views at the end. All but the
- * words live in the URL.
+ * words live in the URL. Ready to ship starts with its view switch, and its By SKU view keeps
+ * only the time range and the store (spec 0027 AC-6).
  */
 export function OrdersFilters({
   state,
@@ -152,6 +154,8 @@ export function OrdersFilters({
   onClearAll: () => void;
 }) {
   const searchId = useId();
+  // The By SKU view counts what the store and the time leave, and nothing narrower (spec 0027).
+  const bySku = state.view === "by_sku";
   const options = storeOptions(known.stores, {
     withClient: (clients?.length ?? 0) > 1 && clientId === null,
   });
@@ -197,45 +201,56 @@ export function OrdersFilters({
           },
         ]
       : []),
-    {
-      id: "product",
-      label: "Product",
-      primary: false,
-      value: state.skuId ?? "",
-      defaultValue: "",
-      render: (id) => (
-        <ProductChoice id={id} state={state} clientId={clientId} product={known.product} />
-      ),
-    },
+    ...(bySku
+      ? []
+      : [
+          {
+            id: "product",
+            label: "Product",
+            primary: false,
+            value: state.skuId ?? "",
+            defaultValue: "",
+            render: (id: string) => (
+              <ProductChoice id={id} state={state} clientId={clientId} product={known.product} />
+            ),
+          },
+        ]),
   ];
   return (
     // The bar's own box is taken out, so the views stand at the end of its row and wrap with it.
     <div className="flex flex-wrap items-end gap-3 px-4 py-3">
+      {state.tab === "ready" ? (
+        <OrdersViewSwitch value={state.view} onChange={(view) => show({ ...state, view })} />
+      ) : null}
       <FilterBar
         className="contents"
         filters={filters}
         onClearAll={onClearAll}
-        timeRangeActive={state.range !== null || search.words !== "" || search.text !== ""}
+        timeRangeActive={
+          state.range !== null || (!bySku && (search.words !== "" || search.text !== ""))
+        }
         timeRange={
           <>
-            <div className="grid w-full gap-1 md:w-80" data-filter="search">
-              <Label htmlFor={searchId}>Search</Label>
-              <Input
-                id={searchId}
-                type="search"
-                autoComplete="off"
-                spellCheck={false}
-                maxLength={ORDER_SEARCH_MAX}
-                placeholder={
-                  masked ? "Order number" : "Order number, name, email, phone, ZIP or city"
-                }
-                value={search.text}
-                onChange={(e) => search.type(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") search.run();
-                }}
-              />
-            </div>
+            {bySku ? null : (
+              <div className="grid w-full gap-1 md:w-80" data-filter="search">
+                <Label htmlFor={searchId}>Search</Label>
+                <Input
+                  id={searchId}
+                  type="search"
+                  autoComplete="off"
+                  spellCheck={false}
+                  maxLength={ORDER_SEARCH_MAX}
+                  placeholder={
+                    masked ? "Order number" : "Order number, name, email, phone, ZIP or city"
+                  }
+                  value={search.text}
+                  onChange={(e) => search.type(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") search.run();
+                  }}
+                />
+              </div>
+            )}
             <TimeRange
               value={state.range ?? "lifetime"}
               onChange={(range) => show({ ...state, range: range === "lifetime" ? null : range })}
@@ -320,7 +335,8 @@ function ProductChoice({
   product: { name: string; sku: string } | null;
 }) {
   const [open, setOpen] = useState(false);
-  const { skuId } = state;
+  const onlyId = useId();
+  const { skuId, onlySku } = state;
   const label = skuId
     ? product
       ? `${product.sku} · ${product.name}`
@@ -338,6 +354,7 @@ function ProductChoice({
             // As the other choices: a button named "Product" would not say what is chosen.
             role="combobox"
             aria-expanded={open}
+            aria-describedby={onlySku ? onlyId : undefined}
             disabled={clientId === null}
             className={cn(
               fieldClass,
@@ -356,18 +373,24 @@ function ProductChoice({
             <ProductPicker
               clientId={clientId}
               onPick={({ id: picked }) => {
-                show({ ...state, skuId: picked });
+                // Orders that hold it, others beside it too, as before any card.
+                show({ ...state, skuId: picked, onlySku: false });
                 setOpen(false);
               }}
             />
           </PopoverContent>
         ) : null}
       </Popover>
+      {onlySku ? (
+        <p id={onlyId} className="text-sm text-muted-foreground">
+          Only this product: orders that hold others too are left out.
+        </p>
+      ) : null}
       {skuId ? (
         <Button
           size="sm"
           className="justify-self-start"
-          onClick={() => show({ ...state, skuId: null })}
+          onClick={() => show({ ...state, skuId: null, onlySku: false })}
         >
           Show all products
         </Button>
@@ -376,11 +399,11 @@ function ProductChoice({
   );
 }
 
-/** Every filter and the words back to their start, on the same tab. */
+/** Every filter and the words back to their start, on the same tab and view. */
 export function clearFilters(
   state: QueueState,
   search: Pick<ReturnType<typeof useOrderSearch>, "clear">,
 ) {
   search.clear();
-  if (isFiltered(state)) show(plainTab(state.tab));
+  if (isFiltered(state)) show(withoutFilters(state));
 }
