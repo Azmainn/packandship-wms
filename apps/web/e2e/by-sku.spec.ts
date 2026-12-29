@@ -64,6 +64,13 @@ const order = async (page: Page, clientId: string, lines: readonly [string, numb
   const answer = await call(page, "POST", "/api/v1/orders", body);
   return (answer.order as { id: string }).id;
 };
+/** Back to Ready to ship, at the version the order has now. */
+const release = async (page: Page, id: string) => {
+  const { items } = await call(page, "GET", "/api/v1/orders?tab=hold&limit=100");
+  const held = (items as { id: string; orderVersion: number }[]).find((o) => o.id === id);
+  const body = { expectedVersion: held!.orderVersion };
+  await call(page, "POST", `/api/v1/orders/${id}/release`, body);
+};
 
 const cards = (page: Page) => page.getByRole("list", { name: "Products" }).getByRole("listitem");
 const card = (page: Page, name: string) => cards(page).filter({ hasText: name });
@@ -258,7 +265,7 @@ test("AC-10: a client user sees their own client only, without its name", async 
 });
 
 test("AC-9: nothing to show, more to show, and a read that fails", async ({ page }) => {
-  // No order of client B is older than this week, so its Ready to ship is emptied by a hold.
+  // A hold empties client B's Ready to ship.
   await open(page, ADMIN, "/orders?view=by_sku", B);
   await expect(cards(page)).toHaveCount(1);
   const [id] = await page.evaluate(async () => {
@@ -270,6 +277,7 @@ test("AC-9: nothing to show, more to show, and a read that fails", async ({ page
   await call(page, "POST", `/api/v1/orders/${id}/hold`, hold);
   await page.reload();
   await expect(region(page)).toContainText("No single product orders are ready to ship");
+  await release(page, id!);
 
   // The real answer, said to be cut off: the button asks for all that one answer can hold.
   const asked: (string | null)[] = [];
@@ -305,16 +313,18 @@ test("AC-9: nothing to show, more to show, and a read that fails", async ({ page
 
 test("AC-9: the cards are read again with the lists", async ({ page }) => {
   await open(page, ADMIN, `/orders?view=by_sku&order=${made.mug}`);
-  await expect(card(page, MUG.name)).toContainText("1 order");
+  // By their place in the page: behind the open drawer no card has a role.
+  const behind = page.locator("ul[aria-label=Products] > li");
+  await expect(behind).toHaveText([new RegExp(TEE.name), new RegExp(MUG.name)]);
   // The drawer over the cards holds the mug's only order, and its card goes.
-  const drawer = page.getByRole("dialog");
-  await drawer.getByRole("button", { name: "Hold", exact: true }).click();
-  const dialog = page.getByRole("dialog", { name: /^Hold/ });
+  await page.getByRole("dialog").getByRole("button", { name: "Hold", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: /^Hold order/ });
   await dialog.getByRole("combobox", { name: "Reason" }).click();
   await page.getByRole("option", { name: "Address problem" }).click();
-  await dialog.getByRole("button", { name: /^Hold/ }).click();
+  await dialog.locator("button[type=submit]").click();
   await expect(dialog).toHaveCount(0);
-  await expect(page.locator("ul[aria-label=Products] > li")).toHaveCount(1);
+  await expect(behind).toHaveText([new RegExp(TEE.name)]);
+  await release(page, made.mug);
 });
 
 for (const theme of ["light", "dark"] as const) {
