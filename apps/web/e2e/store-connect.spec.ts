@@ -11,12 +11,12 @@ import { ADMIN } from "./users";
 // put into the database. Made up client, shop, keys and people only.
 test.describe.configure({ mode: "serial" });
 
-const NAME = "Maple Goods";
-const SHOP = "made-up-maple.myshopify.com";
-const STORE = "Maple shop";
+const NAME = "Sumac Goods";
+const SHOP = "made-up-sumac.myshopify.com";
+const STORE = "Sumac shop";
 const SECRET = "made-up-client-secret-1";
-const SUPERVISOR = "maple.supervisor@example.com";
-const PASSWORD = "maple supervisor long passphrase 3";
+const SUPERVISOR = "sumac.supervisor@example.com";
+const PASSWORD = "sumac supervisor long passphrase 3";
 const made = { client: "", store: "", sku: "", order: "" };
 
 async function sql<T extends Record<string, unknown>>(text: string, params: unknown[]) {
@@ -75,7 +75,7 @@ test("setup: a client with a store, a product, an order and a supervisor", async
   browser,
 }) => {
   await signInAs(page, ADMIN);
-  made.client = String((await call(page, "/api/v1/clients", { name: NAME, code: "MAPLE" })).id);
+  made.client = String((await call(page, "/api/v1/clients", { name: NAME, code: "SUMAC" })).id);
   await call(page, `/api/v1/clients/${made.client}/activate`, {});
   const client = await call(page, `/api/v1/clients/${made.client}/stores`, {
     channel: "shopify",
@@ -85,7 +85,7 @@ test("setup: a client with a store, a product, an order and a supervisor", async
   made.store = (client.stores as { id: string; shopDomain: string | null }[]).find(
     (store) => store.shopDomain === SHOP,
   )!.id;
-  const sku = { clientId: made.client, sku: "MPL-MUG", name: "Maple mug", weightOz: 5 };
+  const sku = { clientId: made.client, sku: "SUM-MUG", name: "Sumac mug", weightOz: 5 };
   made.sku = String((await call(page, "/api/v1/skus", sku)).id);
   const { order } = await call(page, "/api/v1/orders", {
     clientId: made.client,
@@ -99,7 +99,7 @@ test("setup: a client with a store, a product, an order and a supervisor", async
       (await (await fetch("/api/v1/invites/options")).json()) as { warehouses: { id: string }[] },
   );
   await call(page, "/api/v1/invites", {
-    name: "Maple Supervisor",
+    name: "Sumac Supervisor",
     email: SUPERVISOR,
     role: "supervisor",
     warehouseIds: [options.warehouses[0]!.id],
@@ -212,9 +212,9 @@ test("AC-13: a supervisor matches a product from Overview, and the open order ge
   await expect(search).toBeFocused();
   await expect(search).toHaveValue("BLUE-MUG");
   await expect(products(page)).toContainText("Not in the catalog yet?");
-  await search.fill("maple");
+  await search.fill("sumac");
   await products(page)
-    .getByRole("option", { name: /Maple mug/ })
+    .getByRole("option", { name: /Sumac mug/ })
     .click();
   await expect(page.getByText("Product matched. Open orders get it in a moment.")).toBeVisible();
   await expect(items(page)).toHaveText([/^Apron/]);
@@ -229,7 +229,7 @@ test("AC-13: a supervisor matches a product from Overview, and the open order ge
   await products(page).getByRole("combobox", { name: "Show" }).click();
   await page.getByRole("option", { name: "All products" }).click();
   const mug = items(page).filter({ hasText: "Mug / Blue" });
-  await expect(mug).toContainText("Matched to MPL-MUG, Maple mug");
+  await expect(mug).toContainText("Matched to SUM-MUG, Sumac mug");
   await mug.getByRole("button", { name: "Remove the match of Mug / Blue" }).click();
   await expect(
     page.getByText("Match removed. Orders already here keep their product."),
