@@ -1,8 +1,10 @@
+import Link from "next/link";
 import { Suspense } from "react";
 import { AppPage } from "@/components/app/app-page";
 import { NewOrderDialog } from "@/components/app/order-form-dialog";
 import { OrdersPanel } from "@/components/app/orders-panel";
 import { OrdersTabs } from "@/components/app/orders-tabs";
+import { Button } from "@/components/ui/button";
 import { meCan } from "@/lib/api";
 import { requireNav } from "@/lib/server-api";
 
@@ -22,7 +24,17 @@ export default async function OrdersPage() {
           <OrdersTabs />
         </Suspense>
       }
-      action={canCreate ? <NewOrderDialog /> : null}
+      action={
+        canCreate ? (
+          <div className="flex gap-2">
+            {/* Spec 0025: many orders at once, from a file. */}
+            <Button asChild>
+              <Link href="/orders/import">Import CSV</Link>
+            </Button>
+            <NewOrderDialog />
+          </div>
+        ) : null
+      }
       flush
     >
       <Suspense>
