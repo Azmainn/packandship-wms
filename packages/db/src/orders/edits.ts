@@ -7,8 +7,14 @@ import {
   type OrderStatus,
   type RawShipTo,
 } from "@pns/domain";
-import { type OrderLinesInput, type SourceLine, sourceLinesSchema } from "@pns/shared";
+import {
+  type OrderLinesInput,
+  orderLinesInputSchema,
+  type SourceLine,
+  sourceLinesSchema,
+} from "@pns/shared";
 import { and, eq, inArray, max, sql } from "drizzle-orm";
+import type { z } from "zod";
 import { recordAudit } from "../audit";
 import type { Tx } from "../database";
 import { type DataProtection, DataProtectionError } from "../protection";
@@ -227,7 +233,11 @@ async function readNewProducts(tx: Tx, clientId: string, added: readonly NewLine
   return new Map(rows.map((row) => [row.id, row]));
 }
 
-/** What a person may add: active products, each on one line of the order only. */
+/**
+ * What a person may add: active products, none of them on the order already or added twice. Two
+ * kept lines may hold one product, for a file may bring an order like that: it can still be
+ * saved, and only a save that would make a new pair is refused.
+ */
 function checkPersonsProducts(
   { kept, added }: WantedLines,
   stored: readonly StoredLine[],
@@ -237,10 +247,12 @@ function checkPersonsProducts(
     throw new OrderEditRefusedError("SKU_NOT_ACTIVE");
   }
   const keptIds = new Set(kept.map(({ id }) => id));
-  const skuIds = [...stored.filter(({ id }) => keptIds.has(id)), ...added].flatMap(
-    ({ skuId }) => skuId ?? [],
-  );
-  if (new Set(skuIds).size < skuIds.length) throw new OrderEditRefusedError("SKU_ON_ORDER");
+  const taken = new Set(stored.flatMap(({ id, skuId }) => (keptIds.has(id) ? [skuId] : [])));
+  for (const { skuId } of added) {
+    if (skuId === undefined) continue;
+    if (taken.has(skuId)) throw new OrderEditRefusedError("SKU_ON_ORDER");
+    taken.add(skuId);
+  }
 }
 
 /** Writes the difference to the order's lines, and says how much of it there was. */
@@ -296,9 +308,13 @@ async function saveLines(
   return { added: added.length, removed: removed.length, quantityChanged: resized.length };
 }
 
-/** What the store holds, checked like an import: it never reached one. */
-function parseSourceLines(lines: readonly SourceLine[]) {
-  const parsed = sourceLinesSchema.safeParse(lines);
+const personLinesSchema = orderLinesInputSchema.shape.lines;
+/**
+ * The list as its schema has it, whoever calls: the route checked a person's before, and what a
+ * store holds never reached one. An order is never left without a line.
+ */
+function parseLines<T>(schema: z.ZodType<T>, lines: unknown): T {
+  const parsed = schema.safeParse(lines);
   if (parsed.success) return parsed.data;
   const paths = parsed.error.issues.map((issue) => ["lines", ...issue.path].join("."));
   throw new OrderCommandInputError([...new Set(paths)]);
@@ -327,10 +343,9 @@ export async function changeOrderLines(
     | (EditInput & { lines: OrderLinesInput["lines"] })
     | { orderId: string; sourceLines: readonly SourceLine[] },
 ): Promise<{ order: OrderRow; repeated: boolean }> {
-  const person = "lines" in input ? input : null;
-  const source = "sourceLines" in input ? parseSourceLines(input.sourceLines) : [];
-  // The route's schema asks for a line too; here it keeps any caller from emptying an order.
-  if (person?.lines.length === 0) throw new OrderCommandInputError(["lines"]);
+  const person =
+    "lines" in input ? { ...input, lines: parseLines(personLinesSchema, input.lines) } : null;
+  const source = "sourceLines" in input ? parseLines(sourceLinesSchema, input.sourceLines) : [];
   const { order, repeated } = await writeOrderFact(
     tx,
     input.orderId,

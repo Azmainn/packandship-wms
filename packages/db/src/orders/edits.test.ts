@@ -640,9 +640,26 @@ describe.skipIf(!baseUrl && !process.env.CI)("edit an order (specs 0019 and 0028
           ],
           "SKU_ON_ORDER",
         ],
-        [() => [], "ORDER_INPUT_INVALID"],
       ] as const) {
         await refused(id, () => setLines(id, list), { code });
+      }
+      // The writer checks the list itself, whoever calls it: a line is kept or added, nothing
+      // else, each is named once, and one is left.
+      for (const [list, fields] of [
+        [() => [], ["lines"]],
+        [() => [{ skuId: only.mug }], ["lines.0.quantity"]],
+        [() => [{ quantity: 1 }], ["lines.0.skuId"]],
+        [(now: Live) => [{ id: now[0]!.id, skuId: only.mug }], ["lines.0.skuId"]],
+        [
+          (now: Live) => [
+            { id: now[0]!.id, quantity: 1 },
+            { id: now[0]!.id, quantity: 2 },
+          ],
+          ["lines.1.id"],
+        ],
+        [(now: Live) => [{ id: now[0]!.id, quantity: 0 }], ["lines.0.quantity"]],
+      ] as const) {
+        await refused(id, () => setLines(id, list), { code: "ORDER_INPUT_INVALID", fields });
       }
       const shop = await fromShop(only, { lines: tee(only) }, READY);
       await refused(shop.id, () => setLines(shop.id, () => [{ id: foreign }]), {
@@ -650,6 +667,39 @@ describe.skipIf(!baseUrl && !process.env.CI)("edit an order (specs 0019 and 0028
       });
       const hidden = { ...scope, clientIds: [stocked.clientId] };
       await refused(id, () => setLines(id, keep, {}, hidden), { code: "ORDER_NOT_FOUND" });
+    });
+
+    it("AC-3: an order from a file with one product on two lines is saved; a new pair is not", async () => {
+      const { id } = await newOrder(
+        only,
+        {
+          source: "csv",
+          lines: [...tee(only), ...tee(only), { ...tee(only)[0]!, skuId: only.mug }],
+        },
+        READY,
+      );
+      const { orderVersion } = (await read(id)).order;
+      const { order } = await setLines(id, ([one, two, mug]) => [
+        { id: one!.id },
+        { id: two!.id, quantity: 4 },
+        { id: mug!.id },
+      ]);
+      expect([order.status, order.orderVersion]).toEqual(["READY_TO_SHIP", orderVersion + 1]);
+      const live = (await read(id)).lines.map((l) => [l.skuId, l.quantity]);
+      expect(live).toEqual([
+        [only.tee, 2],
+        [only.tee, 4],
+        [only.mug, 2],
+      ]);
+      for (const skuId of [only.tee, only.mug]) {
+        await refused(
+          id,
+          () => setLines(id, (now) => [...now.map((l) => ({ id: l.id })), { skuId, quantity: 1 }]),
+          { code: "SKU_ON_ORDER" },
+        );
+      }
+      // With both gone the product is free again.
+      await setLines(id, (now) => [{ id: now[2]!.id }, { skuId: only.tee, quantity: 6 }]);
     });
 
     it("AC-5: the list that is there already writes nothing; the version and the key guard the rest", async () => {

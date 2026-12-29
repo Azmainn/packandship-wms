@@ -13,7 +13,7 @@ Test files, by short name: **W** `apps/web/e2e/order-edit.spec.ts`, **C** `apps/
 | AC-1 | D: every status has its answer, for the address and for the items. E: Processing and the two shipped statuses answer their codes and words; admin, supervisor and client admin may edit |
 | AC-2 | D: a complete address is replaced for every source, `channel_address_hash` (set by hand) is left alone; the country is the warehouse's; from another country into it the order leaves "Outside our area". W: Ready order, the city and ZIP change |
 | AC-3 | D, E: kept, resized, added and removed in one save; another client's or an archived product, a product twice, an unknown line, an empty list and a store order are refused. Live: a new product 200, another client's `404 SKU_NOT_FOUND`, an empty list `422` |
-| AC-4 | L: every source file that reads the lines is listed with its count, and asks for live ones. F: so does every SQL function. E: a removed line is gone from the drawer, the list and the Product filter; the row shows the lowest live line. W: line 1 removed, the row and drawer show line 2. Live: line 1 `removed`, line 2 live. By SKU: spec 0027 is not on `main`, so E5 is for whichever merges second |
+| AC-4 | L: every source file that reads the lines is listed with its count, and asks for live ones. F: so does every SQL function. E: a removed line is gone from the drawer, the list and the Product filter; the row shows the lowest live line. W: line 1 removed, the row and drawer show line 2. Live: line 1 `removed`, line 2 live. By SKU (E5, after spec 0027 merged): `order-by-sku.e2e.test.ts` shows a mixed order that loses a line in its product's group and out of the other product's lists |
 | AC-5 | D: one event with `changed_parts`, one version, audit with counts, `order.edited`; a save that changes nothing writes nothing; the second of two gets the conflict; one key is one save. Live: the same key twice, both 200 at version 3, one event `{lines}`, one audit row `{added 1, removed 1, quantityChanged 0}`, one `order.edited`; the old version `409 ORDER_VERSION_CONFLICT`. W: "Address changed.", "Items changed.", the latter also for the client |
 | AC-6 | R: 1 raised to 3 with one unit free waits, holds nothing and keeps its place; a removed line gives its units back; on hold it gets its stock at the release; the database refuses a reservation for a removed line. W: 2 raised to 7 with 3 there: "Not enough stock", "Needs 7, 3 available". Live: `app.stock_reservation_differences()` finds nothing after the edits |
 | AC-7 | D: the earlier address is kept nowhere; removed lines stay |
@@ -30,7 +30,7 @@ My first version joined the first live line with a subquery, and that made a sea
 | Call | `main` | First version | Now |
 | --- | --- | --- | --- |
 | Search word of 1 in 7 (limit 2,000 ms) | 2,700 to 2,770 ms | 4,160 to 4,210 ms | 1,420 to 1,440 ms |
-| `skuId` | 1,830 to 1,960 ms (79,150 orders read) | 1,430 to 2,190 ms (53,030 or 79,130 read) | 1,150 to 1,180 ms (51,950 read) |
+| `skuId` | 1,830 to 1,960 ms (79,150 orders read) | 1,430 to 2,190 ms (53,030 or 79,130 read) | 1,150 to 1,180 ms (51,950 read) or 1,750 to 1,780 ms (79,150 read) |
 
 Postgres chooses between two plans for `skuId`, on `main` too, so its rows differ in the orders read. Both use `order_lines_sku_idx`, now partial on live lines. The test passes on this laptop now, which `main` does not.
 
@@ -47,6 +47,8 @@ Postgres chooses between two plans for `skuId`, on `main` too, so its rows diffe
 | Browser, whole files with the sign in setup: `order-edit`, `order-complete`, `order-drawer` | 61 passed |
 | Browser: `manual-order`, `orders-queue`, `stock-reservation`, `holds-cancels` | 95 passed |
 | Browser: `store-connect`, on its own | 17 passed |
+
+Again after the rebase on `main` 78fe32f and the fixes of the review: `packages/db` 497 passed (one of them for the last commit, review minor 1), worker 107, `apps/web` unit 832, `apps/api` `src/orders` and `src/channels` 216 passed and 1 todo, and the browser files `order-edit`, `order-complete` and `by-sku` 48 passed. Typecheck, lint, format check and knip clean.
 
 `store-connect` failed first, in one run with `manual-order`: both make a client with the code `MAPLE`, on `main` too. The four shards on GitHub keep them apart.
 

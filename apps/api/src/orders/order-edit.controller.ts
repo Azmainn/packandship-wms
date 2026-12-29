@@ -10,7 +10,10 @@ import { parseInput } from "../common/errors";
 import { IDEMPOTENCY_KEY_HEADER, idempotencyKey } from "../common/idempotency-key";
 import { OrderEditService } from "./order-edit.service";
 
-/** Editing an order, one part per save (specs 0019 and 0028). Each answers the order. */
+/**
+ * Editing an order, one part per save (specs 0019 and 0028). Each answers the order. A key is
+ * for one save: sent again it answers the order as it is and writes nothing, whatever its body.
+ */
 @Controller("v1/orders/:id")
 export class OrderEditController {
   constructor(@Inject(OrderEditService) private readonly edits: OrderEditService) {}

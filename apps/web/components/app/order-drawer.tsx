@@ -306,9 +306,9 @@ export function OrderDetailBody({
 /**
  * The order drawer (spec 0018 AC-19), opened by `?order=<id>` on every tab. Read only but for
  * the note form, the ones that edit the order (specs 0019 and 0028) and the actions of its footer,
- * which stop an order and end the stop (spec 0023 AC-12). An id out of the caller's scope, of another org, missing or not a UUID all
- * show "Not available". Each name shows once: the number as the title, the client under it,
- * the store in Order details and the customer in Ship to.
+ * which stop an order and end the stop (spec 0023 AC-12). An id out of the caller's scope, of
+ * another org, missing or not a UUID all show "Not available". Each name shows once: the number
+ * as the title, the client under it, the store in Order details and the customer in Ship to.
  */
 export function OrderDrawer({
   drawer,

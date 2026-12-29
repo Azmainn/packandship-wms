@@ -9,11 +9,16 @@ import { expect, it } from "vitest";
 // in `packages/db/src/auth-schema.test.ts`.
 const ROOT = resolve(__dirname, "../../../..");
 
-/** Files that read lines: how many reads they hold, and how many times they ask for live ones. */
+/**
+ * Files that read lines: how many reads they hold, and how many times they ask for live ones.
+ * The numbers are per file. They show that something was added, not that each read has its own
+ * filter: look at that when you change them.
+ */
 const READERS: Record<string, readonly [reads: number, liveOnly: number]> = {
   "apps/api/src/channels/mappings.service.ts": [1, 1],
+  "apps/api/src/orders/order-by-sku.service.ts": [1, 1],
   "apps/api/src/orders/order-detail.service.ts": [1, 1],
-  "apps/api/src/orders/order-list-query.ts": [1, 1],
+  "apps/api/src/orders/order-list-query.ts": [2, 2],
   // The columns over all lines, and the first line.
   "apps/api/src/orders/orders.service.ts": [2, 2],
   // Both reads share one condition.

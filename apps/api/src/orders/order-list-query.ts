@@ -93,7 +93,8 @@ export const queueWhere = (
     // A line without a product is something else too.
     skuId && onlySku
       ? sql`not exists (select 1 from ${s.orderLines} l
-                         where l.order_id = ${s.orders.id} and l.sku_id is distinct from ${skuId})`
+                         where l.order_id = ${s.orders.id} and l.sku_id is distinct from ${skuId}
+                           and l.removed_at is null)`
       : undefined,
     reason ? waitsFor(reason) : undefined,
   );

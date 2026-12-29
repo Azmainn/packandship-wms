@@ -242,7 +242,8 @@ export class OrderDetailService {
   /**
    * `GET /orders/:id/history` (AC-16, AC-17), newest first. A client gets the events that
    * changed the status, every hold, so a cancellation request that took the place of another
-   * reason is there, and every edit of the address or the items (spec 0028 AC-5). The filter is in the query, so a page is always full.
+   * reason is there, and every edit of the address or the items (spec 0028 AC-5). The filter is
+   * in the query, so a page is always full.
    */
   async history(
     actor: RequestAuth,
