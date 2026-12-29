@@ -133,6 +133,19 @@ describe.skipIf(!baseUrl && !process.env.CI)("order files over HTTP (spec 0025)"
     api(h, cookie).get(`/api/v1/imports/${path}`) as unknown as Promise<Res>;
   const remap = (id: string, mapping: object, cookie = cookies.admin) =>
     api(h, cookie).put(`/api/v1/imports/${id}/mapping`, { mapping }) as unknown as Promise<Res>;
+  const start = (id: string, cookie = cookies.admin, key: string | null = randomUUID()) =>
+    request(h.app.getHttpServer())
+      .post(`/api/v1/imports/${id}/start`)
+      .set({ cookie, origin: ORIGIN, "sec-fetch-site": "same-origin" })
+      .set(key === null ? {} : { "idempotency-key": key }) as unknown as Promise<Res>;
+  /** The worker runs in the API here, so a started import ends by itself. */
+  const ended = async (id: string) => {
+    await vi.waitFor(async () => expect((await get(id)).body.status).toMatch(/^(done|failed)$/), {
+      timeout: 30_000,
+      interval: 200,
+    });
+    return importJobSchema.parse((await get(id)).body);
+  };
   const rowsOf = async (id: string, query = ""): Promise<ImportRows["items"]> => {
     const res = await get(`${id}/rows?limit=100${query}`);
     expect(res.status, res.text).toBe(200);
@@ -181,6 +194,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("order files over HTTP (spec 0025)"
       ["mapping", (c) => remap(id, {}, c)],
       ["errors", (c) => get(`${id}/errors.csv`, c)],
       ["template", (c) => get("template.csv", c)],
+      ["start", (c) => start(id, c)],
     ];
 
     it("signed out is 401; operators, finance and client viewers get 403", async () => {
@@ -199,10 +213,15 @@ describe.skipIf(!baseUrl && !process.env.CI)("order files over HTTP (spec 0025)"
       const allowed = ROLES.filter((r) => !["operator", "finance", "client_viewer"].includes(r));
       expect(allowed).toHaveLength(3);
       for (const role of allowed) {
-        const { id } = await uploaded(csv(line("1")), { cookie: cookies[role] });
+        const { id, mapping } = await uploaded(csv(line(`ROLE-${role}`)), {
+          cookie: cookies[role],
+        });
         for (const [name, call] of calls(id)) {
+          // The change of the columns above took them all away.
+          if (name === "start") await remap(id, mapping, cookies[role]);
           expect((await call(cookies[role])).status, `${name} ${role}`).toBeLessThan(300);
         }
+        await ended(id);
       }
     });
 
@@ -256,6 +275,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("order files over HTTP (spec 0025)"
         status: "previewed",
         rowCount: 2,
         counts: { ready: 2, willWait: 0, alreadyImported: 0, error: 0 },
+        outcomes: { pending: 2, created: 0, alreadyImported: 0, error: 0 },
         header: HEADER.split(","),
         missingFields: [],
         errorCode: null,
@@ -580,6 +600,93 @@ describe.skipIf(!baseUrl && !process.env.CI)("order files over HTTP (spec 0025)"
         expect((await get(`${id}/rows?${query}`)).status, query).toBe(422);
       }
     });
+  });
+
+  describe("AC-6, AC-7, AC-10: the start", () => {
+    const auditOf = (id: string) =>
+      rows(
+        `select actor_user_id, client_id, details from audit_log
+          where target_id = $1 and action = 'import.started'`,
+        [id],
+      );
+
+    it("sends the job once, makes the orders, and says what came of each row", async () => {
+      const text = csv(line("S-1"), line("S-2", { address: "" }), line("S-3", { quantity: "" }));
+      const { id } = await uploaded(text, { cookie: cookies.client_admin });
+      const res = await start(id, cookies.client_admin);
+      expect(res.status, res.text).toBe(200);
+      const job = importJobSchema.parse(res.body);
+      expect(job).toMatchObject({ status: "importing", finishedAt: null });
+      expect(job.startedAt).not.toBeNull();
+
+      const done = await ended(id);
+      expect(done).toMatchObject({
+        status: "done",
+        errorCode: null,
+        counts: { ready: 1, willWait: 1, alreadyImported: 0, error: 1 },
+        outcomes: { pending: 0, created: 2, alreadyImported: 0, error: 1 },
+      });
+      const got = await rowsOf(id);
+      expect(got.map((r) => [r.outcome, r.order?.number.startsWith("PS-") ?? null])).toEqual([
+        ["created", true],
+        ["created", true],
+        ["error", null],
+      ]);
+      expect((await get(`${id}/errors.csv`)).text).toContain("S-3,");
+
+      // Done: answered as it is, by whoever asks and with any key, and nothing is written.
+      const before = await written();
+      for (const cookie of [cookies.admin, cookies.client_admin]) {
+        const again = await start(id, cookie);
+        expect([again.status, again.body]).toEqual([200, JSON.parse(JSON.stringify(done))]);
+      }
+      expect(await written()).toEqual(before);
+      expect(await auditOf(id)).toEqual([
+        { actor_user_id: ids.client_admin, client_id: a.c1.id, details: { rowCount: 3 } },
+      ]);
+      expect(
+        await rows(
+          "select payload from outbox where type = 'import.started' and payload->>'importId' = $1",
+          [id],
+        ),
+      ).toHaveLength(1);
+    }, 40_000);
+
+    it("needs a key of the right shape, a column for each required field, and rows", async () => {
+      const { id } = await uploaded("Ref,Code\nT-1,TEE");
+      const { id: ready } = await uploaded(csv(line("T-2")));
+      const before = await written();
+      for (const key of [null, "", "abc"]) {
+        const res = await start(ready, cookies.admin, key);
+        expect([res.status, res.body.code]).toEqual([422, "VALIDATION_FAILED"]);
+      }
+      const answerOf = async (importId: string) => {
+        const res = await start(importId);
+        return [res.status, res.body.code];
+      };
+      expect(await answerOf(id)).toEqual([409, "MAPPING_INCOMPLETE"]);
+      await rows("update import_jobs set status = 'importing' where id = $1", [ready]);
+      expect(await answerOf(ready)).toEqual([409, "IMPORT_RUNNING"]);
+      for (const status of ["previewed", "importing", "done", "failed"]) {
+        await rows("update import_jobs set status = $2, purged_at = now() where id = $1", [
+          ready,
+          status,
+        ]);
+        expect(await answerOf(ready)).toEqual([410, "ROWS_PURGED"]);
+      }
+      expect(await written()).toEqual(before);
+    });
+
+    it("one that failed starts again and finishes", async () => {
+      const { id } = await uploaded(csv(line("U-1")));
+      await rows(
+        "update import_jobs set status = 'failed', error_code = 'INTERNAL_ERROR', finished_at = now() where id = $1",
+        [id],
+      );
+      expect((await get(id)).body).toMatchObject({ status: "failed", errorCode: "INTERNAL_ERROR" });
+      expect((await start(id)).body).toMatchObject({ status: "importing", errorCode: null });
+      expect(await ended(id)).toMatchObject({ status: "done", outcomes: { created: 1 } });
+    }, 40_000);
   });
 
   describe("AC-8: the error file", () => {
