@@ -5,6 +5,7 @@ import {
   finishImport,
   handleEventOnce,
   type ImportBatch,
+  readImport,
   runImportBatch,
 } from "@pns/db";
 import { events, jobs } from "@pns/shared";
@@ -58,8 +59,14 @@ export async function importFile(
       after = batch.next;
     }
     if (failed > 0) throw new Error(`${failed} orders of the file could not be imported`);
-    const done = await db.withScope(scope, (tx) => finishImport(tx, importId));
-    logger.info("order file imported", { importId, created, done });
+    const { done, status } = await db.withScope(scope, async (tx) => ({
+      done: await finishImport(tx, importId),
+      status: (await readImport(tx, importId))?.status,
+    }));
+    // Rows are left that this job did not see. Right when a second job is at work; alone, nobody
+    // goes on with them.
+    if (status === "importing") logger.error("order file left unfinished", { importId, created });
+    else logger.info("order file imported", { importId, created, done });
   } catch (error) {
     if (lastTry) {
       await db.withScope(scope, (tx) => failImport(tx, importId, "INTERNAL_ERROR"));

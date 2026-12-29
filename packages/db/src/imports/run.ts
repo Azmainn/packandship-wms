@@ -113,11 +113,8 @@ export async function runImportBatch(
 ): Promise<ImportBatch> {
   const batch: ImportBatch = { next: null, created: 0, failures: [] };
   const job = await lockImport(tx, importId);
+  // The purge ends an import that runs, so one that runs still has its cells.
   if (job?.status !== "importing") return batch;
-  if (job.purgedAt) {
-    await failImport(tx, importId, "ROWS_PURGED");
-    return batch;
-  }
   // What the preview could not read is not tried.
   await tx
     .update(importRows)

@@ -2,9 +2,9 @@
 
 **Date**: 29 Dec 2026 · **Branch**: `phase-1/0025-csv-import-2`, on `main` at `232a169` · **By**: builder B (Opus 5.6)
 **Contract**: [spec 0025](../specs/0025-csv-order-import.md) with edits H1 to H7: AC-6, AC-7, AC-9 (the purge), AC-10, and the screens for AC-1, AC-2, AC-4, AC-8 and AC-11. No migration.
-**Verdict**: every criterion has a passing test, on PostgreSQL 16 as the app login and in the built app in a browser.
+**Verdict**: every criterion has a passing test, on PostgreSQL 16 as the app login and in the built app in a browser. GitHub was red on the first push (60ec84e): the upload gate test of PR 1 failed by chance, as on `main`. It is fixed here; see "After the review".
 
-"jobs" is `apps/worker/src/import-jobs.test.ts` (10), "API" `apps/api/src/imports/imports.e2e.test.ts` (24), "web" `apps/web/lib/imports.test.ts` (10), "browser" `apps/web/e2e/csv-import.spec.ts` (7, after the 7 of the sign in story).
+"jobs" is `apps/worker/src/import-jobs.test.ts` (13), "API" `apps/api/src/imports/imports.e2e.test.ts` (24), "web" `apps/web/lib/imports.test.ts` (10), "browser" `apps/web/e2e/csv-import.spec.ts` (7, after the 7 of the sign in story).
 
 ## Evidence
 
@@ -31,7 +31,7 @@ Where the spec is silent, decided on the safe side.
 
 1. The files whose rows are read together are picked by order, not by row: 100 orders with all their rows, also when these lie far apart.
 2. An order that fails for a reason of its own (a database error) leaves its rows `pending`; the others go on, and the job then fails and tries again. With 12 tries the import may say "Importing" for over an hour before it becomes `failed`.
-3. An import that is purged while it runs ends as `failed` with `ROWS_PURGED`.
+3. The purge ends an import that still says `importing`: `failed` with `ROWS_PURGED`, or `done` when every row was tried.
 4. A row whose reading fails only at the import (our rules changed since the preview) becomes an `error` with its reason. The preview counts stay.
 5. After the import a row keeps the reasons the preview gave.
 6. The purge takes imports in every status, also one that still says `importing`. One that fails does not stop the others; the job then tries again.
@@ -41,8 +41,13 @@ Where the spec is silent, decided on the safe side.
 10. `api()` in the web app can send a file, receive one, and wait longer: 3 minutes for an upload.
 11. The two jobs are tested in one file, `import-jobs.test.ts`.
 
+## After the review
+
+[The review](2026-12-29-csv-import-2.md) lists each fix. The gate tests passed 15 of 15 runs here, 5 of them with every core busy. They fail when the gate lets three in and when it does not give a place back; the paging test fails when the purge stops after one page.
+
 ## Known and left
 
+- An order that keeps failing: the follow-up of MIN-1 in the review.
 - An import whose job is lost stays `importing` (Q2 of the wave 6 plan, a follow-up).
 - Two files with the same new orders that run at once may make one wait for its retry. Today one worker reads this queue one job at a time.
 - 0022 PR 2 (#157) adds `channelHold: false` in `packages/db/src/imports/plan.ts`; the place is unchanged.

@@ -280,6 +280,19 @@ export async function startWorker(options: StartWorkerOptions): Promise<RunningW
           for (const job of batch) await renewStoreTokens(channels, relayUrl, logger, job.signal);
         }),
       );
+      // Spec 0025: the rows are encrypted, so this queue needs the data keys too.
+      await boss.work(
+        jobs.ordersImportFile.name,
+        { includeMetadata: true },
+        cleanHandler(async (batch: JobWithMetadata<unknown>[]) => {
+          for (const job of batch) {
+            await importFile(channels, job.data, logger, {
+              signal: job.signal,
+              lastTry: job.retryCount >= job.retryLimit,
+            });
+          }
+        }),
+      );
     }
     await boss.work(
       jobs.importsPurge.name,
@@ -288,22 +301,6 @@ export async function startWorker(options: StartWorkerOptions): Promise<RunningW
         for (const { signal } of batch) await purgeImports(consumers, relayUrl, logger, signal);
       }),
     );
-    // Spec 0025: the rows are encrypted, so this queue needs the data keys too.
-    if (options.channels) {
-      const files = { db: consumers, protection: options.channels.protection };
-      await boss.work(
-        jobs.ordersImportFile.name,
-        { includeMetadata: true },
-        cleanHandler(async (batch: JobWithMetadata<unknown>[]) => {
-          for (const job of batch) {
-            await importFile(files, job.data, logger, {
-              signal: job.signal,
-              lastTry: job.retryCount >= job.retryLimit,
-            });
-          }
-        }),
-      );
-    }
     relay = startRelay(relayUrl, boss, logger);
     logger.info("worker started", { queues: queueDefinitions.map((q) => q.name) });
   }

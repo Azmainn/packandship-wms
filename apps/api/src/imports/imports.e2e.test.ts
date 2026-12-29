@@ -26,6 +26,7 @@ import {
   ORIGIN,
   startHarness,
 } from "../testing/harness";
+import { CsvUploadInterceptor } from "./upload.interceptor";
 
 // Integration (spec 0025, PR 1): an order file over HTTP, on a real database as the app login.
 // Made up people and shops only.
@@ -355,7 +356,10 @@ describe.skipIf(!baseUrl && !process.env.CI)("order files over HTTP (spec 0025)"
       const server = await h.app.listen(0, "127.0.0.1").then(() => h.app.getHttpServer());
       const open: ClientRequest[] = [];
       const from = logged.length;
-      for (let i = 0; i < 2; i++) {
+      // The gate counts an upload in the same step that enters it, so once both held uploads are
+      // here, both places are taken.
+      const gate = vi.spyOn(CsvUploadInterceptor.prototype, "intercept");
+      const hold = () => {
         const req = httpRequest({
           host: "127.0.0.1",
           port: (server.address() as AddressInfo).port,
@@ -373,19 +377,34 @@ describe.skipIf(!baseUrl && !process.env.CI)("order files over HTTP (spec 0025)"
           '--b\r\ncontent-disposition: form-data; name="file"; filename="a.csv"\r\n\r\nOrder,',
         );
         open.push(req);
+      };
+      try {
+        for (let i = 1; i <= 2; i++) {
+          hold();
+          await vi.waitFor(() => expect(gate).toHaveBeenCalledTimes(i), 10_000);
+        }
+        const refused = await upload(csv(line("GATE-1")));
+        expect([refused.status, refused.body.code]).toEqual([429, "TOO_MANY_UPLOADS"]);
+        // One is cut off: its place is free as soon as the gate has ended it, and only its place.
+        open[0]!.destroy();
+        await expect(gate.mock.results[0]!.value).rejects.toMatchObject({
+          response: { code: "UPLOAD_ABORTED" },
+        });
+        expect((await upload(csv(line("GATE-2")))).status).toBe(201);
+        hold();
+        await vi.waitFor(() => expect(gate).toHaveBeenCalledTimes(5), 10_000);
+        expect((await upload(csv(line("GATE-3")))).status).toBe(429);
+        for (const req of open) req.destroy();
+        for (const held of [1, 4]) {
+          await expect(gate.mock.results[held]!.value).rejects.toMatchObject({
+            response: { code: "UPLOAD_ABORTED" },
+          });
+        }
+      } finally {
+        // One left open would keep the server from closing.
+        for (const req of open) req.destroy();
+        gate.mockRestore();
       }
-      await vi.waitFor(
-        async () => {
-          const res = await upload(csv(line("GATE-1")));
-          expect([res.status, res.body.code]).toEqual([429, "TOO_MANY_UPLOADS"]);
-        },
-        { timeout: 10_000, interval: 100 },
-      );
-      for (const req of open) req.destroy();
-      await vi.waitFor(async () => expect((await upload(csv(line("GATE-2")))).status).toBe(201), {
-        timeout: 10_000,
-        interval: 100,
-      });
       expect(inspect(logged.slice(from), { depth: 6 })).not.toMatch(/abort|unexpected|Error/i);
     }, 30_000);
 

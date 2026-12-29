@@ -128,8 +128,13 @@ describe.skipIf(!baseUrl && !process.env.CI)("the jobs of an order file (spec 00
           },
         ])
         .returning();
+      const [second] = await tx
+        .insert(s.clients)
+        .values({ orgId, warehouseId: wh!.id, code: "C2", name: "C2", status: "active" })
+        .returning();
       const userId = user!.id;
       return {
+        secondClientId: second!.id,
         orgId,
         clientId,
         userId,
@@ -456,6 +461,33 @@ describe.skipIf(!baseUrl && !process.env.CI)("the jobs of an order file (spec 00
     expect(await ordersOf(t)).toHaveLength(3);
   });
 
+  it("a job that ends while rows are left says so as an error", async () => {
+    const t = await makeTenant();
+    const importId = await started(t, [row("1", {}), row("2", {})]);
+    let calls = 0;
+    // After the only batch one row is `pending` again, as if another job had left it.
+    const db = {
+      withScope: async (...args: Parameters<Database["withScope"]>) => {
+        const result = await app.withScope(...args);
+        if (++calls === 1) {
+          await pg.query(
+            "update import_rows set outcome = 'pending', order_id = null where job_id = $1 and row_no = 3",
+            [importId],
+          );
+        }
+        return result;
+      },
+    } as unknown as Database;
+    await importFile({ db, protection: dp }, event(t, importId), logger, {
+      signal: undefined,
+      lastTry: false,
+    });
+    expect(logs).toEqual([
+      { message: "order file left unfinished", meta: { importId, created: 2 } },
+    ]);
+    expect(await read(t, importId)).toMatchObject({ status: "importing", pending: 1 });
+  });
+
   it("a row the import can't read after all becomes an error with its reason", async () => {
     const t = await makeTenant();
     const importId = await started(t, [row("1", {}), row("2", { qty: "0" })]);
@@ -478,9 +510,15 @@ describe.skipIf(!baseUrl && !process.env.CI)("the jobs of an order file (spec 00
     const importId = await started(t, [row("1", {})]);
     await run(other, importId, { lastTry: true });
     await run({ orgId: t.orgId, clientId: other.clientId }, importId, { lastTry: true });
+    // Another client of the same org.
+    const second = { orgId: t.orgId, clientId: t.secondClientId };
+    await run(second, importId, { lastTry: true });
+    const secondScope = { orgId: t.orgId, clientIds: [t.secondClientId], userId: t.userId };
+    expect(await app.withScope(secondScope, (tx) => startImport(tx, importId))).toBeUndefined();
     expect(await read(t, importId)).toMatchObject({ status: "importing", pending: 1 });
-    expect(await ordersOf(t)).toEqual([]);
-    expect(await ordersOf(other)).toEqual([]);
+    expect(
+      await all("select 1 from orders where org_id = any($1)", [[t.orgId, other.orgId]]),
+    ).toEqual([]);
     expect(await app.withScope(other.scope, (tx) => startImport(tx, importId))).toBeUndefined();
   });
 
@@ -529,13 +567,92 @@ describe.skipIf(!baseUrl && !process.env.CI)("the jobs of an order file (spec 00
     await purgeImports(app, tdb.relayUrl, logger);
     expect(logs.at(-1)!.meta).toEqual({ due: 0, purged: 0, failed: 0 });
     await expect(start(t, done)).rejects.toMatchObject({ code: "ROWS_PURGED" });
-    await run(other, running);
-    expect(await read(other, running)).toMatchObject({
+    // The purge ended the one that still ran, with no job alive; a late one changes nothing.
+    const ended = {
       status: "failed",
       errorCode: "ROWS_PURGED",
-    });
+      ended: true,
+      ...NONE,
+      pending: 1,
+    };
+    expect(await read(other, running)).toEqual(ended);
+    await run(other, running);
+    expect(await read(other, running)).toEqual(ended);
     expect(await ordersOf(other)).toEqual([]);
   });
+
+  it("AC-9: an import that has tried every row but was not ended is done after the purge", async () => {
+    const t = await makeTenant();
+    const importId = await started(t, [row("1", {})]);
+    await run(t, importId);
+    await pg.query(
+      `update import_jobs set status = 'importing', finished_at = null,
+              purge_after = now() - interval '1 minute' where id = $1`,
+      [importId],
+    );
+    await purgeImports(app, tdb.relayUrl, logger);
+    expect(await read(t, importId)).toEqual({ ...DONE, ...NONE, created: 1 });
+  });
+
+  it("AC-9: the purge goes past its first 100, and one that fails stops no other", async () => {
+    const t = await makeTenant();
+    const first = await store(t, [row("1", {})]);
+    await pg.query(
+      `insert into import_jobs (org_id, client_id, store_id, file_name, file_sha256, row_count,
+                                header, mapping, ready_count, created_by)
+       select org_id, client_id, store_id, file_name, 'copy ' || n, row_count, header, mapping,
+              ready_count, created_by
+         from import_jobs, generate_series(1, 204) n where id = $1`,
+      [first],
+    );
+    await pg.query(
+      `insert into import_rows (job_id, row_no, org_id, client_id, order_ref, cells_enc, preview)
+       select j.id, r.row_no, r.org_id, r.client_id, r.order_ref, r.cells_enc, r.preview
+         from import_rows r join import_jobs j on j.client_id = r.client_id and j.id <> r.job_id
+        where r.job_id = $1`,
+      [first],
+    );
+    await pg.query(
+      "update import_jobs set purge_after = now() - interval '1 minute' where client_id = $1",
+      [t.clientId],
+    );
+    // The first in the purge's order, so all the others come after the one that fails.
+    const [bad] = await all<{ id: string }>(
+      "select id from import_jobs where client_id = $1 order by id limit 1",
+      [t.clientId],
+    );
+    const held = () =>
+      all<{ id: string }>(
+        `select j.id from import_jobs j join import_rows r on r.job_id = j.id
+          where j.client_id = $1 and j.purged_at is null and j.file_name = 'orders.csv'
+            and r.cells_enc is not null and r.order_ref is not null`,
+        [t.clientId],
+      );
+    expect(await held()).toHaveLength(205);
+    await pg.query(`
+      create function public.refuse_purge() returns trigger language plpgsql as
+        $$ begin raise exception 'Jane Smith is refused' using errcode = 'XX001'; end $$;
+      create trigger refuse_purge before update on import_jobs for each row
+        when (new.id = '${bad!.id}') execute function public.refuse_purge()`);
+    try {
+      await expect(purgeImports(app, tdb.relayUrl, logger)).rejects.toThrow(
+        "1 order files could not be purged",
+      );
+    } finally {
+      await pg.query("drop function public.refuse_purge() cascade");
+    }
+    expect(logs).toEqual([
+      {
+        message: "order file not purged",
+        meta: { importId: bad!.id, error: expect.any(String) as string },
+      },
+      { message: "order files purged", meta: { due: 205, purged: 204, failed: 1 } },
+    ]);
+    // It left nothing half done, and the next try takes it.
+    expect(await held()).toEqual([bad]);
+    await purgeImports(app, tdb.relayUrl, logger);
+    expect(await held()).toEqual([]);
+  }, 60_000);
 
   it("the whole way: a start reaches the orders through the queues, and the purge its rows", async () => {
     await pg.query("update outbox set sent_at = now() where sent_at is null");
