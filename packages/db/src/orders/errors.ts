@@ -20,7 +20,7 @@ export class ImportRefusedError extends Error {
   }
 }
 
-/** Bad input to `applyOrderCommand`. Names field paths, never values. */
+/** Bad input to `applyOrderCommand` or `changeOrderLines`. Names field paths, never values. */
 export class OrderCommandInputError extends Error {
   readonly code = "ORDER_INPUT_INVALID";
   constructor(readonly fields: readonly string[]) {
@@ -85,7 +85,9 @@ export class NoteRequestKeyConflictError extends Error {
 
 export type OrderEditRefusal =
   | "ORDER_NOT_EDITABLE"
-  | "ADDRESS_ALREADY_COMPLETE"
+  | "ORDER_IN_PROCESS"
+  | "ORDER_HAS_ACTIVE_LABEL"
+  | "ITEMS_CHANGE_IN_STORE"
   | "ADDRESS_INCOMPLETE"
   | "LINE_NOT_FOUND"
   | "LINE_MATCH_NOT_ALLOWED"
@@ -94,7 +96,7 @@ export type OrderEditRefusal =
   | "SKU_NOT_ACTIVE"
   | "SKU_ON_ORDER";
 
-/** An order could not be completed this way (spec 0019). Nothing was written. */
+/** An order could not be edited this way (specs 0019 and 0028). Nothing was written. */
 export class OrderEditRefusedError extends Error {
   constructor(
     readonly code: OrderEditRefusal,

@@ -27,6 +27,7 @@ it("lets exactly these reach the browser", () => {
     "ORDER_COMMANDS",
     "ORDER_NOTE_TYPES",
     "ORDER_NOTE_TYPE_LABELS",
+    "ORDER_PARTS",
     "ORDER_SOURCES",
     "ORDER_SOURCE_LABELS",
     "ORDER_STATUSES",

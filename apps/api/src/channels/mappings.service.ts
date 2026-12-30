@@ -162,6 +162,7 @@ function selectMappings(tx: Tx, storeId: string) {
         eq(s.orders.storeId, storeId),
         inArray(s.orders.status, [...EARLY_ORDER_STATUSES]),
         isNull(s.orderLines.skuId),
+        isNull(s.orderLines.removedAt),
         sql`${s.orderLines.externalVariantId} is not null`,
       ),
     )

@@ -1,6 +1,12 @@
 import { isDeepStrictEqual } from "node:util";
-import { EARLY_ORDER_STATUSES, type OrderCommand, type OrderStatus } from "@pns/domain";
+import {
+  EARLY_ORDER_STATUSES,
+  type OrderCommand,
+  type OrderPart,
+  type OrderStatus,
+} from "@pns/domain";
 import { and, eq } from "drizzle-orm";
+import { emitEvent } from "../audit";
 import type { Tx } from "../database";
 import { orderEvents, orders } from "../schema";
 import { applyOrderCommand } from "./command";
@@ -20,6 +26,14 @@ interface FactGuard {
 }
 
 /**
+ * What `write` may say it changed. The names go on the event, and tell the other modules with
+ * `order.edited`. An empty list: it wrote nothing. A `write` that says nothing changed a fact.
+ */
+export interface FactChange {
+  changedParts: readonly OrderPart[];
+}
+
+/**
  * The one way to change a fact the gates look at: payment, lines, address (spec 0013 AC-24).
  * Locks the order, runs `write`, which changes those columns or lines in the same
  * transaction, then rechecks. When the lines' SKUs or quantities differ after `write`, the
@@ -32,12 +46,15 @@ interface FactGuard {
  * With a `guard` (spec 0019 AC-2) a stored `requestKey` answers with its first event and the
  * order as it is now, and `write` never runs; only then is the version compared. The key is
  * stored on the event, so a write that ends without one (`event` null) is not remembered.
+ *
+ * A `write` that reports no change ends here: no recheck, no event, no new version (spec 0028
+ * AC-5).
  */
 export async function writeOrderFact(
   tx: Tx,
   orderId: string,
-  write: (order: OrderRow) => Promise<void>,
-  recheck: Omit<Extract<OrderCommand, { type: "recheck" }>, "type">,
+  write: (order: OrderRow) => Promise<FactChange | void>,
+  recheck: Omit<Extract<OrderCommand, { type: "recheck" }>, "type" | "changedParts">,
   guard: FactGuard = {},
 ) {
   const { expectedVersion, requestKey } = guard;
@@ -67,7 +84,10 @@ export async function writeOrderFact(
   }
   const before = await readLines(tx, locked.id);
   const wasInside = await readInsideArea(tx, locked.id);
-  await write(locked);
+  const changedParts = (await write(locked))?.changedParts;
+  if (changedParts?.length === 0) {
+    return { order: locked, event: null, rechecked: false, repeated: false };
+  }
   const linesChanged = !isDeepStrictEqual(before, await readLines(tx, locked.id));
   const areaChanged = wasInside !== (await readInsideArea(tx, locked.id));
   const { order, event } = await applyOrderCommand(tx, {
@@ -76,8 +96,17 @@ export async function writeOrderFact(
       ...recheck,
       type: "recheck",
       resetStock: linesChanged || areaChanged || recheck.resetStock,
+      changedParts,
     },
     requestKey,
   });
+  if (changedParts) {
+    await emitEvent(tx, {
+      type: "order.edited",
+      orgId: order.orgId,
+      clientId: order.clientId,
+      payload: { orderId: order.id, version: order.orderVersion, changedParts: [...changedParts] },
+    });
+  }
   return { order, event, rechecked: true, repeated: false };
 }

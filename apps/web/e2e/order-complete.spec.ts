@@ -126,7 +126,7 @@ test("setup: two clients with a product each, and a client admin", async ({ page
 });
 
 async function completeAddress(page: Page) {
-  await button(page, "Fix address").click();
+  await button(page, "Edit address").click();
   await expect(addressForm(page).getByLabel("Name", { exact: true })).toBeFocused();
   await addressForm(page).getByLabel("ZIP").fill("97201");
   await button(page, "Save address").click();
@@ -153,7 +153,7 @@ test("AC-18: an address, then a product, and the order is Ready to ship by itsel
   await openOrder(page, ADMIN, order);
   const seen = await answers(page);
   const { address1, city, name } = NILS;
-  await button(page, "Fix address").click();
+  await button(page, "Edit address").click();
   const form = addressForm(page);
   // Filled with what is stored, and no other opener while it is open.
   await expect(form.getByLabel("Name", { exact: true })).toHaveValue(name);
@@ -161,7 +161,7 @@ test("AC-18: an address, then a product, and the order is Ready to ship by itsel
   await expect(form.getByLabel("City")).toHaveValue(city);
   await expect(form.getByRole("combobox", { name: "State" })).toContainText("Oregon (OR)");
   await expect(button(page, "Match product")).toHaveCount(0);
-  await expect(button(page, "Fix address")).toHaveCount(0);
+  await expect(button(page, "Edit address")).toHaveCount(0);
 
   await button(page, "Save address").click();
   await expect(form.getByText("ZIP code is missing")).toBeVisible();
@@ -178,7 +178,8 @@ test("AC-18: an address, then a product, and the order is Ready to ship by itsel
   ).toBeVisible();
   await expect(form).toHaveCount(0);
   await expect(section(page, "Ship to")).toContainText("Portland, OR 97201");
-  await expect(button(page, "Fix address")).toHaveCount(0);
+  // Spec 0028 AC-9: an address that is complete can be edited too.
+  await expect(button(page, "Edit address")).toBeVisible();
 
   await matchLine(page, A);
   await expect(
@@ -186,7 +187,8 @@ test("AC-18: an address, then a product, and the order is Ready to ship by itsel
   ).toBeVisible();
   await expect(section(page, "Items")).toContainText(`Blue shirt${A.tee.code} · ${A.name} tee× 2`);
   await expect(button(page, "Match product")).toHaveCount(0);
-  await expect(history(page).filter({ hasText: "Order updated." })).toHaveCount(2);
+  await expect(history(page).filter({ hasText: "Address changed." })).toHaveCount(1);
+  await expect(history(page).filter({ hasText: "Order updated." })).toHaveCount(1);
   expect(seen).toHaveLength(2);
   expect(Object.keys(seen[1]!.body as object).sort()).toEqual(["expectedVersion", "skuId"]);
 
@@ -223,7 +225,7 @@ test("AC-12: an operator sees no opener; the client's own admin completes its or
   const order = await newOrder(page);
   await openOrder(page, OPERATOR, order);
   await expect(section(page, "Ship to")).toContainText("ZIP code is missing");
-  for (const name of ["Fix address", "Match product"]) {
+  for (const name of ["Edit address", "Match product"]) {
     await expect(button(page, name)).toHaveCount(0);
   }
   await openOrder(page, CLIENT_ADMIN, order);
@@ -243,7 +245,7 @@ test("AC-12, AC-14: no address at all, a product already on the order, and one t
       { description: "Blue shirt", quantity: 1 },
     ],
   });
-  await expect(button(page, "Add address")).toBeVisible();
+  await expect(button(page, "Edit address")).toBeVisible();
   await button(page, "Match product").click();
   const taken = matchForm(page).getByRole("option", { name: A.tee.code });
   await expect(taken).toContainText("Already on this order");
@@ -278,7 +280,7 @@ test("AC-15: a lost answer leaves only Check again, with the same key and body",
   await again.click();
   await expect(toastOf(page, /^Address saved\./)).toBeVisible();
   expect(seen[1]).toEqual(seen[0]);
-  await expect(history(page).filter({ hasText: "Order updated." })).toHaveCount(1);
+  await expect(history(page).filter({ hasText: "Address changed." })).toHaveCount(1);
 });
 
 test("AC-15: while a save runs nothing can be typed or closed, and one is sent", async ({
@@ -306,7 +308,7 @@ test("AC-15: an order that changed meanwhile keeps the form, or closes it when n
   page,
 }) => {
   const { id } = await newOrder(page);
-  await button(page, "Fix address").click();
+  await button(page, "Edit address").click();
   await addressForm(page).getByLabel("City").fill("Salem");
   // A colleague matches the line: the address is still open, so what was typed stays.
   const order = await call(page, "GET", `/api/v1/orders/${id}`);
@@ -322,11 +324,23 @@ test("AC-15: an order that changed meanwhile keeps the form, or closes it when n
   );
   await expect(addressForm(page).getByLabel("City")).toHaveValue("Salem");
 
-  // Then the address too: nothing is left to do here.
+  // Then the address too: what was typed stays, and saving it would replace theirs (spec 0028).
   const now = await call(page, "GET", `/api/v1/orders/${id}`);
   await call(page, "PUT", `/api/v1/orders/${id}/ship-to`, {
     expectedVersion: now.orderVersion,
     shipTo: { ...NILS, postalCode: "97201" },
+  });
+  await button(page, "Save address").click();
+  await expect(addressForm(page).getByRole("alert")).toHaveText(
+    "Someone else changed this address meanwhile. Save again to replace it, or cancel to keep theirs.",
+  );
+  await expect(addressForm(page).getByLabel("City")).toHaveValue("Salem");
+
+  // And then the order is cancelled: nothing is left to do here.
+  const { orderVersion } = await call(page, "GET", `/api/v1/orders/${id}`);
+  await call(page, "POST", `/api/v1/orders/${id}/cancel`, {
+    expectedVersion: orderVersion,
+    reason: "Cancelled for a test.",
   });
   await button(page, "Save address").click();
   await expect(
@@ -357,7 +371,7 @@ test("AC-15: a refused product leads back to the search; an ended session keeps 
   await expect(search(page)).toHaveValue(A.tee.code);
   await button(page, "Cancel").click();
 
-  await button(page, "Fix address").click();
+  await button(page, "Edit address").click();
   await addressForm(page).getByLabel("ZIP").fill("97201");
   await page.context().clearCookies();
   await button(page, "Save address").click();
@@ -389,7 +403,7 @@ for (const theme of ["light", "dark"] as const) {
       await page.addInitScript((t) => window.localStorage.setItem("theme", t), theme);
       await newOrder(page);
       await check("openers");
-      await button(page, "Fix address").click();
+      await button(page, "Edit address").click();
       await button(page, "Save address").click();
       await check("address");
       await button(page, "Cancel").click();

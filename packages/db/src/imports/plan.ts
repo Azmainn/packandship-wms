@@ -141,6 +141,43 @@ function refusals(input: ImportOrderInput, rowCount: number): ImportRowError[][]
   return errors;
 }
 
+/** An order of the file: what `importOrder` takes, or why its rows can't be read. */
+export type FileOrder = ImportGroup &
+  ({ input: ImportOrderInput } | { input: null; reasons: ImportRowError[][] });
+
+/** What a stored file is read with. */
+interface FileToRead {
+  rows: readonly ImportCells[];
+  columns: number;
+  mapping: ImportMapping;
+  uploadedAt: Date;
+}
+
+/** The rows as orders. The preview and the import both read them here, so they can't differ. */
+export async function readFileOrders(
+  tx: Tx,
+  { storeId, clientId, warehouseCountry }: ImportTarget,
+  file: FileToRead,
+): Promise<FileOrder[]> {
+  const groups = groupImportRows(file.rows, file.mapping, {
+    columns: file.columns,
+    warehouseCountry,
+  });
+  const codes = new Set(groups.flatMap(({ rows }) => rows.flatMap((row) => row.sku ?? [])));
+  const products = await readProducts(tx, clientId, [...codes]);
+  const bad = (errors: ImportRowError[][]) => errors.some((own) => own.length > 0);
+  return groups.map(({ reference, rows }) => {
+    const unreadable = rows.map((row) => row.errors);
+    if (reference === null || bad(unreadable)) {
+      return { reference, rows, input: null, reasons: orderErrors(unreadable) };
+    }
+    const input = toOrderInput({ reference, rows }, storeId, products, file.uploadedAt);
+    const refused = refusals(input, rows.length);
+    if (bad(refused)) return { reference, rows, input: null, reasons: orderErrors(refused) };
+    return { reference, rows, input };
+  });
+}
+
 /**
  * What would happen to every row now (spec 0025 AC-4), with the checks `importOrder` makes and
  * nothing saved. Rows of one order share its outcome. Stock never counts: it is checked after
@@ -149,27 +186,18 @@ function refusals(input: ImportOrderInput, rowCount: number): ImportRowError[][]
 export async function planImport(
   tx: Tx,
   target: ImportTarget,
-  file: {
-    rows: readonly ImportCells[];
-    columns: number;
-    mapping: ImportMapping;
-    uploadedAt: Date;
-  },
+  file: FileToRead,
 ): Promise<PlannedRow[]> {
-  const { storeId, clientId, warehouseCountry } = target;
-  const groups = groupImportRows(file.rows, file.mapping, {
-    columns: file.columns,
-    warehouseCountry,
-  });
-  const codes = new Set(groups.flatMap(({ rows }) => rows.flatMap((row) => row.sku ?? [])));
-  const products = await readProducts(tx, clientId, [...codes]);
+  const { storeId, warehouseCountry } = target;
+  const fileOrders = await readFileOrders(tx, target, file);
   const existing = await readExisting(
     tx,
     storeId,
-    groups.flatMap(({ reference }) => (reference === null ? [] : sourceIdOf(storeId, reference))),
+    fileOrders.flatMap(({ input }) => input?.sourceId ?? []),
   );
 
-  return groups.flatMap(({ reference, rows }) => {
+  return fileOrders.flatMap((fileOrder) => {
+    const { reference, rows } = fileOrder;
     // One that is too long names nothing we could look for.
     const orderRef =
       reference !== null &&
@@ -188,14 +216,8 @@ export async function planImport(
         reasons: reasons[i] ?? [],
         orderId,
       }));
-    const bad = (errors: ImportRowError[][]) => errors.some((own) => own.length > 0);
-
-    const unreadable = rows.map((row) => row.errors);
-    if (reference === null || bad(unreadable)) return planned("error", orderErrors(unreadable));
-    const input = toOrderInput({ reference, rows }, storeId, products, file.uploadedAt);
-    const refused = refusals(input, rows.length);
-    if (bad(refused)) return planned("error", orderErrors(refused));
-
+    if (fileOrder.input === null) return planned("error", fileOrder.reasons);
+    const { input } = fileOrder;
     const orderId = existing.get(input.sourceId);
     if (orderId) return planned("already_imported", [], orderId);
 
@@ -206,7 +228,7 @@ export async function planImport(
         channelPaid: false,
         insideArea: isInsideArea(shipTo.country!, warehouseCountry),
         addressComplete: checkAddress(shipTo, warehouseCountry).length === 0,
-        allLinesMapped: rows.every((row) => products.get(row.sku!)?.active === true),
+        allLinesMapped: input.lines.every((line) => line.skuId !== undefined),
         clientActive: target.clientStatus === "active",
         shippingOnly: true,
         stockState: "reserved",

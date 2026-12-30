@@ -31,6 +31,35 @@ const uuid = z.uuid().toLowerCase();
 const LINES_MAX = 500;
 const quantity = z.number().int().min(1).max(100_000);
 
+const importOrderLineSchema = z.object({
+  title: text(2_000).min(1),
+  quantity,
+  skuId: uuid.optional(),
+  externalSku: text(500).optional(),
+  externalVariantId: text(200).optional(),
+});
+/** Its unique index holds about 2,700 bytes, so this limit may not grow much. */
+const sourceLineId = text(500).min(1);
+/** A source names each line once per order. */
+function refuseRepeats(
+  lines: readonly { sourceLineId?: string | undefined }[],
+  ctx: z.RefinementCtx,
+  at: readonly string[],
+) {
+  const seen = new Set<string>();
+  lines.forEach(({ sourceLineId: id }, i) => {
+    if (id === undefined) return;
+    if (seen.has(id)) {
+      ctx.addIssue({
+        code: "custom",
+        path: [...at, i, "sourceLineId"],
+        message: "Used by another line of this order",
+      });
+    }
+    seen.add(id);
+  });
+}
+
 /**
  * What every order source hands to `importOrder` (spec 0013 AC-13, AC-14). Shape only: an
  * incomplete address or an unknown product is accepted here and waits in New. Issues name
@@ -59,17 +88,7 @@ export const importOrderInputSchema = z
       country: text(60).min(2).default("US"),
     }),
     lines: z
-      .array(
-        z.object({
-          title: text(2_000).min(1),
-          quantity,
-          skuId: uuid.optional(),
-          externalSku: text(500).optional(),
-          externalVariantId: text(200).optional(),
-          /** Its unique index holds about 2,700 bytes, so this limit may not grow much. */
-          sourceLineId: text(500).min(1).optional(),
-        }),
-      )
+      .array(importOrderLineSchema.extend({ sourceLineId: sourceLineId.optional() }))
       .min(1)
       .max(LINES_MAX),
     channelPaid: z.boolean().default(false),
@@ -85,20 +104,20 @@ export const importOrderInputSchema = z
         message: "Sent by a sales channel only, which always sends it",
       });
     }
-    const seen = new Set<string>();
-    input.lines.forEach(({ sourceLineId }, i) => {
-      if (sourceLineId === undefined) return;
-      if (seen.has(sourceLineId)) {
-        ctx.addIssue({
-          code: "custom",
-          path: ["lines", i, "sourceLineId"],
-          message: "Used by another line of this order",
-        });
-      }
-      seen.add(sourceLineId);
-    });
+    refuseRepeats(input.lines, ctx, ["lines"]);
   });
 export type ImportOrderInput = z.input<typeof importOrderInputSchema>;
+
+/**
+ * All lines a sales channel's order holds now, as its sync hands them to `changeOrderLines`
+ * (spec 0028 AC-8): the lines of `importOrderInputSchema`, each with its `sourceLineId`.
+ */
+export const sourceLinesSchema = z
+  .array(importOrderLineSchema.extend({ sourceLineId }))
+  .min(1)
+  .max(LINES_MAX)
+  .superRefine((lines, ctx) => refuseRepeats(lines, ctx, []));
+export type SourceLine = z.input<typeof sourceLinesSchema>[number];
 
 /**
  * `POST /api/v1/orders` body (spec 0016 AC-4), the rules a manual order can never break; the
@@ -397,3 +416,45 @@ export type OrderShipToInput = z.output<typeof orderShipToInputSchema>;
 /** `PUT /api/v1/orders/:id/lines/:lineId/sku` body (spec 0019 AC-5), strict. */
 export const orderLineSkuInputSchema = z.strictObject({ expectedVersion, skuId: uuid });
 export type OrderLineSkuInput = z.output<typeof orderLineSkuInputSchema>;
+
+/**
+ * `PUT /api/v1/orders/:id/lines` body (spec 0028 AC-3), strict: every line the order is to have.
+ * A line with its `id` is kept, one without names a product to add, and a line of the order that
+ * is not here is taken off. A line's product never changes: that is another line.
+ */
+export const orderLinesInputSchema = z.strictObject({
+  expectedVersion,
+  lines: z
+    .array(
+      z
+        .strictObject({
+          id: uuid.optional(),
+          skuId: uuid.optional(),
+          /** May be left out on a line that is kept, and then stays as it is. */
+          quantity: quantity.optional(),
+        })
+        .superRefine((line, ctx) => {
+          const refuse = (field: string, message: string) =>
+            ctx.addIssue({ code: "custom", path: [field], message });
+          if (line.id !== undefined) {
+            if (line.skuId !== undefined) refuse("skuId", "The product of a line can't change");
+            return;
+          }
+          if (line.skuId === undefined) refuse("skuId", "A new line names its product");
+          if (line.quantity === undefined) refuse("quantity", "A new line has a quantity");
+        }),
+    )
+    .min(1)
+    .max(LINES_MAX)
+    .superRefine((lines, ctx) => {
+      const seen = new Set<string>();
+      lines.forEach(({ id }, i) => {
+        if (id === undefined) return;
+        if (seen.has(id)) {
+          ctx.addIssue({ code: "custom", path: [i, "id"], message: "Named by another line" });
+        }
+        seen.add(id);
+      });
+    }),
+});
+export type OrderLinesInput = z.output<typeof orderLinesInputSchema>;

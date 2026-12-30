@@ -39,7 +39,7 @@ export E2E_PORT_OFFSET=20                            # a different one per build
 
 Phase 1 is running again since 28 Dec 2026 (Ayaz's second device, a Windows laptop). Steps 1 and 2 are done, apart from 0022 PR 2 (#157), which is green and waits only for Ayaz's check against the real test store. Step 3 ran overnight on 29 Dec 2026: 0027 merged; 0025 PR 2 (#162) and 0028 (#164) are built, reviewed and fixed, and wait for Ayaz (see "Ayaz decides").
 
-**Built and on main** (PRs up to 163): clients and stores (0015), manual orders (0016), catalog (0014), stock count and corrections (0017), order drawer and notes (0018), completing an order (0019), the orders queue with tabs, filters, search and saved views (0020), stock reservation (0021, slices 1 to 3), user management (0024), holds and cancels on the server (0023 PR 1), Shopify connect, products and matching, and orders outside our area (0022 PR 1), the hold and cancel screens (0023 PR 2), CSV import on the server (0025 PR 1), the By SKU view (0027). The last migration on main is 0018; 0019 is open in #164.
+**Built and on main** (PRs up to 171): clients and stores (0015), manual orders (0016), catalog (0014), stock count and corrections (0017), order drawer and notes (0018), completing an order (0019), the orders queue with tabs, filters, search and saved views (0020), stock reservation (0021, slices 1 to 3), user management (0024), holds and cancels on the server (0023 PR 1), Shopify connect, products and matching, and orders outside our area (0022 PR 1), the hold and cancel screens (0023 PR 2), CSV import on the server (0025 PR 1), the By SKU view (0027). The last migration on main is 0018; 0019 is open in #164.
 
 **Next, in this order.** Specs are in `docs/specs/`, all approved. At most one open migration at a time.
 
@@ -54,7 +54,7 @@ Phase 1 is running again since 28 Dec 2026 (Ayaz's second device, a Windows lapt
 **Ayaz owes:**
 
 - The Shopify app in the Dev Dashboard, with test products and orders: the steps are in ADR 0006, "What Ayaz sets up for Shopify". The test store exists. The build can start without the app; the check against the real store can't.
-- A redeploy of staging (Render, `pns-staging-free`, Manual Deploy) and a walk through the new screens. The worker now needs the data keys in its environment or it won't start.
+- A redeploy of staging (Render, `pns-staging-free`, Manual Deploy) and a walk through the new screens: the script is `docs/runbooks/phase-1-demo.md`. The worker now needs the data keys in its environment or it won't start.
 - The first real Shopify connection on staging (no real shop has been called yet). Before the first production deploy, count orders whose `ship_to_country` is a US territory (`PR`, `GU`, `VI`, `AS`, `MP`); migration 0017 marks them outside our area.
 - Later: a limit on how many notes one user may write per minute.
 
@@ -62,6 +62,7 @@ Phase 1 is running again since 28 Dec 2026 (Ayaz's second device, a Windows lapt
 
 - **#164 (0028), Q1:** may migration 0019 give `app.stock_reservation_differences` (needed) and `app.reservation_guard` (a guard, can be dropped) new bodies that skip removed lines? Its last commit, which makes the nightly check also report a reservation left on a removed line, is a separate choice: keep it or drop that commit. Also the defaults in spec 0028 AC-8 and the builder's choice that the stock warning shows only for clients whose stock we keep.
 - **#162 (0025 PR 2):** the defaults H1, H2, H4, H5 and H6 in spec 0025, and the builder's choices in the PR body (a purge of a running import ends it `failed`, or `done` if every row was tried).
+- **#169, wave 6 Q3:** a view saved from a By SKU card keeps "only this product" (built, green; changes spec 0027 AC-4 and spec 0020 AC-18 once you say yes).
 - **0026 (wave 7, `docs/reviews/2026-12-29-wave-7-plan.md`):** Q1, three new SECURITY DEFINER functions for PR 1; Q2 to Q5 and the marked defaults in spec 0026. PR 1 starts when #164 and #157 are merged and Q1 is answered.
 - After #164 merges, #157 must rebase and teach its new readers of `order_lines` the live line filter (`live-lines.test.ts` will say where).
 
@@ -101,7 +102,7 @@ Phase 1 is running again since 28 Dec 2026 (Ayaz's second device, a Windows lapt
 ## Open items (close or move to a Phase 1 issue)
 - An import whose job is lost for good stays `importing`, and an order that keeps failing keeps an import "Importing" for about 85 minutes before `failed` (wave 6 Q2 and #162 review MIN-1). Follow-up: accept a new start when `started_at` is over 2 hours old.
 - A view saved from a By SKU card's list drops "only this product" (wave 6 Q3). Follow-up: `onlySku` joins the saved view parameters.
-- `manual-order.spec.ts` and `store-connect.spec.ts` both create client code `MAPLE`; they fail if they ever share a browser shard.
+- Words typed into Orders search in the first moments of a page load can be lost on a slow device (the panel becomes live after the shell). Follow-up: keep the field disabled until the page is live, as the sign in forms do.
 - A supervisor's "Refresh products" can deadlock with a disconnect of the same store; Postgres ends one of them and the user retries. It predates #152.
 - No cap on how many different CSV files one client may upload (the same file returns the same import; two uploads at a time).
 - Deploy the API before the web app: the orders list of #158 reads new fields (`orderVersion`, `hold.by`).
@@ -110,4 +111,3 @@ Phase 1 is running again since 28 Dec 2026 (Ayaz's second device, a Windows lapt
 - `project()` trusts the caller's schema (feature 11, first money endpoint).
 - API image about 600 MB.
 - Better Auth 5xx logged but not sent to Sentry.
-- The "Client created" toast covers the drawer's "Invite user" button for a few seconds.

@@ -724,6 +724,41 @@ test("a new client with no clear answer shows in the list, and its code is not c
   await expect(form.getByText(/maybe by the client you just tried to create/)).toBeVisible();
 });
 
+for (const [width, code] of [
+  [1280, "CLEARW"],
+  [390, "CLEARP"],
+] as const) {
+  test(`the "Client created" toast covers no action of the drawer at ${width} px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await signInAs(page, ADMIN);
+    await open(page, "/stores");
+    await page.getByRole("button", { name: "New client" }).click();
+    const form = page.getByRole("dialog", { name: "New client" });
+    const name = `Clear View ${width}`;
+    await form.getByLabel("Name").fill(name);
+    await form.getByLabel("Code").fill(code);
+    await form.getByRole("button", { name: "Create client" }).click();
+
+    const toast = page.locator("[data-sonner-toast]").filter({ hasText: "Client created" });
+    await expect(toast).toHaveCSS("opacity", "1"); // faded in
+    const drawer = drawerOf(page, name);
+    const invite = drawer.getByRole("link", { name: "Invite user" });
+    // Seen as well as clickable: clicks pass through a toast over a drawer, so its place is measured.
+    await expect(toast).toBeInViewport({ ratio: 1 });
+    const box = (await toast.boundingBox())!;
+    for (const part of [drawer.locator("footer"), drawer.locator("header"), invite]) {
+      const { y, height } = (await part.boundingBox())!;
+      expect(y + height <= box.y || y >= box.y + box.height).toBe(true);
+    }
+    expect(await seriousAxe(page)).toEqual([]);
+
+    await invite.click({ timeout: 1_500 });
+    await expect(page).toHaveURL(/\/users\/invites\?clientId=/);
+  });
+}
+
 test.describe("the stores of a client", () => {
   const SHOP = "made-up-harbor.myshopify.com";
   const store = { id: "", name: "Harbor shop" };

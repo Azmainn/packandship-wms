@@ -3,6 +3,7 @@ import {
   type ORDER_COMMANDS,
   ORDER_SOURCE_LABELS,
   ORDER_STATUS_LABELS,
+  type OrderPart,
   type OrderSource,
   type OrderStatus,
   READINESS_BLOCKER_LABELS,
@@ -20,6 +21,8 @@ export interface OrderHistoryEvent {
   reasonCode: HoldReason | null;
   /** The gates that failed after the event. */
   blockers: readonly ReadinessBlocker[];
+  /** What an edit changed; empty for every other event, and for an edit that named nothing. */
+  changedParts: readonly OrderPart[];
 }
 
 const CAUSE_LABELS: Record<RecheckCause, string> = {
@@ -29,6 +32,13 @@ const CAUSE_LABELS: Record<RecheckCause, string> = {
   payment: "payment update",
   client_change: "client status changed",
 };
+
+/** "Address changed.", "Items changed." or both (spec 0028 AC-5); null when no part is named. */
+function changedText(parts: readonly OrderPart[]): string | null {
+  const address = parts.includes("address");
+  if (parts.includes("lines")) return address ? "Address and items changed." : "Items changed.";
+  return address ? "Address changed." : null;
+}
 
 const cantShip = (blockers: readonly ReadinessBlocker[]): string | null =>
   blockers.length === 0
@@ -46,7 +56,7 @@ export function describeOrderEvent(
   event: OrderHistoryEvent & { source: OrderSource },
   audience: "staff" | "client",
 ): string {
-  const { command, cause, fromStatus, toStatus, reasonCode, blockers } = event;
+  const { command, cause, fromStatus, toStatus, reasonCode, blockers, changedParts } = event;
   const staff = audience === "staff";
   const to = ORDER_STATUS_LABELS[toStatus];
   if (command === "import") {
@@ -56,12 +66,19 @@ export function describeOrderEvent(
     return sentences(`Released from hold. ${to}.`, staff ? cantShip(blockers) : null);
   }
   const moved = fromStatus !== toStatus;
+  const changed = changedText(changedParts);
+  if (!staff && changed) {
+    return sentences(
+      changed,
+      moved ? describeOrderEvent({ ...event, changedParts: [] }, audience) : null,
+    );
+  }
   if (staff && command === "recheck" && cause === "edited") {
     return sentences(
-      "Order updated.",
+      changed ?? "Order updated.",
       moved
         ? describeOrderEvent({ ...event, cause: null }, audience)
-        : (cantShip(blockers) ?? "Nothing is failing."),
+        : (cantShip(blockers) ?? (changed ? null : "Nothing is failing.")),
     );
   }
   if (moved && toStatus === "READY_TO_SHIP") {

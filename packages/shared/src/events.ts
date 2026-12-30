@@ -1,4 +1,4 @@
-import { ORDER_SOURCES, SKU_CHANGED_FIELDS } from "@pns/domain/browser";
+import { ORDER_PARTS, ORDER_SOURCES, SKU_CHANGED_FIELDS } from "@pns/domain/browser";
 import { z } from "zod";
 import { CLIENT_STATUSES, STORE_CHANNELS, STORE_STATUSES } from "./clients";
 import { jobs } from "./jobs";
@@ -66,6 +66,18 @@ export const events = {
     payload: z.strictObject({ orderId: z.uuid() }),
     routes: [jobs.stockSettleOrder.name],
   },
+  /**
+   * Once per edit of an order's address or items (spec 0028 AC-5), with the version it made. No
+   * consumer yet: Phase 2 drops the quotes of an edited order.
+   */
+  "order.edited": {
+    payload: z.strictObject({
+      orderId: z.uuid(),
+      version: z.number().int().min(1),
+      changedParts: z.array(z.enum(ORDER_PARTS)).min(1),
+    }),
+    routes: [],
+  },
   /** Once per cancel (spec 0013 AC-18). Its stock goes back (spec 0021 AC-11). */
   "order.cancelled": {
     payload: z.strictObject({ orderId: z.uuid() }),
@@ -99,6 +111,11 @@ export const events = {
   "stock.changed": {
     payload: z.strictObject({ skuId: z.uuid() }),
     routes: [jobs.stockSettleSku.name],
+  },
+  /** Someone started the import of an order file (spec 0025 AC-6). */
+  "import.started": {
+    payload: z.strictObject({ importId: z.uuid() }),
+    routes: [jobs.ordersImportFile.name],
   },
 } as const satisfies Record<string, { payload: z.ZodObject; routes: readonly string[] }>;
 
