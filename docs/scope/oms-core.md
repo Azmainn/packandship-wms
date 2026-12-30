@@ -17,7 +17,7 @@ spec [0015](../specs/0015-client-store-management/index.md) (approved by Ayaz, 2
 - [x] Verify it: `/check verify client & store management`
 - [x] Test it: `/test client & store management`
 - [x] Review it (fresh model): `/check review client & store management`
-- [ ] Document it: `/document client & store management`
+- [x] Document it: `/document client & store management` (CHANGELOG, phase 1 demo)
 
 ### 12. User management & invites · in-progress · Alif
 Invite staff and client users, assign a role and its warehouse or client scope, deactivate users.
@@ -28,7 +28,7 @@ spec [0024](../specs/0024-user-management.md) (approved by Ayaz, 27 Dec 2026)
 - [x] Verify it: `/check verify user management & invites` ([ledger](../reviews/2026-12-28-user-management-verify.md) PASS)
 - [x] Test it: `/test user management & invites`
 - [x] Review it (fresh model): `/check review user management & invites` ([Fable review](../reviews/2026-12-28-user-management.md) approve with nits, resolved)
-- [ ] Document it: `/document user management & invites`
+- [x] Document it: `/document user management & invites` (CHANGELOG, phase 1 demo)
 
 ### 13. Product catalog (SKUs) · done · Ayaz · two key
 SKUs per client: SKU code unique per client, name, barcodes, weight, dimensions, handling flags, reorder level and safety stock. Photos arrive with the sales channel connection (23), package presets with 30, archive after 14.
@@ -56,7 +56,7 @@ spec [0017](../specs/0017-stock-ledger-opening-stock/index.md) (approved by Ayaz
 - [x] Verify it: `/check verify stock ledger core`
 - [x] Test it: `/test stock ledger core`
 - [x] Review it (fresh model): `/check review stock ledger core`
-- [ ] Document it: `/document stock ledger core`
+- [x] Document it: `/document stock ledger core` (CHANGELOG, phase 1 demo)
 
 ### 15. Order lifecycle & status machine · in-progress · Ayaz · two key
 The canonical order with versions, the pure `transition(order, command)` function, `order_events` written in the same transaction, the readiness gates, the one import step, and shipping only mode per client.
@@ -84,7 +84,7 @@ spec [0016](../specs/0016-manual-order-ready-to-ship/index.md) (approved by Ayaz
 - [x] Verify it: `/check verify manual order to ready to ship`
 - [x] Test it: `/test manual order to ready to ship`
 - [x] Review it (fresh model): `/check review manual order to ready to ship`
-- [ ] Document it: `/document manual order to ready to ship`
+- [x] Document it: `/document manual order to ready to ship` (CHANGELOG, phase 1 demo)
 
 ### 17. Orders queue: tabs, columns, filters, saved views · in-progress · two key (slice 2)
 The full Orders queue: tabs Ready to ship, On hold, Shipped, All orders; the 5 default columns; store and time filters visible, SKU and service under More filters; saved presets; server side pagination; bulk bar after a selection.
@@ -99,7 +99,7 @@ spec [0020](../specs/0020-orders-queue/index.md) (approved by Ayaz, 27 Dec 2026)
 - [x] Verify it: `/check verify orders queue`
 - [x] Test it: `/test orders queue`
 - [ ] Review it (fresh model): `/check review orders queue`
-- [ ] Document it: `/document orders queue`
+- [x] Document it: `/document orders queue` (CHANGELOG, phase 1 demo)
 
 ### 18. Stock reservation & Awaiting stock · in-progress · Ayaz · two key
 Reserve stock atomically when an order is validated; orders without enough available stock wait in Awaiting stock and move to Ready to Ship when stock arrives. Available = sellable on hand minus reservations minus safety stock.
@@ -114,7 +114,7 @@ spec [0021](../specs/0021-stock-reservation-awaiting-stock/index.md) (approved b
 - [ ] Verify it: `/check verify stock reservation`
 - [ ] Test it: `/test stock reservation`
 - [ ] Review it (fresh model): `/check review stock reservation`
-- [ ] Document it: `/document stock reservation`
+- [x] Document it: `/document stock reservation` (CHANGELOG, phase 1 demo)
 
 ### 19. Order detail drawer & order notes · in-progress · Alif · two key (slice 1)
 The order drawer (items, ship to, what it waits for, notes, history) and append only, encrypted, typed notes with a per note client visibility choice; the latest note shows on the order row; every hold and cancel writes its note by itself.
@@ -128,7 +128,7 @@ spec [0018](../specs/0018-order-drawer-notes/index.md) (approved by Ayaz, 26 Dec
 - [x] Verify it: `/check verify order detail drawer & order notes`
 - [x] Test it: `/test order detail drawer & order notes`
 - [x] Review it (fresh model): `/check review order detail drawer & order notes`
-- [ ] Document it: `/document order detail drawer & order notes`
+- [x] Document it: `/document order detail drawer & order notes` (CHANGELOG, phase 1 demo)
 
 ### 20. Holds, cancellations & exception queue · in-progress · two key (PR 1)
 Hold and release with reason, owner and time; cancel before a label (release stock, cancel tasks); client cancellation requests that staff confirm; an exception queue with owner, reason and SLA that later phases also feed.
@@ -150,14 +150,14 @@ spec [0019](../specs/0019-complete-incomplete-order.md) (approved by Ayaz, 27 De
 - [x] Verify it: `/check verify complete an incomplete order`
 - [ ] Test it: `/test complete an incomplete order`
 - [ ] Review it (fresh model): `/check review complete an incomplete order`
-- [ ] Document it: `/document complete an incomplete order`
+- [x] Document it: `/document complete an incomplete order` (CHANGELOG, phase 1 demo)
 
 ### 21. Address & item edits · in-progress · wave 6 · two key
 Edit the ship to address or items before a label: bump the order version, release and reserve again the affected items, invalidate quotes; blocked while a label is active.
 **Done when:** an edit creates a new order version with its event, stock reservations match the new lines, and an edit on an order with an active label is refused with a clear message.
 spec [0028](../specs/0028-address-item-edits.md) (approved by Ayaz, 27 Dec 2026; migration 0019 since the swap of 29 Dec 2026) · [wave 6 plan](../reviews/2026-12-29-wave-6-plan.md)
 - [x] Design it (spec): `/architect address & item edits`
-- [ ] Build it: `/develop address & item edits` (one PR, migration 0019; its merge waits for Ayaz on Q1 of the wave 6 plan)
+- [ ] Build it: `/develop address & item edits` (one PR, migration 0019; built, reviewed and fixed in #164, which waits for Ayaz on Q1 of the wave 6 plan)
 
 ### 22. CSV order import · in-progress · two key
 Upload a CSV, preview the column mapping and row errors, create draft or ready orders with a unique import key, download an error file. No row is ever silently dropped.
@@ -166,7 +166,7 @@ spec [0025](../specs/0025-csv-order-import.md) (approved by Ayaz, 27 Dec 2026)
 - [x] Design it (spec): `/architect csv order import`
 - [ ] Build it: `/develop csv order import`
   - [x] PR 1: upload, preview, mapping and error file, migration 0018 (#156); code in `packages/db/src/imports/`, `apps/api/src/imports/`; [verify ledger](../reviews/2026-12-29-csv-import-1-verify.md), [Fable review](../reviews/2026-12-29-csv-import-1.md)
-  - [ ] PR 2: the worker job, the start route, the screens, the purge (wave 6)
+  - [ ] PR 2: the worker job, the start route, the screens, the purge (#162: built, reviewed and fixed; waits for Ayaz on the wave 6 defaults)
 
 ### 23. Shopify connect, SKU mapping & backfill · in-progress · Ayaz · two key
 Connect a client's Shopify store (credentials encrypted, server side), map Shopify variants to SKUs (with product photos), and backfill orders by date into the canonical order.
@@ -183,8 +183,10 @@ Signature verified webhooks on the raw body into a deduped inbox, processed in t
 spec [0026](../specs/0026-shopify-webhooks-polling.md) (approved by Ayaz, 27 Dec 2026)
 - [x] Design it (spec): `/architect shopify webhooks & reconciliation`
 
-### 25. By SKU view (groups only) · in-progress · wave 6 · Alif
+### 25. By SKU view (groups only) · in-progress · Alif
 The By SKU view of the Orders queue: one card per SKU with photo, order count, units, and single vs multi unit split. Listing only; Phase 4 adds batches.
 **Done when:** cards group eligible orders by SKU per client, counts match the list view, and mixed SKU orders are not counted in a single SKU card.
 spec [0027](../specs/0027-by-sku-view.md) (approved by Ayaz, 27 Dec 2026)
 - [x] Design it (spec): `/architect by sku view`
+- [x] Build it: `/develop by sku view` (#161); code in `apps/api/src/orders/order-by-sku.service.ts`, `apps/web/components/app/orders-by-sku.tsx`; [verify ledger](../reviews/2026-12-29-by-sku-view-verify.md)
+- [x] Verify it: `/check verify by sku view`

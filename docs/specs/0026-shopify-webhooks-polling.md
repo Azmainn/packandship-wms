@@ -2,15 +2,16 @@
 
 **Date**: 2026-12-27
 **Status**: Accepted (Ayaz, 27 Dec 2026)
-**Changed on 29 Dec 2026**: edits F1 and F2 of the wave 6 plan (`docs/reviews/2026-12-29-wave-6-plan.md`). The migration is 0020, and spec 0028 now comes first (the swap, Ayaz, 29 Dec 2026). AC-8 and its "until PR 2 lands" text were written for the old order; whether AC-8 moves into PR 1 is decided at this spec's own plan (Q4), with the other points the wave 6 plan keeps for it.
+**Changed on 29 Dec 2026**: edits F1 and F2 of the wave 6 plan (`docs/reviews/2026-12-29-wave-6-plan.md`). The migration is 0020, and spec 0028 now comes first (the swap, Ayaz, 29 Dec 2026).
+**Changed on 29 Dec 2026**: edits S1 to S21 of the wave 7 plan (`docs/reviews/2026-12-29-wave-7-plan.md`), applied while Ayaz was away. AC-8 is now in PR 1: PR 1 is everything on the server and PR 2 is the screens. A sentence that ends with "(agent default, Ayaz to confirm)" fills a gap the spec left. The parts marked "(Q1, Ayaz to confirm)" are the new functions and wait for his answer.
 
 ## Summary
 
-After a store is connected (spec 0022), its new and changed orders must arrive by themselves. Shopify tells us with a signed message (a webhook) within about a minute; because such messages can be lost, we also ask Shopify every 15 minutes what changed, and staff have a "Sync orders" button. Every message only names an order: the worker then reads that order fresh from Shopify and applies the difference through the order code. Problems show in a "Needs attention" list on Overview. For building, it means one public route, an inbox table (migration 0020), three worker jobs and two small screens.
+After a store is connected (spec 0022), its new and changed orders must arrive by themselves. Shopify tells us with a signed message (a webhook) within about a minute; because such messages can be lost, we also ask Shopify every 15 minutes what changed, and staff have a "Sync orders" button. Every message only names an order: the worker then reads that order fresh from Shopify and applies the difference through the order code. Problems show in a "Needs attention" list on Overview. For building, it means one public route, an inbox table (migration 0020), four worker queues (the fourth is an agent default, AC-10) and two small screens.
 
 **Owner basis (Ayaz, 27 Dec 2026, ADR 0006)**: an order cancelled in the store goes On hold as "Cancellation requested" and staff confirm it; a store order's items change only in the store and arrive here by sync; its address may be fixed here, and a later address from the store wins, with a note; sync problems show under "Needs attention" on Overview. The tables were confirmed.
 
-Scope row: 24 in `docs/scope/oms-core.md`. Build approach: Tracer Bullet. Tier: GA. Two PRs, both two key (the worker, `packages/db/`, a migration). Migration 0020, generated only after migration 0019 (spec 0028) is on `main`. PR 1 starts after the real store check of spec 0022 PR 2 and after spec 0028 is on `main`; PR 2 follows PR 1 (the swap, Ayaz, 29 Dec 2026).
+Scope row: 24 in `docs/scope/oms-core.md`. Build approach: Tracer Bullet. Tier: GA. Two PRs. PR 1 is everything on the server and is two key (the worker, `packages/db/`, a migration). PR 2 is the screens, in `apps/web` only, and is not two key while it stays there (agent default, Ayaz to confirm). Both wait for Ayaz all the same, because both rest on agent defaults. Migration 0020, generated only after migration 0019 (spec 0028) is on `main`. PR 1 starts after the real store check of spec 0022 PR 2 and after spec 0028 is on `main`; PR 2 follows PR 1 (the swap, Ayaz, 29 Dec 2026).
 
 ## Context
 
@@ -30,23 +31,23 @@ Spec 0013 lets the system hold an order but never release or cancel one, and ask
 
 **Acceptance criteria**:
 
-- **AC-1 (the route)**: `POST /api/hooks/shopify` is public. It reads the raw body, finds the store by `X-Shopify-Shop-Domain`, and checks `X-Shopify-Hmac-Sha256` against an HMAC SHA256 of the raw body with that store's app secret, base64, compared in constant time. An unknown shop or a wrong signature answers `401` and stores nothing. A forged delivery is proven refused.
-- **AC-2 (the inbox)**: A valid delivery is stored once per `(store_id, webhook_id)` (`X-Shopify-Webhook-Id`) with its topic, event id, trigger time, API version and encrypted payload, and one job is queued, in one transaction; then the route answers `200`. A repeat of the same id answers `200` and does nothing. The same delivery sent five times gives one order.
-- **AC-3 (process)**: The job handles the topics `orders/create`, `orders/updated`, `orders/paid`, `orders/edited`, `orders/cancelled` by calling `syncOrder(storeId, externalOrderId)`, and `app/uninstalled` by disconnecting the store (tokens wiped, status `disconnected`, an `exceptions` row). Any other topic is marked `skipped`.
-- **AC-4 (`syncOrder`)**: It reads the order fresh through the adapter and never trusts the payload. Unknown here: it imports it as spec 0022 does (same rules, same note), unless it is cancelled or has nothing to ship. Known here: if the store's `updatedAt` is not newer than `orders.channel_updated_at` it does nothing; else it applies, in one transaction through `writeOrderFact`, each difference below and stores the new `channel_updated_at`.
+- **AC-1 (the route)**: `POST /api/hooks/shopify` is public. It reads the raw body, finds the store by `X-Shopify-Shop-Domain`, and checks `X-Shopify-Hmac-Sha256` against an HMAC SHA256 of the raw body with that store's app secret, base64, compared in constant time. An unknown shop or a wrong signature answers `401` and stores nothing. A forged delivery is proven refused. The body cap is the API's 1 MB, unless Shopify's docs name a larger payload (agent default, Ayaz to confirm).
+- **AC-2 (the inbox)**: A valid delivery is stored once per `(store_id, webhook_id)` (`X-Shopify-Webhook-Id`) with its topic, event id, trigger time, API version and encrypted payload, and one job is queued, in one transaction; then the route answers `200`. A repeat of the same id answers `200` and does nothing. The same delivery sent five times gives one order. A signed delivery without a webhook id or a topic answers `400` and stores nothing (agent default, Ayaz to confirm).
+- **AC-3 (process)**: The job handles the topics `orders/create`, `orders/updated`, `orders/paid`, `orders/edited`, `orders/cancelled` by calling `syncOrder(storeId, externalOrderId)`, and `app/uninstalled` by disconnecting the store (tokens wiped, status `disconnected`, an `exceptions` row). The uninstall goes through `disconnectStore`, which already writes its audit row (agent default, Ayaz to confirm). Any other topic is marked `skipped`. `skipped` also covers a store that is not active, an order the store no longer returns, a refused import, bad input (which also writes an `order_unreadable` row), and an `app/uninstalled` triggered before `connected_at` (agent default, Ayaz to confirm).
+- **AC-4 (`syncOrder`)**: It reads the order fresh through the adapter and never trusts the payload. Unknown here: it imports it as spec 0022 does (same rules, same note), unless it is cancelled or has nothing to ship. Known here: if the store's `updatedAt` is not newer than `orders.channel_updated_at` it does nothing; else it applies, in one transaction through `writeOrderFact`, each difference below and stores the new `channel_updated_at`. `StoreOrder` gains `updatedAt`, and the import (sync and backfill) stores it in `channel_updated_at` (agent default, Ayaz to confirm). An empty `channel_updated_at` counts as older, and the comparison happens after the order lock (agent default, Ayaz to confirm). Where our lines are compared, only live lines are read (`liveLinesOf`), and the new reader joins the list in `live-lines.test.ts`.
 - **AC-5 (payment and store hold)**: A change of the paid fact or of `channel_hold` is written and the order is rechecked, so it enters or leaves Ready to ship by itself. After Cancelled or a later status the fact is stored without a recheck.
-- **AC-6 (address)**: The address the store sends is hashed and compared with `orders.channel_address_hash`. Only when it differs does the store's address replace ours, with a system note "Address changed in the store". An address fixed here therefore stays until the store's own address changes. A change that crosses the area line passes `resetStock` (spec 0022 AC-5).
-- **AC-7 (cancelled or fulfilled in the store)**: When the store order is cancelled, or nothing of it is left to ship, and our order is in New, Awaiting stock, Ready to ship or On hold, the system places the hold `cancellation_requested` with the note "Cancelled in the store" or "Fulfilled in the store" (over an earlier hold, spec 0013 AC-6). Staff confirm or decline as in spec 0023. Our order is never cancelled by the system. If it is already Cancelled nothing happens.
-- **AC-8 (items, PR 2)**: When the lines to ship differ from ours (by `source_line_id`: added, removed, quantity), the lines are changed through the line writer of spec 0028 as the system, with a note "Items changed in the store" and `resetStock`. Until PR 2 lands the difference is written as an `exceptions` row `items_changed_in_store` and the order is left as it is.
-- **AC-9 (retries)**: A failing job is retried 5 times with growing waits. After that the inbox row is `dead`, an `exceptions` row `webhook_dead` is written, and the error is stored cleaned (spec 0021 PR 0).
-- **AC-10 (polling)**: Every 15 minutes, for each store that is `active` and connected, a run asks for the orders updated since `synced_through` minus 10 minutes, oldest change first, and calls `syncOrder` for each. `synced_through` moves only past orders that were handled. A refused import (`STORE_NOT_ACTIVE`, `CLIENT_ARCHIVED`) stops the run where it is; bad input is written to `exceptions` and passed. A good run sets `stores.last_synced_at`. A webhook that never arrived is thus caught by the next run; a test drops a delivery and shows the order arrives.
-- **AC-11 (subscriptions)**: After a connect, and at every poll, the store's webhook subscriptions are compared with the six topics and missing ones are created through the API, pointing at our route.
-- **AC-12 (pause and resume)**: A store that is `paused`, `disconnected` or `archived` is not polled and its deliveries are stored but not applied. When it becomes `active` again a run starts from `synced_through`, so orders placed meanwhile arrive.
-- **AC-13 (Sync orders)**: Admins and supervisors (`stores.sync`) press "Sync orders" on the Orders page; it starts a run now for the active stores of the picked client (or all in scope) and shows "Last synced" with the time. A store synced in the last minute is left out and the answer says so.
-- **AC-14 (failed sync)**: A run that fails (Shopify unreachable, a refused token, a limit hit after its waits) writes or bumps one open `exceptions` row `store_sync_failed` for that store; the next good run resolves it by itself. A refused token also disconnects the store.
-- **AC-15 (Needs attention)**: Overview shows a "Needs attention" list for admins and supervisors: each open exception with its store and client, what it is in plain words, first and last seen, how often, and the store's last successful sync. A person can mark as done the kinds no run resolves (`order_unreadable`, `webhook_dead`, `items_changed_in_store`). The store row in store management shows the same last sync time and state.
+- **AC-6 (address)**: The address the store sends is hashed and compared with `orders.channel_address_hash`. Only when it differs does the store's address replace ours, with a system note "Address changed in the store". A new writer in `packages/db/src/orders/` replaces the address as the store sent it: cause `edited`, `changedParts: ["address"]`, audit `order.address_changed`, the new `channel_address_hash`, and the email we hold is kept. `store_change` is the cause for the store hold only. An address fixed here therefore stays until the store's own address changes. A change that crosses the area line passes `resetStock` (spec 0022 AC-5).
+- **AC-7 (cancelled or fulfilled in the store)**: When the store order is cancelled, or nothing of it is left to ship, and our order is in New, Awaiting stock, Ready to ship or On hold, the system places the hold `cancellation_requested` with the note "Cancelled in the store" or "Fulfilled in the store" (over an earlier hold, spec 0013 AC-6). Staff confirm or decline as in spec 0023. Our order is never cancelled by the system. If it is already Cancelled, or already held as cancellation requested, nothing happens. When this rule applies, lines and address are not touched; payment and the store hold are still stored. The hold's request key is fixed per order (`shopify:cancelled`, `shopify:fulfilled`), so, as Q3 of the wave 7 plan recommends, staff are asked once per order, also when they decline and the store order changes again (agent default, Ayaz to confirm). The request note says "Cancelled in the store" (agent default, Ayaz to confirm).
+- **AC-8 (items, PR 1)**: When AC-7 does not apply and the lines to ship differ from our live lines (`liveLinesOf`; by `source_line_id`: added, removed, quantity), then in New, Awaiting stock, Ready to ship or On hold the system calls `changeOrderLines` of spec 0028 with `sourceLines`, and writes a system note "Items changed in the store". The caller finds a new line's product in `sku_mappings` as `importStoreOrder` does; a line we already know takes its quantity only. The stock follows through `resetStock` (spec 0028 AC-6). In Processing or later (not Cancelled) the difference is written as an `exceptions` row `items_changed_in_store` and the order is left alone.
+- **AC-9 (retries)**: A failing job is retried 5 times with growing waits. After that the inbox row is `dead`, an `exceptions` row `webhook_dead` is written, and the error is stored cleaned (spec 0021 PR 0). Of the connector's codes only `UNAVAILABLE` is retried; any other makes the row `dead` at once (agent default, Ayaz to confirm). `webhook_dead` takes the store's order id as `source_ref`, with one open row per order (agent default, Ayaz to confirm).
+- **AC-10 (polling)**: Every 15 minutes the job `channels.poll-stores` lists the stores that are `active` and connected and starts one run each (kind `poll`) on a fourth queue, `channels.sync-store`, through the event `store.sync_requested`; a store with a run in progress is left for the next round (agent default, Ayaz to confirm). A run asks for the orders updated since `synced_through` minus 10 minutes, oldest change first, and syncs each as AC-4 to AC-8 say. With `synced_through` empty the run starts at `connected_at` (agent default, Ayaz to confirm). A new connector call lists the orders by update time, cancelled and fulfilled ones included, and the run applies each order as listed, with no second read (agent default, Ayaz to confirm). `synced_through` moves only past orders that were handled. A refused import (`STORE_NOT_ACTIVE`, `CLIENT_ARCHIVED`) stops the run where it is; bad input is written to `exceptions` and passed. A good run sets `stores.last_synced_at`. A webhook that never arrived is thus caught by the next run; a test drops a delivery and shows the order arrives.
+- **AC-11 (subscriptions)**: After a connect, and at every poll, the store's webhook subscriptions are compared with the six topics and missing ones are created through the API, pointing at our route. No subscription call is made unless our address is https. "After a connect" means the next poll round, at most 15 minutes later, so nothing in `apps/api/src/clients/` is edited (agent default, Ayaz to confirm).
+- **AC-12 (pause and resume)**: A store that is `paused`, `disconnected` or `archived` is not polled and its deliveries are stored but not applied (they end as `skipped`, AC-3). When it becomes `active` again a run starts from `synced_through`, so orders placed meanwhile arrive. "When active again" means the next poll round, at most 15 minutes later (agent default, Ayaz to confirm).
+- **AC-13 (Sync orders)**: Admins and supervisors (`stores.sync`) press "Sync orders" on the Orders page; it starts a run now for the active stores of the picked client (or all in scope) and shows "Last synced" with the time. A store synced in the last minute is left out and the answer says so. The run is of kind `manual` on the queue of AC-10, "synced in the last minute" reads `last_poll_at`, and a store with a run in progress gets a third answer, `busy` (agent default, Ayaz to confirm). `GET /api/v1/stores/sync?clientId=` (`stores.sync`) answers the number of connected stores and the oldest `last_synced_at` (agent default, Ayaz to confirm). The button is a secondary button left of "Import CSV" with the time as grey text, shown only to holders of `stores.sync` and only when a store is connected; the picked client goes in the body (agent default, Ayaz to confirm).
+- **AC-14 (failed sync)**: A run that fails (Shopify unreachable, a refused token, a limit hit after its waits) writes or bumps one open `exceptions` row `store_sync_failed` for that store; the next good run resolves it by itself. Either kind of run (`poll` or `manual`) counts (agent default, Ayaz to confirm). Only a refused renewal disconnects the store (`askStore`); `BLOCKED`, `ACCESS_MISSING` and `BAD_ANSWER` fail the run and keep the tokens.
+- **AC-15 (Needs attention)**: Overview shows a "Needs attention" list for admins and supervisors: each open exception with its store and client, what it is in plain words, first and last seen, how often, and the store's last successful sync. A person can mark as done the kinds no run resolves (`order_unreadable`, `webhook_dead`, `items_changed_in_store`). `items_changed_in_store` is written only for an order in Processing or later (AC-8). The store row in store management shows the same last sync time and state.
 - **AC-16 (privacy)**: Payloads are stored encrypted and emptied after 30 days by a daily job. No log line holds a payload, a header value or a secret.
-- **AC-17 (roles and isolation)**: Client roles, operators and finance see neither the button nor the list (`403`). A store or exception of another org is never returned. The public route gives the same `401` for an unknown shop and a wrong signature.
+- **AC-17 (roles and isolation)**: Client roles, operators and finance see neither the button nor the list (`403`). A store or exception of another org is never returned. The public route gives the same `401` for an unknown shop and a wrong signature. An unknown shop still computes an HMAC, so both `401` answers take the same time, and one test goes through the Next proxy (agent default, Ayaz to confirm).
 
 ## Options considered
 
@@ -103,9 +104,12 @@ Shopify itself advises to read the full order after each message and to fetch on
 | --- | --- |
 | `webhook_inbox` (new) | `id`, `store_id`, `webhook_id`, `event_id`, `topic`, `triggered_at`, `api_version`, `payload_enc` (emptied after 30 days), `status` (`received`, `done`, `skipped`, `failed`, `dead`), `attempts`, `last_error_code`, `received_at`, `processed_at`; unique `(store_id, webhook_id)` |
 | `store_connections` (add) | `synced_through timestamptz`, `last_poll_at`, `webhooks_checked_at` |
-| `orders` (add) | `channel_updated_at timestamptz` |
-| `order_events` (check) | `RECHECK_CAUSES` gains `store_change`, for a recheck caused by the store's hold or address |
-| a function | `app.webhook_store(shop_domain)` (SECURITY DEFINER, for `pns_app`): the store's id, org, client, status and encrypted secret, so the public route can check a signature before it has a scope |
+| `orders` (add) | `channel_updated_at timestamptz`, the store's `updatedAt`, written by the import (sync and backfill); empty counts as older (agent default, Ayaz to confirm) |
+| `order_events` (check) | `RECHECK_CAUSES` gains `store_change`, for a recheck caused by the store's hold only; an address from the store is written with cause `edited` (AC-6) |
+| a function | `app.webhook_store(shop_domain)` (SECURITY DEFINER, `STABLE`, for `pns_app`): at most one store by exact domain, with its id, org, client, status and encrypted secret, so the public route can check a signature before it has a scope (Q1, Ayaz to confirm) |
+| two functions | a finder of stores to poll and a finder of inbox rows to purge, because the poll and the purge read across orgs; built like `app.store_tokens_to_renew` (SECURITY DEFINER, ids only, `pns_relay` only, limit capped at 1,000) (Q1, Ayaz to confirm) |
+
+`webhook_inbox` gets a policy like `store_connections_app` (no client user), with `SELECT`, `INSERT`, `UPDATE (status, attempts, last_error_code, processed_at, payload_enc)` and no `DELETE`; the three new `store_connections` columns get `GRANT UPDATE` (agent default, Ayaz to confirm). Each function has `REVOKE ALL FROM PUBLIC`, a pinned `search_path` and a catalog test (Q1, Ayaz to confirm). The order inside migration 0020 is in the wave 7 plan.
 
 `exceptions` and `sync_runs` exist since migration 0017 (spec 0022).
 
@@ -115,12 +119,15 @@ Shopify itself advises to read the full order after each message and to fetch on
 
 | Endpoint | Method | Key inputs | Key outputs | Auth | Key errors |
 | --- | --- | --- | --- | --- | --- |
-| `/api/hooks/shopify` | POST | raw body, the `X-Shopify-*` headers | `200` empty | public, signature | `401`; `413` |
-| `/api/v1/stores/sync` | POST | `clientId?`, `storeId?` | per store: `started` or `recently_synced` | `stores.sync` | `404` |
+| `/api/hooks/shopify` | POST | raw body, the `X-Shopify-*` headers | `200` empty | public, signature | `400` (agent default, Ayaz to confirm); `401`; `413` |
+| `/api/v1/stores/sync` | POST | `clientId?`, `storeId?`, in the body | per store: `started`, `recently_synced` or `busy` (agent default, Ayaz to confirm) | `stores.sync` | `404` |
+| `/api/v1/stores/sync` | GET | `clientId?` | the number of connected stores, the oldest `last_synced_at` (agent default, Ayaz to confirm) | `stores.sync` | none |
 | `/api/v1/exceptions` | GET | `cursor`, `limit` | open exceptions with store, client, kind, times, last sync | `exceptions.read` | none |
 | `/api/v1/exceptions/:id/resolve` | POST | none | the exception | `exceptions.read` | `404`; `409 RESOLVES_ITSELF` |
 
 New actions: `stores.sync` and `exceptions.read`, both admin and supervisor.
+
+**Registries**: audit gains `store.sync_requested` and `exception.resolved`; events gain `webhook.received` (to `channels.process-webhook`) and `store.sync_requested` (to `channels.sync-store`) (agent default, Ayaz to confirm).
 
 **Value sourcing**:
 
@@ -131,11 +138,12 @@ New actions: `stores.sync` and `exceptions.read`, both admin and supervisor.
 | job | the order to sync | the payload's order id; for `orders/edited` the order id inside the edit (the builder confirms both in the docs' payload samples) |
 | `syncOrder` | stale or not | the order's `updatedAt` against `orders.channel_updated_at` |
 | `syncOrder` | the address hash | a keyed hash (the index key) of the normalized address the store sent |
-| poll | the window | `store_connections.synced_through` minus 10 minutes; a query on `updated_at` sorted by update time |
+| poll | the window | `store_connections.synced_through` minus 10 minutes, or `connected_at` when it is empty (agent default, Ayaz to confirm); a query on `updated_at` sorted by update time |
 | poll | which stores | `stores.status = 'active'` with a `store_connections` row that has a token |
-| subscriptions | the address | `WEB_ORIGIN` plus `/api/hooks/shopify` |
+| subscriptions | the address | `WEB_ORIGIN` plus `/api/hooks/shopify`. The worker has no `WEB_ORIGIN`: the API passes the address in `ChannelWork`, and the standalone entry reads `WEB_ORIGIN`. Used only when it is https |
 | button | "Last synced" | the oldest `stores.last_synced_at` among the stores shown |
-| system holds and notes | the request key | starts with `shopify:` and the order's `updatedAt`, so a retry repeats nothing |
+| button | synced in the last minute | `store_connections.last_poll_at` (agent default, Ayaz to confirm) |
+| system facts | the request key | one key per part: `shopify:payment:<updatedAt>`, `shopify:store_hold:<updatedAt>`, `shopify:address:<updatedAt>`, so a retry repeats nothing. Lines take none; the stale check covers repeats. The cancel hold's key is fixed per order (AC-7) |
 
 **Key invariants**:
 
@@ -145,9 +153,9 @@ New actions: `stores.sync` and `exceptions.read`, both admin and supervisor.
 - One order is synced by one job at a time (the order row lock in `writeOrderFact`; the import's unique key for a new one).
 - The worker needs the data keys wherever it runs.
 
-**Security model**: the route trusts only the signature; the lookup function returns one store by exact domain and nothing else. Body size is capped. The button and the list are for admins and supervisors. Exceptions hold ids and codes only.
+**Security model**: the route trusts only the signature; the lookup function returns one store by exact domain and nothing else. The two finders return ids only, to `pns_relay` (Q1, Ayaz to confirm). Body size is capped (AC-1). The button and the list are for admins and supervisors. Exceptions hold ids and codes only.
 
-**Configuration required**: none new. The worker's queues `channel.process-webhook`, `channel.poll-stores` and `channel.purge-payloads` are added to `apps/worker/src/queues.ts`.
+**Configuration required**: none new, and no render file changes; if one is needed, the builder stops and reports. The worker has no `WEB_ORIGIN` (see value sourcing). The worker's queues `channels.process-webhook`, `channels.poll-stores` and `channels.purge-payloads` are added to `apps/worker/src/queues.ts`. A fourth queue, `channels.sync-store`, runs one store's sync (AC-10) (agent default, Ayaz to confirm).
 
 **Critical test scenarios**:
 
@@ -157,21 +165,35 @@ New actions: `stores.sync` and `exceptions.read`, both admin and supervisor.
 - A cancel in the store puts a Ready order On hold as "Cancellation requested" with its stock kept, and staff confirm it, verifies **AC-7**.
 - An address fixed here survives a sync, and is replaced when the store's own address changes, verifies **AC-6**.
 - An older message that arrives after a newer one changes nothing, verifies **AC-4**.
+- A quantity changed in the store changes our line and the stock follows; the same change on an order in Processing writes `items_changed_in_store` and leaves the order alone, verifies **AC-8**.
 - A paused store's orders arrive after it resumes, verifies **AC-12**.
 - A failing job ends as `dead` with an exception; a failed poll shows the last good sync time, and the next good poll clears it, verifies **AC-9**, **AC-14**, **AC-15**.
 
+## To check in Shopify's docs before coding
+
+`CLAUDE.md` rule 14. None of this is verified yet, also where the Context or an AC states it as a fact. Before writing code the builder checks each item against the official docs (the links in References) and records each answer with its link. If an answer contradicts this spec, the builder stops and reports.
+
+- Which secret signs a webhook of a Dev Dashboard app, and its encoding (base64 of HMAC SHA256 over the raw body).
+- The exact header names, and which id stays the same over retries (`X-Shopify-Webhook-Id` or `X-Shopify-Event-Id`). The unique key of `webhook_inbox` follows the answer.
+- The topic enum values; the query and mutation that list and create subscriptions; whether `read_orders` is enough; whether one address may serve many shops.
+- The payload samples of `orders/edited` and `app/uninstalled`.
+- The orders query: filter and sort by update time; reading one order by id; the 60 day limit.
+- Timeout, retry count, when a subscription is deleted, the largest payload.
+
 ## Build plan
 
-**PR 1 (two key, after the real store check of spec 0022 PR 2 and after spec 0028 is on `main`)**:
+The split is the wave 7 plan's: PR 1 is everything on the server, PR 2 is the screens (agent default, Ayaz to confirm). The file table of each PR is in that plan.
 
-1. Migration 0020 and the lookup function, satisfies **AC-2**.
-2. The route, the inbox and the job with `syncOrder` for new orders, payment, the store hold, the address and cancels, satisfies **AC-1** to **AC-7**, **AC-9**.
-3. The poll, the subscription check, pause and resume, and the purge, satisfies **AC-10** to **AC-12**, **AC-16**.
-4. "Sync orders", the "Needs attention" list, the store row, and the role tests, satisfies **AC-13** to **AC-15**, **AC-17**.
+**PR 1 (two key, migration 0020, after the real store check of spec 0022 PR 2 and after spec 0028 is on `main`)**:
 
-**PR 2 (two key, after PR 1)**:
+1. Migration 0020 and the functions (Q1), satisfies **AC-2**.
+2. The route, the inbox and the job with `syncOrder` for new orders, payment, the store hold, the address, cancels and items, satisfies **AC-1** to **AC-9**. In `packages/db/src/orders/edits.ts` the comment says "spec 0026 PR 1", and the builder drops the `@public` tag once the export is used.
+3. The poll, the subscription check, pause and resume, the failed sync and the purge, satisfies **AC-10** to **AC-12**, **AC-14**, **AC-16**.
+4. The endpoints of **AC-13** and **AC-15**, and the role tests, satisfies **AC-17**.
 
-5. Item changes from the store through the line writer, satisfies **AC-8**.
+**PR 2 (`apps/web` only, no migration, after PR 1)**:
+
+5. The "Sync orders" button, the "Needs attention" list, the store row and the browser tests, satisfies the screens of **AC-13** and **AC-15**. If a screen needs a field the API lacks, the builder stops and reports.
 
 ## Consequences
 
@@ -183,7 +205,7 @@ New actions: `stores.sync` and `exceptions.read`, both admin and supervisor.
 **Negative / tradeoffs**:
 
 - Every cancel in a store needs one click from staff.
-- Between PR 1 and PR 2 a change of items in the store is only flagged.
+- A change of items in the store on an order in Processing or later is only flagged.
 - On free staging, deliveries sent while it sleeps fail; the poll brings the orders once it is awake, and subscriptions deleted by Shopify are created again.
 - An order older than 60 days that changes in the store is not seen (Shopify's limit).
 
@@ -201,7 +223,7 @@ New actions: `stores.sync` and `exceptions.read`, both admin and supervisor.
 
 ## References
 
-**Project sources**: ADR 0006; specs 0013, 0018, 0019, 0021, 0022, 0023, 0028; `CLAUDE.md` rules 3 and 11.
+**Project sources**: ADR 0006; specs 0013, 0018, 0019, 0021, 0022, 0023, 0028; `CLAUDE.md` rules 3, 11 and 14; the wave 7 plan (`docs/reviews/2026-12-29-wave-7-plan.md`).
 
 **Links** (read 27 Dec 2026):
 
