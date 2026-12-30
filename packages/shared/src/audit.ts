@@ -99,6 +99,12 @@ export const auditActions = {
     details: z.strictObject({ rowCount: z.number().int().min(0).max(IMPORT_ROWS_MAX) }),
   },
   "import.mapping_changed": { targetType: "import", details: none },
+  // Who started it, also again after it failed. The job itself runs as the system.
+  "import.started": {
+    targetType: "import",
+    details: z.strictObject({ rowCount: z.number().int().min(0).max(IMPORT_ROWS_MAX) }),
+  },
+  "import.purged": { targetType: "import", details: none },
   // Also when a cancellation request takes the place of another reason.
   "order.held": {
     targetType: "order",

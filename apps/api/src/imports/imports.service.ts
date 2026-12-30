@@ -10,6 +10,8 @@ import {
   listImportRows,
   readImport,
   readImportErrors,
+  readImportOutcomes,
+  startImport,
   type Tx,
 } from "@pns/db";
 import {
@@ -55,6 +57,14 @@ function answer(error: unknown): unknown {
       return new ApiError(409, "CLIENT_ARCHIVED", "This client is archived");
     case "IMPORT_STARTED":
       return new ApiError(409, "IMPORT_STARTED", "This import has started already");
+    case "IMPORT_RUNNING":
+      return new ApiError(409, "IMPORT_RUNNING", "This import is running already");
+    case "MAPPING_INCOMPLETE":
+      return new ApiError(
+        409,
+        "MAPPING_INCOMPLETE",
+        "Choose a column for every required field first",
+      );
     case "ROWS_PURGED":
       return new ApiError(410, "ROWS_PURGED", "The rows of this import were deleted after 30 days");
   }
@@ -66,8 +76,9 @@ const shownName = (name: string) =>
   "orders.csv";
 
 /**
- * Order files over HTTP (spec 0025, PR 1): read one, show what will happen to each row, change
- * its columns, and hand back the rows that can't be read. Makes no order. Every query runs in
+ * Order files over HTTP (spec 0025): read one, show what will happen to each row, change its
+ * columns, start its import, and hand back the rows that can't be read. The orders are made by
+ * the job `orders.import-file`, never here. Every query runs in
  * the caller's scope. Logs carry ids and counts, never a cell, a column or a file name.
  */
 @Injectable()
@@ -89,26 +100,27 @@ export class ImportsService {
     file: UploadedCsv,
   ): Promise<{ job: ImportJob; created: boolean }> {
     const { header, rows } = readCsvFile(file.buffer);
-    const { job, created } = await this.#scoped(actor, (tx) =>
-      createImport(tx, this.dp, {
+    const { job, created, answered } = await this.#scoped(actor, async (tx) => {
+      const made = await createImport(tx, this.dp, {
         clientId,
         userId: actor.userId,
         fileName: shownName(file.originalname),
         fileSha256: createHash("sha256").update(file.buffer).digest("hex"),
         header,
         rows,
-      }),
-    );
+      });
+      return { ...made, answered: await toImport(tx, made.job) };
+    });
     if (created) {
       const { id: importId, orgId, rowCount } = job;
       this.#log.log({ event: "import.created", orgId, clientId, importId, rowCount });
     }
-    return { job: toImport(job), created };
+    return { job: answered, created };
   }
 
   /** `GET /imports/:id`. */
   async get(actor: RequestAuth, id: string): Promise<ImportJob> {
-    return toImport(await this.#scoped(actor, (tx) => this.#job(tx, id)));
+    return this.#scoped(actor, async (tx) => toImport(tx, await this.#job(tx, id)));
   }
 
   /** `PUT /imports/:id/mapping` (AC-2): other columns, and the preview worked out again. */
@@ -125,8 +137,22 @@ export class ImportsService {
       }
       const job = await changeImportMapping(tx, this.dp, id, mapping);
       if (!job) throw importNotFound();
-      return toImport(job);
+      return toImport(tx, job);
     });
+  }
+
+  /** `POST /imports/:id/start` (AC-6): one that is done is answered as it is. */
+  async start(actor: RequestAuth, id: string): Promise<ImportJob> {
+    const { job, started, answered } = await this.#scoped(actor, async (tx) => {
+      const result = await startImport(tx, id);
+      if (!result) throw importNotFound();
+      return { ...result, answered: await toImport(tx, result.job) };
+    });
+    if (started) {
+      const { orgId, clientId, rowCount } = job;
+      this.#log.log({ event: "import.started", orgId, clientId, importId: id, rowCount });
+    }
+    return answered;
   }
 
   /** `GET /imports/:id/rows` (AC-4), in the file's order. */
@@ -184,7 +210,8 @@ export class ImportsService {
   }
 }
 
-function toImport(job: ImportJobRow): ImportJob {
+async function toImport(tx: Tx, job: ImportJobRow): Promise<ImportJob> {
+  const outcomes = await readImportOutcomes(tx, job.id);
   return importJobSchema.parse({
     id: job.id,
     clientId: job.clientId,
@@ -197,6 +224,7 @@ function toImport(job: ImportJobRow): ImportJob {
       alreadyImported: job.duplicateCount,
       error: job.errorCount,
     },
+    outcomes: { ...outcomes, alreadyImported: outcomes.already_imported },
     header: job.header,
     mapping: Object.fromEntries(IMPORT_FIELDS.map((field) => [field, job.mapping[field] ?? null])),
     missingFields: missingImportFields(job.mapping),

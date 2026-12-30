@@ -1,6 +1,6 @@
 import { guessImportMapping, type ImportCells, type ImportMapping } from "@pns/domain";
-import type { ImportPreview } from "@pns/shared";
-import { and, asc, desc, eq, gt, isNull, or, sql } from "drizzle-orm";
+import { IMPORT_OUTCOMES, type ImportPreview } from "@pns/shared";
+import { and, asc, count, desc, eq, gt, inArray, isNull, or, sql } from "drizzle-orm";
 import { recordAudit } from "../audit";
 import type { Tx } from "../database";
 import type { DataProtection } from "../protection";
@@ -130,6 +130,20 @@ export async function createImport(
   return { job, created: true };
 }
 
+/** How many rows are at each outcome now; they add up to the row count, also after the purge. */
+export async function readImportOutcomes(tx: Tx, jobId: string) {
+  const counted = await tx
+    .select({ outcome: importRows.outcome, rows: count() })
+    .from(importRows)
+    .where(eq(importRows.jobId, jobId))
+    .groupBy(importRows.outcome);
+  const none = Object.fromEntries(IMPORT_OUTCOMES.map((outcome) => [outcome, 0]));
+  return Object.assign(
+    none,
+    ...counted.map(({ outcome, rows }) => ({ [outcome]: rows })),
+  ) as Record<(typeof IMPORT_OUTCOMES)[number], number>;
+}
+
 /** The import, or undefined when this scope does not see it. */
 export async function readImport(tx: Tx, jobId: string): Promise<ImportJobRow | undefined> {
   const [job] = await tx.select().from(importJobs).where(eq(importJobs.id, jobId));
@@ -178,12 +192,12 @@ export async function changeImportMapping(
   return updated;
 }
 
-/** The rows' cells in the file's order, all of them or those that can't be read. */
-async function readCells(
+/** The rows' cells in the file's order: all of them, those that can't be read, or of some orders. */
+export async function readCells(
   tx: Tx,
   dp: DataProtection,
   job: ImportJobRow,
-  only: "all" | "errors" = "all",
+  only: "all" | "errors" | { references: string[] } = "all",
 ): Promise<(ImportCells & { reasons: string[] })[]> {
   if (job.purgedAt) throw new ImportJobError("ROWS_PURGED");
   const rows = await tx
@@ -198,7 +212,9 @@ async function readCells(
         eq(importRows.jobId, job.id),
         only === "errors"
           ? or(eq(importRows.preview, "error"), eq(importRows.outcome, "error"))
-          : undefined,
+          : only === "all"
+            ? undefined
+            : inArray(importRows.orderRef, only.references),
       ),
     )
     .orderBy(asc(importRows.rowNo));

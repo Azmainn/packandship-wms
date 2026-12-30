@@ -3,6 +3,8 @@ import {
   Controller,
   Get,
   Header,
+  Headers,
+  HttpCode,
   Inject,
   Param,
   ParseUUIDPipe,
@@ -22,6 +24,7 @@ import type { Response } from "express";
 import { Can } from "../auth/decorators";
 import { CurrentAuth, type RequestAuth } from "../auth/request-auth";
 import { ApiError, parseInput } from "../common/errors";
+import { idempotencyKey, IDEMPOTENCY_KEY_HEADER } from "../common/idempotency-key";
 import { ImportsService, type UploadedCsv } from "./imports.service";
 import { CsvUploadInterceptor } from "./upload.interceptor";
 
@@ -87,6 +90,19 @@ export class ImportsController {
   ) {
     const { mapping } = parseInput(importMappingInputSchema, body);
     return this.imports.setMapping(auth, id, mapping);
+  }
+
+  /** The key is asked for but not kept: the import's status lets it start only once. */
+  @Post(":id/start")
+  @HttpCode(200)
+  @Can("orders.create")
+  start(
+    @CurrentAuth() auth: RequestAuth,
+    @Param("id", ParseUUIDPipe) id: string,
+    @Headers(IDEMPOTENCY_KEY_HEADER) key: unknown,
+  ) {
+    idempotencyKey(key);
+    return this.imports.start(auth, id);
   }
 
   @Get(":id/errors.csv")

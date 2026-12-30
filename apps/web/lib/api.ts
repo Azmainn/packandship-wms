@@ -112,7 +112,12 @@ export async function api<T>(path: string, init: ApiCall<T>): Promise<T> {
 
 interface ApiCall<T> {
   method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+  /** Sent as JSON, but for a `FormData`, which carries a file. */
   body?: unknown;
+  /** The answer is a file, for a schema of a `Blob`. A refusal is still read as JSON. */
+  file?: true;
+  /** Longer than usual, for a file that has to be sent first. */
+  timeoutMs?: number;
   schema: z.ZodType<T>;
   /** A POST that changes nothing (it keeps a token out of the URL). */
   readOnly?: boolean;
@@ -133,22 +138,25 @@ async function call<T>(path: string, method: string, write: boolean, init: ApiCa
     throw error;
   };
   const person = drawnFor();
+  const { body } = init;
+  // The browser names the content type of a form itself, with the mark between its parts.
+  const form = body instanceof FormData ? body : null;
   const res = await fetch(path, {
     method,
     headers: {
       ...(person ? { [SIGNED_IN_AS]: person } : {}),
-      ...(init.body === undefined ? {} : { "content-type": "application/json" }),
+      ...(body === undefined || form ? {} : { "content-type": "application/json" }),
       ...(init.idempotencyKey ? { "idempotency-key": init.idempotencyKey } : {}),
     },
-    body: init.body === undefined ? null : JSON.stringify(init.body),
+    body: form ?? (body === undefined ? null : JSON.stringify(body)),
     credentials: "same-origin",
     cache: "no-store",
-    signal: AbortSignal.timeout(TIMEOUT_MS),
+    signal: AbortSignal.timeout(init.timeoutMs ?? TIMEOUT_MS),
   }).catch(orTimeout);
   // An answer that is not JSON reads as null; one that stops halfway is a timeout.
-  const raw: unknown = await res
-    .json()
-    .catch((error: unknown) => (error instanceof SyntaxError ? null : orTimeout(error)));
+  const raw: unknown = await (res.ok && init.file ? res.blob() : res.json()).catch(
+    (error: unknown) => (error instanceof SyntaxError ? null : orTimeout(error)),
+  );
   if (!res.ok) {
     const e = errorSchema.safeParse(raw);
     if (e.success && e.data.code === SIGNED_IN_AS_ANOTHER) {

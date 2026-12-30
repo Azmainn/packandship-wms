@@ -112,6 +112,11 @@ export const events = {
     payload: z.strictObject({ skuId: z.uuid() }),
     routes: [jobs.stockSettleSku.name],
   },
+  /** Someone started the import of an order file (spec 0025 AC-6). */
+  "import.started": {
+    payload: z.strictObject({ importId: z.uuid() }),
+    routes: [jobs.ordersImportFile.name],
+  },
 } as const satisfies Record<string, { payload: z.ZodObject; routes: readonly string[] }>;
 
 export type EventType = keyof typeof events;

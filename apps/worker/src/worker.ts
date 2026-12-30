@@ -10,6 +10,8 @@ import type { ChannelWork } from "./channel-connection";
 import { applyMapping, refreshProducts } from "./channel-products";
 import { renewStoreTokens } from "./channel-tokens";
 import { cleanHandler } from "./clean-handler";
+import { importFile } from "./import-file";
+import { purgeImports } from "./import-purge";
 import { recheckClientOrders } from "./orders-recheck";
 import { runStockCheck } from "./stock-check";
 import { settleOrders, settleSku } from "./stock-settle";
@@ -278,7 +280,27 @@ export async function startWorker(options: StartWorkerOptions): Promise<RunningW
           for (const job of batch) await renewStoreTokens(channels, relayUrl, logger, job.signal);
         }),
       );
+      // Spec 0025: the rows are encrypted, so this queue needs the data keys too.
+      await boss.work(
+        jobs.ordersImportFile.name,
+        { includeMetadata: true },
+        cleanHandler(async (batch: JobWithMetadata<unknown>[]) => {
+          for (const job of batch) {
+            await importFile(channels, job.data, logger, {
+              signal: job.signal,
+              lastTry: job.retryCount >= job.retryLimit,
+            });
+          }
+        }),
+      );
     }
+    await boss.work(
+      jobs.importsPurge.name,
+      { pollingIntervalSeconds: 10 },
+      cleanHandler(async (batch) => {
+        for (const { signal } of batch) await purgeImports(consumers, relayUrl, logger, signal);
+      }),
+    );
     relay = startRelay(relayUrl, boss, logger);
     logger.info("worker started", { queues: queueDefinitions.map((q) => q.name) });
   }
