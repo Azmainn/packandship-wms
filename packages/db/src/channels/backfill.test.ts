@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { asc, eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
+  changeOrderLines,
   createDataProtection,
   Database,
   disconnectStore,
@@ -482,6 +483,26 @@ describe.skipIf(!baseUrl && !process.env.CI)("a store's backfill (spec 0022)", (
           authorName: null,
         },
       ]);
+    });
+
+    it("an order whose line was taken off since is still there, and gets no line back (spec 0028)", async () => {
+      const t = await makeTenant();
+      const line = (id: string) => ({ title: "Tee", quantity: 1, sourceLineId: id });
+      const input = order({ lines: [line("1"), line("2")] });
+      const { orderId } = await bring(t, input);
+      await asJob(t, (tx) => changeOrderLines(tx, { orderId, sourceLines: [line("1")] }));
+      const lines = () =>
+        own(
+          sql`select source_line_id as id, removed_at is not null as removed from order_lines
+               where order_id = ${orderId} order by line_no`,
+        );
+      const edited = [
+        { id: "1", removed: false },
+        { id: "2", removed: true },
+      ];
+      expect(await lines()).toEqual(edited);
+      expect(await bring(t, input)).toEqual({ orderId, created: false });
+      expect(await lines()).toEqual(edited);
     });
 
     it("a note that is too long is cut, and the order arrives; without words there is none", async () => {
