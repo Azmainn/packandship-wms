@@ -153,13 +153,22 @@ describe("OrderDetailBody (spec 0018 AC-19, AC-20)", () => {
   });
 });
 
-describe("completing an order in the drawer (spec 0019 AC-12, AC-16)", () => {
-  it("offers each gap at its place to a person who may complete it, and to nobody else", () => {
+describe("editing an order in the drawer (specs 0019 AC-12 and 0028 AC-9)", () => {
+  it("offers each part at its place to a person who may edit it, and to nobody else", () => {
     const out = text({}, "client_admin", true);
     expect(out).toContain("|Not in catalog|Match product|× 3|");
-    expect(out).toContain("|ZIP code is missing|Fix address|");
-    expect(text()).not.toMatch(/Match product|Fix address/);
-    expect(text({ status: "READY_TO_SHIP" }, "client_admin", true)).not.toMatch(/Match|Fix/);
+    expect(out).toContain("|× 3|Edit items|");
+    expect(out).toContain("|ZIP code is missing|Edit address|");
+    expect(text()).not.toMatch(/Match product|Edit (address|items)/);
+    const ready = text({ status: "READY_TO_SHIP" }, "client_admin", true);
+    expect(ready).not.toContain("Match product");
+    expect(ready).toMatch(/Edit items.*Edit address/);
+    expect(text({ status: "PROCESSING" }, "client_admin", true)).not.toContain("|Edit ");
+    const shop = text({ source: "shopify" }, "client_admin", true);
+    expect(shop).toContain("|Change items in the store|");
+    expect(shop).not.toContain("Edit items");
+    expect(shop).toContain("|Edit address|");
+    expect(text({ source: "shopify" })).not.toContain("Change items in the store");
   });
 
   it("a matched line keeps its typed title, and says which product it is", () => {

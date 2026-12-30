@@ -73,11 +73,17 @@ const incomplete = (addressProblems: AddressProblem[], unmatchedLines: number[])
 /** What an incomplete order waits with. The other gates (client, stock) are no fault in it. */
 const INCOMPLETE: readonly ReadinessBlocker[] = ["address_incomplete", "sku_unmapped"];
 
-/** One value over all lines of the order in the outer query. */
+/** One value over all live lines of the order in the outer query. */
 const overLines = <T>(value: SQL) =>
   sql<T>`(select ${value} from ${s.orderLines} l
             left join ${s.skus} k on k.id = l.sku_id
-           where l.order_id = ${s.orders.id})`;
+           where l.order_id = ${s.orders.id} and l.removed_at is null)`;
+
+interface FirstLine {
+  title: string;
+  quantity: number;
+  sku: { id: string; sku: string; imageUrl: string | null; weightOz: string | null } | null;
+}
 
 const itemColumns = {
   id: s.orders.id,
@@ -104,9 +110,14 @@ const itemColumns = {
   weightOz: overLines<string | null>(
     sql`case when count(k.weight_oz) = count(*) then sum(l.quantity * k.weight_oz) end`,
   ),
-  firstTitle: s.orderLines.title,
-  firstQuantity: s.orderLines.quantity,
-  sku: { id: s.skus.id, sku: s.skus.sku, imageUrl: s.skus.imageUrl, weightOz: s.skus.weightOz },
+  // The line that came first of those an edit left on the order (spec 0028 AC-4). Read here and
+  // not as a join: Postgres then looks for it only in the orders of the page.
+  first: sql<FirstLine | null>`(select jsonb_build_object('title', l.title, 'quantity', l.quantity,
+      'sku', case when k.id is not null then jsonb_build_object('id', k.id, 'sku', k.sku,
+        'imageUrl', k.image_url, 'weightOz', k.weight_oz::text) end)
+      from ${s.orderLines} l left join ${s.skus} k on k.id = l.sku_id
+     where l.order_id = ${s.orders.id} and l.removed_at is null
+     order by l.line_no limit 1)`,
 };
 
 const items = (tx: Tx) =>
@@ -115,9 +126,6 @@ const items = (tx: Tx) =>
     .from(s.orders)
     .innerJoin(s.clients, eq(s.clients.id, s.orders.clientId))
     .innerJoin(s.stores, eq(s.stores.id, s.orders.storeId))
-    // Left, so an order stays in the list even if a later feature removes its first line.
-    .leftJoin(s.orderLines, and(eq(s.orderLines.orderId, s.orders.id), eq(s.orderLines.lineNo, 1)))
-    .leftJoin(s.skus, eq(s.skus.id, s.orderLines.skuId))
     .leftJoin(s.users, eq(s.users.id, s.orders.heldBy))
     .$dynamic();
 type ItemRow = Awaited<ReturnType<typeof items>>[number];
@@ -405,7 +413,8 @@ export class OrdersService {
     note: LatestNote | undefined,
     actorOf: Awaited<ReturnType<typeof actorsFor>>,
   ) {
-    const { sku, holder } = row;
+    const { first, holder } = row;
+    const sku = first?.sku ?? null;
     return {
       id: row.id,
       number: row.number,
@@ -419,8 +428,8 @@ export class OrdersService {
       lineCount: row.lineCount,
       unitCount: row.unitCount,
       firstLine: {
-        title: row.firstTitle ?? "",
-        quantity: row.firstQuantity ?? 0,
+        title: first?.title ?? "",
+        quantity: first?.quantity ?? 0,
         sku: sku && { ...sku, weightOz: toNumber(sku.weightOz) },
       },
       weightOz: toNumber(row.weightOz),

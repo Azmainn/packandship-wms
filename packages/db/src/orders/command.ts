@@ -3,6 +3,7 @@ import {
   type NoteAuthorKind,
   noteTextSchema,
   noteTypeForCommand,
+  ORDER_PARTS,
   RECHECK_CAUSES,
   resetsStock,
   resolveNoteVisibility,
@@ -36,6 +37,8 @@ const inputSchema = z
         type: z.literal("recheck"),
         cause: z.enum(RECHECK_CAUSES),
         resetStock: z.boolean().optional(),
+        /** Only of an `edited` one: what the edit changed (spec 0028 AC-5). */
+        changedParts: z.array(z.enum(ORDER_PARTS)).readonly().optional(),
       }),
       z.object({ type: z.literal("stock_reserved") }),
       z.object({ type: z.literal("stock_short") }),
@@ -267,6 +270,7 @@ export async function applyOrderCommand(
       reasonCode,
       blockers: updated.readinessBlockers,
       requestKey: requestKey ?? null,
+      changedParts: command.type === "recheck" ? [...(command.changedParts ?? [])] : [],
       occurredAt: at,
     })
     .returning();

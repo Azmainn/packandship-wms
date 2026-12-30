@@ -1,7 +1,7 @@
 import { Inject, Injectable } from "@nestjs/common";
 import { type Database, schema as s } from "@pns/db";
 import { type OrdersBySku, type OrdersBySkuQuery, ordersBySkuSchema } from "@pns/shared";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import type { RequestAuth } from "../auth/request-auth";
 import { DATABASE } from "../infra.module";
 import { queueWhere } from "./order-list-query";
@@ -30,7 +30,11 @@ export class OrdersBySkuService {
             units: sql`sum(${s.orderLines.quantity})`.as("order_units"),
           })
           .from(s.orders)
-          .innerJoin(s.orderLines, eq(s.orderLines.orderId, s.orders.id))
+          // Without the lines an edit took off (spec 0028 AC-4).
+          .innerJoin(
+            s.orderLines,
+            and(eq(s.orderLines.orderId, s.orders.id), isNull(s.orderLines.removedAt)),
+          )
           .where(queueWhere(actor.scope, { tab: "ready", ...filter }, new Date()))
           .groupBy(s.orders.id, s.orders.clientId),
       );

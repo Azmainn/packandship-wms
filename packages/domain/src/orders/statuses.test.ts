@@ -8,6 +8,7 @@ import {
   isDirectOrderSource,
   OPEN_ORDER_STATUSES,
   ORDER_COMMANDS,
+  ORDER_PARTS,
   ORDER_SOURCES,
   ORDER_STATUS_LABELS,
   ORDER_STATUSES,
@@ -33,6 +34,7 @@ describe("order lists (spec 0013 AC-1)", () => {
     expect(STOCK_STATES).toEqual(["pending", "reserved", "short"]);
     expect(ORDER_COMMANDS).toHaveLength(12);
     expect(ADDRESS_PROBLEMS).toHaveLength(9);
+    expect(ORDER_PARTS).toEqual(["address", "lines"]);
     expect(RECHECK_CAUSES).toEqual([
       "imported",
       "edited",

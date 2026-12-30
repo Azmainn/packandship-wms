@@ -4,7 +4,7 @@ import type { EditState, OrderEdit } from "@/lib/order-edit-state";
 import { AddressFields } from "./address-fields";
 import { OrderEditForm } from "./order-edit-form";
 
-/** Completes an order's address, in the address's place (spec 0019 AC-13). */
+/** Edits an order's address, in the address's place (specs 0019 AC-13 and 0028 AC-9). */
 export function OrderAddressForm({
   edit,
   state,

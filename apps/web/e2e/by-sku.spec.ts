@@ -229,6 +229,8 @@ test("AC-8, AC-4: a card opens exactly its orders, under the same filters", asyn
 
 test("AC-8: words typed on the list never narrow a card's orders", async ({ page }) => {
   await open(page, ADMIN, "/orders");
+  // Rows are read by the browser only, so the field works by now: before that it drops the words.
+  await lists(page, made.old, made.tee, made.many, made.mug, made.mixed);
   await searchField(page).fill("nobody");
   await expect(page.locator("[data-slot=data-table]")).toContainText("No orders found");
   await choice(page, "By SKU").click();

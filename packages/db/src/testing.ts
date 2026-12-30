@@ -6,6 +6,7 @@ import { Client } from "pg";
 import { APP_ROLE, AUTH_ROLE, type MigratorDatabase, RELAY_ROLE, type Tx } from "./database";
 import { runMigrations } from "./migrate";
 import { applyOrderCommand, importOrder, manualSourceId, type OrderRow } from "./orders/index";
+import { liveLinesOf } from "./orders/facts";
 import type { DataProtection } from "./protection";
 import { setupRoles, urlForRole, type RolePasswords } from "./roles";
 import { orderLines, orders, skus, stores } from "./schema";
@@ -199,7 +200,7 @@ async function reserveForTestOrder(tx: Tx, order: OrderRow): Promise<OrderRow> {
       quantity: sql`sum(${orderLines.quantity})`.mapWith(Number),
     })
     .from(orderLines)
-    .where(eq(orderLines.orderId, order.id))
+    .where(liveLinesOf(order.id))
     .groupBy(orderLines.skuId)
     .orderBy(asc(orderLines.skuId));
   await postStock(tx, {

@@ -35,7 +35,7 @@ import {
   orderNotesPageSchema,
   type OrderNoteView,
 } from "@pns/shared";
-import { and, asc, desc, eq, lt, sql } from "drizzle-orm";
+import { and, asc, desc, eq, isNull, lt, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { RequestAuth } from "../auth/request-auth";
 import { decodeCursor, toPage } from "../common/cursor";
@@ -193,7 +193,7 @@ export class OrderDetailService {
               eq(s.reservations.status, "active"),
             ),
           )
-          .where(eq(s.orderLines.orderId, row.order.id))
+          .where(and(eq(s.orderLines.orderId, row.order.id), isNull(s.orderLines.removedAt)))
           .orderBy(asc(s.orderLines.lineNo));
         const { order, client, holder } = row;
         const { shippingOnly, ...clientOf } = client;
@@ -241,8 +241,9 @@ export class OrderDetailService {
 
   /**
    * `GET /orders/:id/history` (AC-16, AC-17), newest first. A client gets the events that
-   * changed the status, and every hold, so a cancellation request that took the place of
-   * another reason is there. The filter is in the query, so a page is always full.
+   * changed the status, every hold, so a cancellation request that took the place of another
+   * reason is there, and every edit of the address or the items (spec 0028 AC-5). The filter is
+   * in the query, so a page is always full.
    */
   async history(
     actor: RequestAuth,
@@ -270,6 +271,7 @@ export class OrderDetailService {
             toStatus: events.toStatus,
             reasonCode: events.reasonCode,
             blockers: events.blockers,
+            changedParts: events.changedParts,
             actorName: s.users.name,
             actorRole: s.users.role,
           })
@@ -280,7 +282,8 @@ export class OrderDetailService {
               eq(events.orderId, order.id),
               before === undefined ? undefined : lt(events.orderVersion, before),
               audience === "client"
-                ? sql`(${events.fromStatus} is distinct from ${events.toStatus} or ${events.command} = 'hold')`
+                ? sql`(${events.fromStatus} is distinct from ${events.toStatus} or ${events.command} = 'hold'
+                       or cardinality(${events.changedParts}) > 0)`
                 : undefined,
             ),
           )

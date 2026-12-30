@@ -126,6 +126,14 @@ export const auditActions = {
   },
   // Spec 0019 AC-10: an incomplete order was completed. Never a field of the address or a title.
   "order.address_replaced": { targetType: "order", details: none },
+  // Spec 0028 AC-5: an address was edited; `changedFields` names its fields. Since then no new
+  // row says `order.address_replaced`.
+  "order.address_changed": { targetType: "order", details: none },
+  // How many lines were added, taken off and given another quantity. Never a title or an amount.
+  "order.lines_changed": {
+    targetType: "order",
+    details: z.strictObject({ added: count, removed: count, quantityChanged: count }),
+  },
   "order.line_matched": {
     targetType: "order",
     details: z.strictObject({ lineId: z.uuid(), skuId: z.uuid() }),
