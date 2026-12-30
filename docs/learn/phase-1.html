@@ -1,0 +1,358 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Phase 1 explained</title>
+<meta name="description" content="A visual overview of Phase 1 of the Pack and Ship order and warehouse system, for developers who did not write it. It follows on from phase-0.html: what Phase 1 added (orders, stock, Shopify, CSV import), how the database changed, how the agents and the two developers worked, and what is still open. Phase 0 parts are marked blue, Phase 1 parts teal.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+<style>
+/* Same sheet as phase-0.html. Phase 1 has its own accent (teal); anything from Phase 0 keeps the blue of that page. */
+:root{color-scheme:light dark;--bg:light-dark(#f4f4f4,#111);--card:light-dark(#fff,#1b1b1b);--ink:light-dark(#161616,#f1f1f1);--dim:light-dark(#5c5c5c,#a8a8a8);--line:light-dark(#dedede,#343434);
+--acc:light-dark(#0f766e,#5eead4);--fill:light-dark(#e3f4f1,#0f2f2c);--on:light-dark(#fff,#062723);
+--p0:light-dark(#1f5eff,#7da0ff);--p0fill:light-dark(#eaf0ff,#1c2849);
+--bad:light-dark(#b3261e,#ff9d94);--ok:light-dark(#1b6e3c,#7fd3a0);--wait:light-dark(#8a5a00,#f2c46d)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+main,header,footer{max-width:1200px;margin:auto;padding-inline:max(16px,3vw)}
+header{padding-top:clamp(24px,4vw,48px)}
+h1{font-size:clamp(32px,5vw,46px);line-height:1.05;margin:0 0 12px;letter-spacing:-.03em}
+h2{font-size:clamp(24px,3.2vw,32px);line-height:1.15;margin:0 0 8px;letter-spacing:-.02em}
+h3{font-size:17px;margin:0 0 4px}
+p{margin:0 0 12px;max-width:68ch}.dim{color:var(--dim)}
+a{color:var(--acc)}
+section{padding-block:clamp(32px,5vw,60px) 0}
+.scroll{overflow-x:auto}.links{display:flex;gap:6px;padding-block:12px}.links a{flex:none;color:var(--ink);text-decoration:none;padding:9px 14px;border:1px solid var(--line);border-radius:99px;background:var(--card);font-size:14px}
+@media(min-width:900px){.links{position:sticky;top:0;z-index:5;background:var(--bg)}}
+button{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:99px;min-height:44px;padding:8px 16px;cursor:pointer}
+button[aria-pressed=true]{border-color:var(--acc);background:var(--fill);color:var(--ink);font-weight:600}
+button.main{background:var(--acc);border-color:var(--acc);color:var(--on);font-weight:600}button:disabled{opacity:.4;cursor:default}
+:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin-block:12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:clamp(16px,2.2vw,24px)}
+.two{display:grid;gap:16px;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr)}
+@media(max-width:860px){.two{grid-template-columns:minmax(0,1fr)}.two>.side{order:-1}}
+/* Tags: which phase a part comes from */
+.tag{display:inline-block;font-size:12px;font-weight:600;line-height:1;padding:4px 8px;border-radius:99px;border:1px solid;vertical-align:middle;white-space:nowrap}
+.t0{color:var(--p0);border-color:var(--p0);background:var(--p0fill)}.t1{color:var(--acc);border-color:var(--acc);background:var(--fill)}
+.tw{color:var(--wait);border-color:var(--wait)}
+.legend{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:16px 0 0;font-size:14px}
+/* The map */
+.map{display:grid;grid-template-columns:minmax(0,1fr) 30px minmax(0,1fr) 30px minmax(0,1.5fr) 30px minmax(0,1.1fr);align-items:center;gap:6px}
+.map button{border-radius:12px;width:100%;text-align:left;padding:11px 12px;line-height:1.25;font-size:15px;font-weight:600;transition:background .15s,border-color .15s}
+.map small{display:block;font-weight:400;color:var(--dim);font-size:13px;margin-top:3px}
+.map .ar{pointer-events:none;text-align:center;color:var(--dim);font-size:20px}
+.map .p0{border-left:4px solid var(--p0)}.map .p1{border-left:4px solid var(--acc)}
+.map .on{border-color:var(--acc);background:var(--fill);box-shadow:inset 0 0 0 1px var(--acc)}
+.api{border:1px dashed var(--dim);border-radius:14px;padding:10px;display:grid;gap:6px}.api>b{font-size:14px}
+.api button{font-size:14px;padding:8px 10px}
+.below{grid-column:3/-1;display:grid;grid-template-columns:minmax(0,1fr) 30px minmax(0,1.5fr) 30px minmax(0,1.1fr);gap:6px;align-items:center;margin-top:8px}
+#panel h3{font-size:20px;margin-bottom:8px}#panel dt{font-weight:600;margin-top:10px}#panel dd{margin:2px 0 0}
+#panel .row{margin-top:18px}
+@media(max-width:640px){.map{grid-template-columns:minmax(0,1fr)}.map .ar{transform:rotate(90deg);line-height:1;width:24px;height:24px;margin:auto}.below{grid-column:auto;grid-template-columns:minmax(0,1fr)}}
+.grid{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr))}
+.grid .card p{margin:8px 0 0;font-size:15px}
+table{border-collapse:collapse;width:100%;font-size:15px}td,th{text-align:left;padding:9px 10px 9px 0;border-top:1px solid var(--line);vertical-align:top}th{border:0;color:var(--dim);font-weight:500;font-size:14px}
+code{font:14px/1.5 ui-monospace,Menlo,monospace;overflow-wrap:anywhere}
+pre{overflow-x:auto;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:12px;margin:10px 0;font:14px/1.6 ui-monospace,Menlo,monospace}
+/* Statuses */
+.flow{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.flow button{border-radius:12px;font-weight:600}
+.flow .ar{color:var(--dim)}
+.later{opacity:.55;border-style:dashed}
+/* Stock demo */
+.nums{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-bottom:12px}
+.num{border:1px solid var(--line);border-radius:12px;padding:12px}.num b{display:block;font-size:30px;line-height:1.1;font-variant-numeric:tabular-nums}.num span{color:var(--dim);font-size:14px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0 12px}
+.chip{border:1px solid var(--line);border-radius:99px;padding:6px 12px;font-size:14px}
+.chip.r{border-color:var(--acc);color:var(--acc)}.chip.w{border-color:var(--wait);color:var(--wait)}.chip.x{text-decoration:line-through;color:var(--dim)}
+#ledger td{font-variant-numeric:tabular-nums}
+/* Steps of the workflow */
+.steps{display:grid;gap:8px;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr))}
+.steps button{border-radius:12px;text-align:left}
+.time{display:grid;gap:0}
+.time div{display:grid;grid-template-columns:7.5em minmax(0,1fr);gap:12px;padding:12px 0;border-top:1px solid var(--line)}
+.time b{font-variant-numeric:tabular-nums}
+.bar{height:8px;border-radius:9px;background:var(--line);overflow:hidden}.bar i{display:block;height:100%;background:var(--acc)}
+.done{display:flex;align-items:center;gap:14px;margin:18px 0 0;max-width:520px}.done .bar{flex:1;height:12px}
+.q{margin-bottom:14px}.q button{display:block;width:100%;text-align:left;border-radius:12px;margin-top:8px}.q .yes{border-color:var(--ok);box-shadow:inset 0 0 0 1px var(--ok)}.q .no{border-color:var(--bad);box-shadow:inset 0 0 0 1px var(--bad)}.q button:disabled{opacity:1}
+.why{margin:12px 0 0}
+dl.words{display:grid;gap:12px 28px;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));margin:16px 0}.words dt{font-weight:600}.words dd{margin:0;color:var(--dim)}
+footer{padding-block:40px;font-size:14px;color:var(--dim)}
+@media(max-width:600px){table{font-size:14px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-top:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;color:var(--dim)}.stack td:empty{display:none}.time div{grid-template-columns:minmax(0,1fr);gap:2px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style><script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script></head><body>
+<header>
+<p class="dim" style="margin-bottom:6px"><a href="phase-0.html">← Phase 0 explained</a> comes first. This page carries on from it.</p>
+<h1>Phase 1 explained</h1>
+<p>Phase 0 built the ground floor: signing in, keeping clients apart, the audit log and a safe way to run it. Phase 1 put the first real work on it: <b>orders</b> (typed in, uploaded as a file, or brought in from Shopify), <b>stock</b> that is counted and held for orders, and the <b>Orders</b> screen the warehouse works from. Nothing is shipped or paid for yet. That is Phase 2.</p>
+<div class="legend"><span class="tag t0">Phase 0</span> built before, still the base <span class="tag t1">Phase 1</span> new on this page <span class="tag tw">Open</span> not finished yet</div>
+<div class="done"><span class="dim">Phase 1 done</span><div class="bar" role="img" aria-label="About 85 to 90 percent done"><i style="width:87%"></i></div><b>≈ 87%</b></div>
+<p class="dim" style="margin-top:8px;font-size:14px">Counted by pull requests, as of 30 Dec 2026. What is left is in <a href="#open">What is still open</a>.</p>
+</header>
+<main>
+<nav class="links scroll" aria-label="Sections"><a href="#map">The map now</a><a href="#built">What was built</a><a href="#life">An order's life</a><a href="#stock">Stock</a><a href="#db">Database</a><a href="#how">How we worked</a><a href="#rules">Merge rules</a><a href="#when">Day by day</a><a href="#learned">What broke</a><a href="#open">Still open</a><a href="#quiz">Quiz</a><a href="#words">Words</a></nav>
+
+<section id="map" style="padding-top:8px">
+<h2>The system map, one phase later</h2>
+<p class="dim">Same map as Phase 0. Blue edges were there before, teal edges are new. Pick a story and press Next, or click any box.</p>
+<div class="row" id="stories"></div>
+<div class="two">
+<div class="card"><div class="map" id="mapbox"></div></div>
+<div class="card side" id="panel" aria-live="polite"></div>
+</div>
+</section>
+
+<section id="built">
+<h2>What was built, feature by feature</h2>
+<p>Each feature has a short spec in <code>docs/specs/</code>, written before any code. The numbers in brackets are the pull requests that brought it in.</p>
+<div class="row" id="filt"></div>
+<div class="grid" id="feats"></div>
+</section>
+
+<section id="life">
+<h2>An order's life in Phase 1</h2>
+<p>An order only changes status through one function, <code>transition()</code>, and each change writes an event in the same transaction. A shop's own status never moves ours. Click a status:</p>
+<div class="card">
+<div class="flow" id="flow"></div>
+<div id="stat" style="margin-top:16px" aria-live="polite"></div>
+</div>
+<h3 style="margin-top:22px">Why an order waits in New</h3>
+<p>An order that can't ship yet stays in New with one or more reasons. Each check runs again when something changes, and the order moves on by itself once none is left.</p>
+<div class="card"><table class="stack"><thead><tr><th>Reason</th><th>What it means</th><th>How it clears</th></tr></thead><tbody id="gates"></tbody></table></div>
+</section>
+
+<section id="stock">
+<h2>Stock: a record that is never changed</h2>
+<p>Stock works like a bank statement. We never overwrite "how many". Each change adds a line to the ledger, and the number on hand follows from the lines. An order that needs stock <b>reserves</b> it: the units stay on the shelf but are promised. It gets all of its units or none. Try it with one product:</p>
+<div class="two">
+<div class="card">
+<div class="nums"><div class="num"><b id="nOn">0</b><span>On hand</span></div><div class="num"><b id="nRes">0</b><span>Reserved</span></div><div class="num"><b id="nAv">0</b><span>Available</span></div></div>
+<div class="row" id="acts"></div>
+<b>Orders</b><div class="chips" id="ords"></div>
+<b>Ledger (lines are only ever added)</b>
+<table id="ledger"><thead><tr><th>#</th><th>Movement</th><th>On hand after</th></tr></thead><tbody></tbody></table>
+</div>
+<div class="card side"><h3 id="stT">Start with a count</h3><p id="stP" aria-live="polite">The warehouse counts the shelf for the first time. That is "opening stock", and it is the first line of the ledger.</p>
+<p class="dim" style="font-size:14px">The real rules: <code>CLAUDE.md</code> rule 1, specs 0017 and 0021. A client whose stock we don't keep (shipping only) skips all of this.</p></div>
+</div>
+</section>
+
+<section id="db">
+<h2>What changed in the database</h2>
+<p>Each change to the tables is a numbered migration: plain SQL, forward only, read by a person before it runs. Only one may be open at a time, so two builders never fight over the same tables. Phase 1 added eleven.</p>
+<div class="card"><table class="stack"><thead><tr><th>Migration</th><th>What it adds</th><th>Spec</th><th>PR</th></tr></thead><tbody id="migs"></tbody></table></div>
+<div class="grid" style="margin-top:14px">
+<div class="card"><h3>Functions that look across clients</h3><p>Some background jobs must find work for <b>every</b> client: tokens to renew, old imports to clear. Normal queries can't, because Postgres hides other clients' rows. So we have a few small <code>SECURITY DEFINER</code> functions. Each returns <b>ids only</b>, only the background login may call it, it returns at most 1,000 rows, and each one needs Ayaz's yes. Phase 1 added <code>app.store_tokens_to_renew</code> (0017) and <code>app.imports_to_purge</code> (0018). Three more are approved for spec 0026.</p></div>
+<div class="card"><h3>Lines are taken off, never deleted</h3><p>When an item is removed from an order (0019), its line gets a <code>removed_at</code> time and stays. Every part of the code that reads order lines must skip removed ones. A test, <code>live-lines.test.ts</code>, lists all of those readers, so a new one can't forget.</p></div>
+<div class="card"><h3>Secret things stay scrambled</h3><p>Customer addresses and Shopify tokens are encrypted before they are saved. To search them we store a keyed fingerprint (a "blind index"), never the plain text. The API won't start if the keys are missing or malformed.</p></div>
+</div>
+</section>
+
+<section id="how">
+<h2>How the work happened</h2>
+<p>Two people and a team of AI agents. People decide, agents build and check. The rules are in <code>CLAUDE.md</code> and <code>docs/adr/0006-phase-1-owner-answers.md</code>.</p>
+<div class="grid" id="who"></div>
+<h3 style="margin-top:26px">The loop every feature goes through</h3>
+<p class="dim">Click a step.</p>
+<div class="steps" id="loop"></div>
+<div class="card" style="margin-top:14px" id="step" aria-live="polite"></div>
+<div class="grid" style="margin-top:14px">
+<div class="card"><h3>Why three builders, each in its own folder?</h3><p>Each builder works in a git <b>worktree</b>: its own copy of the code on its own branch, with its own test ports. Three can build at once without stepping on each other. The moderator decides beforehand which files each may touch.</p></div>
+<div class="card"><h3>Why a different AI for review?</h3><p>The reviewer runs on another model (Fable) in a fresh session and sees only the code, not how it was made. A reviewer that knows the builder's reasoning tends to agree with it.</p></div>
+<div class="card"><h3>Questions are saved, not guessed</h3><p>When a spec is silent, the agent stops and asks. With Ayaz away, the moderator's recommendation is written in as "(agent default, Ayaz to confirm)", and a PR that relies on it is built but not merged. Money, stock rules, sign in, permissions, client separation and new cross-client functions always wait for a person.</p></div>
+</div>
+</section>
+
+<section id="rules">
+<h2>When may a change be merged?</h2>
+<p>Every pull request runs the same 8 CI checks on GitHub: what changed, secret scan, typecheck + lint + tests, Docker image and Render Blueprint, and the browser tests in four parts. Documents alone skip the long ones. What else it needs depends on what it touches:</p>
+<div class="row" id="kinds"></div>
+<div class="card" id="kind" aria-live="polite"></div>
+</section>
+
+<section id="when">
+<h2>Day by day</h2>
+<div class="card time" id="days"></div>
+</section>
+
+<section id="learned">
+<h2>What broke, and what we learned</h2>
+<p>Most red CI runs in Phase 1 were tests, not the product. A test that passes only sometimes is called <b>flaky</b>. It is worse than no test, because people learn to ignore red.</p>
+<div class="grid" id="lessons"></div>
+</section>
+
+<section id="open">
+<h2>What is still open</h2>
+<div class="card"><table class="stack"><thead><tr><th>What</th><th>Waiting on</th><th>Then</th></tr></thead><tbody id="todo"></tbody></table></div>
+<h3 style="margin-top:22px">Smaller open items</h3>
+<ul id="small" style="max-width:80ch;padding-left:20px"></ul>
+<p class="dim">The live list is in <code>docs/handoff.md</code>, "Where things stand". When this page and the handoff disagree, the handoff wins.</p>
+</section>
+
+<section id="quiz">
+<h2>Test yourself</h2>
+<p class="dim">Twelve questions about Phase 1. You see the reason after each answer. Your answers stay in this browser only.</p>
+<p><b id="score"></b></p><div class="bar" style="margin-bottom:18px"><i id="prog"></i></div>
+<div id="qs"></div>
+<button id="again">Start the quiz again</button>
+</section>
+
+<section id="words">
+<h2>New words in Phase 1</h2>
+<p class="dim">The Phase 0 words (session, tenant, migration, transaction…) are on <a href="phase-0.html#words">the Phase 0 page</a>.</p>
+<dl class="words" id="wl"></dl>
+</section>
+</main>
+<footer>Written 30 December 2026 from the repository: the specs, ADR 0006, the handoff, <code>CHANGELOG.md</code> and pull requests #118 to #173. <a href="phase-0.html">Phase 0 explained</a>.</footer>
+<script>
+{
+const $=i=>document.getElementById(i);
+/* ---------- The map ---------- */
+const P={
+browser:[0,"Browser","staff and clients","The page on someone's laptop or phone.","Phase 1 added the Orders page (tabs, filters, search, saved views, By SKU), the order drawer, Inventory with products and stock, Store management, User management and Import CSV."],
+web:[0,"Web app","draws the pages","Builds the pages and passes every /api/ call on to the API, unchanged.","It still decides nothing. A hidden button is for a tidy screen, never for safety: the API checks again."],
+checks:[0,"The checks","site, who, may, input","Every call still passes the Phase 0 gates: from our own site, who you are, may your role do this, does the input make sense.","Phase 1 added new actions to the one permission table as features needed them, for orders, stock, stores and imports. No rule means no."],
+orders:[1,"Orders","the order lifecycle","Creates orders, runs the checks that decide New or Ready to ship, holds, releases, cancels, edits, notes and the queue the warehouse works from.","Every way in (typed, CSV, Shopify) ends in the same import step, so an order is made once and checked the same way."],
+stockm:[1,"Stock","ledger and reservations","Opening counts, corrections with a reason, the history, reservations and Awaiting stock.","Only the stock module writes stock tables. Orders ask it, they never write there."],
+channels:[1,"Shopify","connect and import","Connects a client's Shopify store, reads its products, matches them to ours and imports orders by day.","Shopify's own order status never moves ours. It only gives facts (paid, on hold, address) that our checks read."],
+imports:[1,"CSV import","order files","Upload a file, map its columns, see every row's problem before anything is made, start, download the error file.","No row is ever dropped without a reason you can see."],
+db:[0,"Postgres","the database","Still keeps everything and still hides other clients' rows. Phase 1 added orders, order lines, events, notes, products, stock, reservations, stores, Shopify links and imports.","Eleven new migrations, each read by a person. See What changed in the database."],
+worker:[0,"Worker","jobs in the background","Phase 0's worker now has real jobs: settle stock for waiting orders, import CSV files, read Shopify pages, renew tokens, clear old imports, and nightly checks.","Slow or repeated work never makes a person wait, and a job that runs twice changes nothing the second time."],
+shopify:[1,"Client's Shopify","their shop, outside","The client's own online shop. We call its official GraphQL API with the client's app keys.","We read only. Webhooks (Shopify telling us at once when something changes) are spec 0026, still to build."],
+mail:[0,"Email","invites and resets","Unchanged since Phase 0.",""]};
+const S={
+"Type an order":[["browser","A client admin fills in a new order","Name, address, products and units, then Create."],["web","The web app passes it on","Unchanged."],["checks","May you create orders for this client?","Your role must allow creating orders, and the client must be one you may see."],["orders","The order is made","With its lines, a version number of 1 and an event. A request key makes a double click count once."],["orders","Can it ship yet?","The checks run: is the address complete, is every line a known product, is it paid? Any problem keeps it in New with that reason."],["db","Saved together","Order, lines, event and an outbox message \"order.imported\", in one transaction."],["worker","Stock is reserved","The worker picks up the message. For a client whose stock we keep, it reserves all units or none."],["browser","It shows under Ready to ship","Or under Awaiting stock, if units are missing."]],
+"Stock arrives":[["browser","A supervisor corrects a count","Ten more units found, with a reason."],["checks","May you correct stock?","Corrections are for supervisors and admins. Operators may only look."],["stockm","A ledger line is added","+10, who, when, why. The old lines are never touched."],["db","Balance and line together","The on hand number and the ledger line change in one transaction, with a row lock, so two corrections at once can't both read the old number."],["worker","Waiting orders are settled","Oldest first. Each order that now fits gets all its units and moves from Awaiting stock to Ready to ship."],["browser","The warehouse sees it","Fewer orders waiting, more ready."]],
+"Upload a CSV file":[["browser","Upload a file","Up to 5 MB. Two uploads at once per person at most."],["imports","Read and check every row","Column mapping, then a preview with four counts: ready, will wait, already here, errors. Every error has its reason."],["db","Rows are kept for 30 days","Then a daily job empties the names, addresses and file name. Counts and reasons stay."],["imports","Start","Asked once. A second start of the same import changes nothing. The same file again finds the import that is already there."],["worker","The job makes the orders","100 orders per transaction, through the same import step as every other order."],["browser","Download the error file","Only the rows that failed, with the reason. Cells that look like spreadsheet formulas are defused."]],
+"Bring in Shopify orders":[["browser","An admin connects a store","With the Shopify app's keys. The secret is encrypted at once and never shown again."],["channels","Products are read and matched","Each Shopify variant is matched to one of our products. A match made by hand is kept, also when unmatched by hand."],["browser","Import orders from a day","At most 59 days back."],["worker","Pages of 50, oldest first","Each order is imported once, by store and Shopify's order id, also when the job runs again."],["shopify","Only what is left to ship","Of a partly sent order only the units still to ship come in. Cancelled orders and \"nothing to ship\" are skipped."],["orders","The checks decide","Unpaid, on hold in the store, an incomplete address, or outside our area (abroad, or a US territory) keep it in New."],["db","Waits for a real store","This part is built and tested against a fake store. It is merged only after Ayaz checks a real one."]],
+"Hold and cancel":[["browser","Put an order on hold","From its drawer or many at once, with a reason."],["checks","May you hold orders?","Warehouse roles may. A client can only ask to cancel."],["orders","transition() and a note","The status changes, an event and an order note with the reason are written together."],["stockm","Stock is given back once","A cancel releases the reservation exactly once, even if the request is sent twice."],["browser","On hold, and Overdue","Held orders have their own tab. One held too long is marked Overdue."],["browser","A client asks to cancel","Staff then confirm or decline the request. Until then, it can't be released."]]};
+let story=null,step=0,part="orders";
+const bt=k=>`<button data-p="${k}" class="p${P[k][0]}">${P[k][1]}<small>${P[k][2]}</small></button>`,ar='<span class="ar" aria-hidden="true">→</span>';
+$("mapbox").innerHTML=bt("browser")+ar+bt("web")+ar+`<div class="api"><b>API: still the only door</b>${["checks","orders","stockm","channels","imports"].map(bt).join("")}</div>`+ar+bt("db")+`<div class="below">${bt("shopify")}<span class="ar" aria-hidden="true">↔</span>${bt("worker")}<span></span>${bt("mail")}</div>`;
+$("stories").innerHTML=Object.keys(S).map(n=>`<button data-s="${n}">${n}</button>`).join("");
+const tag=n=>n?'<span class="tag t1">New in Phase 1</span>':'<span class="tag t0">From Phase 0</span>';
+const draw=()=>{let hot=part;
+ if(story){const L=S[story],[k,t,d]=L[step];hot=k;
+  $("panel").innerHTML=`<p class="dim">${story}, step ${step+1} of ${L.length} · ${P[k][1]}</p><h3>${t}</h3><p>${d}</p><div class="row"><button id="bk" ${step?"":"disabled"}>Back</button><button id="nx" class="main">${step<L.length-1?"Next":"Start again"}</button></div>`;
+  $("bk").onclick=()=>{step--;draw();($("bk").disabled?$("nx"):$("bk")).focus()};$("nx").onclick=()=>{step=(step+1)%L.length;draw();$("nx").focus()};
+ }else{const p=P[part];$("panel").innerHTML=`${tag(p[0])}<h3 style="margin-top:10px">${p[1]}</h3><p>${p[3]}</p>${p[4]?`<dl style="margin:0"><dt>${p[0]?"Worth knowing":"What Phase 1 changed"}</dt><dd>${p[4]}</dd></dl>`:""}`}
+ document.querySelectorAll("[data-p]").forEach(b=>b.classList.toggle("on",b.dataset.p===hot));
+ document.querySelectorAll("[data-s]").forEach(b=>b.setAttribute("aria-pressed",b.dataset.s===story));};
+$("mapbox").onclick=e=>{const b=e.target.closest("[data-p]");if(b){story=null;part=b.dataset.p;draw()}};
+$("stories").onclick=e=>{const b=e.target.closest("[data-s]");if(b){story=b.dataset.s;step=0;draw()}};
+story="Type an order";draw();
+
+/* ---------- Features ---------- */
+const F=[
+["0013","Order lifecycle","Orders","done","One import step for every source, the statuses, the checks that keep an order in New, and rechecks when something changes.","#120, #121"],
+["0014","Product catalog","Stock","done","Products per client: SKU, barcodes, weight, size, handling flags, reorder level. The same SKU code may exist for two clients.","#119"],
+["0015","Clients and stores","Admin","done","Edit, pause, archive and restore clients and their stores. Archiving is refused while there are open orders or stock.","#125, #132"],
+["0016","Manual orders","Orders","done","Type an order by hand; save one that can't ship yet; All orders tab.","#126, #129"],
+["0017","Stock ledger","Stock","done","Opening counts, corrections with a reason, history, and a nightly check that reports any difference.","#127, #130"],
+["0018","Order drawer and notes","Orders","done","Items, address, history and notes in a side panel. Staff only notes stay hidden from clients.","#128, #131"],
+["0019","Complete an incomplete order","Orders","done","Add a missing address, or match a typed line to a product, in the drawer.","#136, #143"],
+["0020","Orders queue","Orders","done","Tabs, filters, search, saved views and bulk selection, fast with many orders (a speed test guards it).","#139, #143, #146"],
+["0021","Reservations and Awaiting stock","Stock","done","Reserve all or nothing, wait, settle oldest first, give back, nightly repair; stock numbers on screen.","#138, #145, #150"],
+["0022","Shopify connect and backfill","Shopify","part","Connect, products and matching, outside our area (#152). The backfill (#157) waits for the real store check.","#152, #157 open"],
+["0023","Holds, cancels and requests","Orders","done","Hold and release with a reason, cancel, client cancellation requests, bulk actions, On hold tab with Overdue.","#151, #158"],
+["0024","User management","Admin","done","Deactivate, reactivate, change role and access. The last admin always stays.","#144"],
+["0025","CSV order import","Orders","done","Upload, mapping, preview, error file, the import job, the screens and the 30 day purge.","#156, #162"],
+["0026","Shopify webhooks and polling","Shopify","open","Shopify tells us of changes at once, a 15 minute poll catches anything missed, a Sync orders button. Planned and approved, not built.","to build"],
+["0027","By SKU view","Orders","done","One card per product with its orders, units and one versus several units. Phase 4 will start batches from here.","#161, #169"],
+["0028","Address and item edits","Orders","done","Change the address or items before a label; removed lines are kept; stock follows.","#164"]];
+const FS={done:["t1","Merged"],part:["tw","Part open"],open:["tw","Not built"]};
+let ff="All";$("filt").innerHTML=["All","Orders","Stock","Shopify","Admin"].map(x=>`<button data-f="${x}">${x}</button>`).join("");
+const feats=()=>{$("feats").innerHTML=F.filter(f=>ff==="All"||f[2]===ff).map(f=>`<div class="card"><span class="tag ${FS[f[3]][0]}">${FS[f[3]][1]}</span> <span class="dim" style="font-size:14px">spec ${f[0]} · ${f[2]}</span><h3 style="margin-top:8px">${f[1]}</h3><p>${f[4]}</p><p class="dim" style="font-size:14px">${f[5]}</p></div>`).join("");document.querySelectorAll("[data-f]").forEach(b=>b.setAttribute("aria-pressed",b.dataset.f===ff))};
+$("filt").onclick=e=>{const b=e.target.closest("[data-f]");if(b){ff=b.dataset.f;feats()}};feats();
+
+/* ---------- Statuses ---------- */
+const ST={NEW:["New","Just arrived, or waiting for something: a missing address, an unknown product, payment, the store's own hold, or an address outside our area.","Moves on by itself to Ready to ship (or Awaiting stock) when the last reason clears."],
+AWAITING_STOCK:["Awaiting stock","Everything is fine except that the shelf doesn't have all the units. It holds no units while it waits.","Stock arrives or another order gives units back: the oldest waiting order that fits gets all its units and goes to Ready to ship."],
+READY_TO_SHIP:["Ready to ship","The default tab. Address, products, payment and stock are all fine; the units are reserved.","Phase 2 buys a label from here and the order becomes Shipped. An edit or a correction can send it back to Awaiting stock."],
+ON_HOLD:["On hold","Someone stopped it on purpose, with a reason and a note. A client's cancellation request also holds it.","Release, with its own reason, or cancel. Held too long, it is marked Overdue."],
+CANCELLED:["Cancelled","Stopped for good before a label. Its reservation is given back exactly once.","An end state. A cancelled order stays visible with its history."],
+LATER:["Processing, Shipped, Delivered…","Exist in the status list since Phase 0, but nothing in Phase 1 reaches them.","Labels and shipping come in Phase 2. Buying a label will set Shipped in the same transaction."]};
+let st="NEW";
+$("flow").innerHTML=["NEW","→","AWAITING_STOCK","⇄","READY_TO_SHIP","|","ON_HOLD","CANCELLED","|","LATER"].map(k=>ST[k]?`<button data-st="${k}" class="${k==="LATER"?"later":""}">${ST[k][0]}</button>`:`<span class="ar" aria-hidden="true">${k}</span>`).join("");
+const stat=()=>{const s=ST[st];$("stat").innerHTML=`<h3>${s[0]}</h3><p>${s[1]}</p><p style="margin:0"><b>Leaves when:</b> ${s[2]}</p>`;document.querySelectorAll("[data-st]").forEach(b=>b.setAttribute("aria-pressed",b.dataset.st===st))};
+$("flow").onclick=e=>{const b=e.target.closest("[data-st]");if(b){st=b.dataset.st;stat()}};stat();
+$("gates").innerHTML=[["address_incomplete","The ship to address is missing a part","Someone fills it in in the drawer (0019, 0028)"],["sku_unmapped","A line names a product we don't know","Match it to a product, in the drawer or in Shopify matching"],["unpaid","The shop says it isn't paid","The shop's payment status changes"],["channel_hold","The order is on hold in the client's shop","It is released in the shop"],["outside_area","Abroad, or a US territory such as Puerto Rico","Not by itself: we ship US mainland only (0022)"]].map(r=>`<tr>${r.map((c,i)=>`<td>${i?c:`<code>${c}</code>`}</td>`).join("")}</tr>`).join("");
+
+/* ---------- Stock demo ---------- */
+let on=0,O=[],L=[],n=0;
+const res=()=>O.filter(o=>o.s==="r").reduce((a,o)=>a+o.q,0),av=()=>on-res();
+const settle=()=>{for(const o of O)if(o.s==="w"&&av()>=o.q)o.s="r"};
+const takeBack=()=>{const back=[];while(res()>on){const o=[...O].reverse().find(o=>o.s==="r");o.s="w";back.push(o.id)}return back};
+const line=(t,d)=>{on+=d;L.push([++n,t,on])};
+const A={
+open:["Count 5 on the shelf",()=>{line("+5 opening count",5);settle();return["A line, not an overwrite","The ledger gets its first line, +5. On hand follows from it. Any order that was waiting is checked again."]}],
+a:["Order A wants 3",()=>{const o={id:"A",q:3,s:"w"};O.push(o);if(av()>=3){o.s="r";return["A reserves 3","Enough available, so all 3 units are promised to A. They stay on the shelf, so on hand doesn't change. No ledger line: a reservation is not a movement."]}return["A waits","Not enough available. A gets no units at all and waits in Awaiting stock. It never holds part of what it needs."]}],
+b:["Order B wants 4",()=>{const o={id:"B",q:4,s:"w"};O.push(o);if(av()>=4){o.s="r";return["B reserves 4","Enough available, so B gets all 4."]}return["B waits","Only "+av()+" available, B needs 4. All or nothing, so B gets nothing and waits."]}],
+more:["Receive 10 more",()=>{line("+10 correction: found",10);const before=O.filter(o=>o.s==="w").map(o=>o.id);settle();const now=before.filter(id=>O.find(o=>o.id===id).s==="r");return["Stock arrives",now.length?"The ledger gets +10. Then the waiting orders are settled oldest first: "+now.join(", ")+" now "+(now.length>1?"have":"has")+" all units and "+(now.length>1?"are":"is")+" Ready to ship.":"The ledger gets +10. No order is waiting, so the units are simply available."]}],
+dmg:["2 damaged",()=>{if(on<2)return["Refused","On hand can't go below zero. The database refuses the line."];line("−2 correction: damaged",-2);const back=takeBack();settle();return["A correction down",back.length?"The ledger gets −2. Now more is promised than is on the shelf, so the newest order gives back: "+back.join(", ")+" waits again. Newest first, so the oldest keep their place.":"The ledger gets −2. Still enough for every reserved order."]}],
+cancel:["Cancel A",()=>{const o=O.find(o=>o.id==="A");if(!o||o.s==="x")return["Nothing to cancel","Order A doesn't exist or is already cancelled."];const had=o.s==="r";o.s="x";settle();return["A is cancelled",had?"Its 3 units are given back, once. Waiting orders are settled again. No ledger line: nothing left the shelf.":"It held no units, so there is nothing to give back."]}],
+reset:["Start again",()=>{on=0;O=[];L=[];n=0;return["Start with a count","The warehouse counts the shelf for the first time."]}]};
+$("acts").innerHTML=Object.entries(A).map(([k,a])=>`<button data-a="${k}" ${k==="reset"?"":""}>${a[0]}</button>`).join("");
+const sdraw=()=>{$("nOn").textContent=on;$("nRes").textContent=res();$("nAv").textContent=av();
+$("ords").innerHTML=O.length?O.map(o=>`<span class="chip ${o.s}">${o.id}: ${o.q} units · ${{r:"Ready, reserved",w:"Awaiting stock",x:"Cancelled"}[o.s]}</span>`).join(""):'<span class="dim">No orders yet</span>';
+$("ledger").tBodies[0].innerHTML=L.length?L.map(r=>`<tr><td>${r[0]}</td><td>${r[1]}</td><td>${r[2]}</td></tr>`).join(""):'<tr><td colspan="3" class="dim">Empty</td></tr>'};
+$("acts").onclick=e=>{const b=e.target.closest("[data-a]");if(b){const[t,p]=A[b.dataset.a][1]();$("stT").textContent=t;$("stP").textContent=p;sdraw()}};sdraw();
+
+/* ---------- Migrations ---------- */
+$("migs").innerHTML=[["0009","Orders, lines, events and the import step","0013","#120"],["0010","Products, barcodes","0014","#119"],["0011","Client and store rules: pause, archive","0015","#125"],["0012","Stock ledger and balances","0017","#127"],["0013","Order notes","0018","#128"],["0014","Saved views, indexes and search keys for the queue","0020","#139"],["0015","User scopes and the missing delete right","0024","#144"],["0016","Reservations and the nightly stock check","0021","#145"],["0017","Shopify connections, product matching, outside our area, app.store_tokens_to_renew","0022","#152"],["0018","Import jobs and rows, app.imports_to_purge","0025","#156"],["0019","removed_at on order lines; two stock checks taught to skip removed lines","0028","#164"],["0020","Webhook inbox, poll times, three approved functions","0026","not yet"]].map((r,i)=>`<tr${i===11?' class="dim"':""}><td><code>${r[0]}</code>${i===11?' <span class="tag tw">Open</span>':""}</td><td>${r[1]}</td><td>${r[2]}</td><td>${r[3]}</td></tr>`).join("");
+
+/* ---------- Who ---------- */
+$("who").innerHTML=[["Ayaz","Developer, owns what moves money, stock and data","Approves every two key change, answers the spec questions, does the checks on real systems (Shopify, staging)."],["Alif","Developer, owns what users see","Reviews at the end of Phase 1 every two key PR that merged on Ayaz's approval alone: the Owed list in ADR 0006."],["Azman","Business owner","Decides what the business needs. Two items of ADR 0006 still wait for his yes."],["The main session","Claude, on Opus","Runs the loop: starts every agent, opens and watches the pull requests, merges under the rules, keeps the handoff up to date."],["Spec writer and moderator","Claude agents, on Fable","The spec writer turns questions and answers into a short spec. The moderator checks the specs of a wave against each other, gives each builder its files and orders the migrations."],["Builders","Up to three Claude agents, on Opus","Each builds one spec in its own worktree: code, tests, a verify note with evidence for every acceptance criterion."],["Reviewer","A Claude agent, on Fable","Reads the finished diff with fresh eyes and ranks problems: blocker, major, minor, nit. Every blocker and major is fixed before a merge."]].map(r=>`<div class="card"><h3>${r[0]}</h3><span class="dim">${r[1]}</span><p>${r[2]}</p></div>`).join("");
+const LP=[["1. Spec","A short spec in docs/specs/","The spec writer asks every open question at once, each with a recommendation. A person answers, and only then is it written. Specs 0019 to 0028 were all approved this way on 27 Dec."],["2. Plan the wave","The moderator","Reads the specs of the wave together: contradictions, which builder edits which files, which PR carries the one open migration. Saved as docs/reviews/<date>-wave-<n>-plan.md, with numbered spec edits."],["3. Build","Builders, side by side","Each in its own worktree and port range. Small commits. Heavy commands go through scripts/heavy.py so that three builders don't run every test at once."],["4. Verify","Evidence for each criterion","The builder drives the running app and writes a verify note: for every acceptance criterion, the test or the check that proves it."],["5. Draft PR and CI","8 checks on GitHub","The main session opens a draft pull request. CI runs everything on a clean machine: about 6 minutes."],["6. Review","Only for risky PRs","Stock, money, sign in, client separation, the worker and migrations get a Fable review. Small screen PRs merge on green CI alone, to save time and tokens."],["7. Fix","Back to the builder","Every blocker and major is fixed, every minor fixed or written down. CI runs again on the new head."],["8. Merge","Squash, on the exact commit","gh pr merge --squash --match-head-commit: if anyone pushed in the meantime, the merge is refused."],["9. Tidy up","Rebase, docs, Owed","The other open PRs take the new main and run CI again. The handoff, scope and the Owed list for Alif are updated in a small docs PR."]];
+$("loop").innerHTML=LP.map((s,i)=>`<button data-l="${i}">${s[0]}</button>`).join("");
+const lp=i=>{const s=LP[i];$("step").innerHTML=`<h3 style="font-size:20px">${s[0].slice(3)}: ${s[1]}</h3><p style="margin:0">${s[2]}</p>`;document.querySelectorAll("[data-l]").forEach(b=>b.setAttribute("aria-pressed",b.dataset.l==i))};
+$("loop").onclick=e=>{const b=e.target.closest("[data-l]");if(b)lp(b.dataset.l)};lp(2);
+
+/* ---------- Merge rules ---------- */
+const K={
+"Documents only":["Green on the short checks","Specs, plans, the handoff, this page. The long jobs are skipped. The main session may merge.","#159, #160, #165"],
+"Tests only":["Green CI","A test fix that changes no product code. It may merge on green CI, also on a two key path if it meets ADR 0006 item 8.","#163, #170, #171"],
+"Screens or routes, no two key path":["Green CI","Most screen work: the By SKU view, the toast fix. No separate review needed.","#161, #168"],
+"Two key path":["A clean review + green CI + nothing differs from the spec","Anything in packages/db, apps/worker, the stock, wallet and policy code, auth, clients and users, migrations, CI and deploy files, and the agents' own rules. Named in .github/CODEOWNERS. Until Phase 1 is documented Ayaz's approval is enough, and the PR goes on Alif's Owed list. Under the standing rule an agent may merge it without asking when all three conditions hold.","#151, #152, #156, #164"],
+"Relies on an agent default":["Waits for Ayaz","Built, reviewed and green, but not merged until Ayaz confirms the default. On 30 Dec he answered them all and #162, #164 and #169 merged.","#162, #169"],
+"Real outside system":["Waits for a person's check","Code that talks to a real service is tested against a fake, then a person checks it against the real one before the merge.","#157 (Shopify)"]};
+let kk="Two key path";$("kinds").innerHTML=Object.keys(K).map(k=>`<button data-k="${k}">${k}</button>`).join("");
+const kd=()=>{const k=K[kk];$("kind").innerHTML=`<h3 style="font-size:20px">${kk}</h3><p><b>Needs:</b> ${k[0]}</p><p>${k[1]}</p><p class="dim" style="margin:0">Examples: ${k[2]}</p>`;document.querySelectorAll("[data-k]").forEach(b=>b.setAttribute("aria-pressed",b.dataset.k===kk))};
+$("kinds").onclick=e=>{const b=e.target.closest("[data-k]");if(b){kk=b.dataset.k;kd()}};kd();
+
+/* ---------- Days ---------- */
+$("days").innerHTML=[["25 Dec","Step 17 of the staging check passes (#118), so Phase 1 may merge features. Products (0014) and the order lifecycle (0013) land. Phase 1 starts with a few Phase 0 items still open, recorded in ADR 0006."],["26 Dec","Wave 2: clients and stores, manual orders, the stock ledger, order notes and the drawer. Ayaz's approval becomes enough for two key PRs, with Alif's review owed at the end."],["27 Dec","Wave 3: completing an order, the queue's database, the worker cleaning its errors. New rules to save time and tokens: Fable only reviews risky PRs, CI runs browser tests in four parts, documents skip the long jobs. Specs 0022 to 0028 are written and approved."],["28 Dec","User management, reservations, the orders queue screens. The work moves to Ayaz's Windows laptop (the handoff, heavy.py on Windows). Step 1: stock numbers on screen, holds on the server, Shopify connect."],["29 Dec","Step 2: hold screens and CSV import on the server. Overnight, unsupervised: the swap (0028 before 0026), three builders for 0027, 0028 and 0025 PR 2, reviews, flaky tests fixed, the changelog and demo script, 0026 planned ahead."],["30 Dec","Ayaz answers every saved question. #164 (migration 0019), #162 and #169 merge. #157 is brought up to date and waits for the real Shopify store."]].map(d=>`<div><b>${d[0]}</b><span>${d[1]}</span></div>`).join("");
+
+/* ---------- Lessons ---------- */
+$("lessons").innerHTML=[["A toast caught fading out","The accessibility check read a notification while it faded, when its text has too little contrast. The test now waits for it to go. (#163)"],["Timing instead of a signal","The CSV upload test hoped 50 ms was enough for the server to count an upload. On a busy CI machine it wasn't. Now it waits for the gate itself. (#170)"],["Typing before the page is live","A test typed into Search before that part of the page was ready, and the words were lost. Real people on slow phones can lose them too: an open item. (#171)"],["One test leaving orders behind","The CSV browser test left Ready orders in a shared organisation, so another file's \"no orders yet\" failed. Tests clean up after themselves now."],["Two tests, one client code","Two browser files both made a client called MAPLE, and failed if they ran together. Each now has its own. (#168)"],["Windows is different","Line endings, a space in the folder path that breaks npx, long file names, fewer database connections. All written down in the handoff's gotchas."],["A slow query found by a test","A speed test with 79,000 orders caught a first version of the removed line filter that made search 50% slower, before it merged."],["The fake can't answer everything","Shopify's partly sent and partly refunded orders are tested against our reading of Shopify's docs. Only the real store can prove it."]].map(r=>`<div class="card"><h3>${r[0]}</h3><p>${r[1]}</p></div>`).join("");
+
+/* ---------- Open ---------- */
+$("todo").innerHTML=[["Shopify backfill (#157)","Ayaz's check on the real test store, an 11 step list. Practice tests against a fake store are being added now.","Merge, then 0026 can start"],["0026 PR 1: webhooks and polling, server side","#157 merged. All its questions are answered (three new functions approved).","Migration 0020, a Fable review"],["0026 PR 2: Sync orders button, Needs attention list","PR 1 on main","Screens only, merges on green CI"],["Staging walk through","A redeploy and docs/runbooks/phase-1-demo.md, 30 steps","Bugs found go back into the loop"],["Alif's review","Phase 1 documented","He checks every PR on the Owed list in ADR 0006; changes he wants are made afterwards"]].map(r=>`<tr><td><span class="tag tw">Open</span> ${r[0]}</td><td>${r[1]}</td><td>${r[2]}</td></tr>`).join("");
+$("small").innerHTML=["A lost CSV import job keeps its import \"Importing\". Follow up: accept a new start after 2 hours.","Words typed into Orders search during a slow page load can be lost.","A supervisor's Refresh products can deadlock with a disconnect of the same store; Postgres ends one and the user retries.","No limit on how many different CSV files one client uploads.","Deploy the API before the web app when the list gains new fields.","Before the first production deploy: count orders in US territories, which migration 0017 marks outside our area.","Azman's yes on ADR 0006 items 2 and 3."].map(x=>`<li style="margin-bottom:6px">${x}</li>`).join("");
+
+/* ---------- Quiz ---------- */
+const Q=[
+["An order is typed by hand, uploaded in a CSV file and imported from Shopify. How many ways in does the order code have?",["Three, one per source","One import step that all three end in","None, each source writes its own tables"],1,"One import step makes each order once and runs the same checks, whatever the source."],
+["Shopify says an order is fulfilled. What happens to our status?",["It becomes Shipped","Nothing directly: our checks may read the fact, our status moves only through transition()","It is deleted"],1,"A shop's status is a fact we read, never a command."],
+["A shelf has 5 units. Order A needs 3, then order B needs 4. What does B get?",["2 units now, 2 later","Nothing: it waits in Awaiting stock","4 units, and stock goes to −2"],1,"All or nothing, and never below zero."],
+["Who gives units back when 2 are found damaged and too much is promised?",["The oldest order","The newest order","Every order a little"],1,"Newest first, so the orders that waited longest keep their place."],
+["Why does a reservation not add a ledger line?",["It was forgotten","Nothing left the shelf; the units are only promised","Ledger lines are too slow"],1,"The ledger records movements. Reserved is a separate number, and available = on hand − reserved."],
+["An item is removed from an order. What happens to its line in the database?",["It is deleted","It gets removed_at and stays","It is moved to another table"],1,"Nothing is erased. Every reader skips removed lines, and a test lists the readers."],
+["Which PR needed a person's approval before merging?",["A fix to a browser test","The By SKU screens","The migration that changes two stock functions"],2,"It touches packages/db and stock rules: a two key PR."],
+["Why does each builder work in its own git worktree?",["To use less disk","So three can build at once without touching each other's files","GitHub requires it"],1,"Its own copy, its own branch, its own test ports. The moderator also gives each one its own files."],
+["The spec says nothing about a detail, and Ayaz is asleep. What does the agent do?",["Picks what it likes and merges","Writes in the moderator's recommendation as an agent default and waits with the merge","Deletes the feature"],1,"Built and green, but merged only after a person confirms. Money, stock and permissions questions pause the build itself."],
+["What does --match-head-commit protect against?",["Merging a commit that nobody has tested, because someone pushed in the meantime","Slow merges","Merge conflicts"],0,"The merge happens only if the branch is still exactly the commit CI passed."],
+["A test fails one run in five. Why not just run it again?",["People learn to ignore red, and real bugs hide behind it","It costs money","It never matters"],0,"A flaky test is fixed at its cause: wait for a signal, not for the clock."],
+["Why can't #157 (the Shopify backfill) merge yet, though every test is green?",["The tests use a fake store; a person must check a real one","Alif hasn't seen it","It has no migration"],0,"Code that talks to an outside system is proven against the real thing before it reaches main."]];
+const QK="pns-phase1-quiz";let QA={};try{QA=JSON.parse(localStorage.getItem(QK))||{}}catch{}
+const quiz=()=>{const n=Q.filter((q,i)=>i in QA).length,r=Q.filter((q,i)=>QA[i]===q[2]).length;
+$("score").textContent=n===Q.length?`Finished: ${r} of ${Q.length} right.${r===Q.length?" You know Phase 1.":" Look again at the ones you missed."}`:`${n} of ${Q.length} answered, ${r} right`;$("prog").style.width=n/Q.length*100+"%";
+$("qs").innerHTML=Q.map((q,i)=>{const d=i in QA;return`<div class="card q" id="q${i}"><h3>${q[0]}</h3>${q[1].map((o,j)=>`<button data-q="${i}" data-o="${j}" ${d?"disabled":""} class="${d&&j===q[2]?"yes":d&&j===QA[i]?"no":""}">${o}${d&&j===q[2]?" (right)":d&&j===QA[i]?" (your answer)":""}</button>`).join("")}${d?`<p class="why" tabindex="-1">${q[3]}</p>`:""}</div>`}).join("")};
+const keep=()=>{try{localStorage.setItem(QK,JSON.stringify(QA))}catch{}};
+$("qs").onclick=e=>{const b=e.target.closest("[data-q]");if(b&&!b.disabled){QA[b.dataset.q]=+b.dataset.o;keep();quiz();$("q"+b.dataset.q).querySelector(".why").focus({preventScroll:true})}};
+$("again").onclick=()=>{QA={};keep();quiz();$("quiz").scrollIntoView()};quiz();
+
+/* ---------- Words ---------- */
+$("wl").innerHTML=Object.entries({"Spec":"A short description of one feature, written and approved before any code. Lives in docs/specs/.","Acceptance criterion (AC)":"One testable sentence in a spec. A feature is done when every one has evidence.","Wave":"A group of specs built side by side by up to three builders.","Two key PR":"A change to a risky path that needs a second person's approval. The paths are in .github/CODEOWNERS.","Owed list":"The two key PRs Alif still has to review, kept in ADR 0006.","Worktree":"A second working copy of the repository on its own branch, so several builders can work at once.","Flaky test":"A test that passes or fails by chance.","Reservation":"Units on the shelf promised to one order. Available = on hand − reserved.","Awaiting stock":"A status: everything is fine except that the shelf doesn't have all the units.","Settle":"The job that gives waiting orders their units, oldest first, when stock changes.","Backfill":"Bringing in a shop's existing orders from a chosen day, page by page.","Webhook":"A shop calling our address the moment something changes. Spec 0026, still to build.","Request key":"A key sent with a change, so the same request sent twice counts once.","Order version":"A number that grows with every change. A save that names an old version is refused, so nobody overwrites someone else's change.","Live line":"An order line that has not been removed (removed_at is empty).","SECURITY DEFINER function":"A small database function that may look across clients. Ours return ids only, and each needs Ayaz's yes.","Agent default":"An answer an agent wrote into a spec while a person was away. Marked, and not merged until confirmed.","Handoff":"docs/handoff.md: how we work, where things stand and what is next. Every session starts there."}).map(([a,b])=>`<div><dt>${a}</dt><dd>${b}</dd></div>`).join("");
+}
+</script></body></html>
