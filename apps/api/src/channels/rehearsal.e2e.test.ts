@@ -451,6 +451,8 @@ describe.skipIf(!baseUrl && !process.env.CI)("rehearsal of the check on the real
         created: listed - NOT_TO_SHIP.length,
         skipped: NOT_TO_SHIP.length,
       });
+      // The numbers of the report.
+      expect([all.length, run.seen, run.created, run.skipped]).toEqual([73, 70, 67, 3]);
       expect((await stored(main)).size).toBe(run.created);
     },
     STEP_TIMEOUT,

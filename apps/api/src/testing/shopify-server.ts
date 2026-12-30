@@ -75,7 +75,7 @@ export interface ShopifyVariant {
 }
 
 /** One GraphQL call as it arrived. */
-export interface GraphqlCall {
+interface GraphqlCall {
   operation: string;
   variables: Record<string, unknown>;
   outcome: "answered" | "throttled" | "unauthorized" | "refused";
