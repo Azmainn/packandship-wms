@@ -133,3 +133,7 @@ export const RECHECK_CAUSES = [
   "client_change",
 ] as const;
 export type RecheckCause = (typeof RECHECK_CAUSES)[number];
+
+/** What an edit of an order can change (spec 0028 AC-5); an `edited` recheck names them. */
+export const ORDER_PARTS = ["address", "lines"] as const;
+export type OrderPart = (typeof ORDER_PARTS)[number];

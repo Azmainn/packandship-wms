@@ -203,6 +203,7 @@ const EARLY: readonly OrderStatus[] = EARLY_ORDER_STATUSES;
 /** The lines a mapping still changes: those without a product, or for one mapping another one. */
 const changesLine = (mappingId: string | undefined) =>
   and(
+    isNull(orderLines.removedAt),
     sql`${skuMappings.skuId} is not null`,
     mappingId === undefined
       ? isNull(orderLines.skuId)

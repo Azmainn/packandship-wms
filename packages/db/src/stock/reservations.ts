@@ -5,7 +5,7 @@ import {
   planReservation,
   type ReservationReleaseReason,
 } from "@pns/domain";
-import { and, asc, desc, eq, exists, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, exists, inArray, isNull, sql } from "drizzle-orm";
 import { emitEvent } from "../audit";
 import type { Tx } from "../database";
 import { applyOrderCommand, readOrderForStock, type RecheckCursor } from "../orders/index";
@@ -276,7 +276,13 @@ export async function listOrdersWaitingForSku(
           tx
             .select({ one: sql`1` })
             .from(orderLines)
-            .where(and(eq(orderLines.orderId, orders.id), eq(orderLines.skuId, skuId))),
+            .where(
+              and(
+                eq(orderLines.orderId, orders.id),
+                eq(orderLines.skuId, skuId),
+                isNull(orderLines.removedAt),
+              ),
+            ),
         ),
         after
           ? sql`(${orders.placedAt}, ${orders.id}) > (${after.placedAt}::timestamptz, ${after.id}::uuid)`

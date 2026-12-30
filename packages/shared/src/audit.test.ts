@@ -117,6 +117,17 @@ describe("audit and event registries", () => {
     expect(matched.safeParse({ lineId, skuId, title: "Tee" }).success).toBe(false);
   });
 
+  it("take only counts of an edited order, and no value (spec 0028 AC-5)", () => {
+    const address = auditActions["order.address_changed"].details;
+    expect(address.safeParse({}).success).toBe(true);
+    expect(address.safeParse({ city: "Austin" }).success).toBe(false);
+    const lines = auditActions["order.lines_changed"].details;
+    const counts = { added: 1, removed: 0, quantityChanged: 2 };
+    expect(lines.safeParse(counts).success).toBe(true);
+    expect(lines.safeParse({ ...counts, title: "Tee" }).success).toBe(false);
+    expect(lines.safeParse({ ...counts, removed: -1 }).success).toBe(false);
+  });
+
   it("refuse an id inside a route pattern", () => {
     const route = auditActions["authz.denied"].details.shape.route;
     expect(route.safeParse("POST /api/v1/invites/:id/resend").success).toBe(true);

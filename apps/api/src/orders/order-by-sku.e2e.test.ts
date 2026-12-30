@@ -334,6 +334,46 @@ describe.skipIf(!baseUrl && !process.env.CI)("GET /orders/by-sku (spec 0027)", (
     }
   });
 
+  it("spec 0028 AC-4: a line that an edit took off is on no order, here and in the lists behind it", async () => {
+    const id = await make(two, [
+      ["TEE", 1],
+      ["MUG", 2],
+    ]);
+    const seen = async () => {
+      const { groups, mixedOrders } = await bySku(cookies.admin, `clientId=${two.clientId}`);
+      const lists: string[] = [];
+      for (const code of ["TEE", "MUG"] as const) {
+        for (const only of ["", "&onlySku=true"]) {
+          const ids = await paged(cookies.admin, `tab=ready&skuId=${two.sku[code]}${only}`);
+          if (ids.includes(id)) lists.push(`${code}${only}`);
+        }
+      }
+      return { groups: groups.map(line), mixedOrders, lists };
+    };
+    try {
+      expect(await seen()).toEqual({ groups: ofTwo(), mixedOrders: 2, lists: ["TEE", "MUG"] });
+      const mug = await sql1<{ id: string; order_version: number }>(
+        `select l.id, o.order_version from order_lines l join orders o on o.id = l.order_id
+          where o.id = $1 and l.line_no = 2`,
+        [id],
+      );
+      const saved = (await api(h, cookies.admin)
+        .put(`/api/v1/orders/${id}/lines`, {
+          expectedVersion: mug[0]!.order_version,
+          lines: [{ id: mug[0]!.id }],
+        })
+        .set("idempotency-key", crypto.randomUUID())) as unknown as Res;
+      expect([saved.status, saved.body.status]).toEqual([200, "READY_TO_SHIP"]);
+      expect(await seen()).toEqual({
+        groups: [...ofTwo(), `${two.clientId} MUG 1 2 0 1`],
+        mixedOrders: 1,
+        lists: ["MUG", "MUG&onlySku=true"],
+      });
+    } finally {
+      await sql1("update orders set status = 'CANCELLED' where id = $1", [id]);
+    }
+  });
+
   it("AC-10: every role reads its own clients only, and no group adds up two of them", async () => {
     const both = { groups: all(), mixed: 3 };
     const first = { groups: ofOne(), mixed: 2 };

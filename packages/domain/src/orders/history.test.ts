@@ -3,6 +3,7 @@ import { describeOrderEvent, type OrderHistoryEvent } from "./history";
 import { HOLD_REASON_LABELS, HOLD_REASONS } from "./holds";
 import {
   ORDER_COMMANDS,
+  ORDER_PARTS,
   ORDER_SOURCE_LABELS,
   ORDER_SOURCES,
   ORDER_STATUSES,
@@ -21,6 +22,7 @@ const say = (over: Partial<OrderHistoryEvent>, audience: "staff" | "client" = "s
       toStatus: "NEW",
       reasonCode: null,
       blockers: [],
+      changedParts: [],
       source: "manual",
       ...over,
     },
@@ -114,6 +116,32 @@ describe("an order's history in words (spec 0018 AC-16, AC-17)", () => {
     expect(both({ ...edited, ...held })).toEqual([
       "Order updated. Nothing is failing.",
       "Checked again (order edited). Nothing is failing.",
+    ]);
+  });
+
+  it("names what an edit changed, for staff and for a client (spec 0028 AC-5)", () => {
+    const address = { cause: "edited", changedParts: ["address"] } as const;
+    const lines = { cause: "edited", changedParts: ["lines"] } as const;
+    const ready = { fromStatus: "READY_TO_SHIP", toStatus: "READY_TO_SHIP" } as const;
+    expect(both({ ...address, ...ready })).toEqual(["Address changed.", "Address changed."]);
+    expect(both({ ...lines, ...ready, changedParts: ORDER_PARTS })).toEqual([
+      "Address and items changed.",
+      "Address and items changed.",
+    ]);
+    expect(both({ ...address, toStatus: "READY_TO_SHIP" })).toEqual([
+      "Address changed. All checks passed. Ready to ship.",
+      "Address changed. Ready to ship.",
+    ]);
+    expect(
+      both({ ...lines, fromStatus: "READY_TO_SHIP", toStatus: "NEW", blockers: ["stock_pending"] }),
+    ).toEqual([
+      "Items changed. Moved back to New. Can't ship yet: Waiting for stock check.",
+      "Items changed. Back to New. Can't ship yet: Waiting for stock check.",
+    ]);
+    // Where nothing moved, only staff read which checks still fail.
+    expect(both({ ...lines, blockers: ["sku_unmapped"] })).toEqual([
+      "Items changed. Can't ship yet: Product not matched.",
+      "Items changed.",
     ]);
   });
 

@@ -240,6 +240,28 @@ describe.skipIf(!baseUrl && !process.env.CI)("auth schema and invites", () => {
     },
   );
 
+  it("a function of ours that reads order_lines says for each read what it does with removed lines (spec 0028)", async () => {
+    await asOwner(async (c) => {
+      const { rows } = await c.query<{ name: string; body: string }>(
+        `select p.proname as name, p.prosrc as body from pg_proc p
+           join pg_namespace n on n.oid = p.pronamespace
+          where n.nspname in ('app', 'public', 'auth') and p.prosrc like '%order_lines%'
+          order by 1`,
+      );
+      expect(rows.map((r) => r.name)).toEqual([
+        "reservation_guard",
+        "stock_reservation_differences",
+      ]);
+      for (const { name, body } of rows) {
+        const reads = body.match(/\border_lines\b/g);
+        expect(body.match(/\bremoved_at IS (NOT )?NULL\b/g), name).toHaveLength(reads!.length);
+        // The nightly check looks for a removed line that still holds stock; nothing else may.
+        const removed = body.match(/\bremoved_at IS NOT NULL\b/g) ?? [];
+        expect(removed, name).toHaveLength(name === "stock_reservation_differences" ? 1 : 0);
+      }
+    });
+  });
+
   it("store_tokens_to_renew is SECURITY DEFINER, pinned search_path, pns_relay only, and answers ids (spec 0022)", async () => {
     await asOwner(async (c) => {
       const { rows } = await c.query(

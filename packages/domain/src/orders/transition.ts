@@ -3,6 +3,7 @@ import { readiness, type OrderFacts } from "./readiness";
 import type {
   EarlyOrderStatus,
   ORDER_COMMANDS,
+  OrderPart,
   OrderStatus,
   ReadinessBlocker,
   RecheckCause,
@@ -26,10 +27,15 @@ type CommandType = Exclude<(typeof ORDER_COMMANDS)[number], "import">;
 /**
  * What can be asked of an order. A recheck forgets the last stock answer with `resetStock`,
  * which every change of a line's SKU or quantity needs, and always with cause `sku_mapping`
- * (AC-17).
+ * (AC-17). An edit names the parts it changed (spec 0028); they decide nothing here.
  */
 export type OrderCommand =
-  | { type: "recheck"; cause: RecheckCause; resetStock?: boolean | undefined }
+  | {
+      type: "recheck";
+      cause: RecheckCause;
+      resetStock?: boolean | undefined;
+      changedParts?: readonly OrderPart[] | undefined;
+    }
   | { type: "hold"; reason: HoldReason }
   | { type: Exclude<CommandType, "recheck" | "hold"> };
 
