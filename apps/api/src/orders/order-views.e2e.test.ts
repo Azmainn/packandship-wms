@@ -137,6 +137,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("saved views over HTTP (spec 0020)"
       range: "week",
       status: ["ON_HOLD", "NEW"],
       skuId: crypto.randomUUID(),
+      onlySku: true,
     };
     const view = await save(cookie, "  beta ", params);
     expect(view).toMatchObject({ name: "beta", params: { ...params, status: ["NEW", "ON_HOLD"] } });
@@ -208,6 +209,9 @@ describe.skipIf(!baseUrl && !process.env.CI)("saved views over HTTP (spec 0020)"
       ["Words", { ...plain, tab: "new" }, "params.tab"],
       ["Words", { ...plain, storeId: "x" }, "params.storeId"],
       ["Words", { ...plain, skuId: "x" }, "params.skuId"],
+      ["Words", { ...plain, onlySku: true }, "params.onlySku"],
+      ["Words", { ...plain, skuId: clientId, onlySku: false }, "params.onlySku"],
+      ["Words", { ...plain, skuId: clientId, onlySku: "true" }, "params.onlySku"],
       ["Words", { ...plain, range: "lifetime" }, "params.range"],
       ["Words", { ...plain, status: ["NEW"] }, "params.status"],
       ["Words", { ...plain, tab: "all", status: ["PAID"] }, "params.status"],
@@ -245,6 +249,9 @@ describe.skipIf(!baseUrl && !process.env.CI)("saved views over HTTP (spec 0020)"
       ["4", {}],
       ["5", { tab: "ready", clientId: null, reason: "outside_area" }],
       ["6", { tab: "all", clientId: null, reason: "abroad" }],
+      ["7", { ...plain, onlySku: true }],
+      ["8", { ...plain, skuId: "x", onlySku: true }],
+      ["9", { ...plain, skuId: store, onlySku: "yes" }],
     ] as const) {
       await sql1(
         `insert into saved_views (org_id, user_id, surface, name, params)
@@ -261,6 +268,9 @@ describe.skipIf(!baseUrl && !process.env.CI)("saved views over HTTP (spec 0020)"
       plain,
       plain,
       { ...plain, tab: "all" },
+      plain,
+      plain,
+      { ...plain, skuId: store },
     ]);
   });
 });

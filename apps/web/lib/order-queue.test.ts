@@ -227,6 +227,7 @@ describe("saved views (AC-18, AC-19)", () => {
       "",
       "tab=hold",
       `tab=shipped&range=today&sku=${SKU}`,
+      `store=${STORE}&range=week&sku=${SKU}&only=1`,
       "tab=all&reason=outside_area",
     ]) {
       for (const pick of [C1, null]) {
@@ -245,13 +246,20 @@ describe("saved views (AC-18, AC-19)", () => {
     );
   });
 
-  it("spec 0027 AC-4: holds neither `only` nor the By SKU view", () => {
-    const params = viewParamsOf(stateOf(`sku=${SKU}&only=1`), C1);
-    expect(params).toEqual({ tab: "ready", clientId: C1, skuId: SKU });
-    expect(openView(params, two).href).toBe(`/orders?sku=${SKU}`);
-    // So a card's list is not taken for the view that was saved from it.
-    const views = [view("Card", params)];
-    expect(currentView(views, stateOf(`sku=${SKU}&only=1`), C1, two)).toBeUndefined();
+  it("spec 0027: keeps `only` with its product, and never the By SKU view", () => {
+    const card = stateOf(`sku=${SKU}&only=1`);
+    const params = viewParamsOf(card, C1);
+    expect(params).toEqual({ tab: "ready", clientId: C1, skuId: SKU, onlySku: true });
+    expect(openView(params, two).href).toBe(`/orders?sku=${SKU}&only=1`);
+    // Every order with the product, and the orders of it alone, are two views.
+    const views = [
+      view("With it", viewParamsOf(stateOf(`sku=${SKU}`), C1)),
+      view("It alone", params),
+    ];
+    expect(currentView(views, card, C1, two)?.name).toBe("It alone");
+    expect(currentView(views, stateOf(`sku=${SKU}`), C1, two)?.name).toBe("With it");
+    // Its client gone, the product goes, and `only` with it.
+    expect(openView(params, [{ id: C2 }]).href).toBe("/orders");
     expect(viewParamsOf(stateOf("view=by_sku"), null)).toEqual({ tab: "ready", clientId: null });
   });
 
