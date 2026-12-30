@@ -37,9 +37,9 @@ export E2E_PORT_OFFSET=20                            # a different one per build
 
 ## Where things stand
 
-Phase 1 is running again since 28 Dec 2026 (Ayaz's second device, a Windows laptop). Steps 1 and 2 are done, apart from 0022 PR 2 (#157), which is green and waits only for Ayaz's check against the real test store. Step 3 ran overnight on 29 Dec 2026: 0027 merged; 0025 PR 2 (#162) and 0028 (#164) are built, reviewed and fixed, and wait for Ayaz (see "Ayaz decides").
+Phase 1 is running again since 28 Dec 2026 (Ayaz's second device, a Windows laptop). Steps 1 and 2 are done, apart from 0022 PR 2 (#157), which is green and waits only for Ayaz's check against the real test store. Step 3 is done (30 Dec 2026): 0027 (#161), 0028 (#164) and 0025 PR 2 (#162), plus saved views that keep "only this product" (#169).
 
-**Built and on main** (PRs up to 171): clients and stores (0015), manual orders (0016), catalog (0014), stock count and corrections (0017), order drawer and notes (0018), completing an order (0019), the orders queue with tabs, filters, search and saved views (0020), stock reservation (0021, slices 1 to 3), user management (0024), holds and cancels on the server (0023 PR 1), Shopify connect, products and matching, and orders outside our area (0022 PR 1), the hold and cancel screens (0023 PR 2), CSV import on the server (0025 PR 1), the By SKU view (0027). The last migration on main is 0018; 0019 is open in #164.
+**Built and on main** (PRs up to 172, then #164, #162 and #169): clients and stores (0015), manual orders (0016), catalog (0014), stock count and corrections (0017), order drawer and notes (0018), completing an order (0019), the orders queue with tabs, filters, search and saved views (0020), stock reservation (0021, slices 1 to 3), user management (0024), holds and cancels on the server (0023 PR 1), Shopify connect, products and matching, and orders outside our area (0022 PR 1), the hold and cancel screens (0023 PR 2), CSV import on the server (0025 PR 1), the By SKU view (0027), address and item edits (0028), the CSV import job and screens (0025 PR 2). The last migration on main is 0019.
 
 **Next, in this order.** Specs are in `docs/specs/`, all approved. At most one open migration at a time.
 
@@ -47,8 +47,8 @@ Phase 1 is running again since 28 Dec 2026 (Ayaz's second device, a Windows lapt
 | --- | --- | --- |
 | 1 | Done: 0021 slice 3 (#150), 0023 PR 1 (#151), 0022 PR 1 (#152) | 0017, merged |
 | 2 | Done: 0023 PR 2 (#158), 0025 PR 1 (#156). 0022 PR 2 (#157) waits for the real store check | 0018, merged |
-| 3 | Done: 0027 (#161). Waiting for Ayaz: 0028 (#164, Q1) and 0025 PR 2 (#162, defaults) | 0019 for 0028, open in #164 |
-| 4 | 0026 PR 1 (the whole server side, AC-8 included), after the real store check, #164 and Q1 of the wave 7 plan | 0020 |
+| 3 | Done: 0027 (#161), 0028 (#164), 0025 PR 2 (#162), saved views (#169) | 0019, merged |
+| 4 | 0026 PR 1 (the whole server side, AC-8 included); starts when #157 has passed the real store check and merged (Q1 answered, #164 merged) | 0020 |
 | 5 | 0026 PR 2 (the screens), then the end of Phase 1: document it, and show Alif the list in ADR 0006, "Owed" | none |
 
 **Ayaz owes:**
@@ -58,13 +58,7 @@ Phase 1 is running again since 28 Dec 2026 (Ayaz's second device, a Windows lapt
 - The first real Shopify connection on staging (no real shop has been called yet). Before the first production deploy, count orders whose `ship_to_country` is a US territory (`PR`, `GU`, `VI`, `AS`, `MP`); migration 0017 marks them outside our area.
 - Later: a limit on how many notes one user may write per minute.
 
-**Ayaz decides** (wave 6, `docs/reviews/2026-12-29-wave-6-plan.md`; each PR is green and ready):
-
-- **#164 (0028), Q1:** may migration 0019 give `app.stock_reservation_differences` (needed) and `app.reservation_guard` (a guard, can be dropped) new bodies that skip removed lines? Its last commit, which makes the nightly check also report a reservation left on a removed line, is a separate choice: keep it or drop that commit. Also the defaults in spec 0028 AC-8 and the builder's choice that the stock warning shows only for clients whose stock we keep.
-- **#162 (0025 PR 2):** the defaults H1, H2, H4, H5 and H6 in spec 0025, and the builder's choices in the PR body (a purge of a running import ends it `failed`, or `done` if every row was tried).
-- **#169, wave 6 Q3:** a view saved from a By SKU card keeps "only this product" (built, green; changes spec 0027 AC-4 and spec 0020 AC-18 once you say yes).
-- **0026 (wave 7, `docs/reviews/2026-12-29-wave-7-plan.md`):** Q1, three new SECURITY DEFINER functions for PR 1; Q2 to Q5 and the marked defaults in spec 0026. PR 1 starts when #164 and #157 are merged and Q1 is answered.
-- After #164 merges, #157 must rebase and teach its new readers of `order_lines` the live line filter (`live-lines.test.ts` will say where).
+**Ayaz decides:** nothing open (all wave 6 and wave 7 questions answered on 30 Dec 2026, ADR 0006). Waiting only on the real store check of #157; #157 is being rebased onto `main` with the live line filter.
 
 **Azman owes:** a yes on ADR 0006 items 2 and 3 (issue 19).
 
@@ -101,7 +95,6 @@ Phase 1 is running again since 28 Dec 2026 (Ayaz's second device, a Windows lapt
 
 ## Open items (close or move to a Phase 1 issue)
 - An import whose job is lost for good stays `importing`, and an order that keeps failing keeps an import "Importing" for about 85 minutes before `failed` (wave 6 Q2 and #162 review MIN-1). Follow-up: accept a new start when `started_at` is over 2 hours old.
-- A view saved from a By SKU card's list drops "only this product" (wave 6 Q3). Follow-up: `onlySku` joins the saved view parameters.
 - Words typed into Orders search in the first moments of a page load can be lost on a slow device (the panel becomes live after the shell). Follow-up: keep the field disabled until the page is live, as the sign in forms do.
 - A supervisor's "Refresh products" can deadlock with a disconnect of the same store; Postgres ends one of them and the user retries. It predates #152.
 - No cap on how many different CSV files one client may upload (the same file returns the same import; two uploads at a time).
