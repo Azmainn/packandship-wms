@@ -19,6 +19,7 @@ _After `/develop`, the closing steps (`/check verify`, `/test`, a fresh model `/
 | 3 Warehouse | [warehouse.md](warehouse.md) | 37 to 48 | Inventory matches a physical count | not started |
 | 4 SKU batches + billing | [batches-billing.md](batches-billing.md) | 49 to 57 | 100 order sandbox batch; costs reconcile | not started |
 | 5 Hardening | [hardening.md](hardening.md) | 58 to 65 | Acceptance tests pass; one pilot client signs off | not started |
+| Multi warehouse navigation | [platform-nav.md](platform-nav.md) | 66 to 69 | Built inside phases 1 to 3 (see the file); no exit check of its own | not started |
 | Deferred | [deferred.md](deferred.md) | Phase 6 and later | Each integration passes its own check | not started |
 
 ## At a glance
@@ -91,6 +92,10 @@ _After `/develop`, the closing steps (`/check verify`, `/test`, a fresh model `/
 | 63 | Backups, restore test & runbooks | 5 Hardening | planned |
 | 64 | Order grid performance | 5 Hardening | planned |
 | 65 | Client onboarding & pilot | 5 Hardening | planned |
+| 66 | Client switcher grouped by warehouse | Multi warehouse | planned |
+| 67 | Warehouse management | Multi warehouse | planned |
+| 68 | Management menu & store management | Multi warehouse | planned |
+| 69 | Dispatch by channel | Multi warehouse | planned |
 
 ## Legend
 

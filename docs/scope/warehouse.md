@@ -38,7 +38,7 @@ Scan the order and each SKU, choose packaging, weigh (manual entry at launch), b
 
 ### 43. Dispatch: scan to verify · planned · needs a decision · Alif
 The Dispatch screen: one dispatch per client, carrier and ship date; the Ready to dispatch list; a 48 px scanner input that counts a repeat once and rejects a package of another client, carrier or dispatch; scanned vs expected.
-**Done when:** the same tracking scanned twice counts once, a wrong client or carrier package is rejected with a message, and the daily cut off decides the ship date.
+**Done when:** the same tracking scanned twice counts once, a wrong client or carrier package is rejected with a message, and the daily cut off decides the ship date; a channel dropdown (All channels or one store) filters the list, which groups packages by store with counts (row 69, ADR 0007).
 - [ ] Design it (spec): `/architect dispatch scan to verify`
 
 ### 44. USPS SCAN forms · planned · needs a decision · Ayaz · two key
