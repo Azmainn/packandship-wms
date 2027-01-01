@@ -3,7 +3,6 @@ export {
   type ChannelConnector,
   ConnectorError,
   type ShopAccess,
-  type StoreMessage,
   type StoreOrder,
   type StoreVariant,
 } from "./port";

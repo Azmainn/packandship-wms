@@ -53,7 +53,7 @@ export async function resolveUnreadable(
     );
 }
 
-export type ExceptionRow = typeof exceptions.$inferSelect;
+type ExceptionRow = typeof exceptions.$inferSelect;
 
 /**
  * A person is done with it (spec 0026 AC-15), in the caller's transaction and scope. One that was

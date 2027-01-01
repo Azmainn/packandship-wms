@@ -13,7 +13,6 @@ export const SYNC_RUN_STATUSES = ["running", "done", "failed"] as const;
 
 /** A message of a store in our inbox (spec 0026). `failed` is tried again, `dead` is not. */
 export const WEBHOOK_STATUSES = ["received", "done", "skipped", "failed", "dead"] as const;
-export type WebhookStatus = (typeof WEBHOOK_STATUSES)[number];
 
 /** What needs a person's look (spec 0022; the screen comes with spec 0026). */
 export const EXCEPTION_KINDS = [
@@ -160,7 +159,7 @@ export type StoreSyncInput = z.infer<typeof storeSyncInputSchema>;
  * What became of each connected store: a run started, it was asked in the last minute, or a run
  * is in progress.
  */
-export const STORE_SYNC_RESULTS = ["started", "recently_synced", "busy"] as const;
+const STORE_SYNC_RESULTS = ["started", "recently_synced", "busy"] as const;
 export const storeSyncResultSchema = z.object({
   stores: z.array(
     z.object({

@@ -18,7 +18,7 @@ export {
   type StoreRef,
 } from "./connection";
 export * from "./errors";
-export { type ExceptionRow, resolveException } from "./exceptions";
+export { resolveException } from "./exceptions";
 export {
   findWebhookStore,
   finishWebhook,

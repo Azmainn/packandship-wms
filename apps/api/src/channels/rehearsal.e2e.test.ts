@@ -3,15 +3,18 @@ import { Logger } from "@nestjs/common";
 import { testBaseUrl } from "@pns/db/testing";
 import { createShopifyConnector } from "@pns/integrations-shopify";
 import {
+  exceptionsSchema,
   type OrderDetail,
   orderDetailSchema,
   orderListSchema,
   orderNotesPageSchema,
+  storeSyncStatusSchema,
   type SyncRun,
   syncRunSchema,
   syncRunsSchema,
 } from "@pns/shared";
 import { Client } from "pg";
+import request from "supertest";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { api, type Harness, makeAdmin, makeOrg, ORIGIN, startHarness } from "../testing/harness";
 import {
@@ -121,6 +124,7 @@ function order(over: Partial<ShopifyOrder> = {}): ShopifyOrder {
     name: `#${n}`,
     // Spread over the day after the chosen one. Shopify writes no milliseconds.
     createdAt: iso(Date.parse(FROM) + 2 * DAY + n * 1000),
+    updatedAt: iso(Date.now()),
     closed: false,
     cancelledAt: null,
     displayFinancialStatus: "PAID",
@@ -137,6 +141,7 @@ const iso = (ms: number) => new Date(ms).toISOString().replace(/\.\d+Z$/, "Z");
 
 describe.skipIf(!baseUrl && !process.env.CI)("rehearsal of the check on the real store", () => {
   const server = new ShopifyServer();
+  const connector = createShopifyConnector({ fetch: server.fetch });
   let h: Harness;
   let pg: Client;
   let cookie: string;
@@ -182,7 +187,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("rehearsal of the check on the real
 
     await server.start();
     h = await startHarness(baseUrl ?? "", {
-      connector: createShopifyConnector({ fetch: server.fetch }),
+      connector,
     });
     org = await makeOrg(h, "rehearsal");
     pg = new Client({ connectionString: h.tdb.url });
@@ -698,6 +703,135 @@ describe.skipIf(!baseUrl && !process.env.CI)("rehearsal of the check on the real
     STEP_TIMEOUT,
   );
 
+  describe("after the import (spec 0026)", () => {
+    let t: Store;
+    const known = order({ note: "Ring for Wilhelmina" });
+    /** Shopify sends a message: no cookie and no origin. */
+    const deliver = async (message: ReturnType<RehearsalShop["message"]>) => {
+      const res = await request(h.app.getHttpServer())
+        .post("/api/hooks/shopify")
+        .set(message.headers)
+        .send(message.body);
+      return res.status;
+    };
+    /** The payload also holds the person: nothing of it may come out again. */
+    const about = (topic: string, one: ShopifyOrder) =>
+      t.shop.message(topic, {
+        id: Number(one.legacyResourceId),
+        name: one.name,
+        shipping_address: one.shippingAddress,
+      });
+    /** The store changes an order. Shopify writes whole seconds, so always a later one. */
+    const change = (one: ShopifyOrder, over: Partial<ShopifyOrder>) =>
+      Object.assign(one, { updatedAt: iso(Date.parse(one.updatedAt) + 1_000) }, over);
+    const inbox = () =>
+      rows<{ topic: string; status: string }>(
+        "select topic, status from webhook_inbox where store_id = $1 order by received_at, id",
+        [t.storeId],
+      );
+    const handled = (count: number) =>
+      expect
+        .poll(async () => (await inbox()).filter((row) => row.status !== "received").length, wait)
+        .toBe(count);
+
+    it(
+      "a new order's message, sent five times, brings one order; a forged one brings nothing",
+      async () => {
+        t = await connect("made-up-messages", []);
+        t.shop.orders.push(known);
+        const message = about("orders/create", known);
+        const forged = { ...message, body: message.body.replace("#", "!") };
+        expect(await deliver(forged)).toBe(401);
+        for (let i = 0; i < 5; i++) expect(await deliver(message)).toBe(200);
+        await handled(1);
+        expect(await inbox()).toEqual([{ topic: "orders/create", status: "done" }]);
+        expect([...(await stored(t)).keys()]).toEqual([known.name]);
+        expect(await shown(known, t)).toMatchObject({ status: "READY_TO_SHIP", blockers: [] });
+      },
+      STEP_TIMEOUT,
+    );
+
+    it(
+      "the order follows the store: refunded, then paid again, then cancelled",
+      async () => {
+        change(known, { displayFinancialStatus: "REFUNDED" });
+        expect(await deliver(about("orders/updated", known))).toBe(200);
+        await handled(2);
+        expect(await shown(known, t)).toMatchObject({ status: "NEW", blockers: ["unpaid"] });
+
+        change(known, { displayFinancialStatus: "PAID" });
+        expect(await deliver(about("orders/paid", known))).toBe(200);
+        await handled(3);
+        expect(await shown(known, t)).toMatchObject({ status: "READY_TO_SHIP" });
+
+        change(known, { cancelledAt: iso(Date.now()) });
+        expect(await deliver(about("orders/cancelled", known))).toBe(200);
+        await handled(4);
+        expect(await shown(known, t)).toMatchObject({
+          status: "ON_HOLD",
+          holdReason: "cancellation_requested",
+        });
+      },
+      STEP_TIMEOUT,
+    );
+
+    it(
+      "a message that never came is made up for by the next look, more than a page of them",
+      async () => {
+        const missed = Array.from({ length: 60 }, () => order());
+        t.shop.orders.push(...missed);
+        t.shop.graphql.length = 0;
+        const res = await api(h, cookie).post("/api/v1/stores/sync", { storeId: t.storeId });
+        expect(res.body).toMatchObject({ stores: [{ storeId: t.storeId, result: "started" }] });
+        const run = await finished(t);
+        expect(run).toMatchObject({ kind: "manual", status: "done", seen: 61, created: 60 });
+        const changed = t.shop.graphql.filter((call) => call.operation === "ChangedOrders");
+        expect(changed.map((call) => call.outcome)).toEqual(["answered", "answered"]);
+        expect(changed.map((call) => call.variables.after)).toEqual([null, expect.any(String)]);
+        expect((await stored(t)).size).toBe(61);
+        const status = await api(h, cookie).get(`/api/v1/stores/sync?clientId=${org.c1.id}`);
+        const { lastSyncedAt } = storeSyncStatusSchema.parse(status.body);
+        expect(Date.now() - Date.parse(lastSyncedAt!)).toBeLessThan(STEP_TIMEOUT);
+      },
+      STEP_TIMEOUT,
+    );
+
+    it("asks the store for each of the six messages once", async () => {
+      const [accessToken] = t.shop.secrets.slice(-2);
+      const shop = { shopDomain: t.shop.domain, accessToken: accessToken! };
+      const uri = "https://wms.example.com/api/hooks/shopify";
+      expect(await connector.ensureSubscriptions(shop, uri)).toBe(6);
+      expect(await connector.ensureSubscriptions(shop, uri)).toBe(0);
+      expect(t.shop.subscriptions.map((one) => one.topic).sort()).toEqual([
+        "APP_UNINSTALLED",
+        "ORDERS_CANCELLED",
+        "ORDERS_CREATE",
+        "ORDERS_EDITED",
+        "ORDERS_PAID",
+        "ORDERS_UPDATED",
+      ]);
+    });
+
+    it(
+      "the owner removes the app: the store is disconnected and shows under Needs attention",
+      async () => {
+        const gone = t.shop.message("app/uninstalled", { id: 7001, domain: t.shop.domain });
+        expect(await deliver(gone)).toBe(200);
+        await handled(5);
+        expect((await api(h, cookie).get(path(t, "/connection"))).body).toMatchObject({
+          connected: false,
+          lastErrorCode: "APP_UNINSTALLED",
+        });
+        const res = await api(h, cookie).get("/api/v1/exceptions");
+        const { items } = exceptionsSchema.parse(res.body);
+        expect(items.filter((one) => one.store.id === t.storeId)).toMatchObject([
+          { kind: "store_disconnected", errorCode: "APP_UNINSTALLED", resolvable: false },
+        ]);
+      },
+      STEP_TIMEOUT,
+    );
+  });
+
   it("the made up store itself refuses what Shopify would", async () => {
     const ask = async (query: string, variables: object, token = main.shop.secrets.at(-2)!) => {
       const res = await server.fetch(`https://${main.shop.domain}/admin/api/2026-10/graphql.json`, {
@@ -736,6 +870,10 @@ describe.skipIf(!baseUrl && !process.env.CI)("rehearsal of the check on the real
       "store products read",
       "store orders read",
       "store orders refused",
+      "webhook.received",
+      "webhook.repeated",
+      "store changes read",
+      '"path":"/api/hooks/shopify"',
       `"path":"${path(main, "/backfill")}"`,
       '"path":"/api/v1/channels/shopify/callback"',
     ]) {

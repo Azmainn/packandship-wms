@@ -1,4 +1,4 @@
-import { createHmac, randomBytes } from "node:crypto";
+import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import { createServer, type IncomingMessage } from "node:http";
 import type { AddressInfo } from "node:net";
 import { z } from "zod";
@@ -54,6 +54,8 @@ export interface ShopifyOrder {
   legacyResourceId: string;
   name: string;
   createdAt: string;
+  /** "The date and time when the order was last modified." */
+  updatedAt: string;
   closed: boolean;
   cancelledAt: string | null;
   displayFinancialStatus: string | null;
@@ -74,6 +76,12 @@ export interface ShopifyVariant {
   imageUrl: string | null;
 }
 
+/** https://shopify.dev/docs/api/admin-graphql/2026-10/objects/WebhookSubscription */
+interface ShopifySubscription {
+  topic: string;
+  uri: string;
+}
+
 /** One GraphQL call as it arrived. */
 interface GraphqlCall {
   operation: string;
@@ -87,6 +95,8 @@ export interface RehearsalShop {
   readonly clientSecret: string;
   orders: ShopifyOrder[];
   variants: ShopifyVariant[];
+  /** Whom the store tells what. */
+  readonly subscriptions: ShopifySubscription[];
   readonly graphql: GraphqlCall[];
   /** The grants of the token endpoint that were given, in turn. */
   readonly grants: ("code" | "refresh")[];
@@ -100,6 +110,12 @@ export interface RehearsalShop {
   expireAccessTokens(): void;
   /** What the browser brings back after the owner approved the app. */
   approve(authorizeUrl: string): Record<string, string>;
+  /**
+   * What the store sends about a change, and the same again for a retry. The headers:
+   * https://shopify.dev/docs/apps/build/webhooks/delivery-structure; the signature, the base64 of an
+   * HMAC SHA256 of the raw body with the app's client secret: .../webhooks/verify-deliveries
+   */
+  message(topic: string, payload: object): { headers: Record<string, string>; body: string };
 }
 
 interface ShopState extends RehearsalShop {
@@ -107,6 +123,18 @@ interface ShopState extends RehearsalShop {
   accessTokens: Set<string>;
   refreshToken: string | null;
 }
+
+const subscribeArgs = z.strictObject({
+  topic: z.enum([
+    "ORDERS_CREATE",
+    "ORDERS_UPDATED",
+    "ORDERS_PAID",
+    "ORDERS_EDITED",
+    "ORDERS_CANCELLED",
+    "APP_UNINSTALLED",
+  ]),
+  webhookSubscription: z.strictObject({ uri: z.url({ protocol: /^https$/ }) }),
+});
 
 const graphqlBody = z.strictObject({
   query: z.string(),
@@ -157,6 +185,7 @@ function matcher(
 interface Row {
   id: bigint;
   createdAt?: number;
+  updatedAt?: number;
   closed?: boolean;
   cancelled?: boolean;
 }
@@ -167,13 +196,17 @@ const compare = (op: string, a: bigint | number, b: bigint | number): boolean =>
 
 const byId = (op: string, value: string): Test | null =>
   /^\d+$/.test(value) ? (row) => compare(op, row.id, BigInt(value)) : null;
-/** The filters `status`, `created_at` and `id` of https://shopify.dev/docs/api/admin-graphql/2026-10/queries/orders */
+const byTime =
+  (field: "createdAt" | "updatedAt") =>
+  (op: string, value: string): Test | null => {
+    const at = Date.parse(/^'(.+)'$/.exec(value)?.[1] ?? "");
+    return Number.isNaN(at) ? null : (row) => compare(op, row[field]!, at);
+  };
+/** The filters `status`, `created_at`, `updated_at` and `id` of https://shopify.dev/docs/api/admin-graphql/2026-10/queries/orders */
 const orderTerms = {
   id: byId,
-  created_at: (op: string, value: string): Test | null => {
-    const at = Date.parse(/^'(.+)'$/.exec(value)?.[1] ?? "");
-    return Number.isNaN(at) ? null : (row) => compare(op, row.createdAt!, at);
-  },
+  created_at: byTime("createdAt"),
+  updated_at: byTime("updatedAt"),
   status: (op: string, value: string): Test | null =>
     op !== ""
       ? null
@@ -227,19 +260,26 @@ function rootOf(shop: ShopState, warnings: string[]) {
     if (warning !== null) warnings.push(warning);
     return matches;
   };
-  /** The default sort of orders is `PROCESSED_AT`: a query that forgets `ID` is not answered. */
+  /** The default sort is another one: a query that forgets `ID` is not answered. */
   const sortedById = (args: Record<string, unknown>) => z.literal("ID").parse(args.sortKey);
   return {
     __typename: "QueryRoot",
     shop: { __typename: "Shop", id: gid("Shop", "7001") },
     // https://shopify.dev/docs/api/admin-graphql/2026-10/queries/orders
     orders: (args: Record<string, unknown>) => {
-      sortedById(args);
+      // The default is `PROCESSED_AT`.
+      const sortKey = z.enum(["ID", "UPDATED_AT"]).parse(args.sortKey);
       const matches = search(args.query, orderTerms);
-      const rows = ascending(shop.orders).filter((order) =>
+      // The sort keeps the order of the ids among equals (our reading).
+      const sorted = ascending(shop.orders).sort((a, b) =>
+        sortKey === "ID" ? 0 : Date.parse(a.updatedAt) - Date.parse(b.updatedAt),
+      );
+      // No status asked for: every order (our reading; the page does not name a default).
+      const rows = sorted.filter((order) =>
         matches({
           id: BigInt(order.legacyResourceId),
           createdAt: Date.parse(order.createdAt),
+          updatedAt: Date.parse(order.updatedAt),
           closed: order.closed,
           cancelled: order.cancelledAt !== null,
         }),
@@ -274,6 +314,26 @@ function rootOf(shop: ShopState, warnings: string[]) {
         })),
         args,
       );
+    },
+    // https://shopify.dev/docs/api/admin-graphql/2026-10/queries/webhookSubscriptions: this app's own.
+    webhookSubscriptions: (args: Record<string, unknown>) =>
+      connection(
+        shop.subscriptions.map((one) => ({ __typename: "WebhookSubscription", ...one })),
+        args,
+      ),
+    // https://shopify.dev/docs/api/admin-graphql/2026-10/mutations/webhookSubscriptionCreate
+    webhookSubscriptionCreate: (args: Record<string, unknown>) => {
+      const { topic, webhookSubscription } = subscribeArgs.parse(args);
+      const uri = webhookSubscription.uri;
+      const taken = shop.subscriptions.some((one) => one.topic === topic && one.uri === uri);
+      if (!taken) shop.subscriptions.push({ topic, uri });
+      return {
+        webhookSubscription: taken
+          ? null
+          : { id: gid("WebhookSubscription", String(shop.subscriptions.length)), topic, uri },
+        // The text of a second one is our reading.
+        userErrors: taken ? [{ field: null, message: "already there" }] : [],
+      };
     },
   };
 }
@@ -313,6 +373,7 @@ export class ShopifyServer {
       clientId: randomBytes(16).toString("hex"),
       clientSecret: `made-up-secret-${randomBytes(16).toString("hex")}`,
       ...seed,
+      subscriptions: [],
       graphql: [],
       grants: [],
       secrets: [],
@@ -323,6 +384,24 @@ export class ShopifyServer {
       refreshToken: null,
       expireAccessTokens: () => shop.accessTokens.clear(),
       approve: (authorizeUrl) => approve(shop, authorizeUrl),
+      message: (topic, payload) => {
+        const body = JSON.stringify(payload);
+        return {
+          body,
+          headers: {
+            "content-type": "application/json",
+            "x-shopify-topic": topic,
+            "x-shopify-shop-domain": shop.domain,
+            "x-shopify-hmac-sha256": createHmac("sha256", shop.clientSecret)
+              .update(body)
+              .digest("base64"),
+            "x-shopify-webhook-id": randomUUID(),
+            "x-shopify-event-id": randomUUID(),
+            "x-shopify-triggered-at": new Date().toISOString(),
+            "x-shopify-api-version": "2026-10",
+          },
+        };
+      },
     };
     shop.secrets.push(shop.clientSecret);
     this.#shops.set(domain, shop);
@@ -441,7 +520,7 @@ async function graphql(
   text: string,
   variables: Record<string, unknown>,
 ): Promise<Answer> {
-  const operation = /^\s*query\s+(\w+)/.exec(text)?.[1] ?? "";
+  const operation = /^\s*(?:query|mutation)\s+(\w+)/.exec(text)?.[1] ?? "";
   const call: GraphqlCall = { operation, variables, outcome: "answered" };
   shop.graphql.push(call);
   if (typeof token !== "string" || !shop.accessTokens.has(token)) {

@@ -4,9 +4,18 @@ import type { Action } from "@pns/domain";
 export const IS_PUBLIC = "pns:public";
 export const ALLOW_WITHOUT_MFA = "pns:allow-without-mfa";
 export const CAN = "pns:can";
+export const SIGNED_BY_CALLER = "pns:signed-by-caller";
 
 /** The route needs no session (health, invite preview and accept). CSRF still applies. */
 export const Public = () => SetMetadata(IS_PUBLIC, true);
+
+/**
+ * No browser calls this route: another company's server does, and proves itself with a signature
+ * of the raw body, which the route checks before anything else. So the one thing it has to lack is
+ * our origin, and the CSRF guard lets it pass (spec 0026 AC-1). Goes with `@Public()`; a test
+ * lists every route that has it.
+ */
+export const SignedByCaller = (): MethodDecorator => SetMetadata(SIGNED_BY_CALLER, true);
 
 /** A required role that hasn't set up two factor may still call this route (AC-5). */
 export const AllowWithoutMfa = () => SetMetadata(ALLOW_WITHOUT_MFA, true);

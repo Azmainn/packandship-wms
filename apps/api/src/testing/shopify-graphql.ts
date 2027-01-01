@@ -1,5 +1,5 @@
-// As much of GraphQL as the rehearsal store needs (`shopify-server.ts`): one named query with
-// variables, arguments, nested fields and inline fragments. It answers with the asked fields only,
+// As much of GraphQL as the rehearsal store needs (`shopify-server.ts`): one named query
+// or mutation with variables, arguments, nested fields and inline fragments. It answers with the asked fields only,
 // and a field that the made up object does not have is an error, as on the real API: a query that
 // asks for something Shopify's documentation does not name fails the rehearsal.
 
@@ -57,7 +57,8 @@ function parse(text: string): Selection[] {
     at++;
     return found;
   };
-  expect("query");
+  const kind = next();
+  if (kind !== "query" && kind !== "mutation") throw new Error(`the query begins with ${kind}`);
   next();
   // The types of the variables are not checked.
   while (tokens[at] !== "{") at++;

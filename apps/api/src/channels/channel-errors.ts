@@ -22,6 +22,7 @@ const ANSWERS: Record<ChannelRefusal, [status: number, code: string, message: st
   SKU_NOT_ACTIVE: [409, "SKU_NOT_ACTIVE", "This product is archived"],
   FROM_TOO_OLD: [422, "FROM_TOO_OLD", "Pick a day in the last 59 days"],
   FROM_IN_FUTURE: [422, "FROM_IN_FUTURE", "Pick today or an earlier day"],
+  RESOLVES_ITSELF: [409, "RESOLVES_ITSELF", "This ends by itself once the store works again"],
 };
 
 /** Runs a command and answers its refusal with our error shape. */
