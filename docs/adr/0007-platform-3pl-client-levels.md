@@ -50,9 +50,43 @@ Most of this already fits the code: every tenant table has `org_id` with row-lev
    - The platform console, the usage meter for each 3PL, setting up a new 3PL and invoicing 3PLs for the software come next, as their own phase after Phase 2.
 10. **Phase 2 specs start now.** Spec question rounds for Phase 2 start while Phase 1 finishes. They begin with wave A: markup engine (27), wallet and Stripe (29), package presets (30). No Phase 2 code merges before Phase 1's exit check passes.
 
-## Still open (asked during the Phase 2 spec rounds)
+## Amendments, 1 Jan 2027 (Ayaz)
 
-- How the 3PL is paid its share: a monthly payout, or a credit against its software invoice.
-- One wallet per client, or several.
-- On a void or refund, how each markup layer is reversed.
-- Legal review of holding prepaid postage money for other companies' clients. This moves earlier than "Before Phase 5" in `docs/phases.md`.
+These change or settle items above. Specs 0029 to 0032 carry the detail.
+
+11. **The platform role and its finance screen move into Phase 2**, changing item 9.
+    - Ayaz sets the platform's markup grids whenever he wants, from the platform finance screen.
+    - The screen has two roles: `platform_admin` does everything, and `platform_finance` does all money work but can't manage people.
+    - Platform people are added and recovered only by a terminal command.
+    - Until Azman confirms item 7, the screen opens money only: grids, weight rules, wallets, payouts and settings. Orders, stores and customer details come later. The database rules for read only and audited access are built now.
+    - 3PL admins see the platform's changes that affect them, shown as "Pack and Ship platform". They don't see the platform's views of their data.
+    - The platform uses the same app database login as everyone else, with a platform flag set for each transaction.
+12. **Pricing details** (spec 0029):
+    - Each 3PL has one platform grid, and any of its warehouses can have its own grid that overrides it.
+    - Only the platform sets, for each 3PL, whether the 3PL's percent is taken of the platform price (the default) or of the carrier cost.
+    - A grid may have an "Other zones" column. If it doesn't, a quote for an unknown zone is blocked.
+    - The weight band uses the carrier's billable weight. When the carrier gives none, it uses the larger of the package weight and the dimensional weight. The dimensional divisors are one list for the whole platform, set by the platform.
+    - A void reverses all three amounts.
+13. **Wallet details** (spec 0030):
+    - Each client has one USD wallet.
+    - The 3PL is paid its share by bank transfer every month, due within 15 days (a platform setting).
+    - Clients pay a card fee shown before they pay. It is set by the platform and starts at 0. On a refund, the client gets the fee back in proportion; the platform can switch this off.
+    - A top-up is at least $25. Optional limits per top-up and per day can be set.
+    - The low balance mark is a warning only.
+    - A client can save its card by ticking a box. It is never charged automatically.
+    - A client asks for unused balance back in the portal, and only the platform decides. Only money the client paid in can come out.
+    - A chargeback takes the money out of the wallet and freezes it until the platform lifts the freeze.
+    - Only platform finance corrects a balance by hand, with a reason and a note.
+    - Stripe runs in test mode only. Ayaz has a lawyer and a Stripe test account; going live comes later.
+14. **House 3PL and one account with two modes** (spec 0032, still being written):
+    - Pack and Ship's own Florida warehouse is a full 3PL organization on the software. It pays no software fee and no platform markup, but still counts in the usage numbers, marked as exempt.
+    - The platform account can also run that house 3PL. A switch in the sidebar changes between "Master Control" (the platform view) and "3PL mode" (staff of the house 3PL only, never of another 3PL).
+15. **Package details** (spec 0031):
+    - Presets are kept on one list per 3PL plus one list per client. Admins and supervisors edit them.
+    - Each order has one package in Phase 2.
+    - Clients and staff can both enter a weight below the products' total. It shows a warning and is not blocked.
+
+## Still open
+
+- Item 7, customer details for the platform, still waits for Azman.
+- The legal review before going live with Stripe: card surcharges, holding prepaid money for other companies' clients, payouts to 3PLs, saved cards, unclaimed balances and sales tax.
