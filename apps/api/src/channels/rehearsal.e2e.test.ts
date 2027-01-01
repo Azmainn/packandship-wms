@@ -723,7 +723,11 @@ describe.skipIf(!baseUrl && !process.env.CI)("rehearsal of the check on the real
       });
     /** The store changes an order. Shopify writes whole seconds, so always a later one. */
     const change = (one: ShopifyOrder, over: Partial<ShopifyOrder>) =>
-      Object.assign(one, { updatedAt: iso(Date.parse(one.updatedAt) + 1_000) }, over);
+      Object.assign(
+        one,
+        { updatedAt: iso(Math.max(Date.now(), Date.parse(one.updatedAt) + 1_000)) },
+        over,
+      );
     const inbox = () =>
       rows<{ topic: string; status: string }>(
         "select topic, status from webhook_inbox where store_id = $1 order by received_at, id",
@@ -738,7 +742,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("rehearsal of the check on the real
       "a new order's message, sent five times, brings one order; a forged one brings nothing",
       async () => {
         t = await connect("made-up-messages", []);
-        t.shop.orders.push(known);
+        t.shop.orders.push(change(known, {}));
         const message = about("orders/create", known);
         const forged = { ...message, body: message.body.replace("#", "!") };
         expect(await deliver(forged)).toBe(401);
@@ -769,7 +773,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("rehearsal of the check on the real
         await handled(4);
         expect(await shown(known, t)).toMatchObject({
           status: "ON_HOLD",
-          holdReason: "cancellation_requested",
+          hold: { reason: "cancellation_requested", by: { kind: "system" } },
         });
       },
       STEP_TIMEOUT,
