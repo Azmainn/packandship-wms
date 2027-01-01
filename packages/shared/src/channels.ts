@@ -7,6 +7,10 @@ export type SyncRunKind = (typeof SYNC_RUN_KINDS)[number];
 
 export const SYNC_RUN_STATUSES = ["running", "done", "failed"] as const;
 
+/** A message of a store in our inbox (spec 0026). `failed` is tried again, `dead` is not. */
+export const WEBHOOK_STATUSES = ["received", "done", "skipped", "failed", "dead"] as const;
+export type WebhookStatus = (typeof WEBHOOK_STATUSES)[number];
+
 /** What needs a person's look (spec 0022; the screen comes with spec 0026). */
 export const EXCEPTION_KINDS = [
   "store_sync_failed",

@@ -50,6 +50,7 @@ const TABLE_CLASSES: Record<string, "global" | "org" | "client"> = {
   store_connections: "client",
   sku_mappings: "client",
   sync_runs: "client",
+  webhook_inbox: "client",
   exceptions: "client",
   import_jobs: "client",
   import_rows: "client",

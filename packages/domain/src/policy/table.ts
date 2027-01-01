@@ -16,6 +16,10 @@ export const PERMISSIONS = {
   "invites.manage": ["admin", "client_admin"],
   "clients.read": ["admin", "finance", "supervisor", "operator", "client_admin", "client_viewer"],
   "clients.manage": ["admin"],
+  // "Sync orders" and its "Last synced" (spec 0026 AC-13).
+  "stores.sync": ["admin", "supervisor"],
+  // "Needs attention": what went wrong between a store and us (spec 0026 AC-15).
+  "exceptions.read": ["admin", "supervisor"],
   "catalog.manage": ["admin", "supervisor"],
   "orders.read": ["admin", "finance", "supervisor", "operator", "client_admin", "client_viewer"],
   "orders.create": ["admin", "supervisor", "client_admin"],

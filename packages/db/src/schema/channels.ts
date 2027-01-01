@@ -4,6 +4,7 @@ import {
   check,
   date,
   foreignKey,
+  index,
   integer,
   jsonb,
   pgTable,
@@ -13,7 +14,7 @@ import {
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
-import { EXCEPTION_KINDS, SYNC_RUN_KINDS, SYNC_RUN_STATUSES } from "@pns/shared";
+import { EXCEPTION_KINDS, SYNC_RUN_KINDS, SYNC_RUN_STATUSES, WEBHOOK_STATUSES } from "@pns/shared";
 import { skus, stores } from "./catalog";
 import { id, inList, timestamps } from "./columns";
 import { orders } from "./orders";
@@ -53,6 +54,12 @@ export const storeConnections = pgTable(
     connectedBy: uuid("connected_by"),
     lastErrorCode: text("last_error_code"),
     lastErrorAt: at("last_error_at"),
+    /** Every change in the store up to this time was handled here (spec 0026 AC-10). */
+    syncedThrough: at("synced_through"),
+    /** When the last run that reads changed orders started, good or not. */
+    lastPollAt: at("last_poll_at"),
+    /** When the store's webhook subscriptions were last compared with ours. */
+    webhooksCheckedAt: at("webhooks_checked_at"),
     ...timestamps(),
   },
   (t) => [
@@ -226,5 +233,53 @@ export const exceptions = pgTable(
     check("exceptions_details_object", sql`jsonb_typeof(details) = 'object'`),
     check("exceptions_times_seen_check", sql`times_seen >= 1`),
     check("exceptions_resolved_by_has_time", sql`resolved_by IS NULL OR resolved_at IS NOT NULL`),
+  ],
+);
+
+/**
+ * The messages a store sent us (spec 0026 AC-2): signature checked first, once per webhook id. A
+ * message only says which order to read again. The payload is ciphertext bound to the store and
+ * the webhook id (`channels/inbox.ts`) and is emptied after 30 days. Row level security hides the
+ * table from client users.
+ */
+export const webhookInbox = pgTable(
+  "webhook_inbox",
+  {
+    id: id(),
+    orgId: uuid("org_id").notNull(),
+    clientId: uuid("client_id").notNull(),
+    storeId: uuid("store_id").notNull(),
+    /** The same over every retry of one delivery. */
+    webhookId: text("webhook_id").notNull(),
+    /** Shared by the deliveries of one action in the store. */
+    eventId: text("event_id"),
+    topic: text("topic").notNull(),
+    triggeredAt: at("triggered_at"),
+    apiVersion: text("api_version"),
+    /** NULL once it was emptied. */
+    payloadEnc: text("payload_enc"),
+    status: text("status", { enum: WEBHOOK_STATUSES }).notNull().default("received"),
+    attempts: count("attempts"),
+    lastErrorCode: text("last_error_code"),
+    receivedAt: at("received_at").notNull().defaultNow(),
+    processedAt: at("processed_at"),
+  },
+  (t) => [
+    foreignKey({
+      name: "webhook_inbox_store_fk",
+      columns: [t.storeId, t.clientId, t.orgId],
+      foreignColumns: [stores.id, stores.clientId, stores.orgId],
+    }).onDelete("restrict"),
+    unique("webhook_inbox_store_id_webhook_id_key").on(t.storeId, t.webhookId),
+    // The rows the daily purge looks for.
+    index("webhook_inbox_to_purge_idx")
+      .on(t.id)
+      .where(sql`payload_enc IS NOT NULL`),
+    check("webhook_inbox_status_check", inList("status", WEBHOOK_STATUSES)),
+    check("webhook_inbox_attempts_check", sql`attempts >= 0`),
+    check(
+      "webhook_inbox_ended_has_time",
+      sql`(status IN ('done', 'skipped', 'dead')) = (processed_at IS NOT NULL)`,
+    ),
   ],
 );

@@ -75,6 +75,8 @@ const GRANTS: Record<string, { app: Priv[]; relay: Priv[] }> = {
   sku_mappings: { app: ["SELECT", "INSERT"], relay: [] },
   sync_runs: { app: ["SELECT", "INSERT"], relay: [] },
   exceptions: { app: ["SELECT", "INSERT"], relay: [] },
+  // UPDATE on named columns only (migration 0020): pinned below.
+  webhook_inbox: { app: ["SELECT", "INSERT"], relay: [] },
   // UPDATE on named columns only (migration 0018): pinned below.
   import_jobs: { app: ["SELECT", "INSERT"], relay: [] },
   import_rows: { app: ["SELECT", "INSERT"], relay: [] },
@@ -326,11 +328,13 @@ describe.skipIf(!baseUrl && !process.env.CI)("tenancy and row level security", (
             "app.reservation_guard()",
             "app.store_tokens_to_renew(timestamptz, uuid, integer)",
             "app.imports_to_purge(timestamptz, uuid, integer)",
+            "app.stores_to_poll(uuid, integer)",
+            "app.webhooks_to_purge(timestamptz, uuid, integer)",
           ],
           [APP_ROLE, RELAY_ROLE, AUTH_ROLE, AUTH_FN_ROLE],
         ],
       );
-      expect(runners.map((r) => r.role)).toEqual(Array<string>(4).fill(RELAY_ROLE));
+      expect(runners.map((r) => r.role)).toEqual(Array<string>(6).fill(RELAY_ROLE));
       expect(runners.map((r) => r.fn)).not.toContain("app.reservation_guard()");
       // A store never changes client, channel or shop domain (spec 0015 AC-12).
       expect(await updatable("stores")).toEqual(
@@ -368,6 +372,19 @@ describe.skipIf(!baseUrl && !process.env.CI)("tenancy and row level security", (
           "org_id",
           "source_ref",
           "store_id",
+        ],
+        // Spec 0026: what a message said, and whose it is.
+        webhook_inbox: [
+          "api_version",
+          "client_id",
+          "event_id",
+          "id",
+          "org_id",
+          "received_at",
+          "store_id",
+          "topic",
+          "triggered_at",
+          "webhook_id",
         ],
         // Spec 0025: the file's hash, its owner and its purge day stay; so does a row's place.
         import_jobs: [

@@ -41,6 +41,7 @@ describe("order lists (spec 0013 AC-1)", () => {
       "sku_mapping",
       "payment",
       "client_change",
+      "store_change",
     ]);
   });
 

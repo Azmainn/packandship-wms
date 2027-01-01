@@ -141,6 +141,13 @@
       "when": 1798516934072,
       "tag": "0019_address_item_edits",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1798837218585,
+      "tag": "0020_shopify_webhooks",
+      "breakpoints": true
     }
   ]
 }
