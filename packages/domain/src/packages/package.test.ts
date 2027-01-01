@@ -59,8 +59,8 @@ describe("checkPackage (AC-9)", () => {
   });
 
   it("adds decimals exactly", () => {
-    // 64.8 + 2 × (25.05 + 25.05) is 165 and a hair in floating point.
-    expect(refusals(box(64.8, 25.05, 25.05))).toEqual([]);
+    // Exactly 165, but 165.00000000000003 when added up as they are.
+    expect(refusals(box(65.72, 34.38, 15.26))).toEqual([]);
   });
 
   it("refuses zero, less, a third decimal and what is not a number", () => {
