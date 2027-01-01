@@ -8,7 +8,14 @@ import {
 } from "./port";
 import { parseSignedEvent, readCheckout, readRefund, readStoredEvent } from "./read";
 
-type Call = "customer" | "checkout" | "get" | "refund" | "methods";
+type Call = "customer" | "checkout" | "get" | "refund" | "find" | "methods";
+
+const MINUTE = 60_000;
+const DAY = 24 * 60 * MINUTE;
+/** Stripe's lowest charge in USD, for the whole payment. */
+const CHARGE_MIN_CENTS = 50;
+/** 1 to 22 Latin characters with a letter, and none that Stripe refuses. */
+const STATEMENT_SUFFIX = /^(?=.*[A-Za-z])[^<>\\'"*\P{ASCII}]{1,22}$/u;
 
 /** A session as Stripe writes one, with the values it was made from. */
 interface FakeSession {
@@ -33,6 +40,7 @@ interface FakeRefund {
   payment_intent: string;
   charge: string;
   metadata: { refund_part_id: string };
+  failure_reason?: string;
 }
 
 interface FakeDispute {
@@ -42,6 +50,9 @@ interface FakeDispute {
   amount: number;
   payment_intent: string;
   charge: string;
+  reason: string;
+  created: number;
+  evidence_details: { due_by: number | null };
 }
 
 /** A webhook as it arrives: the exact body and its signature header. */
@@ -51,8 +62,9 @@ export interface FakeWebhook {
 }
 
 /**
- * The payment provider for tests: everything in memory, with Stripe's rules on idempotency keys
- * and refunds, and events that are written and signed as Stripe does. The test plays the person
+ * The payment provider for tests: everything in memory, with Stripe's rules on what a page and a
+ * refund may be and how long an idempotency key lasts, and events written and signed as Stripe
+ * does. The test plays the person
  * on the payment page (`pay`, `expire`) and Stripe itself (`webhook`, `dispute`).
  */
 export class FakeStripe implements PaymentProvider {
@@ -68,6 +80,7 @@ export class FakeStripe implements PaymentProvider {
     checkout: 0,
     get: 0,
     refund: 0,
+    find: 0,
     methods: 0,
   };
   /**
@@ -75,7 +88,8 @@ export class FakeStripe implements PaymentProvider {
    * (`UNAVAILABLE`), so only a repeat with the same key shows what happened.
    */
   failNext: PaymentErrorCode | "lostAnswer" | null = null;
-  readonly #answers = new Map<string, { asked: string; answer: unknown }>();
+  readonly #answers = new Map<string, { asked: string; answer: unknown; at: number }>();
+  #skipped = 0;
   #made = 0;
 
   ensureCustomer({ walletId, name }: { walletId: string; name: string }) {
@@ -91,7 +105,9 @@ export class FakeStripe implements PaymentProvider {
   createCheckout(input: CheckoutInput) {
     return this.#call("checkout", () =>
       this.#once(`topup:${input.topUpId}`, input, () => {
-        if (!this.savedMethods.has(input.customerId)) throw new PaymentError("REFUSED");
+        if (!this.savedMethods.has(input.customerId) || !this.#isPage(input)) {
+          throw new PaymentError("REFUSED");
+        }
         const id = this.#id("cs_test");
         const url = `https://checkout.stripe.test/${id}`;
         const session: FakeSession = {
@@ -153,6 +169,15 @@ export class FakeStripe implements PaymentProvider {
     );
   }
 
+  findRefund({ partId, paymentIntentId }: { partId: string; paymentIntentId: string }) {
+    return this.#call("find", () => {
+      const found = [...this.refunds.values()].find(
+        (r) => r.payment_intent === paymentIntentId && r.metadata.refund_part_id === partId,
+      );
+      return found ? readRefund(found) : null;
+    });
+  }
+
   hasSavedMethod(customerId: string) {
     return this.#call("methods", () => this.#methods(customerId).length > 0);
   }
@@ -161,6 +186,11 @@ export class FakeStripe implements PaymentProvider {
     return this.#call("methods", () => {
       this.#methods(customerId).length = 0;
     });
+  }
+
+  /** Moves Stripe's clock on. After 24 hours it has forgotten an idempotency key. */
+  passTime(ms: number): void {
+    this.#skipped += ms;
   }
 
   /**
@@ -197,6 +227,9 @@ export class FakeStripe implements PaymentProvider {
       amount: amountCents,
       payment_intent: paymentIntentId,
       charge: paymentIntentId.replace("pi_", "ch_"),
+      reason: "fraudulent",
+      created: Math.floor(this.#now() / 1000),
+      evidence_details: { due_by: Math.floor((this.#now() + 7 * DAY) / 1000) },
     };
   }
 
@@ -229,6 +262,22 @@ export class FakeStripe implements PaymentProvider {
     return `${prefix}_fake${++this.#made}`;
   }
 
+  #now(): number {
+    return Date.now() + this.#skipped;
+  }
+
+  /** What Stripe checks before it makes a page. */
+  #isPage({ amountCents, feeCents, statementName, expiresAt }: CheckoutInput): boolean {
+    // Sent in whole seconds, as the adapter does.
+    const open = Math.floor(expiresAt.getTime() / 1000) * 1000 - this.#now();
+    return (
+      amountCents + feeCents >= CHARGE_MIN_CENTS &&
+      (statementName === null || STATEMENT_SUFFIX.test(statementName)) &&
+      open >= 30 * MINUTE &&
+      open <= DAY
+    );
+  }
+
   #session(id: string): FakeSession {
     const session = this.sessions.get(id);
     if (!session) throw new PaymentError("REFUSED");
@@ -245,12 +294,12 @@ export class FakeStripe implements PaymentProvider {
   #once<T>(key: string, values: object, make: () => T): T {
     const asked = JSON.stringify(values);
     const before = this.#answers.get(key);
-    if (before) {
+    if (before && this.#now() - before.at < DAY) {
       if (before.asked !== asked) throw new PaymentError("UNAVAILABLE");
       return before.answer as T;
     }
     const answer = make();
-    this.#answers.set(key, { asked, answer });
+    this.#answers.set(key, { asked, answer, at: this.#now() });
     return answer;
   }
 

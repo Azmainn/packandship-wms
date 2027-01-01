@@ -63,7 +63,7 @@ function stripe(...replies: Reply[]) {
     return Promise.resolve(
       new Response(JSON.stringify(reply.body), {
         status: reply.status ?? 200,
-        headers: { "content-type": "application/json" },
+        headers: { "content-type": "application/json", "request-id": "req_1" },
       }),
     );
   };
@@ -76,6 +76,9 @@ function stripe(...replies: Reply[]) {
 }
 const failure = (type: string, code = "x") => ({
   error: { type, code, message: `secret words about cus_1 and ${KEY}` },
+});
+const list = (items: object[], has_more: boolean) => ({
+  body: { object: "list", data: items, has_more, url: "/v1/x" },
 });
 const codeOf = async (call: Promise<unknown>) => {
   const error: unknown = await call.then(
@@ -227,6 +230,7 @@ describe("the other calls", () => {
       amountCents: 500,
       paymentIntentId: "pi_1",
       chargeId: "ch_1",
+      failureReason: null,
     });
     expect(sent).toEqual([
       {
@@ -243,14 +247,45 @@ describe("the other calls", () => {
     ]);
   });
 
-  it("says whether a method is saved, and detaches every one, page after page (AC-17)", async () => {
-    const list = (ids: string[], has_more: boolean) => ({
-      body: { object: "list", data: ids.map((id) => ({ id })), has_more, url: "/v1/x" },
-    });
-    expect(await stripe(list(["pm_1"], true)).provider.hasSavedMethod("cus_1")).toBe(true);
-    expect(await stripe(list([], false)).provider.hasSavedMethod("cus_1")).toBe(false);
+  it("finds the refund of one part among all of the payment, page after page", async () => {
+    const other = { ...refund, id: "re_0", metadata: {} };
+    const ask = { partId: "part-1", paymentIntentId: "pi_1" };
+    const { provider, sent } = stripe(list([other], true), list([refund], false));
+    expect(await provider.findRefund(ask)).toMatchObject({ refundId: "re_1", partId: "part-1" });
+    expect(sent.map(({ method, path }) => `${method} ${path}`)).toEqual([
+      "GET /v1/refunds?payment_intent=pi_1&limit=100",
+      "GET /v1/refunds?payment_intent=pi_1&limit=100&starting_after=re_0",
+    ]);
+    expect(await stripe(list([other], false)).provider.findRefund(ask)).toBeNull();
+  });
 
-    const { provider, sent } = stripe(list(["pm_1", "pm_2"], true), list(["pm_3"], false), {
+  it("counts an answer of another shape as no answer", async () => {
+    const none = { body: { object: "customer" } };
+    const wallet = { walletId: "w1", name: "Acme" };
+    const ask = { partId: "p", paymentIntentId: "pi_1" };
+    for (const call of [
+      () => stripe(none).provider.ensureCustomer(wallet),
+      () => stripe({ body: { id: "" } }).provider.ensureCustomer(wallet),
+      () => stripe(none).provider.hasSavedMethod("cus_1"),
+      () => stripe(none).provider.removeSavedMethods("cus_1"),
+      () => stripe(list([], true)).provider.removeSavedMethods("cus_1"),
+      () => stripe(none).provider.findRefund(ask),
+      () => stripe(list([{ id: "re_1" }], false)).provider.findRefund(ask),
+    ]) {
+      expect(await codeOf(call()), String(call)).toBe("UNAVAILABLE");
+    }
+  });
+
+  it("says whether a method is saved, and detaches every one, page after page (AC-17)", async () => {
+    const methods = (ids: string[], more: boolean) =>
+      list(
+        ids.map((id) => ({ id })),
+        more,
+      );
+    expect(await stripe(methods(["pm_1"], true)).provider.hasSavedMethod("cus_1")).toBe(true);
+    expect(await stripe(methods([], false)).provider.hasSavedMethod("cus_1")).toBe(false);
+
+    const { provider, sent } = stripe(methods(["pm_1", "pm_2"], true), methods(["pm_3"], false), {
       body: { id: "pm" },
     });
     await provider.removeSavedMethods("cus_1");
@@ -276,6 +311,17 @@ describe("a call that fails (AC-27)", () => {
       const { call } = send({ status, body: failure("invalid_request_error") });
       expect(await codeOf(call), String(status)).toBe("REFUSED");
     }
+  });
+
+  it("carries Stripe's own code and the id of the call, for logs", async () => {
+    const { call } = send({
+      status: 400,
+      body: failure("invalid_request_error", "charge_already_refunded"),
+    });
+    await expect(call).rejects.toMatchObject({
+      code: "REFUSED",
+      detail: { reason: "charge_already_refunded", requestId: "req_1" },
+    });
   });
 
   it("is no definite answer otherwise", async () => {

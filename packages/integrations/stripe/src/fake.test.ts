@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { FakeStripe } from "./fake";
 import type { CheckoutInput } from "./port";
 
+const inMinutes = (minutes: number) => new Date(Date.now() + minutes * 60_000);
+
 // The fake stands in for Stripe in every later test, so its own rules are checked here.
 let fake: FakeStripe;
 let input: CheckoutInput;
@@ -15,7 +17,7 @@ beforeEach(async () => {
     feeCents: 105,
     successUrl: "https://app.example/ok",
     cancelUrl: "https://app.example/back",
-    expiresAt: new Date(),
+    expiresAt: inMinutes(35),
     statementName: null,
     saveMethod: false,
   };
@@ -70,6 +72,69 @@ describe("FakeStripe", () => {
     await expect(fake.createCheckout({ ...input, amountCents: 1 })).rejects.toMatchObject(
       unavailable,
     );
+  });
+
+  it("refuses a page that Stripe refuses", async () => {
+    let made = 0;
+    const tryWith = (over: Partial<CheckoutInput>) =>
+      fake.createCheckout({ ...input, topUpId: `try-${++made}`, ...over });
+    for (const over of [
+      { expiresAt: new Date() },
+      // Exactly 30 minutes is less by the time the call arrives.
+      { expiresAt: inMinutes(30) },
+      { expiresAt: inMinutes(24 * 60 + 1) },
+      { statementName: "2468" },
+      { statementName: "  " },
+      { statementName: "ACME*3PL" },
+      { statementName: "A".repeat(23) },
+      { amountCents: 49, feeCents: 0 },
+      { customerId: "cus_none" },
+    ]) {
+      await expect(tryWith(over), JSON.stringify(over)).rejects.toMatchObject(refused);
+    }
+    expect(fake.sessions.size).toBe(0);
+    for (const over of [
+      { expiresAt: inMinutes(31) },
+      { statementName: "ACME 3PL" },
+      // The lowest charge is about the whole payment, so a small fee line is fine.
+      { amountCents: 2_500, feeCents: 30 },
+      { amountCents: 49, feeCents: 1 },
+    ]) {
+      await expect(tryWith(over), JSON.stringify(over)).resolves.toBeTruthy();
+    }
+  });
+
+  it("repeats an open page under its key, though its expiry is now under 30 minutes", async () => {
+    const first = await fake.createCheckout(input);
+    fake.passTime(20 * 60_000);
+    expect(await fake.createCheckout(input)).toEqual(first);
+    await expect(fake.createCheckout({ ...input, topUpId: "topup-2" })).rejects.toMatchObject(
+      refused,
+    );
+  });
+
+  it("forgets a key after 24 hours: the same refund goes out again, unless looked up", async () => {
+    const paymentIntentId = await paidPayment();
+    const part = { partId: "p1", paymentIntentId, amountCents: 500 };
+    expect(await fake.findRefund(part)).toBeNull();
+    fake.failNext = "lostAnswer";
+    await expect(fake.createRefund(part)).rejects.toMatchObject(unavailable);
+    fake.passTime(23 * 3_600_000);
+    const sent = await fake.createRefund(part);
+    expect(await fake.findRefund(part)).toEqual(sent);
+    expect(await fake.findRefund({ ...part, partId: "p2" })).toBeNull();
+    fake.passTime(3_600_000);
+    expect((await fake.createRefund(part)).refundId).not.toBe(sent.refundId);
+    expect(fake.refunds.size).toBe(2);
+  });
+
+  it("refuses a full refund again after 24 hours, though the first one went out", async () => {
+    const paymentIntentId = await paidPayment();
+    const part = { partId: "p1", paymentIntentId, amountCents: 2_605 };
+    const sent = await fake.createRefund(part);
+    fake.passTime(24 * 3_600_000);
+    await expect(fake.createRefund(part)).rejects.toMatchObject(refused);
+    expect(await fake.findRefund(part)).toEqual(sent);
   });
 
   it("never refunds more than was paid, nor twice for one part", async () => {

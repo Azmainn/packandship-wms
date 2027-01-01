@@ -74,6 +74,15 @@ describe("parseEvent: who sent it (AC-14)", () => {
     expect(real.parseEvent(rawBody, signature).livemode).toBe(true);
   });
 
+  it("says so when a signed body is no event", () => {
+    const body = JSON.stringify({ hello: 1 });
+    const signature = Stripe.webhooks.generateTestHeaderString({
+      payload: body,
+      secret: fake.webhookSecret,
+    });
+    expect(code(() => real.parseEvent(Buffer.from(body), signature))).toBe("BAD_ANSWER");
+  });
+
   it("takes a type we do not handle, also with no id in its object", () => {
     const { rawBody, signature } = fake.webhook("balance.available", { amount: 1 });
     expect(real.parseEvent(rawBody, signature)).toMatchObject({
@@ -119,6 +128,9 @@ describe("readEvent: what it says (AC-11 to AC-13, AC-21, AC-28)", () => {
         kind: "dispute",
         dispute: {
           disputeId: dispute.id,
+          reason: "fraudulent",
+          createdAt: new Date(dispute.created * 1000),
+          evidenceDueBy: new Date(dispute.evidence_details.due_by! * 1000),
           status: "warning_needs_response",
           amountCents: 900,
           paymentIntentId: "pi_1",
@@ -137,7 +149,7 @@ describe("readEvent: what it says (AC-11 to AC-13, AC-21, AC-28)", () => {
       charge: "ch_1",
     };
     for (const type of ["refund.created", "refund.updated", "refund.failed"]) {
-      expect(readOf(type, { ...byHand, metadata: {} }), type).toEqual({
+      expect(readOf(type, { ...byHand, metadata: {}, failure_reason: "declined" }), type).toEqual({
         kind: "refund",
         refund: {
           refundId: "re_1",
@@ -146,6 +158,7 @@ describe("readEvent: what it says (AC-11 to AC-13, AC-21, AC-28)", () => {
           amountCents: 5,
           paymentIntentId: null,
           chargeId: "ch_1",
+          failureReason: "declined",
         },
       });
     }

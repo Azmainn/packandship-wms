@@ -38,7 +38,13 @@ const refundSchema = z.object({
   payment_intent: ref,
   charge: ref,
   metadata: z.record(z.string(), z.string()).nullish(),
+  failure_reason: z.string().nullish(),
 });
+
+const date = z
+  .number()
+  .int()
+  .transform((seconds) => new Date(seconds * 1000));
 
 const disputeSchema = z.object({
   id: z.string(),
@@ -46,7 +52,19 @@ const disputeSchema = z.object({
   amount: cents,
   payment_intent: ref,
   charge: ref,
+  reason: z.string(),
+  created: date,
+  evidence_details: z.object({ due_by: date.nullish() }).nullish(),
 });
+
+const customerSchema = z.object({ id: z.string().startsWith("cus_") });
+
+const idSchema = z.looseObject({ id: z.string().min(1) });
+
+const pageSchema = z
+  .object({ data: z.array(idSchema), has_more: z.boolean() })
+  // The next page starts after the last one.
+  .refine(({ data, has_more }) => data.length > 0 || !has_more);
 
 const fraudWarningSchema = z.object({ payment_intent: ref, charge: ref });
 
@@ -89,8 +107,22 @@ export function readRefund(value: unknown): Refund {
     amountCents: refund.amount,
     paymentIntentId: refund.payment_intent,
     chargeId: refund.charge,
+    failureReason: refund.failure_reason ?? null,
   };
 }
+
+export const readCustomerId = (value: unknown): string => read(customerSchema, value).id;
+
+/** One page of a list, and the id its next page starts after. */
+export function readPage<T>(
+  readItem: (value: unknown) => T,
+  value: unknown,
+): { items: T[]; next: string | null } {
+  const { data, has_more } = read(pageSchema, value);
+  return { items: data.map(readItem), next: has_more ? data.at(-1)!.id : null };
+}
+
+export const readId = (value: unknown): string => read(idSchema, value).id;
 
 function readDispute(value: unknown): Dispute {
   const dispute = read(disputeSchema, value);
@@ -100,6 +132,9 @@ function readDispute(value: unknown): Dispute {
     amountCents: dispute.amount,
     paymentIntentId: dispute.payment_intent,
     chargeId: dispute.charge,
+    reason: dispute.reason,
+    createdAt: dispute.created,
+    evidenceDueBy: dispute.evidence_details?.due_by ?? null,
   };
 }
 

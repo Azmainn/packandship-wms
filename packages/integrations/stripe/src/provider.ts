@@ -1,6 +1,14 @@
 import Stripe from "stripe";
 import { PaymentError, type PaymentProvider } from "./port";
-import { parseSignedEvent, readCheckout, readRefund, readStoredEvent } from "./read";
+import {
+  parseSignedEvent,
+  readCheckout,
+  readCustomerId,
+  readId,
+  readPage,
+  readRefund,
+  readStoredEvent,
+} from "./read";
 
 /** A call that takes longer has no answer. Two tries fit in the 30 seconds a browser waits. */
 const TIMEOUT_MS = 10_000;
@@ -19,6 +27,12 @@ function isRefusal(error: unknown): boolean {
   if (!(error instanceof Stripe.errors.StripeError)) return false;
   if (error instanceof Stripe.errors.StripeIdempotencyError) return false;
   return [400, 402, 404].includes(error.statusCode ?? 0);
+}
+
+/** Stripe's error code and the id of the call, which hold no secret and no person's data. */
+function detailOf(error: unknown): PaymentError["detail"] {
+  if (!(error instanceof Stripe.errors.StripeError)) return {};
+  return { reason: error.code, requestId: error.requestId };
 }
 
 /**
@@ -43,12 +57,12 @@ export function createStripeProvider(options: {
     telemetry: false,
   });
 
-  /** Stripe's errors hold our values and its words, so only a code leaves. */
+  /** Stripe's errors hold our values and its words, so only codes leave. */
   async function call<T>(send: () => Promise<T>): Promise<T> {
     try {
       return await send();
     } catch (error) {
-      throw new PaymentError(isRefusal(error) ? "REFUSED" : "UNAVAILABLE");
+      throw new PaymentError(isRefusal(error) ? "REFUSED" : "UNAVAILABLE", detailOf(error));
     }
   }
   /** Reads an answer. One we can't read came after the call, which may have worked. */
@@ -58,6 +72,28 @@ export function createStripeProvider(options: {
     } catch {
       throw new PaymentError("UNAVAILABLE");
     }
+  }
+
+  /** Every item of a list, page after page. */
+  async function all<T>(
+    send: (page: { limit: number; starting_after?: string }) => Promise<unknown>,
+    readItem: (value: unknown) => T,
+  ): Promise<T[]> {
+    const items: T[] = [];
+    let after: string | null = null;
+    do {
+      const query: { limit: number; starting_after?: string } = {
+        limit: 100,
+        ...(after === null ? {} : { starting_after: after }),
+      };
+      const page: { items: T[]; next: string | null } = answer(
+        (value) => readPage(readItem, value),
+        await call(() => send(query)),
+      );
+      items.push(...page.items);
+      after = page.next;
+    } while (after !== null);
+    return items;
   }
 
   const line = (name: string, cents: number) => ({
@@ -73,7 +109,7 @@ export function createStripeProvider(options: {
           { idempotencyKey: `customer:${walletId}` },
         ),
       );
-      return { customerId: customer.id };
+      return { customerId: answer(readCustomerId, customer) };
     },
 
     // No `payment_method_types`: the Stripe account says which methods are offered.
@@ -130,21 +166,26 @@ export function createStripeProvider(options: {
       return answer(readRefund, refund);
     },
 
+    // By the id we put in its metadata: Stripe's search doesn't cover refunds.
+    async findRefund({ partId, paymentIntentId }) {
+      const refunds = await all(
+        (page) => stripe.refunds.list({ payment_intent: paymentIntentId, ...page }),
+        readRefund,
+      );
+      return refunds.find((refund) => refund.partId === partId) ?? null;
+    },
+
     async hasSavedMethod(customerId) {
       const page = await call(() => stripe.customers.listPaymentMethods(customerId, { limit: 1 }));
-      return page.data.length > 0;
+      return answer((value) => readPage(readId, value), page).items.length > 0;
     },
 
     async removeSavedMethods(customerId) {
-      await call(async () => {
-        const methods: string[] = [];
-        for await (const { id } of stripe.customers.listPaymentMethods(customerId, {
-          limit: 100,
-        })) {
-          methods.push(id);
-        }
-        for (const id of methods) await stripe.paymentMethods.detach(id);
-      });
+      const ids = await all(
+        (page) => stripe.customers.listPaymentMethods(customerId, page),
+        readId,
+      );
+      for (const id of ids) await call(() => stripe.paymentMethods.detach(id));
     },
   };
 }

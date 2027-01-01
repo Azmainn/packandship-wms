@@ -3,4 +3,12 @@ export { createStripeProvider } from "./provider";
 /** @public The routes and jobs of spec 0030 act on its code. */
 export { PaymentError } from "./port";
 /** @public What the routes and jobs of spec 0030 are given. */
-export type { PaymentProvider } from "./port";
+export type {
+  Checkout,
+  CheckoutInput,
+  Dispute,
+  PaymentEvent,
+  PaymentEventObject,
+  PaymentProvider,
+  Refund,
+} from "./port";
