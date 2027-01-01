@@ -2,13 +2,16 @@
 
 The build spec is [index.md](index.md). This file is the record of why: the problem, the options, the owner's answers, the calls made for him with their runner ups, and the sources. A build does not need it.
 
+Edited 1 Jan 2027: wave A plan edits. What changed and why is under "Changed by the wave A plan" below.
+Edited 2 Jan 2027: Ayaz's answers of 1 and 2 Jan 2027, under "Changed on 2 Jan 2027" below.
+
 ## Context
 
 > ⚠️ Premise note:
-> 1. This spec leans on two specs that are not built. Spec 0032 (platform role and finance screen shell) is not written yet: the role names, the platform scope, `app.is_platform()`, the audit of platform reads and `platform_settings` are assumed here as spec 0029 assumes them. Spec 0029 gives the price snapshot and `reversalOf`. The migration here can't merge before both.
+> 1. This spec leans on two specs that are not built. Spec 0032 (platform role and finance screen shell) is written and accepted since 1 Jan 2027: the role names, the platform scope, `app.is_platform()`, the access row on platform reads and `platform_settings` are its own, and this spec builds on them. Spec 0029 gives the price snapshot and `reversalOf` in its PR 1. The migration here (slot 0023) can't merge before spec 0032 PR 1; it does not wait for spec 0029 PR 2.
 > 2. The feature grew beyond the text of scope row 29. The owner's answers added a card fee, chargebacks, refunds of unused balance, saved cards, the amount owed to each 3PL and the platform's own actions. They stay in one spec because they all write the same two ledgers and share one webhook; they are built as six PRs.
 > 3. Compliance: card data is in scope of PCI DSS (the card industry's security standard). It never reaches our systems, because only Stripe's hosted page takes it. Holding prepaid money for other companies' clients raises legal questions that no code answers; they are a gate for live keys and are listed in the Follow-up of `index.md`.
-> 4. ADR 0007 item 9 put the platform console after Phase 2. The owner's answer of 1 Jan 2027 brings the platform role into Phase 2, so that ADR needs one amending line (spec 0029 says the same).
+> 4. ADR 0007 item 9 put the platform console after Phase 2. ADR 0007 item 11 (1 Jan 2027) brings the platform role into Phase 2.
 
 Every client is prepaid (ADR 0001): a label the wallet can't cover is blocked before anything is bought. ADR 0007 made the platform the holder of that money. Every client of every 3PL pays into Pack and Ship's own Stripe account, Pack and Ship pays the carriers, and for each label it owes the 3PL that 3PL's markup. So three parties must agree on the same cents: the client (what was paid in and spent), the 3PL (what it is owed), and the platform (what Stripe and the carrier say).
 
@@ -123,7 +126,7 @@ Accepted by Ayaz on 1 Jan 2027, calls 1 to 30:
 
 Made while writing (each can be overruled; calls 34 and 38 change a call the owner had accepted, so they need his yes):
 
-31. The policies use `app.is_platform()` inside the `pns_app` rules, as spec 0029 does, so the two specs match. My first recommendation, a separate database login for platform reads, is passed to spec 0032 as an open point; if 0032 takes it, both specs change the same way.
+31. The policies use `app.is_platform()` inside the `pns_app` rules, as spec 0029 does, so the two specs match. My first recommendation, a separate database login for platform reads, was passed to spec 0032 as an open point. It is closed: the owner chose the same login with a flag (ADR 0007 item 11; spec 0032, option 3 refused).
 32. The second approval setting refuses an adjustment above the limit. The confirmed tables hold no pending adjustment, so a real two person flow is a Follow-up.
 33. A platform user can open a refund request for a wallet, because the users of an archived client are outside its scope; leave archived balances to a later spec.
 34. Changes call 9. The ledger key of a top up is our own top up id (`topup:<topup id>`), and the Stripe payment id is unique on the top up row. The effect is the same, one credit per payment, and the key is known before Stripe answers; the Stripe payment id as the ledger key, as first accepted.
@@ -138,6 +141,59 @@ Made while writing (each can be overruled; calls 34 and 38 change a call the own
 43. A top up that never got a Stripe session is cancelled after one hour; left as `created`.
 44. Problems with Stripe events go on the platform work list and not in `exceptions`, which needs a store.
 
+## Changed by the wave A plan (1 Jan 2027)
+
+The moderator's plan (`docs/reviews/2027-01-01-phase-2-wave-a-plan.md`, edits W1 to W17), spec 0032's section "Changes owed by other specs" and Ayaz's answers Q3 to Q5 (ADR 0007 items 16 to 18) changed the build spec as follows.
+
+Decided by the owner or by an accepted spec:
+
+45. No fallback `platform_settings` table. Spec 0032 creates it, and this spec adds nine keys to its registry; `platform_timezone` is spec 0032's (W1, plan C1).
+46. The platform roles are `platform_admin` and `platform_finance`, on the same database login with a flag. Routes name actions through `PLATFORM_PERMISSIONS` and `@CanPlatform`, never a role string. `platform.settings.manage` belongs to spec 0032 (W2, W3).
+47. A buyer's scope may write the two label share entries and may never read them (Q3, W7). Ayaz's yes named a client, a supervisor and an operator buying a label.
+48. The ledger is tightened in the database: a `carrier_adjustment` needs the platform or the system, and a `void_refund` must match its `label_debit` exactly (Q4, W8). This adds a fourth guard, `WL003`, to the three of call 39.
+49. The seven SECURITY DEFINER functions are approved, each with one login, no `PUBLIC` access, a pinned `search_path`, a row cap and a catalog test (Q5, W9).
+50. The house 3PL's share is posted like any other, and its payout is marked internal, with no bank transfer and no bank reference (spec 0032).
+51. The work list opens one target scope per 3PL, each with its access row (spec 0032). This narrows call 40: the one function still finds the lines across 3PLs, and the route reads each 3PL's lines inside that 3PL's own scope.
+52. Each PR registers only its own audit actions, events, jobs and queues (W4). Return addresses come from `WEB_ORIGIN` (W5). The controllers live in `apps/api/src/billing/` (W13). `billing.refund-send` ignores a rejected request (W15). The Stripe adapter and `topUpFee` may be built before the migration slot (W16). The migration is slot 0023 (W17). User columns get a plain key to `users (id)` (W10). The migration grants update on `statement_name` only, and the rules of `organizations` stay with spec 0032 (W11).
+
+Made while applying the edits, where the plan's short text left the how open (each can be overruled; runner up after the semicolon):
+
+53. W6, "resend events left `received`": the route stores the event, then sends the job, and answers `500` when the send fails so that Stripe delivers again; a repeat of an event still `received` sends the job again. This needs no new function; a sweep by the 5 minute job, which would need an eighth SECURITY DEFINER function to list those events and so a new yes from Ayaz.
+54. W12, the nightly report of a client without a wallet: `app.wallet_ledger_differences` returns those clients as rows of kind `no_wallet`, so the count of functions stays seven; a new finder.
+55. W12, the Billing command is named `createWalletForClient` and writes no audit row of its own, because `client.created` is the record; its own audit action.
+56. W7, how a buyer's scope writes without reading: the writer makes the id itself and inserts with `ON CONFLICT (event_key) DO NOTHING` and no `RETURNING`, and the capture and void commands answer `sharePosted` and `shareReversed` in place of the share row; a definer function that posts the share.
+57. W7, staff whose scope covers every client can still read `partner_ledger` at the database level, because the read rule is the whole org scope; they are kept out by `partner.read`. Stated in the security model; a role check inside the read rule, which the database has no helper for today.
+58. W8, the match is checked by a trigger, `app.wallet_entry_guard`, with error code `WL003`; a check inside `app.apply_wallet_entry`.
+59. W9, the logins: the four Stripe event functions and the work list run as `pns_app`, the two job finders as `pns_relay`; caps of one row, 1,000 and 100.
+60. The house payout: `partner_payouts.method` gains `internal`, set from `organizations.is_house` and never from the request, and a bank reference sent for the house 3PL is refused; a boolean column.
+61. The freeze email goes to every person `readPlatformContacts` returns, with no role filter, because both platform roles do all money work; `platform_finance` only.
+62. Spec 0032's allow list (its AC-6) is written out for this spec's tables: nine tables a platform command writes, and `wallet_disputes` closed to the platform; leaving it to the builder.
+
+Two points were still open after these edits: the update rule on `organizations` that spec 0032 owed, and how the nightly job empties event payloads with only the seven functions. Both were settled on 2 Jan 2027, below.
+
+## Changed on 2 Jan 2027
+
+Ayaz answered the two open points, and three questions from the review of the Stripe adapter (`docs/reviews/2027-01-01-0030-pr1a.md`).
+
+Decided by the owner:
+
+63. An eighth SECURITY DEFINER function empties the payload of events older than 30 days: for `pns_relay` only, capped, returning a count, on the conditions of call 49. This changes call 49 from seven to eight.
+64. The update rule on `organizations` goes into spec 0032's migration: a platform scope may update the row of its target 3PL, and only the column this spec grants.
+65. A payment page stays open 35 minutes. The end time is stored on the top up and sent unchanged on every repeat, because Stripe counts its 30 minute floor when the call arrives.
+66. The refund job stops sending a part after 23 hours and then checks Stripe, because Stripe may remove an idempotency key once it is 24 hours old. Anything unclear goes on the platform work list.
+67. A statement name needs at least one letter, as Stripe asks of a statement suffix. It is capital letters and digits only, with no space.
+
+Made while applying them (each can be overruled; runner up after the semicolon):
+
+68. The purge is `app.stripe_event_payloads_purge(limit)`, 1,000 events per call, with the 30 days fixed inside the function so no caller can empty a younger event; the age as an input.
+69. The 23 hours are counted from the part's `created_at`, which is the approval and so never later than the first call to Stripe; a new column for the first send.
+70. The lookup is a port method `findRefund` that lists the payment's refunds and matches `metadata[refund_part_id]`. Exactly one match is taken. No match, several matches or no answer all count as unclear; treating "no match" as safe to send again under a new key, which the owner's "stop and check Stripe" rules out for the job.
+71. An unclear part has no new status: it is a part still `pending` with no Stripe refund id after 23 hours, and the work list function finds it that way; a new status value.
+72. The statement name keeps its shortest length of 2. The owner's answer named the longest length and the letter, not the shortest; a shortest length of 1.
+73. The statement name is not stored on the top up. A name changed between two tries of one top up makes Stripe refuse the repeat, and that top up ends through the check of AC-15; a copy of the name on the top up row, which is a new column.
+
+Left open, in the Follow-up of `index.md`: the platform action that settles an unclear refund part. Not written, because no answer covers it: what the top up route answers when Stripe refuses a repeat for too little time left, and what a `REFUSED` from `createRefund` does to a part whose earlier call got no answer (the review's note 1 and its finding MIN-2).
+
 ## What was checked in Stripe's docs
 
 - A hosted Checkout Session in `payment` mode, its parameters, the 30 minute shortest expiry, and that fulfilment must come from a webhook handler that is safe to run twice and checks `payment_status`.
@@ -149,13 +205,19 @@ Made while writing (each can be overruled; calls 34 and 38 change a call the own
 - `statement_descriptor_suffix` is for card payments and at most 22 characters.
 - Listing a customer's payment methods and detaching one exist as API calls.
 - Stripe's automatic surcharge for Checkout is a private preview, US only, through a third party app.
+- Read on 2 Jan 2027: for API v1 Stripe saves the status and body of the first request under an idempotency key, replays it on a repeat, `500` errors included, compares the parameters of a repeat with the first call and errors when they differ, and removes keys once they are at least 24 hours old, after which a reused key counts as a new request.
+- Read on 2 Jan 2027: the list of refunds (`GET /v1/refunds`) takes `payment_intent`, `charge`, `created`, `limit` (1 to 100) and the two paging cursors, and each refund in it carries its `metadata`.
+- From the review of the Stripe adapter, which quotes Stripe's pages: a Checkout Session's expiry may be 30 minutes to 24 hours after its creation, counted by Stripe; a statement descriptor suffix must hold at least one letter.
 
 Not checked, and so not relied on: Stripe's US fee figures (the pricing page served another country), how long after payment a card can still be refunded, and the exact space left for the statement suffix. The surcharge limits quoted in the Follow-up come from Stripe's guide pages through a search summary and are pointers for the lawyer.
 
 ## References
 
 **Project sources**:
-- ADR 0007 (three levels, who holds the money, two price layers, visibility); ADR 0001 item 3 (prepaid only); ADR 0002 (Shipped at label purchase, void).
+- ADR 0007 (three levels, who holds the money, two price layers, visibility; items 11, 13, 14 and 16 to 18 of 1 Jan 2027); ADR 0001 item 3 (prepaid only); ADR 0002 (Shipped at label purchase, void).
+- `docs/reviews/2027-01-01-phase-2-wave-a-plan.md` (edits W1 to W17, conflicts C1 to C3 and C8 to C15, answers Q3 to Q5, the migration slots).
+- `docs/reviews/2027-01-01-0030-pr1a.md` (the review of the Stripe adapter: the expiry, refunds after 24 hours, the letter in the statement name).
+- Spec 0032 (the platform scope, `PLATFORM_PERMISSIONS`, `platform_settings` and its registry, `readPlatformContacts`, the house 3PL, the allow list, and its section "Changes owed by other specs").
 - `CLAUDE.md` rules 2, 4, 5, 8, 9, 10, 11, 12, 14; `ARCHITECTURE.md` sections 7, 11.2 and 12; `docs/blueprint.md` slides 23 and 24 and its payment and legal review line ("No cash transfer or withdrawal assumed").
 - Spec 0029 (price snapshot, `reversalOf`, `app.is_platform()`, money levels); spec 0003 (row level security); spec 0005 (policy table); spec 0006 (audit and outbox); spec 0017 (the stock ledger pattern: insert only, a trigger for the balance, a nightly check); spec 0026 (webhook inbox).
 - `packages/domain/src/policy/table.ts`, `packages/db/src/schema.test.ts` (`TABLE_CLASSES`), migration 0012 (stock ledger), `apps/api/src/common/idempotency-key.ts`.
@@ -178,6 +240,8 @@ Not checked, and so not relied on: Stripe's US fee figures (the pricing page ser
 - Disputes API: https://docs.stripe.com/disputes/api
 - Refund and cancel payments: https://docs.stripe.com/refunds
 - Create a refund: https://docs.stripe.com/api/refunds/create
+- List all refunds (read on 2 Jan 2027): https://docs.stripe.com/api/refunds/list
+- Idempotent requests (read on 2 Jan 2027): https://docs.stripe.com/api/idempotent_requests
 - List a customer's payment methods: https://docs.stripe.com/api/payment_methods/customer_list
 - Detach a payment method: https://docs.stripe.com/api/payment_methods/detach
 - ACH Direct Debit: https://docs.stripe.com/payments/ach-direct-debit

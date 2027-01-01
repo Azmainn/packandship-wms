@@ -2,6 +2,7 @@
 
 **Date**: 2027-01-01
 **Status**: Accepted (Ayaz, 1 Jan 2027)
+Edited 1 Jan 2027: wave A plan edits (P1 to P5 of `docs/reviews/2027-01-01-phase-2-wave-a-plan.md`).
 
 ## Summary
 
@@ -13,12 +14,12 @@ Scope row: 30 in `docs/scope/shipping.md`. Build approach: Tracer Bullet. Tier: 
 
 **Depends on**:
 
-- **The ADR 0007 rules PR**, which adds `client_admin` to `labels.buy`. This spec does not change that row of the policy table. Until that PR merges, a client can read a package and can't save one.
-- **Migration number**: the next free one at build time, after 0020 (spec 0026), the platform role, markup and wallet migrations. The moderator sets it. The migration touches no table of those specs.
+- **The `labels.buy` row for `client_admin`**. The main session adds it to `packages/domain/src/policy/table.ts` in its own policy PR, after Phase 1's exit check passes and before PR 2 of this spec (plan C5). The rules text changes in a separate PR now. No PR of this spec changes that row of the policy table. Until the policy PR merges, a client can read a package and can't save one.
+- **Migration number**: slot 0022, in PR 1, after 0021 (spec 0032 PR 1) and before 0023 (spec 0030). One migration is open at a time (ADR 0007 item 16). The migration touches no table of those specs.
 
 ## Context
 
-> ⚠️ Premise note: this spec leans on things that are not built. `fulfillments` does not exist, so a package hangs on its order here and the row 31 spec adds the link to a fulfillment. Rates (row 26) and buying (row 31) have no spec yet, so this spec only states what they may rely on: a package that is ready or not, and its revision. Spec 0029 (markup) is being written at the same time and needs all three sizes of every package for dimensional weight (the weight a carrier bills for a large, light box).
+> ⚠️ Premise note: this spec leans on things that are not built. `fulfillments` does not exist, so a package hangs on its order here and the row 31 spec adds the link to a fulfillment. Rates (row 26) and buying (row 31) have no spec yet, so this spec only states what they may rely on: a package that is ready or not, and its revision. Spec 0029 (markup) is written and accepted, and it needs all three sizes of every package for dimensional weight (the weight a carrier bills for a large, light box).
 
 Nothing about packages exists in the code. Products carry an optional weight and size (spec 0014), which left the default package to this feature. The blueprint (slide 10) shows the step: a preset, three sizes, pounds and ounces, "apply to selected orders", and the rule that any change means a new rate.
 
@@ -41,7 +42,7 @@ The carriers sold set the outer limits: USPS takes 70 lb and 130 in of length pl
 - **AC-2 (who sees presets)**: Every signed in role reads the shared list of its own 3PL. A client's list is read only by users who may see that client. A preset of another 3PL or of a client outside the caller's scope answers `404`.
 - **AC-3 (what a preset is)**: A preset has a name (1 to 80 characters, one line, unique among the live presets of the same list, letter case ignored), a kind (`box`, `mailer`, `envelope`, `other`), all three sizes in inches, and an empty weight in ounces (0 when not given). Sizes and weights take at most 2 decimals. A size outside the limits of AC-9 is refused. A list holds at most 200 live presets (`409 PRESET_LIMIT`). A taken name answers `409 PRESET_NAME_TAKEN`.
 - **AC-4 (archive)**: A preset is archived, never deleted. An archived preset can't be picked, can't be edited (`409 PRESET_ARCHIVED`) and is not suggested. It can be restored unless its name was taken meanwhile or the list is full.
-- **AC-5 (a product's default)**: The product form has a "Default package" field. It accepts an active preset of the shared list or of that product's own client, or none. Any other preset answers `422 PRESET_NOT_USABLE`, and the database refuses a preset of another client by itself. The change shows in `sku.updated` as the field name `package_preset_id`.
+- **AC-5 (a product's default)**: The product form has a "Default package" field. It accepts an active preset of the shared list or of that product's own client, or none. Any other preset answers `422 PRESET_NOT_USABLE`, and the database refuses a preset of another client by itself. The change shows in `sku.updated` (the audit row and the event) as the field name `package_preset_id`, which joins `SKU_CHANGED_FIELDS` in `packages/domain/src/skus/product.ts`.
 - **AC-6 (what a preset fills)**: Picking a preset fills the three sizes. The weight fills as the sum of each product's weight times its quantity, plus the preset's empty weight. If any live line has no product, or a product has no weight, the weight stays empty and must be typed. Every field can be typed over.
 - **AC-7 (filled in by itself)**: An order with no saved package, exactly one live line, a quantity of 1 and a product whose default preset is active opens with that preset filled in. Every other order opens with no box. The picker then lists the default presets of the order's products first, under "From the products". Nothing is saved until a person saves.
 - **AC-8 (entering weight)**: Weight is typed as whole pounds plus ounces and stored as ounces with 2 decimals, through the same two helpers the product form uses.
@@ -57,7 +58,7 @@ The carriers sold set the outer limits: USPS takes 70 lb and 130 in of length pl
 - **AC-18 (many orders)**: One save carries 1 to 100 packages. Each row is checked and saved by itself, in its own transaction, and the answer says for each order whether it saved and, if not, why. A failed row never undoes a saved one.
 - **AC-19 (screens)**: "Ship" on a Ready to ship order, and in the bulk bar of the Ready to ship tab, opens the fulfillment drawer with its steps Orders and Package, for holders of `labels.buy` only. The order drawer shows a read only "Package" part to everyone who can read the order. A "Package presets" page is linked from Settings for holders of `catalog.manage`. An unclear save keeps the form and offers "Check again" (`AGENTS.md`).
 - **AC-20 (roles and isolation)**: Finance and client viewers read and never save (`403`). An order outside the caller's scope answers as not found in its row, exactly like an unknown id. Each new route has a test per role and a test with a second 3PL and a second client.
-- **AC-21 (audit)**: Each preset create, edit, archive and restore, and each saved package, writes one audit row in the same transaction, with ids, counts, yes or no flags and field names only.
+- **AC-21 (audit)**: Each preset create, edit, archive and restore, and each saved package, writes one audit row in the same transaction, with ids, counts, yes or no flags and field names only. The five actions and their fields are listed under "Audit actions". A save that changes nothing writes no row (AC-13).
 
 ## Options considered
 
@@ -114,7 +115,9 @@ The limits are the widest of the carriers sold, so the step never refuses a pack
 
 ## Feature design
 
-**Data model sketch** (one migration; confirmed by Ayaz, 1 Jan 2027):
+**Data model sketch** (one migration, slot 0022; confirmed by Ayaz, 1 Jan 2027):
+
+Test lists this migration must extend, in `packages/db/src/schema.test.ts`: `TABLE_CLASSES` gains `package_presets` as class `org` and `packages` as class `client`, and `package_presets` joins the short list of tables whose `client_id` may be empty (beside `outbox`, `user_scopes` and `audit_log`).
 
 `package_presets` (new, Catalog):
 
@@ -185,6 +188,18 @@ The order detail (`orderDetailSchema`, spec 0018) gains `package`: the saved val
 
 No idempotency key: no money or stock moves, and AC-14 makes a repeat safe.
 
+**Audit actions** (added to `packages/shared/src/audit.ts`; two new target types, `package_preset` and `package`):
+
+| Action | Target | Details |
+| --- | --- | --- |
+| `package_preset.created` | `package_preset` | `kind` (one of `PRESET_KINDS`), `clientList` (true for a client's list, false for the shared list) |
+| `package_preset.updated` | `package_preset` | `changedFields`: names among `name`, `kind`, `size`, `tare_weight_oz` |
+| `package_preset.archived` | `package_preset` | none |
+| `package_preset.restored` | `package_preset` | none |
+| `package.saved` | `package` | `orderId` (id), `revision` (the new one, a count from 1), `firstSave` (true or false), `setBy` (`hand` or `apply`), `presetUsed` (true or false), `changedFields`: names among `preset`, `size`, `weight`, `weight_source`; `belowProductsTotal` (true or false, AC-10) |
+
+A row for a client's preset or for a package carries that client in the audit row's own `client_id`. No row holds a preset's name, a size, a weight or an order number. A save of many orders writes one `package.saved` row per order saved, each in that order's own transaction (AC-18). This spec emits no outbox event: nothing consumes one, and rates and buying read the revision.
+
 **Value sourcing**:
 
 | Action | Value | Source |
@@ -205,6 +220,9 @@ No idempotency key: no money or stock moves, and AC-14 makes a repeat safe.
 | save | `set_by` | body `setBy`. It only steers AC-12 and carries no permission |
 | save | `items_signature`, `updated_by` | the current key; the session's user |
 | save | `revision` | the stored one plus 1 on a change; 1 on the first save |
+| save | audit `changedFields`, `firstSave`, `presetUsed` | `savePackage`, from the stored row against the new values: `firstSave` when no row existed, `presetUsed` when the saved `preset_id` is set |
+| save | audit `belowProductsTotal` | the same comparison as the lookup's warning: the saved weight is below the products' weight and that weight is known |
+| preset edit | audit `changedFields` | the writer, from the stored row against the new values; the three sizes count as the one name `size` |
 | step 1 | "Ship from" | `warehouses.name` of `orders.warehouse_id` |
 | product form | the presets offered | `GET /package-presets?clientId=` with the product's client |
 | screens | pounds and ounces | `splitWeight` and `joinWeight` (`apps/web/lib/skus.ts`) |
@@ -234,11 +252,12 @@ No idempotency key: no money or stock moves, and AC-14 makes a repeat safe.
 | `finance` | all | no | every order | no |
 | `supervisor` | shared list, and lists of clients in its warehouses | the same ones | orders in its warehouses | yes |
 | `operator` | as supervisor | no | orders in its warehouses | yes |
-| `client_admin` | shared list, and its own clients' lists | no | its own orders | yes, once the ADR 0007 rules PR adds `labels.buy` |
+| `client_admin` | shared list, and its own clients' lists | no | its own orders | yes, once the main session's policy PR adds `labels.buy` |
 | `client_viewer` | as `client_admin` | no | its own orders | no |
 
 - `package_presets`: row level security on, in the same migration. Read: `org_id = app.org_id()` and (`client_id` is empty or `app.client_visible(client_id)`). Insert and update: the same, and not `app.viewer_is_client()`. Grants to `pns_app`: select, insert, and update of `name`, `kind`, the three sizes, `tare_weight_oz`, `status`, `archived_at`. No delete.
 - `packages`: row level security on. One policy: `org_id = app.org_id()` and `app.client_visible(client_id)`, as `orders` has it. Grants: select, insert, and update of every column but `id`, `org_id`, `client_id`, `order_id`, `created_at`. No delete.
+- This migration runs after spec 0032's (slot 0021), whose catalog test asks every table `pns_app` can write to be closed to a platform scope or to be on its allow list (spec 0032 AC-6). No platform command writes a preset or a package, so both tables get the `_no_platform_insert` and `_no_platform_update` policies in this migration.
 - A supervisor limited to one warehouse may edit the shared list that other warehouses use (confirmed by the owner). Saved packages are not touched by that (AC-17).
 - No carrier cost, markup or customer detail is stored or shown here. Audit rows hold ids, counts, flags and field names.
 
@@ -262,14 +281,18 @@ No idempotency key: no money or stock moves, and AC-14 makes a repeat safe.
 
 ## Build plan
 
-1. The migration: both tables, the column on `skus`, the guard, row level security and grants, with the schema files and the catalog test of `rls.test.ts`, satisfies **AC-2**, **AC-3**, **AC-4**, **AC-5**, **AC-17**, **AC-20**.
-2. The pure rules in `packages/domain` with unit tests, exported through `@pns/domain/browser`, satisfies **AC-6**, **AC-7**, **AC-9**, **AC-10**, **AC-11**, **AC-12**, **AC-15**.
-3. The thin thread for one order: `savePackage`, the lookup and save routes, the audit entry, and the drawer with both steps for a single order and typed sizes, satisfies **AC-8**, **AC-9**, **AC-10**, **AC-13**, **AC-14**, **AC-15**, **AC-16**, **AC-19**, **AC-21**.
-4. Presets end to end: the writers, the five preset routes, their audit entries, the presets page, the preset picker in the step, and the product form field with the widened product edit, satisfies **AC-1**, **AC-2**, **AC-3**, **AC-4**, **AC-5**, **AC-6**, **AC-7**, **AC-17**, **AC-21**.
+1. The migration (slot 0022): both tables, the column on `skus`, the guard, row level security and grants, the two policies per table that close them to a platform scope, with the schema files, `TABLE_CLASSES`, `package_presets` on the nullable `client_id` list of `schema.test.ts`, and the catalog test of `rls.test.ts`, satisfies **AC-2**, **AC-3**, **AC-4**, **AC-5**, **AC-17**, **AC-20**.
+2. The pure rules in `packages/domain` with unit tests, exported through `@pns/domain/browser`, and the shared shapes in `packages/shared/src/packages.ts`, satisfies **AC-6**, **AC-7**, **AC-9**, **AC-10**, **AC-11**, **AC-12**, **AC-15**.
+3. The thin thread for one order: `savePackage`, the lookup and save routes, the audit action `package.saved`, and the drawer with both steps for a single order and typed sizes, satisfies **AC-8**, **AC-9**, **AC-10**, **AC-13**, **AC-14**, **AC-15**, **AC-16**, **AC-19**, **AC-21**.
+4. Presets end to end: the writers, the five preset routes, the four `package_preset` audit actions, `package_preset_id` in `SKU_CHANGED_FIELDS`, the presets page, the preset picker in the step, and the product form field with the widened product edit, satisfies **AC-1**, **AC-2**, **AC-3**, **AC-4**, **AC-5**, **AC-6**, **AC-7**, **AC-17**, **AC-21**.
 5. Many orders: the bulk bar entry, apply, the list of orders set by hand, and an answer per row, satisfies **AC-11**, **AC-12**, **AC-18**, **AC-19**.
 6. The Package part of the order drawer, the role and isolation tests for every route, and the browser tests, satisfies **AC-19**, **AC-20**.
 
-Suggested split: tasks 1 to 4 on the server as one two key PR, the screens as a second.
+**The split into two PRs** (it replaces the earlier suggested split):
+
+- **PR 1, all the server work, two key.** Tasks 1 and 2, and the server half of tasks 3 to 6: `savePackage` and the preset writers, all seven routes, the five audit actions, the many orders save with an answer per row, the `package` part of the order detail, and the role and isolation tests for every route. It holds the migration, slot 0022, and touches nothing under `apps/web`.
+- **PR 2, `apps/web` only.** The screen half of tasks 3 to 6: the fulfillment drawer with both steps, the preset picker, the presets page, the product form field, the bulk bar entry, the Package part of the order drawer, and the browser tests. No migration. It merges after the main session's policy PR, so a client admin can save.
+- **Built before the slot (allowed now, as a draft PR)**: task 2 only. It has no migration. Until slot 0022 opens it touches nothing under `packages/db/`, `apps/` or `packages/domain/src/skus/`, no registry (audit, events) and no package file.
 
 ## Consequences
 
@@ -294,7 +317,7 @@ Suggested split: tasks 1 to 4 on the server as one two key PR, the screens as a 
 
 ## Follow-up
 
-- [ ] ADR 0007 rules PR: add `client_admin` to `labels.buy`. Until then AC-19 and the save work for staff only, and the client test of AC-10 waits.
+- [ ] The main session's policy PR: add `client_admin` to `labels.buy`, after Phase 1's exit check and before PR 2 of this spec. Until then AC-19 and the save work for staff only, and the client test of AC-10 waits.
 - [ ] Row 26 (rates): refuse a package that `checkPackage` calls not ready, store the package's revision on each quote, take the limits per service from the provider, and rename the step's button.
 - [ ] Row 31 (buy one label): create `fulfillments` and `packages.fulfillment_id`, compare the quote's revision with the package's inside the claim, and keep the package fixed once the order is Processing.
 - [ ] Spec 0029 (markup): dimensional weight reads the three sizes of `packages`; this spec stores no billable weight.
@@ -313,7 +336,8 @@ Suggested split: tasks 1 to 4 on the server as one two key PR, the screens as a 
 - `docs/blueprint.md`, slide 10 (the Package step) and slide 14 (a product's package preset)
 - `ARCHITECTURE.md` sections 7 and 9
 - `CLAUDE.md`: module ownership, rules 8, 9 and 10, the conventions for ounces and inches
-- ADR 0007 (clients buy labels themselves; several warehouses per 3PL)
+- ADR 0007 (clients buy labels themselves; several warehouses per 3PL; items 15 and 16 of 1 Jan 2027)
+- `docs/reviews/2027-01-01-phase-2-wave-a-plan.md` (edits P1 to P5, conflicts C5 and C16, the migration slots) and spec 0032 AC-6 (tables closed to a platform scope)
 - Spec 0014 (products; hands `package_preset_id` to this feature), spec 0028 (live lines, item edits), spec 0018 (the order drawer)
 - `docs/scope/deferred.md` (USB scale) and `docs/scope/warehouse.md` row 42 (weight typed by hand at launch)
 - `packages/domain/src/policy/table.ts` (`catalog.manage`, `labels.buy`, `stock.read`, `orders.read`)
