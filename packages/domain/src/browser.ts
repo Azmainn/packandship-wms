@@ -120,4 +120,4 @@ export {
   REQUIRED_IMPORT_FIELDS,
 } from "./imports/columns";
 export { IMPORT_ROW_ERROR_LABELS, IMPORT_ROW_ERRORS } from "./imports/errors";
-export { topUpFee } from "./wallet/fee";
+export { type CardFee, topUpFee } from "./wallet/fee";

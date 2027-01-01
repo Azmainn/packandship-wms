@@ -29,11 +29,16 @@ describe("topUpFee (spec 0030, AC-9)", () => {
     expect(fee(9_999_995, 1_000, 0)).toBe(1_000_000); // 999,999.5
   });
 
-  it("refuses what is not a whole number of 0 or more", () => {
+  it("refuses what is not a whole number from 0 to its limit", () => {
     for (const bad of [-1, 0.5, NaN, Infinity]) {
       expect(() => fee(bad, 300, 30)).toThrow(RangeError);
       expect(() => fee(2_500, bad, 30)).toThrow(RangeError);
       expect(() => fee(2_500, 300, bad)).toThrow(RangeError);
     }
+    expect(() => fee(10_000_001, 300, 30)).toThrow(RangeError);
+    expect(() => fee(2_500, 1_001, 30)).toThrow(RangeError);
+    expect(() => fee(2_500, 300, 1_001)).toThrow(RangeError);
+    // The product of these is no longer exact.
+    expect(() => fee(5_151_650_042_717_758, 609, 0)).toThrow(RangeError);
   });
 });
