@@ -86,6 +86,16 @@ These change or settle items above. Specs 0029 to 0032 carry the detail.
     - Each order has one package in Phase 2.
     - Clients and staff can both enter a weight below the products' total. It shows a warning and is not blocked.
 
+16. **Phase 2 builds start now as draft PRs.** They merge only after Phase 1's exit check passes. One migration is open at a time, in this order: 0020 (spec 0026), then 0021 (0032), 0022 (0031), 0023 (0030) and 0024 (0029 PR 2). The plan is in `docs/reviews/2027-01-01-phase-2-wave-a-plan.md`.
+17. **One account for both jobs, in the house 3PL only** (spec 0032). This changes the Context line that kept platform accounts apart from 3PL staff.
+    - A platform person is an admin or finance user of the house 3PL who also holds a platform grant.
+    - No extra code is asked for when switching to Master Control. This was chosen knowingly and recorded as a tradeoff.
+    - In the house 3PL, admin and finance see the real carrier cost, because the platform markup there is zero. So item 8 can't hold there.
+18. **Database rules for the wallet** (spec 0030):
+    - A buyer's scope may write the two label share entries and may not read them.
+    - The ledger is tightened in the database: a carrier adjustment needs the platform or the system, and a void refund must match its debit exactly.
+    - Seven SECURITY DEFINER functions are approved, each under the same conditions as the Shopify finders.
+
 ## Still open
 
 - Item 7, customer details for the platform, still waits for Azman.
