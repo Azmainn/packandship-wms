@@ -194,7 +194,7 @@ Made while applying them (each can be overruled; runner up after the semicolon):
 
 Left open, in the Follow-up of `index.md`: the platform action that settles an unclear refund part. The two points this paragraph also left open (a refused repeat of a top up, and a `REFUSED` refund after a lost answer) are closed below as calls 74 and 75.
 
-Closed the same day, as agent defaults for Ayaz to confirm (the review's note 1 and MIN-2; runner up after the semicolon):
+Closed the same day and confirmed by Ayaz, 2 Jan 2027 (the review's note 1 and MIN-2; runner up after the semicolon):
 
 74. A `REFUSED` answer to a repeat of `createCheckout` ends the top up as `cancelled`, and the client starts a new one. Stripe refuses the repeat when too little time is left or the values changed, so trying again can't help; sending it again under a new key, which could open a second payment page for one top up.
 75. A `REFUSED` answer from `createRefund` for a part whose earlier call got no answer first calls `findRefund`. One match takes that refund; anything else stays `pending` on the platform work list, and no money goes back to the wallet. Stripe answers a repeat of a refund that already went through with a refusal (`charge_already_refunded`), so taking the refusal as a failure would credit the wallet for money that also went back to the card; taking every `REFUSED` as final.
