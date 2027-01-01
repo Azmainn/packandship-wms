@@ -203,7 +203,7 @@ describe("two layers (AC-2, AC-3, AC-10)", () => {
     expect(priceSnapshotSchema.parse(JSON.parse(JSON.stringify(s)))).toEqual(s);
   });
 
-  it("always adds up, and the same input gives the same snapshot", () => {
+  it("always adds up, and the same input gives the same snapshot", { timeout: 20_000 }, () => {
     const next = numbers(29);
     for (let i = 0; i < 2_000; i++) {
       const any = () => grid(next(100_000), next(100_000), next(100_000));

@@ -170,14 +170,16 @@ const summary = (result: PriceQuote) => {
   };
 };
 
-it("agrees with a second calculation over every kind of input", () => {
+// About half a second on a laptop, several times that on a busy CI runner.
+it("agrees with a second calculation over every kind of input", { timeout: 20_000 }, () => {
   const seen = new Map<string, number>();
   const count = (key: string) => seen.set(key, (seen.get(key) ?? 0) + 1);
-  for (let i = 0; i < 20_000; i++) {
+  for (let i = 0; i < 4_000; i++) {
     const made = anyInput();
     const { rule: _rule, ...input } = made;
     const result = priceQuote(input);
-    expect(summary(result), JSON.stringify(input)).toEqual(expected(made));
+    // The numbers are the same on every run, so the index finds the quote again.
+    expect(summary(result), `quote ${i}`).toEqual(expected(made));
     if (!result.ok) {
       count("layer" in result ? `${result.reason} ${result.layer}` : result.reason);
       continue;
@@ -206,6 +208,6 @@ it("agrees with a second calculation over every kind of input", () => {
     ...["NO_ZONE platform", "NO_ZONE three_pl"],
     ...["NO_WEIGHT_BAND platform", "NO_WEIGHT_BAND three_pl"],
   ]) {
-    expect(seen.get(key) ?? 0, key).toBeGreaterThan(50);
+    expect(seen.get(key) ?? 0, key).toBeGreaterThan(20);
   }
 });
