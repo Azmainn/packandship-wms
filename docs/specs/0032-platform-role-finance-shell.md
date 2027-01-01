@@ -2,6 +2,7 @@
 
 **Date**: 2027-01-01
 **Status**: Accepted (Ayaz, 1 Jan 2027)
+Edited 2 Jan 2027: one update rule on `organizations`, for the 3PL's statement name of spec 0030 (Ayaz, 2 Jan 2027).
 
 ## Summary
 
@@ -53,7 +54,7 @@ The forces:
 
 **Acceptance criteria**:
 
-- **AC-1 (the two special organizations)**: After the migration exactly one organization has `kind = 'platform'`, and at most one has `is_house = true`, which is always a 3PL. A database that holds exactly one 3PL when the migration runs has it marked as the house 3PL; the seed marks its org on a new database. The platform organization can hold no user, warehouse or client: an insert is refused for `pns_app` in every scope. `pns_app` cannot change `kind` or `is_house`.
+- **AC-1 (the two special organizations)**: After the migration exactly one organization has `kind = 'platform'`, and at most one has `is_house = true`, which is always a 3PL. A database that holds exactly one 3PL when the migration runs has it marked as the house 3PL; the seed marks its org on a new database. The platform organization can hold no user, warehouse or client: an insert is refused for `pns_app` in every scope. `pns_app` cannot change `kind` or `is_house`. One update rule exists on `organizations`: a platform scope may update the row of its target 3PL and no other row. A tenant scope and a home scope can update none. This migration grants `pns_app` no column of `organizations` to write, so on its own day every update still fails with `permission denied`; spec 0030 grants the one column `statement_name`.
 - **AC-2 (grants from the terminal)**: `pnpm platform:grant --email --role` gives a platform role to a user, makes a revoked grant active again, or changes the role. It refuses, with the reason, when there is no house 3PL, when the user is unknown, is not in the house 3PL, is not `active`, or is not `admin` or `finance`. `pnpm platform:revoke --email` ends a grant. `pnpm platform:list` prints the grants. Each change writes one audit row under the platform organization with actor kind `system`. `pns_app` can only read `platform_members`: an insert, update or delete fails with `permission denied` in every scope, a platform scope included.
 - **AC-3 (`app.is_platform()`)**: It is true only when the transaction carries the platform flag and `app.user_id` is a user with an active grant who is `active`, `admin` or `finance`, and in the house 3PL. It is false with the flag and no grant, with a revoked grant, for a deactivated user, for a user whose role is now `supervisor`, and with a grant but no flag.
 - **AC-4 (opening a platform scope)**: `Database.withPlatformScope` is the only code that sets the flag. It refuses before running the caller's function when `app.is_platform()` is false (`PlatformScopeError`), and when the target organization does not exist or is the platform organization (`PlatformTargetError`). The settings last one transaction: the next transaction on the same connection has `app.is_platform()` false, after a commit and after a rollback. `withScope` sets the flag to empty.
@@ -175,7 +176,7 @@ The flag on the app login was chosen over a separate login because spec 0029 alr
 - New unique `(id, is_house)`, so `platform_members` can point only at the house 3PL.
 - The migration inserts the platform row: slug `pns-platform`, name "Pack and Ship Platform", status `active`.
 - The migration sets `is_house` on the only 3PL when exactly one exists. `db:seed` sets it on its org when no house 3PL exists.
-- Grants to `pns_app` stay `SELECT` only.
+- Grants to `pns_app` stay `SELECT` only in this migration. Spec 0030's migration adds `UPDATE (statement_name)` and nothing else, so `kind`, `is_house`, `slug`, `name` and `status` stay closed to the app.
 
 **`users`**: no change. The six roles stay.
 
@@ -233,7 +234,7 @@ The definer functions run as the owner and rely on `users`, `organizations` and 
 Rules, all `TO pns_app`:
 
 - **No platform writes.** For each tenant table `pns_app` can write today, except the allow list of AC-6, three restrictive policies: `<table>_no_platform_insert` (`WITH CHECK (NOT (SELECT app.is_platform()))`), `<table>_no_platform_update` and, where a delete grant exists, `<table>_no_platform_delete` (`USING` the same). The migration names every table by hand.
-- **`organizations`**: the read rule becomes `id = app.org_id() OR (SELECT app.is_platform())`.
+- **`organizations`**: the read rule becomes `id = app.org_id() OR (SELECT app.is_platform())`. One update rule, `organizations_platform_update`, with the same expression for `USING` and `WITH CHECK`: `(SELECT app.is_platform()) AND id = app.org_id() AND kind = 'three_pl'`. So only a platform scope on a target can update, and only that 3PL's row; the platform organization's own row is closed even to a home scope. Which columns can change is decided by column grants alone (none here; `statement_name` with spec 0030). The spec that grants a column audits its change.
 - **`users`**: one more read rule, so platform people can see each other's names: `(SELECT app.is_platform()) AND app.is_platform_member(id)`. One restrictive update rule: `app.user_id() IS NULL OR NOT app.is_platform_member(id)`.
 - **`invites`**: one restrictive insert rule: `app.user_id() IS NULL OR NOT app.is_platform_member(user_id)`.
 - **`users`, `warehouses`, `clients`**: one restrictive insert rule each: `org_id IS DISTINCT FROM (SELECT app.platform_org_id())`.
@@ -351,7 +352,7 @@ Audit actions (`packages/shared/src/audit.ts`):
 - The platform flag is set by `withPlatformScope` and by nothing else, and it never outlives its transaction.
 - One transaction has one scope. A platform route and a tenant route never share one.
 - No target scope without its access row.
-- A platform scope writes only to the allow list and to tables whose own spec opens them.
+- A platform scope writes only to the allow list and to tables whose own spec opens them. On `organizations` it can write the target 3PL's row only, and only the columns a later spec grants.
 - `pns_app` can never make, change or end a grant, nor mark an organization as house or platform.
 - A setting's past values are never changed or removed.
 
@@ -370,6 +371,7 @@ Audit actions (`packages/shared/src/audit.ts`):
 **Critical test scenarios**:
 
 - A fresh database: one platform row; an insert of a user, warehouse and client for it fails; two house rows are refused; a house flag on the platform row is refused, verifies **AC-1**.
+- The catalog shows one update rule on `organizations` for `pns_app`, with the expression above, and no column grant for update; an update of any column in a tenant, a home and a target scope fails with `permission denied`, verifies **AC-1**. Spec 0030 tests the write itself once it grants its column.
 - Grant, revoke, grant again and a role change from the terminal, each with its audit row; every refusal; `pns_app` writing `platform_members` in a tenant, a home and a target scope, verifies **AC-2**.
 - The six cases of `app.is_platform()`, verifies **AC-3**.
 - `withPlatformScope` for a user without a grant, for an unknown target and for the platform organization as target; on a pool of one connection a tenant transaction right after a committed and a rolled back platform one, verifies **AC-4**.
@@ -393,7 +395,7 @@ Audit actions (`packages/shared/src/audit.ts`):
 
 Two PRs, both two key. PR 1 (tasks 1 to 6) proves the whole thread: a grant in the terminal, sign in, the toggle, the 3PL list. PR 2 (tasks 7 to 11) adds the rest. Neither needs spec 0029 PR 1.
 
-1. Migration 0021: the two `organizations` columns, the platform row and the house mark; `platform_members`; `platform_settings`; the `audit_log` changes; the four functions; every rule of "Database functions and rules"; the schema files, `TABLE_CLASSES` and the catalog test of `rls.test.ts`; the seed's house mark, satisfies **AC-1**, **AC-3**, **AC-6**, **AC-8**, **AC-17**, **AC-18**.
+1. Migration 0021: the two `organizations` columns, the platform row, the house mark and the update rule `organizations_platform_update`; `platform_members`; `platform_settings`; the `audit_log` changes; the four functions; every rule of "Database functions and rules"; the schema files, `TABLE_CLASSES` and the catalog test of `rls.test.ts`; the seed's house mark, satisfies **AC-1**, **AC-3**, **AC-6**, **AC-8**, **AC-17**, **AC-18**.
 2. `withPlatformScope`, the flag cleared in `withScope`, the two errors and the `platform.accessed` action, satisfies **AC-4**, **AC-5**, **AC-7**.
 3. `packages/domain/src/policy/platform.ts` and the `platform` part of the `/me` shape in `packages/shared` (the web learns it first), satisfies **AC-12**.
 4. The three terminal commands with their audit actions, satisfies **AC-2**.
@@ -454,6 +456,7 @@ Two PRs, both two key. PR 1 (tasks 1 to 6) proves the whole thread: a grant in t
 - `platform_timezone` ships here; spec 0030 adds the other nine keys to the registry and uses `readPlatformSetting` and the settings routes of this spec. Its migration no longer creates `platform_settings`.
 - The freeze email reads its platform recipients with `readPlatformContacts`.
 - Its follow up on a separate database login is closed: the same login with a flag was chosen.
+- The statement name: this spec's migration carries the update rule on `organizations`. Spec 0030's migration grants `UPDATE (statement_name)`, adds `organizations` to the allow list of AC-6 under its own name, writes the column only in a target scope, and writes the audit row `org.statement_name_changed` under the target 3PL in the same transaction.
 - Its policies call `(SELECT app.is_platform())`.
 
 **Later, the software invoice and usage meter**: the house 3PL's usage is counted and shown; its invoice lines are zero and marked "exempt (house)".
