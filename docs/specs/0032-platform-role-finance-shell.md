@@ -463,7 +463,7 @@ Two PRs, both two key. PR 1 (tasks 1 to 6) proves the whole thread: a grant in t
 
 ## Follow-up
 
-- [ ] Scope: add row 70, "Platform role, Master Control and finance shell", to `docs/scope/shipping.md` (Phase 2, Ayaz, two key) and link this spec.
+- [x] Scope: add row 70, "Platform role, Master Control and finance shell", to `docs/scope/shipping.md` (Phase 2, Ayaz, two key) and link this spec.
 - [ ] ADR 0007: two amending lines (the role and shell are in Phase 2; one account holds both jobs in the house 3PL), and a note that item 8 can't hold in the house 3PL.
 - [ ] `/sync`: `ARCHITECTURE.md` section 6, `CLAUDE.md` rules 8 and 9, `AGENTS.md` (the platform scope, `@CanPlatform`, the allow list, the terminal commands), and a runbook for `platform:grant` and `auth:recover`.
 - [ ] Specs 0005 and 0006: note the second permission table and the `platform` actor kind.

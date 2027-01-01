@@ -15,7 +15,7 @@ _After `/develop`, the closing steps (`/check verify`, `/test`, a fresh model `/
 |---|---|---|---|---|
 | 0 Foundation | [foundation.md](foundation.md) | 1 to 10 | Sandbox accounts and decisions approved; isolation test passes. Then the close out (code audit, study guide, exam) before Phase 1 | in progress |
 | 1 OMS core | [oms-core.md](oms-core.md) | 11 to 25 | No duplicate imports; orders reach Ready to Ship | in progress |
-| 2 Shipping MVP | [shipping.md](shipping.md) | 26 to 36 | One real test shipment; correct debit and refund | not started |
+| 2 Shipping MVP | [shipping.md](shipping.md) | 26 to 36, 70 | One real test shipment; correct debit and refund | not started |
 | 3 Warehouse | [warehouse.md](warehouse.md) | 37 to 48 | Inventory matches a physical count | not started |
 | 4 SKU batches + billing | [batches-billing.md](batches-billing.md) | 49 to 57 | 100 order sandbox batch; costs reconcile | not started |
 | 5 Hardening | [hardening.md](hardening.md) | 58 to 65 | Acceptance tests pass; one pilot client signs off | not started |
@@ -96,6 +96,7 @@ _After `/develop`, the closing steps (`/check verify`, `/test`, a fresh model `/
 | 67 | Warehouse management | Multi warehouse | planned |
 | 68 | Management menu & store management | Multi warehouse | planned |
 | 69 | Dispatch by channel | Multi warehouse | planned |
+| 70 | Platform role, Master Control & finance shell | 2 Shipping MVP | planned |
 
 ## Legend
 

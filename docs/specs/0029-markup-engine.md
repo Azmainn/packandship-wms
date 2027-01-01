@@ -385,12 +385,12 @@ PR 1 (tasks 1 to 4) is pure and has no migration: the engine, the views and the 
 ## Follow-up
 
 - [x] Spec 0032 (platform role and finance screen shell): settled on 1 Jan 2027. `app.is_platform()`, the target and home scopes, `platform.pricing.manage`, the home of the weight rules' audit rows and the house mark come from spec 0032; the foreign keys of `created_by` and `published_by` are declared in this spec's own migration.
-- [ ] `/sync`: spec 0005's visibility table takes the three money levels. The builder of PR 1 does not edit specs.
+- [x] `/sync`: spec 0005's visibility table takes the three money levels (2 Jan 2027). The builder of PR 1 does not edit specs.
 - [ ] Row 28 (editor): the routes and screens for both layers and the weight rules, the readers it needs, a warning before a change that moves client prices, and the percent base shown to the 3PL as a read only line.
 - [ ] Row 26 (rates adapter): the list of service codes, the zone with its source, the carrier's billable weight, and what counts as carrier cost. Check Calatonship's current docs; a web search on 31 Dec 2026 found no public ones.
 - [ ] Row 31 (buy one label) and row 29 (wallet, spec 0030): store the snapshot, honour an unexpired quote, post the debit and the owed amount from it. Row 34 (void): use `reversalOf`.
 - [x] ADR 0007: done. Item 11 puts the platform role and finance screen in Phase 2, and item 12 says a void reverses all three amounts.
-- [ ] Scope row 27: its "Done when" needs the two layers, the warehouse override, the weight rules and the views.
+- [x] Scope row 27: its "Done when" needs the two layers, the warehouse override, the weight rules and the views.
 - [ ] `/sync`: `ARCHITECTURE.md` sections 6, 7 and 11.1 and `CLAUDE.md` rules 7 and 8 still describe one layer and cost for admin and finance.
 - [ ] Later: tell a 3PL when its platform price or percent base will change; carrier rounding of sizes, once the contract is in hand; disclosed fees.
 
