@@ -498,8 +498,9 @@ describe.skipIf(!baseUrl && !process.env.CI)("a store's messages and the poll (s
       const t = await makeStore();
       await connectedLongAgo(t);
       const fresh = ago(0);
+      const first = storeOrder(1);
       const pages = [
-        { orders: [storeOrder(1)], next: "1" },
+        { orders: [first], next: "1" },
         { orders: [storeOrder(2, { updatedAt: fresh })], next: "2" },
       ];
       shopify.listChangedOrders = () => {
@@ -508,7 +509,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("a store's messages and the poll (s
       };
       const { run } = await ask(t);
       await expect(run()).rejects.toMatchObject({ code: "UNAVAILABLE" });
-      expect(await placeOf(t)).toEqual(storeOrder(1).updatedAt);
+      expect(await placeOf(t)).toEqual(first.updatedAt);
     });
 
     it("an unreadable order is listed and passed; a refused one stops the run where it is", async () => {
