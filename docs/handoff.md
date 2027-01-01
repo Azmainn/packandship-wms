@@ -48,7 +48,7 @@ Phase 1 is running again since 28 Dec 2026 (Ayaz's second device, a Windows lapt
 | 1 | Done: 0021 slice 3 (#150), 0023 PR 1 (#151), 0022 PR 1 (#152) | 0017, merged |
 | 2 | Done: 0023 PR 2 (#158), 0025 PR 1 (#156). 0022 PR 2 (#157) waits for the real store check | 0018, merged |
 | 3 | Done: 0027 (#161), 0028 (#164), 0025 PR 2 (#162), saved views (#169) | 0019, merged |
-| 4 | 0026 PR 1 (the whole server side, AC-8 included); starts when #157 has passed the real store check and merged (Q1 answered, #164 merged) | 0020 |
+| 4 | 0026 PR 1 is built as draft #181, stacked on #157. Its Fable review was clean after fixes, and CI is green at `ebced22`. It merges after #157, rebased onto `main` | 0020 |
 | 5 | 0026 PR 2 (the screens), then the end of Phase 1: document it, and show Alif the list in ADR 0006, "Owed" | none |
 
 **Ayaz owes:**
@@ -58,7 +58,17 @@ Phase 1 is running again since 28 Dec 2026 (Ayaz's second device, a Windows lapt
 - The first real Shopify connection on staging (no real shop has been called yet). Before the first production deploy, count orders whose `ship_to_country` is a US territory (`PR`, `GU`, `VI`, `AS`, `MP`); migration 0017 marks them outside our area.
 - Later: a limit on how many notes one user may write per minute.
 
-**Ayaz decides:** nothing open (all wave 6 and wave 7 questions answered on 30 Dec 2026, ADR 0006). Waiting only on the real store check of #157; #157 is being rebased onto `main` with the live line filter.
+**Ayaz decides:** nothing that blocks. Waiting only on the real store check of #157. The walkthrough is in its verify note, "Check on the real store"; point the staging branch at #157's branch for the check, then set it back to `main`. The points for Ayaz in #181's verify file can wait.
+
+**Phase 2 started on 1 Jan 2027, as draft PRs (ADR 0007 items 11 to 18).**
+- Specs 0029 (markup), 0030 (wallet and Stripe), 0031 (package presets) and 0032 (platform role, Master Control, house 3PL) are accepted and on `main` (#176, #182).
+- The rules text follows ADR 0007 (#177). The plan is `docs/reviews/2027-01-01-phase-2-wave-a-plan.md`.
+- Draft PRs, all green. None merges before Phase 1's exit check passes, and each two key PR waits for Ayaz:
+  - #180: 0029 PR 1, the pure engine and the money views. Fable review clean after fixes.
+  - #179: 0030 part A, the Stripe adapter and the top-up fee. Fable review clean after fixes.
+  - #178: 0031 part A, the package rules (pure).
+- Next: migrations in order, one open at a time: 0021 (0032 PR 1), 0022 (0031 PR 1), 0023 (0030 PR 1), 0024 (0029 PR 2). 0021 is built once 0020 merges.
+- Open before 0030 PR 5: what settles a refund part that is still unclear after the 23-hour stop. Before the wallet screens: Ayaz's go on browser tests against a local stand-in for Stripe (W14). Also owed: a CODEOWNERS line for `packages/integrations/stripe/`.
 
 **Azman owes:** a yes on ADR 0006 items 2 and 3 (issue 19).
 
