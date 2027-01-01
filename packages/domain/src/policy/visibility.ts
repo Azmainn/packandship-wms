@@ -1,6 +1,11 @@
 import type { Role } from "./roles";
 
-type MoneyVisibility = "full" | "client_price" | "none";
+/**
+ * What a caller may see of a price (ADR 0007 item 8, spec 0029 AC-11). `platform`: everything.
+ * `three_pl`: what the 3PL pays and earns, never the carrier cost or the platform's markup.
+ * No role holds `platform` yet; spec 0032 adds the grant that does.
+ */
+type MoneyVisibility = "platform" | "three_pl" | "client_price";
 type CustomerVisibility = "full" | "masked";
 export interface Visibility {
   money: MoneyVisibility;
@@ -8,10 +13,10 @@ export interface Visibility {
 }
 
 const VISIBILITY: Record<Role, Visibility> = {
-  admin: { money: "full", customer: "full" },
-  finance: { money: "full", customer: "masked" },
-  supervisor: { money: "none", customer: "full" },
-  operator: { money: "none", customer: "full" },
+  admin: { money: "three_pl", customer: "full" },
+  finance: { money: "three_pl", customer: "masked" },
+  supervisor: { money: "client_price", customer: "full" },
+  operator: { money: "client_price", customer: "full" },
   client_admin: { money: "client_price", customer: "full" },
   client_viewer: { money: "client_price", customer: "full" },
 };
@@ -27,14 +32,14 @@ export interface OutputSchema<T> {
  * Shapes a money carrying value for the caller's audience (AC-5). Each audience has
  * its own schema, so a field is sent only when that audience's schema lists it.
  */
-export function project<Full, Client, None>(
+export function project<Platform, ThreePl, Client>(
   role: Role,
-  value: Full,
+  value: Platform,
   schemas: {
-    full: OutputSchema<Full>;
+    platform: OutputSchema<Platform>;
+    three_pl: OutputSchema<ThreePl>;
     client_price: OutputSchema<Client>;
-    none: OutputSchema<None>;
   },
-): Full | Client | None {
+): Platform | ThreePl | Client {
   return schemas[visibilityFor(role).money].parse(value);
 }

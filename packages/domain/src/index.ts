@@ -11,3 +11,4 @@ export * from "./skus";
 export * from "./stock";
 export * from "./users";
 export * from "./imports";
+export * from "./pricing";

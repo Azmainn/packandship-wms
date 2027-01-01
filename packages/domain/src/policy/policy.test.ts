@@ -78,25 +78,36 @@ describe("permission table (spec 0005 AC-1)", () => {
 });
 
 describe("visibility (AC-5)", () => {
-  const value = { id: "1", clientPriceCents: 900, costCents: 700, marginCents: 200 };
+  const value = { id: "1", clientPriceCents: 900, platformPriceCents: 800, costCents: 700 };
   const strip = <K extends keyof typeof value>(...keys: K[]) => ({
     parse: (v: unknown) =>
       Object.fromEntries(keys.map((k) => [k, (v as typeof value)[k]])) as Pick<typeof value, K>,
   });
   const schemas = {
-    full: strip("id", "clientPriceCents", "costCents", "marginCents"),
+    platform: strip("id", "clientPriceCents", "platformPriceCents", "costCents"),
+    three_pl: strip("id", "clientPriceCents", "platformPriceCents"),
     client_price: strip("id", "clientPriceCents"),
-    none: strip("id"),
   };
 
-  it("sends cost and margin to admin and finance only, no money to warehouse roles", () => {
+  it("gives admin and finance the 3PL's level, everyone else the client price (spec 0029 AC-11)", () => {
+    expect(Object.fromEntries(ROLES.map((r) => [r, visibilityFor(r).money]))).toEqual({
+      admin: "three_pl",
+      finance: "three_pl",
+      supervisor: "client_price",
+      operator: "client_price",
+      client_admin: "client_price",
+      client_viewer: "client_price",
+    });
+  });
+
+  it("sends the carrier cost to no role, and the 3PL's price to admin and finance only", () => {
     const keys = (r: (typeof ROLES)[number]) => Object.keys(project(r, value, schemas)).sort();
-    expect(keys("admin")).toEqual(["clientPriceCents", "costCents", "id", "marginCents"]);
-    expect(keys("finance")).toEqual(keys("admin"));
-    expect(keys("client_admin")).toEqual(["clientPriceCents", "id"]);
-    expect(keys("client_viewer")).toEqual(["clientPriceCents", "id"]);
-    expect(keys("supervisor")).toEqual(["id"]);
-    expect(keys("operator")).toEqual(["id"]);
+    for (const role of ROLES) {
+      const staffMoney = role === "admin" || role === "finance";
+      expect(keys(role), role).toEqual(
+        staffMoney ? ["clientPriceCents", "id", "platformPriceCents"] : ["clientPriceCents", "id"],
+      );
+    }
   });
 
   it("masks customer details for finance only", () => {
