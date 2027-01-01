@@ -10,6 +10,7 @@ import {
   askToCancel,
   isEarly,
   noteStoreChange,
+  storeAddressDiffers,
   storeLinesDiffer,
   takeStoreAddress,
   takeStoreHold,
@@ -25,7 +26,7 @@ import {
 } from "./backfill";
 import type { StoreRef } from "./connection";
 import { ChannelRefusedError } from "./errors";
-import { reportException, resolveUnreadable } from "./exceptions";
+import { reportException, resolveUnreadable, wasReported } from "./exceptions";
 import { insertRun, lockRunningRun, prepareRun, resolveRunFailure, type SyncRunRow } from "./runs";
 
 /** An order a store has now, with what only a sync asks: when it changed, and whether it is over. */
@@ -33,7 +34,7 @@ export type ChangedStoreOrder = StoreOrderInput & { channelUpdatedAt: Date; canc
 
 /**
  * `created`: it is new here. `updated`: the store had something newer, which was looked at.
- * `unchanged`: we had it already. `skipped`: not here, and nothing of it is to be shipped.
+ * `unchanged`: we had all of it already. `skipped`: not here, and nothing of it is to be shipped.
  */
 export type StoreOrderOutcome = "created" | "updated" | "unchanged" | "skipped";
 
@@ -41,7 +42,9 @@ export type StoreOrderOutcome = "created" | "updated" | "unchanged" | "skipped";
  * Brings one order in line with its store (spec 0026 AC-4 to AC-8), in the caller's transaction:
  * the one path of a webhook, the poll and the button. The scope is the order's own client,
  * without a user. An order older than what we took over last changes nothing, and that is asked
- * with the order locked, so the newest state wins whatever the order of arrival.
+ * with the order locked, so the newest state wins whatever the order of arrival. Shopify's times
+ * have whole seconds, so one of the same second is looked at again: it may hold a second change.
+ * Should it be the older of the two, the next poll, which asks for that second again, puts it right.
  *
  * Throws `ImportRefusedError` when the store may take no order now and `ImportInputError` when
  * this one can't be read as an order. Both leave nothing behind.
@@ -75,7 +78,8 @@ export async function syncStoreOrder(
 
   const order = await lockOrder(tx, found.id);
   if (!order) throw new Error("the store's order is not readable in this scope");
-  if (order.channelUpdatedAt !== null && updatedAt <= order.channelUpdatedAt) return "unchanged";
+  if (order.channelUpdatedAt !== null && updatedAt < order.channelUpdatedAt) return "unchanged";
+  const newer = order.channelUpdatedAt === null || updatedAt > order.channelUpdatedAt;
 
   // Bad input is refused before anything is written. Of an order that is over only the payment
   // and the store's hold are taken, and it has no lines to check.
@@ -85,13 +89,13 @@ export async function syncStoreOrder(
     throw new ImportInputError(["lines.sourceLineId"]);
   }
   const payment = { paid: input.channelPaid ?? false, status: input.channelPaymentStatus ?? null };
-  await takeStorePayment(tx, order, payment, updatedAt);
-  await takeStoreHold(tx, order, input.channelHold ?? false, updatedAt);
+  let changed = await takeStorePayment(tx, order, payment);
+  changed = (await takeStoreHold(tx, order, input.channelHold ?? false)) || changed;
   if (isEarly(order.status)) {
     // The two above may have moved it, but never out of the early statuses.
-    if (gone) await askToCancel(tx, dp, order, gone);
+    if (gone) changed = (await askToCancel(tx, dp, order, gone)) || changed;
     else if (read) {
-      await takeStoreAddress(tx, dp, order, read.shipTo, updatedAt);
+      changed = (await takeStoreAddress(tx, dp, order, read.shipTo)) || changed;
       if (await storeLinesDiffer(tx, order.id, read.lines)) {
         const skuOf = await productsOfVariants(tx, storeId, read.lines);
         const sourceLines = read.lines.map(({ sourceLineId, ...line }): SourceLine => ({
@@ -101,23 +105,33 @@ export async function syncStoreOrder(
         }));
         await changeOrderLines(tx, { orderId: order.id, sourceLines });
         await noteStoreChange(tx, dp, order.id, "Items changed in the store");
+        changed = true;
       }
     }
-  } else if (
-    order.status !== "CANCELLED" &&
-    (cancelled || (await storeLinesDiffer(tx, order.id, input.lines)))
-  ) {
-    // It is in work, or further: a person decides (AC-8).
-    await reportException(tx, ref, {
-      kind: "items_changed_in_store",
-      sourceRef: sourceId,
-      orderId: order.id,
-      errorCode: gone === null ? "ITEMS_CHANGED" : `ORDER_${gone.toUpperCase()}`,
-    });
+  } else if (order.status !== "CANCELLED") {
+    // It is in work, or further: nothing of it changes, and a person decides (AC-8; for the
+    // address Ayaz, 2 Jan 2027).
+    const items = await storeLinesDiffer(tx, order.id, input.lines);
+    const address = read !== null && storeAddressDiffers(dp, order, read.shipTo);
+    let errorCode: string | undefined;
+    if (gone !== null) errorCode = cancelled || items ? `ORDER_${gone.toUpperCase()}` : undefined;
+    else if (items) errorCode = address ? "ITEMS_AND_ADDRESS_CHANGED" : "ITEMS_CHANGED";
+    else if (address) errorCode = "ADDRESS_CHANGED";
+    if (errorCode !== undefined) {
+      const change = { sourceRef: sourceId, errorCode, changedAt: updatedAt.toISOString() };
+      const kind = "items_changed_in_store";
+      // Every poll asks for the newest change of a store again: listed once is enough.
+      if (newer || !(await wasReported(tx, storeId, { kind, ...change }))) {
+        await reportException(tx, ref, { kind, ...change, orderId: order.id });
+        changed = true;
+      }
+    }
   }
-  await tx.update(orders).set({ channelUpdatedAt: updatedAt }).where(eq(orders.id, order.id));
+  if (newer) {
+    await tx.update(orders).set({ channelUpdatedAt: updatedAt }).where(eq(orders.id, order.id));
+  }
   await resolveUnreadable(tx, storeId, [sourceId]);
-  return "updated";
+  return newer || changed ? "updated" : "unchanged";
 }
 
 /**

@@ -44,29 +44,38 @@ export async function processWebhook(
   const ref = { orgId, clientId, storeId };
   const scope = { orgId, clientIds: [clientId], userId: null };
 
-  const waiting = await db.withScope(scope, (tx) => readWaitingWebhook(tx, protection, inboxId));
-  if (!waiting) return;
-  const { webhookId, triggeredAt, storeActive } = waiting;
   const end = async (status: "done" | "skipped") => {
     await db.withScope(scope, (tx) => finishWebhook(tx, inboxId, { status }));
     logger.info("store message handled", { storeId, inboxId, status });
   };
-
-  const message = connector.readMessage(waiting.topic, waiting.payload ?? "");
-  if (message.kind === "other" || !storeActive) return end("skipped");
-  const orderId = message.kind === "order" ? message.orderId : null;
+  /** What a person is told about when we give up: the order, or else the message. */
+  let sourceRef = inboxId;
   try {
+    const waiting = await db.withScope(scope, (tx) => readWaitingWebhook(tx, protection, inboxId));
+    if (!waiting) return;
+    const { webhookId, triggeredAt } = waiting;
+    sourceRef = webhookId;
+    const message = connector.readMessage(waiting.topic, waiting.payload ?? "");
+    if (message.kind === "other" || !waiting.storeActive) return await end("skipped");
+    const unreadable = async () => {
+      await db.withScope(scope, (tx) => reportUnreadable(tx, ref, webhookId));
+      await end("skipped");
+    };
     if (message.kind === "uninstalled") {
+      // Only the payload is signed: it has to name this very shop.
+      const named = message.shopDomain?.toLowerCase();
+      if (named === undefined || named !== waiting.shopDomain?.toLowerCase()) {
+        return await unreadable();
+      }
       // The whole org: it locks the client and the store.
       const removed = await db.withScope({ ...scope, clientIds: "all" }, (tx) =>
         removeUninstalledStore(tx, ref, triggeredAt),
       );
       return await end(removed ? "done" : "skipped");
     }
-    if (orderId === null) {
-      await db.withScope(scope, (tx) => reportUnreadable(tx, ref, webhookId));
-      return await end("skipped");
-    }
+    const { orderId } = message;
+    if (orderId === null) return await unreadable();
+    sourceRef = orderId;
     const order = await askStore(context, ref, (access) =>
       connector.getOrder(access, orderId, signal),
     );
@@ -83,7 +92,7 @@ export async function processWebhook(
     logger.error("store message failed", { storeId, inboxId, code: errorCode, over });
     await db.withScope(scope, (tx) =>
       over
-        ? giveUpWebhook(tx, ref, { inboxId, sourceRef: orderId ?? webhookId, errorCode })
+        ? giveUpWebhook(tx, ref, { inboxId, sourceRef, errorCode })
         : finishWebhook(tx, inboxId, { status: "failed", errorCode }),
     );
     // The queue tries again, and says so when it gives up.

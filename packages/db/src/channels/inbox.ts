@@ -75,7 +75,7 @@ export async function receiveWebhook(
 /** A message that still waits for its work; undefined when that was done. */
 export async function readWaitingWebhook(tx: Tx, dp: DataProtection, inboxId: string) {
   const [found] = await tx
-    .select({ row: webhookInbox, status: stores.status })
+    .select({ row: webhookInbox, status: stores.status, shopDomain: stores.shopDomain })
     .from(webhookInbox)
     .innerJoin(stores, eq(stores.id, webhookInbox.storeId))
     .where(eq(webhookInbox.id, inboxId));
@@ -85,7 +85,8 @@ export async function readWaitingWebhook(tx: Tx, dp: DataProtection, inboxId: st
   const { webhookId, topic, triggeredAt, payloadEnc } = row;
   const payload =
     payloadEnc === null ? null : dp.decryptField(payloadEnc, payloadContext(row, webhookId));
-  return { webhookId, topic, triggeredAt, payload, storeActive: found.status === "active" };
+  const store = { storeActive: found.status === "active", shopDomain: found.shopDomain };
+  return { webhookId, topic, triggeredAt, payload, ...store };
 }
 
 type Outcome = { status: "done" | "skipped" } | { status: "failed" | "dead"; errorCode: string };

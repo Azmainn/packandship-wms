@@ -14,7 +14,7 @@ import {
   type StoreSyncStatus,
   storeSyncStatusSchema,
 } from "@pns/shared";
-import { and, asc, eq, isNotNull, sql } from "drizzle-orm";
+import { and, asc, eq, isNotNull, ne, sql } from "drizzle-orm";
 import type { RequestAuth } from "../auth/request-auth";
 import { DATABASE } from "../infra.module";
 import { answering } from "./channel-errors";
@@ -101,7 +101,10 @@ async function requireAsked(tx: Tx, { clientId, storeId }: StoreSyncInput): Prom
   }
 }
 
-/** The stores a sync can ask: active, with a token. Row level security keeps them in scope. */
+/**
+ * The stores a sync can ask, as the poll picks them: active, with a token, of a client that is not
+ * archived. Row level security keeps them in scope.
+ */
 const connectedStores = (tx: Tx, { clientId, storeId }: StoreSyncInput) =>
   tx
     .select({
@@ -114,9 +117,11 @@ const connectedStores = (tx: Tx, { clientId, storeId }: StoreSyncInput) =>
     })
     .from(s.stores)
     .innerJoin(s.storeConnections, eq(s.storeConnections.storeId, s.stores.id))
+    .innerJoin(s.clients, eq(s.clients.id, s.stores.clientId))
     .where(
       and(
         eq(s.stores.status, "active"),
+        ne(s.clients.status, "archived"),
         isNotNull(s.storeConnections.accessTokenEnc),
         clientId === undefined ? undefined : eq(s.stores.clientId, clientId),
         storeId === undefined ? undefined : eq(s.stores.id, storeId),

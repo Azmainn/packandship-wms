@@ -15,9 +15,17 @@ export async function reportException(
     sourceRef,
     errorCode,
     orderId,
-  }: { kind: ExceptionKind; sourceRef: string; errorCode: string; orderId?: string },
+    changedAt,
+  }: {
+    kind: ExceptionKind;
+    sourceRef: string;
+    errorCode: string;
+    orderId?: string;
+    /** The store's time of the change it is about. */
+    changedAt?: string;
+  },
 ): Promise<void> {
-  const details = { errorCode };
+  const details = { errorCode, ...(changedAt !== undefined && { changedAt }) };
   await tx
     .insert(exceptions)
     .values({ orgId, clientId, storeId, kind, sourceRef, details, orderId })
@@ -31,6 +39,25 @@ export async function reportException(
         timesSeen: sql`${exceptions.timesSeen} + 1`,
       },
     });
+}
+
+/** Whether this very change of an order was listed before, also when a person is done with it. */
+export async function wasReported(
+  tx: Tx,
+  storeId: string,
+  change: { kind: ExceptionKind; sourceRef: string; errorCode: string; changedAt: string },
+): Promise<boolean> {
+  const { kind, sourceRef, errorCode, changedAt } = change;
+  const count = await tx.$count(
+    exceptions,
+    and(
+      eq(exceptions.storeId, storeId),
+      eq(exceptions.kind, kind),
+      eq(exceptions.sourceRef, sourceRef),
+      sql`${exceptions.details} @> ${JSON.stringify({ errorCode, changedAt })}::jsonb`,
+    ),
+  );
+  return count > 0;
 }
 
 /** The store's order ids, or other things at the source, that could be read this time. */

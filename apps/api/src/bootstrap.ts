@@ -77,7 +77,7 @@ export function configureApp(app: NestExpressApplication): INestApplication {
   });
   // A store's message is read as plain bytes, with the same cap: its signature is of those, and
   // nothing looks inside before it was checked (spec 0026 AC-1).
-  app.use("/api/hooks", raw({ type: () => true, limit: BODY_LIMIT }));
+  app.use("/api/hooks", raw({ type: () => true, limit: BODY_LIMIT, inflate: false }));
   // Body size cap; rawBody is kept for webhook signature checks (CLAUDE.md rule 11).
   app.useBodyParser("json", { limit: BODY_LIMIT });
   app.enableShutdownHooks();

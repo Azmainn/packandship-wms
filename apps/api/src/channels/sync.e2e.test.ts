@@ -2,7 +2,12 @@ import { randomUUID } from "node:crypto";
 import { createDataProtection, Database } from "@pns/db";
 import { createTestOrder, testBaseUrl, testKey } from "@pns/db/testing";
 import { type Role, ROLES } from "@pns/domain";
-import { exceptionSchema, exceptionsSchema, storeSyncStatusSchema } from "@pns/shared";
+import {
+  exceptionSchema,
+  exceptionsSchema,
+  RESOLVABLE_EXCEPTION_KINDS,
+  storeSyncStatusSchema,
+} from "@pns/shared";
 import { Client } from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -315,6 +320,23 @@ describe.skipIf(!baseUrl && !process.env.CI)("syncing stores by hand (spec 0026)
     });
   });
 
+  it("AC-13: an archived client's store is not asked and not counted, as in the poll", async () => {
+    const t = await makeStore(a, a.c2, { synced: "2026-01-01T10:00:00Z" });
+    await rows("update clients set status = 'archived', archived_at = now() where id = $1", [
+      a.c2.id,
+    ]);
+    try {
+      expect(await status()).toEqual({ connectedStores: 0, neverSynced: 0, lastSyncedAt: null });
+      expect((await sync()).body).toEqual({ stores: [] });
+      expect((await sync({ storeId: t.storeId })).body).toEqual({ stores: [] });
+      expect(await runsOf(t)).toEqual([]);
+    } finally {
+      await rows("update clients set status = 'active', archived_at = null where id = $1", [
+        a.c2.id,
+      ]);
+    }
+  });
+
   describe("AC-15: Needs attention", () => {
     it("lists the open ones, last seen first, with the store, the client and our order", async () => {
       const synced = "2026-12-30T08:00:00.000Z";
@@ -367,7 +389,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("syncing stores by hand (spec 0026)
 
     it("a person marks it as done once; what the store ends itself is refused", async () => {
       const t = await makeStore();
-      for (const kind of ["order_unreadable", "webhook_dead", "items_changed_in_store"]) {
+      for (const kind of RESOLVABLE_EXCEPTION_KINDS) {
         const id = await report(t, { kind });
         const first = exceptionSchema.parse((await resolve(id, cookies.supervisor)).body);
         expect(first).toMatchObject({ id, kind });

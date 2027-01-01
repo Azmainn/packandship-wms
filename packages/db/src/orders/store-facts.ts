@@ -15,18 +15,15 @@ import { type FactChange, writeOrderFact } from "./write-fact";
 
 // What a store says about an order that is here already (spec 0026 AC-5 to AC-8), one writer per
 // kind of fact, each in the caller's transaction with the order locked. None sets a status: the
-// facts do, through `writeOrderFact`, and the one hold through `applyOrderCommand`.
-
-/** Of the store's time, so a retry of the same change repeats nothing. */
-const keyOf = (part: "payment" | "store_hold" | "address", updatedAt: Date) =>
-  `shopify:${part}:${updatedAt.toISOString()}`;
+// facts do, through `writeOrderFact`, and the one hold through `applyOrderCommand`. Each compares
+// with what we have first, so the same state again writes nothing. They take no request key: one
+// of the store's time, which has whole seconds, would swallow a second change in that second.
 
 /** Whether the store has the money, and its own word for it (AC-5). */
 export async function takeStorePayment(
   tx: Tx,
   order: OrderRow,
   next: { paid: boolean; status: string | null },
-  updatedAt: Date,
 ): Promise<boolean> {
   if (order.channelPaid === next.paid && order.channelPaymentStatus === next.status) return false;
   await writeOrderFact(
@@ -39,18 +36,12 @@ export async function takeStorePayment(
         .where(eq(orders.id, order.id));
     },
     { cause: "payment" },
-    { requestKey: keyOf("payment", updatedAt) },
   );
   return true;
 }
 
 /** Whether the store holds the whole order back (AC-5). */
-export async function takeStoreHold(
-  tx: Tx,
-  order: OrderRow,
-  held: boolean,
-  updatedAt: Date,
-): Promise<boolean> {
+export async function takeStoreHold(tx: Tx, order: OrderRow, held: boolean): Promise<boolean> {
   if (order.channelHold === held) return false;
   await writeOrderFact(
     tx,
@@ -59,10 +50,24 @@ export async function takeStoreHold(
       await tx.update(orders).set({ channelHold: held }).where(eq(orders.id, order.id));
     },
     { cause: "store_change" },
-    { requestKey: keyOf("store_hold", updatedAt) },
   );
   return true;
 }
+
+type ShipTo = ReturnType<typeof parseOrderInput>["shipTo"];
+
+/** What is different in the store's address. It has no email. */
+const fieldsToTake = (dp: DataProtection, order: OrderRow, shipTo: ShipTo) =>
+  changedAddressFields(dp, order, shipTo).filter((field) => field !== "email");
+
+/**
+ * Whether the store has another address than the one it gave us before, and than ours. For an
+ * order in work, which keeps its address: the hash stays too, so that the change is still taken
+ * over should the order come back.
+ */
+export const storeAddressDiffers = (dp: DataProtection, order: OrderRow, shipTo: ShipTo): boolean =>
+  order.channelAddressHash !== channelAddressHash(dp, order.orgId, shipTo) &&
+  fieldsToTake(dp, order, shipTo).length > 0;
 
 /**
  * The store's address in place of ours, as the store sent it, also an incomplete one or one
@@ -74,17 +79,16 @@ export async function takeStoreAddress(
   tx: Tx,
   dp: DataProtection,
   order: OrderRow,
-  shipTo: ReturnType<typeof parseOrderInput>["shipTo"],
-  updatedAt: Date,
+  shipTo: ShipTo,
 ): Promise<boolean> {
   const hash = channelAddressHash(dp, order.orgId, shipTo);
   if (order.channelAddressHash === hash) return false;
-  const { event, repeated } = await writeOrderFact(
+  const { event } = await writeOrderFact(
     tx,
     order.id,
     async (locked): Promise<FactChange> => {
       // Our address may be the new one already, when it was fixed here first.
-      const changedFields = changedAddressFields(dp, locked, shipTo).filter((f) => f !== "email");
+      const changedFields = fieldsToTake(dp, locked, shipTo);
       const { warehouse } = await readCountries(tx, locked.id);
       const owner = { orgId: locked.orgId, orderId: locked.id };
       const {
@@ -113,9 +117,8 @@ export async function takeStoreAddress(
       return { changedParts: ["address"] };
     },
     { cause: "edited" },
-    { requestKey: keyOf("address", updatedAt) },
   );
-  if (event === null || repeated) return false;
+  if (event === null) return false;
   await noteStoreChange(tx, dp, order.id, "Address changed in the store");
   return true;
 }

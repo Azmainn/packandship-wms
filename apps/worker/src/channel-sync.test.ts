@@ -357,16 +357,66 @@ describe.skipIf(!baseUrl && !process.env.CI)("a store's messages and the poll (s
              join store_connections c on c.store_id = s.id where s.id = $1`,
           [t.ref.storeId],
         );
-      const old = await arrives(t, "app/uninstalled", "{}", { triggeredAt: ago(DAY) });
+      const body = JSON.stringify({ id: 7, myshopify_domain: t.shopDomain });
+      const old = await arrives(t, "app/uninstalled", body, { triggeredAt: ago(DAY) });
       await old.run();
       expect(await old.row()).toMatchObject({ status: "skipped" });
       expect(await state()).toEqual({ status: "active", wiped: false });
-      const now = await arrives(t, "app/uninstalled", "{}");
+      const now = await arrives(t, "app/uninstalled", body);
       await now.run();
       expect(await now.row()).toMatchObject({ status: "done" });
       expect(await state()).toEqual({ status: "disconnected", wiped: true });
       expect(await exceptionsOf(t)).toMatchObject([
         { kind: "store_disconnected", code: "APP_UNINSTALLED", open: true },
+      ]);
+    });
+
+    it("a message sent again under the topic app/uninstalled disconnects nothing", async () => {
+      const t = await makeStore();
+      // The signature is of the payload alone, so the topic may be another one than the store sent.
+      const others = ['{"id":1,"name":"#1001"}', '{"myshopify_domain":"other.myshopify.com"}', "{"];
+      const refs: string[] = [];
+      for (const payload of others) {
+        const { webhookId, run, row } = await arrives(t, "app/uninstalled", payload);
+        await run();
+        expect(await row()).toEqual({ status: "skipped", attempts: 1, code: null });
+        refs.push(webhookId);
+      }
+      expect(
+        await one(
+          `select s.status, c.access_token_enc is null as wiped from stores s
+             join store_connections c on c.store_id = s.id where s.id = $1`,
+          [t.ref.storeId],
+        ),
+      ).toEqual({ status: "active", wiped: false });
+      expect(await exceptionsOf(t)).toEqual(
+        refs.sort().map((ref) => ({
+          kind: "order_unreadable",
+          ref,
+          code: "BAD_INPUT",
+          times: 1,
+          open: true,
+        })),
+      );
+    });
+
+    it("a message that can't be opened is tried again, and the last try gives up", async () => {
+      const t = await makeStore();
+      const { webhookId, run, row } = await arrives(t, "orders/create", '{"id":1}');
+      await pg.query("update webhook_inbox set payload_enc = 'v1:k9:x' where webhook_id = $1", [
+        webhookId,
+      ]);
+      await expect(run()).rejects.toThrow();
+      expect(await row()).toEqual({ status: "failed", attempts: 1, code: "INTERNAL" });
+      expect(await exceptionsOf(t)).toEqual([]);
+      await expect(run(true)).rejects.toThrow();
+      expect(await row()).toEqual({ status: "dead", attempts: 2, code: "INTERNAL" });
+      const { id } = await one<{ id: string }>(
+        "select id from webhook_inbox where webhook_id = $1",
+        [webhookId],
+      );
+      expect(await exceptionsOf(t)).toEqual([
+        { kind: "webhook_dead", ref: id, code: "INTERNAL", times: 1, open: true },
       ]);
     });
 

@@ -819,7 +819,10 @@ describe.skipIf(!baseUrl && !process.env.CI)("rehearsal of the check on the real
     it(
       "the owner removes the app: the store is disconnected and shows under Needs attention",
       async () => {
-        const gone = t.shop.message("app/uninstalled", { id: 7001, domain: t.shop.domain });
+        const gone = t.shop.message("app/uninstalled", {
+          id: 7001,
+          myshopify_domain: t.shop.domain,
+        });
         expect(await deliver(gone)).toBe(200);
         await handled(5);
         expect((await api(h, cookie).get(path(t, "/connection"))).body).toMatchObject({

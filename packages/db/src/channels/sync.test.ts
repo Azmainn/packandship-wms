@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { RESOLVABLE_EXCEPTION_KINDS } from "@pns/shared";
 import { asc, eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
@@ -283,6 +284,45 @@ describe.skipIf(!baseUrl && !process.env.CI)("taking over what a store changed (
       expect(await kept(t)).toEqual(before);
     });
 
+    it("a second change in the same second is taken too, and the same state again writes nothing", async () => {
+      const { t, input } = await here({}, { shippingOnly: false });
+      // Each has the time of the import: Shopify writes whole seconds.
+      const states = [
+        { channelPaid: false, channelPaymentStatus: "PENDING" },
+        { channelPaid: true, channelPaymentStatus: "PAID" },
+        { channelPaid: false, channelPaymentStatus: "REFUNDED" },
+      ];
+      for (const state of states) {
+        expect(await sync(t, { ...input, ...state })).toBe("updated");
+        const stored = await kept(t);
+        expect(stored.order).toMatchObject(state);
+        expect(await sync(t, { ...input, ...state })).toBe("unchanged");
+        expect(await kept(t)).toEqual(stored);
+      }
+      for (const held of [true, false, true]) {
+        await sync(t, { ...input, channelHold: held });
+        expect((await kept(t)).order.channelHold).toBe(held);
+      }
+      for (const address1 of ["2 Side St", "3 Side St", "2 Side St"]) {
+        await sync(t, { ...input, shipTo: { ...HOME, address1 } });
+        expect((await kept(t)).address?.address1).toBe(address1);
+      }
+      for (const quantity of [3, 4, 3]) {
+        await sync(t, { ...input, lines: [line("1", { quantity })] });
+        expect((await kept(t)).lines.map((l) => l.quantity)).toEqual([quantity]);
+      }
+      const over = { ...input, cancelled: true };
+      expect(await sync(t, over)).toBe("updated");
+      const last = await kept(t);
+      expect(last.order).toMatchObject({
+        status: "ON_HOLD",
+        holdReason: "cancellation_requested",
+        channelUpdatedAt: at(0),
+      });
+      expect(await sync(t, over)).toBe("unchanged");
+      expect(await kept(t)).toEqual(last);
+    });
+
     it("an order without a time is older, and one that only changed in time moves it only", async () => {
       const { t, input } = await here();
       await own(sql`update orders set channel_updated_at = null where org_id = ${t.ref.orgId}`);
@@ -336,7 +376,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("taking over what a store changed (
         channelPaymentStatus: "REFUNDED",
       });
       expect(history.slice(-2)).toMatchObject([
-        { cause: "payment", requestKey: `shopify:payment:${at(1).toISOString()}` },
+        { cause: "payment", toStatus: "READY_TO_SHIP", actorKind: "system" },
         { cause: "payment", toStatus: "NEW", actorKind: "system" },
       ]);
       expect(notes).toEqual([]);
@@ -353,7 +393,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("taking over what a store changed (
       const { order: stored, history } = await kept(t);
       expect(stored.status).toBe("READY_TO_SHIP");
       expect(history.slice(-2)).toMatchObject([
-        { cause: "store_change", requestKey: `shopify:store_hold:${at(1).toISOString()}` },
+        { cause: "store_change", toStatus: "NEW" },
         { cause: "store_change", toStatus: "READY_TO_SHIP" },
       ]);
     });
@@ -393,7 +433,6 @@ describe.skipIf(!baseUrl && !process.env.CI)("taking over what a store changed (
       expect(after.history.at(-1)).toMatchObject({
         cause: "edited",
         changedParts: ["address"],
-        requestKey: `shopify:address:${at(1).toISOString()}`,
       });
       expect(after.notes).toEqual([
         {
@@ -462,13 +501,62 @@ describe.skipIf(!baseUrl && !process.env.CI)("taking over what a store changed (
       expect(none.address?.name).toBeNull();
     });
 
-    it("an order in work keeps its address", async () => {
+    it.each(["PROCESSING", "SHIPPED", "DELIVERED"] as const)(
+      "in %s the order keeps its address, and one open row says so",
+      async (status) => {
+        const { t, input } = await here();
+        await setStatus(t, status);
+        const moved = { ...input, shipTo: MOVED, channelUpdatedAt: at(1) };
+        expect(await sync(t, moved)).toBe("updated");
+        const after = await kept(t);
+        expect(after.address?.address1).toBe("1 Main St");
+        expect(after.notes).toEqual([]);
+        expect(after.exceptions).toMatchObject([
+          {
+            kind: "items_changed_in_store",
+            sourceRef: input.sourceId,
+            orderId: after.order.id,
+            timesSeen: 1,
+            details: { errorCode: "ADDRESS_CHANGED" },
+            resolvedAt: null,
+          },
+        ]);
+        // Ids and codes only.
+        expect(JSON.stringify(after.exceptions)).not.toContain(MOVED.address1);
+        // Every poll asks for the newest change again: it counts once, and stays done.
+        expect(await sync(t, moved)).toBe("unchanged");
+        await own(sql`update exceptions set resolved_at = now() where store_id = ${t.ref.storeId}`);
+        const done = await kept(t);
+        expect(await sync(t, moved)).toBe("unchanged");
+        expect(await kept(t)).toEqual(done);
+        // The next one is a new thing to look at.
+        const again = { ...MOVED, address1: "77 Third Ave" };
+        await sync(t, { ...input, shipTo: again, channelUpdatedAt: at(2) });
+        const open = async () => (await kept(t)).exceptions.filter((e) => e.resolvedAt === null);
+        expect(await open()).toMatchObject([{ details: { errorCode: "ADDRESS_CHANGED" } }]);
+        // The items too, within the same second: still one row, which says both.
+        const both = { ...input, shipTo: again, lines: [line("1", { quantity: 9 })] };
+        expect(await sync(t, { ...both, channelUpdatedAt: at(2) })).toBe("updated");
+        expect(await open()).toMatchObject([
+          { timesSeen: 2, details: { errorCode: "ITEMS_AND_ADDRESS_CHANGED" } },
+        ]);
+      },
+    );
+
+    it("an order in work that has the store's new address already is not listed; one that comes back takes it", async () => {
       const { t, input } = await here();
       await setStatus(t, "PROCESSING");
-      await sync(t, { ...input, shipTo: MOVED, channelUpdatedAt: at(1) });
-      const after = await kept(t);
-      expect(after.address?.address1).toBe("1 Main St");
-      expect(after.notes).toEqual([]);
+      await sync(t, {
+        ...input,
+        channelPaymentStatus: "PARTIALLY_REFUNDED",
+        channelUpdatedAt: at(1),
+      });
+      expect((await kept(t)).exceptions).toEqual([]);
+      const moved = { ...input, shipTo: MOVED, channelUpdatedAt: at(2) };
+      await sync(t, moved);
+      await setStatus(t, "READY_TO_SHIP");
+      expect(await sync(t, moved)).toBe("updated");
+      expect((await kept(t)).address?.address1).toBe(MOVED.address1);
     });
   });
 
@@ -801,7 +889,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("taking over what a store changed (
           )
         )[0]!.id;
       const resolve = (id: string) => as(t, (tx) => resolveException(tx, id, t.userId));
-      for (const kind of ["order_unreadable", "webhook_dead", "items_changed_in_store"]) {
+      for (const kind of RESOLVABLE_EXCEPTION_KINDS) {
         const id = await add(kind);
         const done = await resolve(id);
         expect(done).toMatchObject({ kind, resolvedBy: t.userId });
@@ -812,7 +900,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("taking over what a store changed (
         await expect(resolve(id), kind).rejects.toMatchObject({ code: "RESOLVES_ITSELF" });
       }
       expect((await kept(t)).audit.map((a) => [a.action, a.details])).toEqual(
-        ["order_unreadable", "webhook_dead", "items_changed_in_store"].map((kind) => [
+        RESOLVABLE_EXCEPTION_KINDS.map((kind) => [
           "exception.resolved",
           { kind, storeId: t.ref.storeId },
         ]),

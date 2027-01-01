@@ -24,18 +24,25 @@ const wholeNumbersAsText = (
 const field = (from: unknown, name: string): unknown =>
   typeof from === "object" && from !== null ? (from as Record<string, unknown>)[name] : undefined;
 
+const read = (body: string): unknown => {
+  try {
+    return JSON.parse(body, wholeNumbersAsText);
+  } catch {
+    return undefined;
+  }
+};
+
 /**
- * The order a message names: `id` of an order, or `order_edit.order_id` of an edit, as in the
- * payload samples of https://shopify.dev/docs/api/webhooks?reference=toml.
+ * What a message is about: an order by `id`, or by `order_edit.order_id` of an edit, and a removed
+ * app by the shop's `myshopify_domain`, as in the payload samples of
+ * https://shopify.dev/docs/api/webhooks?reference=toml.
  */
 export function readMessage(topic: string, body: string): StoreMessage {
-  if (topic === "app/uninstalled") return { kind: "uninstalled" };
   if (!Object.hasOwn(TOPICS, topic)) return { kind: "other" };
-  let payload: unknown;
-  try {
-    payload = JSON.parse(body, wholeNumbersAsText);
-  } catch {
-    return { kind: "order", orderId: null };
+  const payload = read(body);
+  if (topic === "app/uninstalled") {
+    const domain = field(payload, "myshopify_domain");
+    return { kind: "uninstalled", shopDomain: typeof domain === "string" ? domain : null };
   }
   const id =
     topic === "orders/edited"

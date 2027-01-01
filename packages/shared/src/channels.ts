@@ -156,6 +156,18 @@ export const storeSyncInputSchema = z.strictObject({
 export type StoreSyncInput = z.infer<typeof storeSyncInputSchema>;
 
 /**
+ * The headers of a store's message that we keep (AC-2). The signature does not cover them, so they
+ * are read after it was checked, and have a limit each.
+ */
+export const webhookHeadersSchema = z.object({
+  /** The same over every retry of one message. */
+  webhookId: z.string().min(1).max(200),
+  topic: z.string().min(1).max(100),
+  eventId: z.string().max(200).nullable(),
+  apiVersion: z.string().max(20).nullable(),
+});
+
+/**
  * What became of each connected store: a run started, it was asked in the last minute, or a run
  * is in progress.
  */

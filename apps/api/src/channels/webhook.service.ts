@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { Inject, Injectable, Logger } from "@nestjs/common";
 import { type Database, type DataProtection, findWebhookStore, receiveWebhook } from "@pns/db";
 import type { ChannelConnector } from "@pns/integrations-shopify";
+import { webhookHeadersSchema } from "@pns/shared";
 import { ApiError } from "../common/errors";
 import { CHANNEL_CONNECTOR, DATA_PROTECTION, DATABASE } from "../infra.module";
 
@@ -30,21 +31,21 @@ export class WebhookService {
     );
     if (!store || !signed) throw new ApiError(401, "UNAUTHENTICATED", "Not signed by a known shop");
 
-    const webhookId = header("x-shopify-webhook-id");
-    const topic = header("x-shopify-topic");
-    if (webhookId === undefined || topic === undefined) {
-      throw new ApiError(400, "BAD_REQUEST", "The message has no id or no topic");
-    }
+    const kept = webhookHeadersSchema.safeParse({
+      webhookId: header("x-shopify-webhook-id"),
+      topic: header("x-shopify-topic"),
+      eventId: header("x-shopify-event-id") ?? null,
+      apiVersion: header("x-shopify-api-version") ?? null,
+    });
+    if (!kept.success)
+      throw new ApiError(400, "BAD_REQUEST", "The message's headers are not valid");
     const { ref } = store;
     const isNew = await this.db.withScope(
       { orgId: ref.orgId, clientIds: "all", userId: null },
       (tx) =>
         receiveWebhook(tx, this.dp, ref, {
-          webhookId,
-          topic,
-          eventId: header("x-shopify-event-id") ?? null,
+          ...kept.data,
           triggeredAt: toTime(header("x-shopify-triggered-at")),
-          apiVersion: header("x-shopify-api-version") ?? null,
           payload: rawBody.toString("utf8"),
         }),
     );

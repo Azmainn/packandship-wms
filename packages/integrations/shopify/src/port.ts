@@ -57,9 +57,15 @@ export interface ChannelConnector {
   readMessage(topic: string, body: string): StoreMessage;
 }
 
-/** An order to read again (null: the message does not name it), or the end of our access. */
+/**
+ * An order to read again (null: the message does not name it), or the end of our access to the
+ * shop that the message itself names. The topic is not signed, so the caller compares that shop
+ * with the store's: another message of the store can't be passed off as its end.
+ */
 export type StoreMessage =
-  { kind: "order"; orderId: string | null } | { kind: "uninstalled" } | { kind: "other" };
+  | { kind: "order"; orderId: string | null }
+  | { kind: "uninstalled"; shopDomain: string | null }
+  | { kind: "other" };
 
 /** A store and the keys of its own app. */
 interface ShopApp {

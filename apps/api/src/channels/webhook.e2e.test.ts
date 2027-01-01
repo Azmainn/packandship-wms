@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { inspect } from "node:util";
+import { gzipSync } from "node:zlib";
 import { Logger } from "@nestjs/common";
 import { PATH_METADATA } from "@nestjs/common/constants";
 import { DiscoveryService, MetadataScanner } from "@nestjs/core";
@@ -223,6 +224,30 @@ describe.skipIf(!baseUrl && !process.env.CI)("a store's messages (spec 0026)", (
       const res = await send({ ...headersOf(own), [name]: undefined });
       expect(res).toMatchObject({ status: 400, body: { code: "BAD_REQUEST" } });
     }
+    expect(await counts()).toEqual(before);
+  });
+
+  it("a signed message whose headers are longer than any of Shopify's is 400 too", async () => {
+    const before = await counts();
+    for (const [name, limit] of [
+      ["x-shopify-webhook-id", 200],
+      ["x-shopify-topic", 100],
+      ["x-shopify-event-id", 200],
+      ["x-shopify-api-version", 20],
+    ] as const) {
+      const long = { ...headersOf(own), [name]: "x".repeat(limit + 1) };
+      expect(await send(long), name).toMatchObject({ status: 400, body: { code: "BAD_REQUEST" } });
+      // The signature comes first.
+      expect((await send({ ...long, "x-shopify-hmac-sha256": "AAAA" })).status, name).toBe(401);
+    }
+    expect(await counts()).toEqual(before);
+  });
+
+  it("reads the bytes as they were sent: a compressed body is refused", async () => {
+    const before = await counts();
+    const zipped = gzipSync(body).toString("latin1");
+    const res = await send({ ...headersOf(own), "content-encoding": "gzip" }, zipped);
+    expect(res).toMatchObject({ status: 415, body: { code: "BAD_REQUEST" } });
     expect(await counts()).toEqual(before);
   });
 

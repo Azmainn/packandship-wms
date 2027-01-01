@@ -647,8 +647,20 @@ describe("messages (spec 0026 AC-1, AC-3)", () => {
     expect(shopify.readMessage(topic, text)).toEqual({ kind: "order", orderId });
   });
 
-  it("knows the end of our access, and says of any other topic only that", () => {
-    expect(shopify.readMessage("app/uninstalled", '{"id":7}')).toEqual({ kind: "uninstalled" });
+  it("knows the end of our access and the shop it names, and says of any other topic only that", () => {
+    const shop = '{"id":7,"domain":"shop.example","myshopify_domain":"made-up.myshopify.com"}';
+    for (const [text, shopDomain] of [
+      [shop, "made-up.myshopify.com"],
+      // An order's message that was sent again under this topic.
+      ['{"id":7,"name":"#1001"}', null],
+      ['{"myshopify_domain":{}}', null],
+      ["not json", null],
+    ] as const) {
+      expect(shopify.readMessage("app/uninstalled", text)).toEqual({
+        kind: "uninstalled",
+        shopDomain,
+      });
+    }
     for (const topic of ["products/update", "toString", ""]) {
       expect(shopify.readMessage(topic, '{"id":7}')).toEqual({ kind: "other" });
     }
