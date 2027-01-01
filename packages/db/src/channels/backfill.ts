@@ -1,15 +1,15 @@
 import { noteBodySchema, NOTE_BODY_MAX } from "@pns/domain";
 import type { ImportOrderInput } from "@pns/shared";
-import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { emitEvent, recordAudit } from "../audit";
 import type { Tx } from "../database";
 import { importOrder } from "../orders/import";
 import { addOrderNote } from "../orders/notes";
 import type { DataProtection } from "../protection";
-import { clients, exceptions, skuMappings, stores, syncRuns, warehouses } from "../schema";
+import { clients, skuMappings, stores, syncRuns, warehouses } from "../schema";
 import type { StoreRef } from "./connection";
 import { ChannelRefusedError } from "./errors";
-import { reportException } from "./exceptions";
+import { reportException, resolveUnreadable } from "./exceptions";
 import { insertRun, lockRunningRun, prepareRun, resolveRunFailure, type SyncRunRow } from "./runs";
 
 /**
@@ -153,19 +153,7 @@ export async function saveBackfillProgress(
   for (const sourceRef of unreadable) {
     await reportException(tx, ref, { kind: "order_unreadable", sourceRef, errorCode: "BAD_INPUT" });
   }
-  if (stored.length > 0) {
-    await tx
-      .update(exceptions)
-      .set({ resolvedAt: sql`now()` })
-      .where(
-        and(
-          eq(exceptions.storeId, ref.storeId),
-          eq(exceptions.kind, "order_unreadable"),
-          inArray(exceptions.sourceRef, [...stored]),
-          isNull(exceptions.resolvedAt),
-        ),
-      );
-  }
+  await resolveUnreadable(tx, ref.storeId, stored);
   if (done) {
     await resolveRunFailure(tx, ref.storeId, "backfill");
     await recordAudit(tx, {
@@ -189,6 +177,7 @@ export type StoreOrderInput = Pick<
   | "channelPaid"
   | "channelPaymentStatus"
   | "channelHold"
+  | "channelUpdatedAt"
   | "servicePromise"
   | "tags"
 > & {
@@ -201,19 +190,15 @@ export type StoreOrderInput = Pick<
 };
 
 /**
- * Imports one order of a store with the products its lines are matched to and, when it is new,
- * the store's note as its first one (AC-16, AC-17), in the caller's transaction. The scope is the
- * order's own client, without a user, so the note is the system's.
+ * The products the store's variants of these lines are matched to. Held until the transaction
+ * ends: a match by hand made meanwhile waits, and then its job finds this order.
  */
-export async function importStoreOrder(
+export async function productsOfVariants(
   tx: Tx,
-  dp: DataProtection,
-  { storeId }: Pick<StoreRef, "storeId">,
-  { note, lines, ...order }: StoreOrderInput,
-): Promise<{ orderId: string; created: boolean }> {
+  storeId: string,
+  lines: readonly { externalVariantId?: string | undefined }[],
+): Promise<Map<string, string | undefined>> {
   const variants = [...new Set(lines.flatMap((line) => line.externalVariantId ?? []))];
-  // Held until the order is stored: a match by hand made meanwhile waits, and then its job finds
-  // this order.
   const mappings =
     variants.length === 0
       ? []
@@ -225,7 +210,21 @@ export async function importStoreOrder(
           )
           .orderBy(asc(skuMappings.id))
           .for("share");
-  const skuOf = new Map(mappings.map((row) => [row.variantId, row.skuId ?? undefined]));
+  return new Map(mappings.map((row) => [row.variantId, row.skuId ?? undefined]));
+}
+
+/**
+ * Imports one order of a store with the products its lines are matched to and, when it is new,
+ * the store's note as its first one (AC-16, AC-17), in the caller's transaction. The scope is the
+ * order's own client, without a user, so the note is the system's.
+ */
+export async function importStoreOrder(
+  tx: Tx,
+  dp: DataProtection,
+  { storeId }: Pick<StoreRef, "storeId">,
+  { note, lines, ...order }: StoreOrderInput,
+): Promise<{ orderId: string; created: boolean }> {
+  const skuOf = await productsOfVariants(tx, storeId, lines);
   const { order: stored, created } = await importOrder(tx, dp, {
     ...order,
     storeId,

@@ -11,7 +11,7 @@ import { ImportInputError, ImportRefusedError } from "./errors";
 import { readOrderFacts } from "./facts";
 
 /** The store and its client, or a refusal when they may not take this order. */
-async function readOpenStore(tx: Tx, storeId: string, source: string) {
+export async function readOpenStore(tx: Tx, storeId: string, source: string) {
   const [store] = await tx
     .select({
       orgId: stores.orgId,
@@ -37,6 +37,24 @@ async function readOpenStore(tx: Tx, storeId: string, source: string) {
 }
 
 /**
+ * An order as any source may send it, with its address as we store it. Anything else throws
+ * `ImportInputError`.
+ */
+export function parseOrderInput(raw: ImportOrderInput) {
+  const parsed = importOrderInputSchema.safeParse(raw);
+  if (!parsed.success) {
+    // An input that is no object at all has an empty path.
+    const fields = parsed.error.issues.map((issue) => issue.path.join(".") || "input");
+    throw new ImportInputError([...new Set(fields)]);
+  }
+  const { country, ...address } = normalizeShipTo(parsed.data.shipTo);
+  // The column holds two letters, so `Canada` is bad input; `CA` is kept and waits in New,
+  // outside our area (spec 0022 AC-4).
+  if (!country || !/^[A-Z]{2}$/.test(country)) throw new ImportInputError(["shipTo.country"]);
+  return { ...parsed.data, shipTo: { ...address, country } };
+}
+
+/**
  * The one way an order is created, for every source (spec 0013 AC-13 to AC-15). Once per
  * `(store_id, source_id)`: a repeat returns the stored order and writes nothing. Bad input
  * throws `ImportInputError`; a store or client that may not take orders throws
@@ -50,17 +68,7 @@ export async function importOrder(
   dp: DataProtection,
   raw: ImportOrderInput,
 ): Promise<{ order: OrderRow; created: boolean }> {
-  const parsed = importOrderInputSchema.safeParse(raw);
-  if (!parsed.success) {
-    // An input that is no object at all has an empty path.
-    const fields = parsed.error.issues.map((issue) => issue.path.join(".") || "input");
-    throw new ImportInputError([...new Set(fields)]);
-  }
-  const input = parsed.data;
-  const { country, ...address } = normalizeShipTo(input.shipTo);
-  // The column holds two letters, so `Canada` is bad input; `CA` is kept and waits in New,
-  // outside our area (spec 0022 AC-4).
-  if (!country || !/^[A-Z]{2}$/.test(country)) throw new ImportInputError(["shipTo.country"]);
+  const input = parseOrderInput(raw);
 
   // A savepoint: a refusal undoes the order, its number and its key.
   return tx.transaction(async (sp) => {
@@ -73,10 +81,7 @@ export async function importOrder(
 
     // The insert's foreign keys wait for a command that holds the store or client row FOR
     // UPDATE, and make such a command wait for us. So what is read from here on is final.
-    const inserted = await insertOrder(sp, dp, store, {
-      ...input,
-      shipTo: { ...address, country },
-    });
+    const inserted = await insertOrder(sp, dp, store, input);
     await readOpenStore(sp, input.storeId, input.source);
     const facts = await readOrderFacts(sp, inserted);
     const { blockers } = readiness({ ...facts, stockState: inserted.stockState }, "NEW");

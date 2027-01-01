@@ -1,5 +1,6 @@
 import { setTimeout as pause } from "node:timers/promises";
 import { z } from "zod";
+import { readMessage, TOPICS } from "./messages";
 import {
   type ChannelConnector,
   ConnectorError,
@@ -10,7 +11,7 @@ import {
   type TokenPair,
   type VariantPage,
 } from "./port";
-import { isSignedQuery } from "./signature";
+import { isSignedBody, isSignedQuery } from "./signature";
 
 /** The one place that names the version of the Admin API. */
 const API_VERSION = "2026-10";
@@ -41,6 +42,7 @@ const ORDERS_PER_PAGE = 50;
 const LINES_WITH_ORDER = 6;
 /** The most that Shopify answers at once. */
 const LINES_PER_PAGE = 250;
+const SUBSCRIPTIONS_PER_PAGE = 250;
 /** The longest wait for points when a store says that we ask too much, and the shortest. */
 const POINTS_WAIT_MS = { min: 1_000, max: 20_000 };
 
@@ -160,52 +162,48 @@ const LINE_FIELDS = `pageInfo { hasNextPage endCursor }
         variant { legacyResourceId }
       }`;
 
+const orderNode = z.object({
+  id: z.string(),
+  legacyResourceId: z.string().regex(/^\d+$/),
+  name: z.string(),
+  createdAt: z.iso.datetime({ offset: true }),
+  updatedAt: z.iso.datetime({ offset: true }),
+  closed: z.boolean(),
+  cancelledAt: z.string().nullable(),
+  displayFinancialStatus: z.string().nullable(),
+  displayFulfillmentStatus: z.string(),
+  note: z.string().nullable(),
+  tags: z.array(z.string()),
+  shippingLine: z.object({ title: z.string() }).nullable(),
+  shippingAddress: z
+    .object({
+      name: z.string().nullable(),
+      company: z.string().nullable(),
+      address1: z.string().nullable(),
+      address2: z.string().nullable(),
+      city: z.string().nullable(),
+      provinceCode: z.string().nullable(),
+      province: z.string().nullable(),
+      zip: z.string().nullable(),
+      countryCodeV2: z.string().nullable(),
+      phone: z.string().nullable(),
+    })
+    .nullable(),
+  lineItems: linesSchema,
+});
+type OrderNode = z.output<typeof orderNode>;
 const ordersSchema = z.object({
   orders: z.object({
     pageInfo: z.object({ hasNextPage: z.boolean() }),
-    nodes: z.array(
-      z.object({
-        id: z.string(),
-        legacyResourceId: z.string().regex(/^\d+$/),
-        name: z.string(),
-        createdAt: z.iso.datetime({ offset: true }),
-        closed: z.boolean(),
-        cancelledAt: z.string().nullable(),
-        displayFinancialStatus: z.string().nullable(),
-        displayFulfillmentStatus: z.string(),
-        note: z.string().nullable(),
-        tags: z.array(z.string()),
-        shippingLine: z.object({ title: z.string() }).nullable(),
-        shippingAddress: z
-          .object({
-            name: z.string().nullable(),
-            company: z.string().nullable(),
-            address1: z.string().nullable(),
-            address2: z.string().nullable(),
-            city: z.string().nullable(),
-            provinceCode: z.string().nullable(),
-            province: z.string().nullable(),
-            zip: z.string().nullable(),
-            countryCodeV2: z.string().nullable(),
-            phone: z.string().nullable(),
-          })
-          .nullable(),
-        lineItems: linesSchema,
-      }),
-    ),
+    nodes: z.array(orderNode),
   }),
 });
 
-// By id and not by cursor, as with the variants: an id never changes, so a run can go on from its
-// place days later, and no order is passed or read twice when one changes meanwhile.
-const ORDERS_QUERY = `query OpenOrders($first: Int!, $lines: Int!, $filter: String!) {
-  orders(first: $first, sortKey: ID, query: $filter) {
-    pageInfo { hasNextPage }
-    nodes {
-      id
+const ORDER_FIELDS = `id
       legacyResourceId
       name
       createdAt
+      updatedAt
       closed
       cancelledAt
       displayFinancialStatus
@@ -227,8 +225,63 @@ const ORDERS_QUERY = `query OpenOrders($first: Int!, $lines: Int!, $filter: Stri
       }
       lineItems(first: $lines) {
       ${LINE_FIELDS}
-      }
+      }`;
+
+// By id and not by cursor, as with the variants: an id never changes, so a run can go on from its
+// place days later, and no order is passed or read twice when one changes meanwhile.
+const ORDERS_QUERY = `query OpenOrders($first: Int!, $lines: Int!, $filter: String!) {
+  orders(first: $first, sortKey: ID, query: $filter) {
+    pageInfo { hasNextPage }
+    nodes {
+      ${ORDER_FIELDS}
     }
+  }
+}`;
+
+const changedSchema = z.object({
+  orders: z.object({
+    pageInfo: z.object({ hasNextPage: z.boolean(), endCursor: z.string().nullable() }),
+    nodes: z.array(orderNode),
+  }),
+});
+// By cursor: many orders can share one second of change, so a time is no place to go on from.
+const CHANGED_QUERY = `query ChangedOrders($first: Int!, $lines: Int!, $filter: String!, $after: String) {
+  orders(first: $first, sortKey: UPDATED_AT, query: $filter, after: $after) {
+    pageInfo { hasNextPage endCursor }
+    nodes {
+      ${ORDER_FIELDS}
+    }
+  }
+}`;
+
+const orderSchema = z.object({ order: orderNode.nullable() });
+const ORDER_QUERY = `query OneOrder($id: ID!, $lines: Int!) {
+  order(id: $id) {
+      ${ORDER_FIELDS}
+  }
+}`;
+
+const subscriptionsSchema = z.object({
+  webhookSubscriptions: z.object({
+    nodes: z.array(z.object({ topic: z.string(), uri: z.string() })),
+  }),
+});
+// Only those of this app in this store. It has six of ours, and at most one old address each.
+const SUBSCRIPTIONS_QUERY = `query Subscriptions($first: Int!) {
+  webhookSubscriptions(first: $first) {
+    nodes { topic uri }
+  }
+}`;
+const subscribedSchema = z.object({
+  webhookSubscriptionCreate: z.object({
+    webhookSubscription: z.object({ id: z.string() }).nullable(),
+    userErrors: z.array(z.unknown()),
+  }),
+});
+const SUBSCRIBE_MUTATION = `mutation Subscribe($topic: WebhookSubscriptionTopic!, $subscription: WebhookSubscriptionInput!) {
+  webhookSubscriptionCreate(topic: $topic, webhookSubscription: $subscription) {
+    webhookSubscription { id }
+    userErrors { message }
   }
 }`;
 
@@ -357,6 +410,61 @@ export function createShopifyConnector(
     return data.data;
   }
 
+  /** An order of an answer, with every one of its lines. */
+  async function toOrder(
+    shop: ShopAccess,
+    node: OrderNode,
+    signal: AbortSignal | undefined,
+  ): Promise<StoreOrder> {
+    let { nodes: lines, pageInfo: more } = node.lineItems;
+    while (more.hasNextPage) {
+      // Without its place the next page would be the first one again.
+      if (more.endCursor === null) throw new ConnectorError("BAD_ANSWER");
+      const next = { id: node.id, first: LINES_PER_PAGE, after: more.endCursor };
+      const { order } = await query(shop, moreLinesSchema, MORE_LINES_QUERY, next, signal);
+      // Deleted since the page was read: the next try reads a page without it.
+      if (!order) throw new ConnectorError("UNAVAILABLE");
+      // A page that leads nowhere would never end.
+      if (order.lineItems.nodes.length === 0) throw new ConnectorError("BAD_ANSWER");
+      lines = [...lines, ...order.lineItems.nodes];
+      more = order.lineItems.pageInfo;
+    }
+    const to = node.shippingAddress;
+    return {
+      id: node.legacyResourceId,
+      number: node.name,
+      placedAt: new Date(node.createdAt),
+      updatedAt: new Date(node.updatedAt),
+      cancelled: node.cancelledAt !== null,
+      paid: PAID.includes(node.displayFinancialStatus ?? ""),
+      paymentStatus: node.displayFinancialStatus,
+      held: HELD.includes(node.displayFulfillmentStatus),
+      service: node.shippingLine?.title ?? null,
+      tags: node.tags,
+      note: node.note,
+      shipTo: to && {
+        name: to.name,
+        company: to.company,
+        address1: to.address1,
+        address2: to.address2,
+        city: to.city,
+        region: to.provinceCode ?? to.province,
+        postalCode: to.zip,
+        country: to.countryCodeV2,
+        phone: to.phone,
+      },
+      lines: lines
+        .filter((line) => line.requiresShipping && unitsToShip(line) > 0)
+        .map((line) => ({
+          id: line.id,
+          title: line.name,
+          quantity: unitsToShip(line),
+          sku: line.sku?.trim() || null,
+          variantId: line.variant?.legacyResourceId ?? null,
+        })),
+    };
+  }
+
   return {
     apiVersion: API_VERSION,
     requiredScopes: SCOPES,
@@ -434,55 +542,70 @@ export function createShopifyConnector(
         // answer: the run would import orders nobody asked for, or never end.
         if (id <= place || placedAt < since || node.closed) throw new ConnectorError("BAD_ANSWER");
         place = id;
-        let { nodes: lines, pageInfo: more } = node.lineItems;
-        while (more.hasNextPage) {
-          // Without its place the next page would be the first one again.
-          if (more.endCursor === null) throw new ConnectorError("BAD_ANSWER");
-          const next = { id: node.id, first: LINES_PER_PAGE, after: more.endCursor };
-          const { order } = await query(shop, moreLinesSchema, MORE_LINES_QUERY, next, signal);
-          // Deleted since the page was read: the next try reads a page without it.
-          if (!order) throw new ConnectorError("UNAVAILABLE");
-          // A page that leads nowhere would never end.
-          if (order.lineItems.nodes.length === 0) throw new ConnectorError("BAD_ANSWER");
-          lines = [...lines, ...order.lineItems.nodes];
-          more = order.lineItems.pageInfo;
-        }
-        const to = node.shippingAddress;
-        orders.push({
-          id: node.legacyResourceId,
-          number: node.name,
-          placedAt,
-          cancelled: node.cancelledAt !== null,
-          paid: PAID.includes(node.displayFinancialStatus ?? ""),
-          paymentStatus: node.displayFinancialStatus,
-          held: HELD.includes(node.displayFulfillmentStatus),
-          service: node.shippingLine?.title ?? null,
-          tags: node.tags,
-          note: node.note,
-          shipTo: to && {
-            name: to.name,
-            company: to.company,
-            address1: to.address1,
-            address2: to.address2,
-            city: to.city,
-            region: to.provinceCode ?? to.province,
-            postalCode: to.zip,
-            country: to.countryCodeV2,
-            phone: to.phone,
-          },
-          lines: lines
-            .filter((line) => line.requiresShipping && unitsToShip(line) > 0)
-            .map((line) => ({
-              id: line.id,
-              title: line.name,
-              quantity: unitsToShip(line),
-              sku: line.sku?.trim() || null,
-              variantId: line.variant?.legacyResourceId ?? null,
-            })),
-        });
+        orders.push(await toOrder(shop, node, signal));
       }
       return { orders, next: pageInfo.hasNextPage ? (orders.at(-1)?.id ?? null) : null };
     },
+
+    async getOrder(shop, orderId, signal) {
+      const variables = { id: `gid://shopify/Order/${BigInt(orderId)}`, lines: LINES_PER_PAGE };
+      const { order } = await query(shop, orderSchema, ORDER_QUERY, variables, signal);
+      if (!order) return null;
+      if (order.legacyResourceId !== orderId) throw new ConnectorError("BAD_ANSWER");
+      return toOrder(shop, order, signal);
+    },
+
+    async listChangedOrders(shop, { since, after }, signal): Promise<OrderPage> {
+      // Shopify's times have whole seconds.
+      const from = Math.floor(since.getTime() / 1000) * 1000;
+      const variables = {
+        first: ORDERS_PER_PAGE,
+        lines: LINES_WITH_ORDER,
+        filter: `updated_at:>='${new Date(from).toISOString()}'`,
+        after,
+      };
+      const { nodes, pageInfo } = (
+        await query(shop, changedSchema, CHANGED_QUERY, variables, signal)
+      ).orders;
+      // A filter that was passed over, or a place we cannot go on from (see `listOrders`).
+      if (nodes.some((node) => Date.parse(node.updatedAt) < from))
+        throw new ConnectorError("BAD_ANSWER");
+      if (pageInfo.hasNextPage && (pageInfo.endCursor === null || nodes.length === 0))
+        throw new ConnectorError("BAD_ANSWER");
+      const orders: StoreOrder[] = [];
+      for (const node of nodes) orders.push(await toOrder(shop, node, signal));
+      return { orders, next: pageInfo.hasNextPage ? pageInfo.endCursor : null };
+    },
+
+    async ensureSubscriptions(shop, address, signal) {
+      const { webhookSubscriptions } = await query(
+        shop,
+        subscriptionsSchema,
+        SUBSCRIPTIONS_QUERY,
+        { first: SUBSCRIPTIONS_PER_PAGE },
+        signal,
+      );
+      const there = new Set(
+        webhookSubscriptions.nodes.filter(({ uri }) => uri === address).map(({ topic }) => topic),
+      );
+      const missing = Object.values(TOPICS).filter((topic) => !there.has(topic));
+      for (const topic of missing) {
+        const variables = { topic, subscription: { uri: address } };
+        const { webhookSubscriptionCreate: made } = await query(
+          shop,
+          subscribedSchema,
+          SUBSCRIBE_MUTATION,
+          variables,
+          signal,
+        );
+        if (!made.webhookSubscription || made.userErrors.length > 0)
+          throw new ConnectorError("BAD_ANSWER");
+      }
+      return missing.length;
+    },
+
+    isSignedMessage: isSignedBody,
+    readMessage,
   };
 }
 

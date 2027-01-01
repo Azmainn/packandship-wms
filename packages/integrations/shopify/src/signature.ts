@@ -19,3 +19,17 @@ export function isSignedQuery(query: Readonly<Record<string, string>>, secret: s
   const expected = Buffer.from(signQuery(query, secret), "utf8");
   return given.length === expected.length && timingSafeEqual(given, expected);
 }
+
+/**
+ * Shopify's signature of a webhook, in `X-Shopify-Hmac-Sha256`: HMAC-SHA256 of the raw body with
+ * the app's secret, in base64 (https://shopify.dev/docs/apps/build/webhooks/verify-deliveries).
+ */
+export const signBody = (rawBody: Uint8Array, secret: string): string =>
+  createHmac("sha256", secret).update(rawBody).digest("base64");
+
+/** Compared in constant time (spec 0026 AC-1). */
+export function isSignedBody(rawBody: Uint8Array, signature: string, secret: string): boolean {
+  const given = Buffer.from(signature, "utf8");
+  const expected = Buffer.from(signBody(rawBody, secret), "utf8");
+  return given.length === expected.length && timingSafeEqual(given, expected);
+}

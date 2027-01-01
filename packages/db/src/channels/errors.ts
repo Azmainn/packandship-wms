@@ -10,7 +10,8 @@ export type ChannelRefusal =
   | "SKU_NOT_FOUND"
   | "SKU_NOT_ACTIVE"
   | "FROM_TOO_OLD"
-  | "FROM_IN_FUTURE";
+  | "FROM_IN_FUTURE"
+  | "RESOLVES_ITSELF";
 
 /** The command is well formed but may not happen now (spec 0022). Nothing of it is kept. */
 export class ChannelRefusedError extends Error {

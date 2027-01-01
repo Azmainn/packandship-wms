@@ -1,5 +1,6 @@
 import { ORDER_PARTS, ORDER_SOURCES, SKU_CHANGED_FIELDS } from "@pns/domain/browser";
 import { z } from "zod";
+import { STORE_SYNC_KINDS } from "./channels";
 import { CLIENT_STATUSES, STORE_CHANNELS, STORE_STATUSES } from "./clients";
 import { jobs } from "./jobs";
 
@@ -51,6 +52,20 @@ export const events = {
   "store.backfill_requested": {
     payload: z.strictObject({ storeId: z.uuid(), runId: z.uuid() }),
     routes: [jobs.channelsBackfillOrders.name],
+  },
+  /** A store's signed message is in the inbox (spec 0026 AC-2), by our id for it. */
+  "webhook.received": {
+    payload: z.strictObject({ storeId: z.uuid(), inboxId: z.uuid() }),
+    routes: [jobs.channelsProcessWebhook.name],
+  },
+  /** The poll or a person asked what changed in a store (spec 0026 AC-10, AC-13). */
+  "store.sync_requested": {
+    payload: z.strictObject({
+      storeId: z.uuid(),
+      runId: z.uuid(),
+      kind: z.enum(STORE_SYNC_KINDS),
+    }),
+    routes: [jobs.channelsSyncStore.name],
   },
   /** A store's variant was matched to a product by hand (spec 0022 AC-13). */
   "sku_mapping.matched": {

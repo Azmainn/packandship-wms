@@ -5,6 +5,10 @@ import { z } from "zod";
 export const SYNC_RUN_KINDS = ["backfill", "poll", "manual", "products"] as const;
 export type SyncRunKind = (typeof SYNC_RUN_KINDS)[number];
 
+/** The kinds that take over what changed in a store (spec 0026 AC-10): one failure for both. */
+export const STORE_SYNC_KINDS = ["poll", "manual"] as const satisfies readonly SyncRunKind[];
+export type StoreSyncKind = (typeof STORE_SYNC_KINDS)[number];
+
 export const SYNC_RUN_STATUSES = ["running", "done", "failed"] as const;
 
 /** A message of a store in our inbox (spec 0026). `failed` is tried again, `dead` is not. */
@@ -20,6 +24,12 @@ export const EXCEPTION_KINDS = [
   "items_changed_in_store",
 ] as const;
 export type ExceptionKind = (typeof EXCEPTION_KINDS)[number];
+/** The kinds a person marks as done; the others end when the store works again (AC-15). */
+export const RESOLVABLE_EXCEPTION_KINDS = [
+  "order_unreadable",
+  "webhook_dead",
+  "items_changed_in_store",
+] as const satisfies readonly ExceptionKind[];
 
 // The connection and the product matching of a store (spec 0022). The web imports this one file
 // (`@pns/shared/channels`).
@@ -136,3 +146,74 @@ export const storeMappingsSchema = z.object({
 
 /** `PUT .../mappings/:mappingId` body, strict: a product, or null to take it off. */
 export const storeMappingInputSchema = z.strictObject({ skuId: z.uuid().nullable() });
+
+// "Sync orders" and "Needs attention" (spec 0026).
+
+/** `POST /api/v1/stores/sync` body, strict (AC-13): one client, one store, or all in scope. */
+export const storeSyncInputSchema = z.strictObject({
+  clientId: z.uuid().optional(),
+  storeId: z.uuid().optional(),
+});
+export type StoreSyncInput = z.infer<typeof storeSyncInputSchema>;
+
+/**
+ * What became of each connected store: a run started, it was asked in the last minute, or a run
+ * is in progress.
+ */
+export const STORE_SYNC_RESULTS = ["started", "recently_synced", "busy"] as const;
+export const storeSyncResultSchema = z.object({
+  stores: z.array(
+    z.object({
+      storeId: z.uuid(),
+      clientId: z.uuid(),
+      name: z.string(),
+      result: z.enum(STORE_SYNC_RESULTS),
+    }),
+  ),
+});
+export type StoreSyncResult = z.infer<typeof storeSyncResultSchema>;
+
+/** `GET /api/v1/stores/sync` (AC-13). */
+export const storeSyncQuerySchema = z.object({ clientId: z.uuid().optional() });
+export const storeSyncStatusSchema = z.object({
+  /** The stores "Sync orders" would ask: active, with a token. */
+  connectedStores: z.number().int().min(0),
+  /** Those of them that were never synced. */
+  neverSynced: z.number().int().min(0),
+  /** The oldest time among the others; null when there is none. */
+  lastSyncedAt: z.iso.datetime().nullable(),
+});
+export type StoreSyncStatus = z.infer<typeof storeSyncStatusSchema>;
+
+/** One thing that needs a person's look (AC-15): ids and codes, never a detail of a customer. */
+export const exceptionSchema = z.object({
+  id: z.uuid(),
+  kind: z.enum(EXCEPTION_KINDS),
+  /** Why, as a code. */
+  errorCode: z.string().nullable(),
+  /** What it is about in the store, such as the store's own order id. */
+  sourceRef: z.string(),
+  client: z.object({ id: z.uuid(), name: z.string() }),
+  store: z.object({
+    id: z.uuid(),
+    name: z.string(),
+    /** The store's last good sync. */
+    lastSyncedAt: z.iso.datetime().nullable(),
+  }),
+  /** Our order, when it has one. */
+  order: z.object({ id: z.uuid(), number: z.string() }).nullable(),
+  firstSeenAt: z.iso.datetime(),
+  lastSeenAt: z.iso.datetime(),
+  timesSeen: z.number().int().min(1),
+  /** False: it ends by itself once the store works again. */
+  resolvable: z.boolean(),
+  resolvedAt: z.iso.datetime().nullable(),
+});
+export type ExceptionItem = z.infer<typeof exceptionSchema>;
+
+/** `GET /api/v1/exceptions`: the open ones, last seen first. */
+export const exceptionsSchema = z.object({
+  items: z.array(exceptionSchema),
+  nextCursor: z.string().nullable(),
+});
+export type ExceptionList = z.infer<typeof exceptionsSchema>;

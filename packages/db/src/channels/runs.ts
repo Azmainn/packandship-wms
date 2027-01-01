@@ -1,4 +1,4 @@
-import type { SyncRunKind } from "@pns/shared";
+import { STORE_SYNC_KINDS, type SyncRunKind } from "@pns/shared";
 import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import { emitEvent, recordAudit } from "../audit";
 import type { Tx } from "../database";
@@ -137,18 +137,32 @@ export async function lockRunningRun(
   return run;
 }
 
-/** Ends a run that cannot go on, with a code, and puts it on the list a person looks at. */
+/** What a failure is about: the two kinds that read changes are one thing (spec 0026 AC-14). */
+const failureRef = (kind: SyncRunKind): string =>
+  (STORE_SYNC_KINDS as readonly SyncRunKind[]).includes(kind) ? "sync" : kind;
+
+/**
+ * Ends a run that cannot go on, with a code, and puts it on the list a person looks at, unless
+ * a person's own act ended it (`quiet`).
+ */
 export async function failRun(
   tx: Tx,
   ref: StoreRef,
-  { runId, kind, errorCode }: { runId: string; kind: SyncRunKind; errorCode: string },
+  {
+    runId,
+    kind,
+    errorCode,
+    quiet = false,
+  }: { runId: string; kind: SyncRunKind; errorCode: string; quiet?: boolean },
 ): Promise<void> {
   if (!(await lockRunningRun(tx, ref, runId, kind))) return;
   await tx
     .update(syncRuns)
     .set({ status: "failed", errorCode, finishedAt: sql`now()` })
     .where(eq(syncRuns.id, runId));
-  await reportException(tx, ref, { kind: "store_sync_failed", sourceRef: kind, errorCode });
+  if (quiet) return;
+  const sourceRef = failureRef(kind);
+  await reportException(tx, ref, { kind: "store_sync_failed", sourceRef, errorCode });
 }
 
 /** A reading of this kind works again, so nobody has to look at an earlier failure of it. */
@@ -160,7 +174,7 @@ export async function resolveRunFailure(tx: Tx, storeId: string, kind: SyncRunKi
       and(
         eq(exceptions.storeId, storeId),
         eq(exceptions.kind, "store_sync_failed"),
-        eq(exceptions.sourceRef, kind),
+        eq(exceptions.sourceRef, failureRef(kind)),
         isNull(exceptions.resolvedAt),
       ),
     );

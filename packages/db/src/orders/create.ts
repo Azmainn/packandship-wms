@@ -75,6 +75,7 @@ interface NewOrder {
   channelPaid?: boolean;
   channelPaymentStatus?: string | undefined;
   channelHold?: boolean;
+  channelUpdatedAt?: Date | undefined;
   servicePromise?: string | undefined;
   tags?: string[];
 }
@@ -161,6 +162,7 @@ export async function insertOrder(
       channelPaid: input.channelPaid ?? false,
       channelPaymentStatus: input.channelPaymentStatus ?? null,
       channelHold: input.channelHold ?? false,
+      channelUpdatedAt: input.channelUpdatedAt ?? null,
       channelAddressHash: isDirectOrderSource(input.source)
         ? null
         : channelAddressHash(dp, orgId, input.shipTo),

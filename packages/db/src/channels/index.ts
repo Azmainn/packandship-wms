@@ -18,6 +18,18 @@ export {
   type StoreRef,
 } from "./connection";
 export * from "./errors";
+export { type ExceptionRow, resolveException } from "./exceptions";
+export {
+  findWebhookStore,
+  finishWebhook,
+  giveUpWebhook,
+  purgeWebhook,
+  readWaitingWebhook,
+  type ReceivedWebhook,
+  receiveWebhook,
+  removeUninstalledStore,
+  reportUnreadable,
+} from "./inbox";
 export {
   finishProductsRun,
   listOrdersToMatch,
@@ -27,3 +39,12 @@ export {
 } from "./mappings";
 export { failRun, lockRunningRun, readRuns, startProductsRun, type SyncRunRow } from "./runs";
 export { storeAccess, StoreTokenRefusedError, type TokenRenewal } from "./tokens";
+export {
+  type ChangedStoreOrder,
+  markWebhooksChecked,
+  readSyncWindow,
+  saveSyncProgress,
+  startSyncRun,
+  type StoreOrderOutcome,
+  syncStoreOrder,
+} from "./sync";

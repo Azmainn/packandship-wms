@@ -34,7 +34,32 @@ export interface ChannelConnector {
     page: { since: Date; after: string | null },
     signal?: AbortSignal,
   ): Promise<OrderPage>;
+  /** One order as it is now; null when the store has no such order, or no longer shows it. */
+  getOrder(shop: ShopAccess, orderId: string, signal?: AbortSignal): Promise<StoreOrder | null>;
+  /**
+   * One page of the orders changed at `since` or later, oldest change first, cancelled and
+   * fulfilled ones too. `after` is the `next` of the page before, good within one reading only.
+   * An order that changes meanwhile may come twice.
+   */
+  listChangedOrders(
+    shop: ShopAccess,
+    page: { since: Date; after: string | null },
+    signal?: AbortSignal,
+  ): Promise<OrderPage>;
+  /**
+   * Asks the store to tell `address` about every change we listen to, where it does not do so
+   * yet. Answers how many subscriptions were missing.
+   */
+  ensureSubscriptions(shop: ShopAccess, address: string, signal?: AbortSignal): Promise<number>;
+  /** True when a message to our route was signed with this app's secret. Of the raw body. */
+  isSignedMessage(rawBody: Uint8Array, signature: string, appSecret: string): boolean;
+  /** What a signed message is about. Nothing else of it is ever used. */
+  readMessage(topic: string, body: string): StoreMessage;
 }
+
+/** An order to read again (null: the message does not name it), or the end of our access. */
+export type StoreMessage =
+  { kind: "order"; orderId: string | null } | { kind: "uninstalled" } | { kind: "other" };
 
 /** A store and the keys of its own app. */
 interface ShopApp {
@@ -79,6 +104,8 @@ export interface StoreOrder {
   id: string;
   number: string;
   placedAt: Date;
+  /** The store's own time of its last change. */
+  updatedAt: Date;
   cancelled: boolean;
   /** The store took the money: paid, or paid and refunded in part. */
   paid: boolean;

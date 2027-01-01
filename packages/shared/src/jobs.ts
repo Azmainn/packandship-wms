@@ -55,6 +55,20 @@ export const jobs = {
   channelsApplyMapping: { name: "channels.apply-mapping", payload: eventJob },
   /** Brings in a store's open orders from a day on (spec 0022 AC-15). */
   channelsBackfillOrders: { name: "channels.backfill-orders", payload: eventJob },
+  /** Does what one message of a store asks for (spec 0026 AC-3). */
+  channelsProcessWebhook: { name: "channels.process-webhook", payload: eventJob },
+  /** Takes over what changed in one store since the last time (spec 0026 AC-10). */
+  channelsSyncStore: { name: "channels.sync-store", payload: eventJob },
+  /** Every 15 minutes: starts a sync of every connected store (spec 0026 AC-10). */
+  channelsPollStores: {
+    name: "channels.poll-stores",
+    payload: z.object({}),
+  },
+  /** Once a day: empties messages received over 30 days ago (spec 0026 AC-16). */
+  channelsPurgePayloads: {
+    name: "channels.purge-payloads",
+    payload: z.object({}),
+  },
   /** Once a day: store tokens that would end within 30 days (spec 0022 AC-10). */
   channelsRenewTokens: {
     name: "channels.renew-tokens",

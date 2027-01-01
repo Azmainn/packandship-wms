@@ -15,6 +15,7 @@ import {
   STORE_STATUSES,
   type Action,
 } from "@pns/domain";
+import { EXCEPTION_KINDS } from "./channels";
 import { IMPORT_ROWS_MAX } from "./imports";
 
 /**
@@ -94,6 +95,13 @@ export const auditActions = {
       skipped: z.number().int().min(0),
       unreadable: z.number().int().min(0),
     }),
+  },
+  // Spec 0026 AC-13: a person pressed "Sync orders". The regular look writes none.
+  "store.sync_requested": { targetType: "store", details: none },
+  // Spec 0026 AC-15: a person marked it as done. What resolves by itself writes none.
+  "exception.resolved": {
+    targetType: "exception",
+    details: z.strictObject({ kind: z.enum(EXCEPTION_KINDS), storeId: z.uuid() }),
   },
   // A variant of a store and the client's product it stands for.
   "sku_mapping.matched": {

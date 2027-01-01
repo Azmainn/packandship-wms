@@ -1,12 +1,14 @@
+import { readMessage, TOPICS } from "./messages";
 import {
   type ChannelConnector,
   ConnectorError,
   type ConnectorErrorCode,
+  type ShopAccess,
   type StoreOrder,
   type StoreVariant,
   type TokenPair,
 } from "./port";
-import { isSignedQuery, signQuery } from "./signature";
+import { isSignedBody, isSignedQuery, signBody, signQuery } from "./signature";
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -18,6 +20,8 @@ export interface FakeShop {
   scopes: string[];
   variants: StoreVariant[];
   orders: StoreOrder[];
+  /** What it tells, and whom. */
+  subscriptions: { topic: string; uri: string }[];
   /** Codes of the approval page that were not used yet. */
   codes: Set<string>;
   /** The access tokens it accepts, and the refresh token that is good now. */
@@ -27,7 +31,10 @@ export interface FakeShop {
   failNext: ConnectorErrorCode | null;
   accessTokenMs: number;
   refreshTokenMs: number;
-  calls: { exchange: number; renew: number; variants: number; orders: number };
+  calls: Record<
+    "exchange" | "renew" | "variants" | "orders" | "order" | "changed" | "subscriptions",
+    number
+  >;
 }
 
 /** The connector for tests: stores in memory, with the rules of Shopify's own token flow. */
@@ -46,13 +53,22 @@ export class FakeShopify implements ChannelConnector {
       scopes: [...this.requiredScopes],
       variants: [],
       orders: [],
+      subscriptions: [],
       codes: new Set(),
       accessTokens: new Set(),
       refreshToken: null,
       failNext: null,
       accessTokenMs: HOUR,
       refreshTokenMs: 90 * DAY,
-      calls: { exchange: 0, renew: 0, variants: 0, orders: 0 },
+      calls: {
+        exchange: 0,
+        renew: 0,
+        variants: 0,
+        orders: 0,
+        order: 0,
+        changed: 0,
+        subscriptions: 0,
+      },
       ...over,
     };
     this.shops.set(shopDomain, shop);
@@ -135,6 +151,46 @@ export class FakeShopify implements ChannelConnector {
       return { orders, next: rest.length > orders.length ? orders.at(-1)!.id : null };
     });
   }
+
+  getOrder({ shopDomain, accessToken }: ShopAccess, orderId: string) {
+    return this.#answer(shopDomain, "order", (shop) => {
+      if (!shop.accessTokens.has(accessToken)) throw new ConnectorError("REFUSED");
+      return shop.orders.find(({ id }) => id === orderId) ?? null;
+    });
+  }
+
+  listChangedOrders(
+    { shopDomain, accessToken }: ShopAccess,
+    { since, after }: Parameters<ChannelConnector["listChangedOrders"]>[1],
+  ) {
+    return this.#answer(shopDomain, "changed", (shop) => {
+      if (!shop.accessTokens.has(accessToken)) throw new ConnectorError("REFUSED");
+      const found = shop.orders
+        .filter(({ updatedAt }) => updatedAt >= since)
+        .sort((a, b) => a.updatedAt.getTime() - b.updatedAt.getTime());
+      const start = after === null ? 0 : Number(after);
+      const end = start + this.pageSize;
+      return { orders: found.slice(start, end), next: end < found.length ? String(end) : null };
+    });
+  }
+
+  ensureSubscriptions({ shopDomain, accessToken }: ShopAccess, address: string) {
+    return this.#answer(shopDomain, "subscriptions", (shop) => {
+      if (!shop.accessTokens.has(accessToken)) throw new ConnectorError("REFUSED");
+      const missing = Object.values(TOPICS).filter(
+        (topic) => !shop.subscriptions.some((s) => s.topic === topic && s.uri === address),
+      );
+      shop.subscriptions.push(...missing.map((topic) => ({ topic, uri: address })));
+      return missing.length;
+    });
+  }
+
+  isSignedMessage = isSignedBody;
+  readMessage = readMessage;
+
+  /** The signature of a message as this store sends it. */
+  sign = (shopDomain: string, body: string): string =>
+    signBody(Buffer.from(body), this.#shop(shopDomain).appSecret);
 
   #shop(shopDomain: string): FakeShop {
     const shop = this.shops.get(shopDomain);
