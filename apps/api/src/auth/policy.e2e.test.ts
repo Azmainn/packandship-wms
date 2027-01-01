@@ -96,9 +96,9 @@ describe.skipIf(!baseUrl && !process.env.CI)("central policy (spec 0005)", () =>
       expect(me.body.permissions.length).toBeLessThan(ACTIONS.length + 1);
     }
     const fin = await api(h, cookies.finance).get("/api/v1/me").expect(200);
-    expect(fin.body.visibility).toEqual({ money: "full", customer: "masked" });
+    expect(fin.body.visibility).toEqual({ money: "three_pl", customer: "masked" });
     const op = await api(h, cookies.operator).get("/api/v1/me").expect(200);
-    expect(op.body.visibility).toEqual({ money: "none", customer: "full" });
+    expect(op.body.visibility).toEqual({ money: "client_price", customer: "full" });
   });
 
   it("AC-3, AC-7, AC-11: a role outside the action gets 403 FORBIDDEN, nothing written, one log line", async () => {

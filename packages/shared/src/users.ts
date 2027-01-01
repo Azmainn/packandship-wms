@@ -35,7 +35,7 @@ export const meSchema = z.object({
    */
   permissions: z.array(z.string()),
   visibility: z.object({
-    money: z.enum(["full", "client_price", "none"]),
+    money: z.enum(["platform", "three_pl", "client_price"]),
     customer: z.enum(["full", "masked"]),
   }),
 });
