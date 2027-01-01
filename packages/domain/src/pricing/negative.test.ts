@@ -1,13 +1,20 @@
-import { expect, it, vi } from "vitest";
+import { beforeEach, expect, it, vi } from "vitest";
 import { priceQuote } from ".";
+import type * as Layer from "./layer";
 
-// The schemas already refuse every negative number, so only a fault in the math itself can
+// The schemas already refuse every wrong number, so only a fault in the math itself can
 // reach the engine's own check (spec 0029 AC-9). This makes one.
-vi.mock("./layer", () => ({
-  layerMarkup: () => ({ percentPartCents: -1, markupCents: -1, minApplied: false }),
+const fault = vi.hoisted(() => ({ markupCents: 0 }));
+vi.mock("./layer", async (original) => ({
+  ...(await original<typeof Layer>()),
+  layerMarkup: () => ({ percentPartCents: 0, minApplied: false, ...fault }),
 }));
+beforeEach(() => {
+  fault.markupCents = 0;
+});
 
-it("refuses a negative markup even when the math gave one", () => {
+it.each([-1, 0.5, Number.NaN, Infinity, 2 ** 53])("refuses a markup of %d from the math", (bad) => {
+  fault.markupCents = bad;
   const id = "00000000-0000-4000-8000-000000000001";
   const grids = [
     {

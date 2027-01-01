@@ -1,6 +1,6 @@
 import { z } from "zod";
 import {
-  markupPlanDraftSchema,
+  draftGridSchema,
   markupPlanSchema,
   type PercentBase,
   type PricingLayer,
@@ -29,7 +29,12 @@ const at = (path: readonly PropertyKey[]): PublishProblem["path"] =>
 function schemaProblem(issue: z.core.$ZodIssue): PublishProblem {
   const path = at(issue.path);
   // ["grids", grid, "cells", band, column] is the cell itself, so the cell is empty.
-  if (issue.code === "invalid_type" && path.length === 5 && path[2] === "cells") {
+  if (
+    (issue.input ?? null) === null &&
+    issue.code === "invalid_type" &&
+    path.length === 5 &&
+    path[2] === "cells"
+  ) {
     return { code: "CELL_MISSING", path };
   }
   // Zod reports 1.5 cents as the wrong type; to the person it is a wrong value.
@@ -39,6 +44,9 @@ function schemaProblem(issue: z.core.$ZodIssue): PublishProblem {
     issue.code === "invalid_union";
   return { code: wrongShape ? "DOCUMENT_INVALID" : "VALUE_OUT_OF_RANGE", path };
 }
+
+const anyGrids = z.object({ grids: z.array(z.unknown()) });
+const anyService = z.object({ service: z.string() });
 
 /**
  * Everything that keeps a plan document from being published, each with its place (spec
@@ -50,30 +58,37 @@ export function checkPlanForPublish(
     layer: PricingLayer;
     /** True for the 3PL's platform plan, false for a warehouse override. */
     platformOrgPlan: boolean;
-    percentBase: PercentBase | null;
+    /** None when the version has no base; a row read without one counts the same. */
+    percentBase: PercentBase | null | undefined;
     knownServices: readonly string[];
   },
 ): PublishProblem[] {
-  const problems = markupPlanSchema.safeParse(document).error?.issues.map(schemaProblem) ?? [];
+  const problems =
+    markupPlanSchema.safeParse(document, { reportInput: true }).error?.issues.map(schemaProblem) ??
+    [];
 
-  const draft = markupPlanDraftSchema.safeParse(document);
   const seen = new Set<string>();
-  draft.data?.grids.forEach((grid, g) => {
+  // Each grid on its own, so one with a wrong shape doesn't hide the problems of the others.
+  anyGrids.safeParse(document).data?.grids.forEach((entry, g) => {
     const path = ["grids", g, "service"];
-    if (seen.has(grid.service)) problems.push({ code: "SERVICE_REPEATED", path });
-    seen.add(grid.service);
-    if (!plan.knownServices.includes(grid.service))
-      problems.push({ code: "SERVICE_UNKNOWN", path });
-    for (const { code, path: place } of gridProblems(grid)) {
+    const service = anyService.safeParse(entry).data?.service;
+    if (service !== undefined) {
+      if (seen.has(service)) problems.push({ code: "SERVICE_REPEATED", path });
+      seen.add(service);
+      if (!plan.knownServices.includes(service)) problems.push({ code: "SERVICE_UNKNOWN", path });
+    }
+    const grid = draftGridSchema.safeParse(entry).data;
+    for (const { code, path: place } of grid ? gridProblems(grid) : []) {
       problems.push({ code, path: ["grids", g, ...place] });
     }
   });
 
+  const percentBase = plan.percentBase ?? null;
   const needsBase = plan.layer === "platform" && plan.platformOrgPlan;
-  if (needsBase && plan.percentBase === null) {
+  if (needsBase && percentBase === null) {
     problems.push({ code: "PERCENT_BASE_REQUIRED", path: ["threePlPercentBase"] });
   }
-  if (!needsBase && plan.percentBase !== null) {
+  if (!needsBase && percentBase !== null) {
     problems.push({ code: "PERCENT_BASE_NOT_ALLOWED", path: ["threePlPercentBase"] });
   }
   return problems;

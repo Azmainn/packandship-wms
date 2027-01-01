@@ -21,21 +21,24 @@ const COLUMNS_MAX = 20;
 const COLUMN_ZONES_MAX = 20;
 const BANDS_MAX = 40;
 
-export const serviceCode = z.string().regex(/^[a-z][a-z0-9_]{1,59}$/);
-export const zoneCode = z.string().regex(/^[A-Z0-9]{1,4}$/);
-export const percentBp = z.int().min(0).max(PERCENT_BP_MAX);
-export const markupCents = z.int().min(0).max(MARKUP_CENTS_MAX);
+export const serviceCodeSchema = z.string().regex(/^[a-z][a-z0-9_]{1,59}$/);
+export const zoneCodeSchema = z.string().regex(/^[A-Z0-9]{1,4}$/);
+export const percentBpSchema = z.int().min(0).max(PERCENT_BP_MAX);
+export const markupCentsSchema = z.int().min(0).max(MARKUP_CENTS_MAX);
 
-const cell = z.strictObject({ percentBp, flatCents: markupCents });
+const cell = z.strictObject({ percentBp: percentBpSchema, flatCents: markupCentsSchema });
 export type GridCell = z.infer<typeof cell>;
 
 /** A band is its top edge alone, so two bands can't overlap. None is an open ended band. */
 const band = z.strictObject({ upToOz: measureText.nullable() });
 
 export const serviceGridSchema = z.strictObject({
-  service: serviceCode,
-  minMarkupCents: markupCents,
-  zoneColumns: z.array(z.array(zoneCode).min(1).max(COLUMN_ZONES_MAX)).min(1).max(COLUMNS_MAX),
+  service: serviceCodeSchema,
+  minMarkupCents: markupCentsSchema,
+  zoneColumns: z
+    .array(z.array(zoneCodeSchema).min(1).max(COLUMN_ZONES_MAX))
+    .min(1)
+    .max(COLUMNS_MAX),
   /** When true, every band row has one more cell, at the end. */
   otherZones: z.boolean(),
   weightBands: z.array(band).min(1).max(BANDS_MAX),
@@ -44,13 +47,14 @@ export const serviceGridSchema = z.strictObject({
 });
 export type ServiceGrid = z.infer<typeof serviceGridSchema>;
 
-export const gridList = z.array(serviceGridSchema).max(GRIDS_MAX);
-export const markupPlanSchema = z.strictObject({ grids: gridList });
+export const markupPlanSchema = z.strictObject({
+  grids: z.array(serviceGridSchema).max(GRIDS_MAX),
+});
 export type MarkupPlan = z.infer<typeof markupPlanSchema>;
 
 const draftNumber = z.number();
 const draftText = z.string().max(60);
-const draftGrid = z.strictObject({
+export const draftGridSchema = z.strictObject({
   service: draftText,
   minMarkupCents: draftNumber,
   zoneColumns: z.array(z.array(draftText).max(COLUMN_ZONES_MAX)).max(COLUMNS_MAX),
@@ -64,12 +68,14 @@ const draftGrid = z.strictObject({
     )
     .max(BANDS_MAX),
 });
-export type DraftGrid = z.infer<typeof draftGrid>;
+export type DraftGrid = z.infer<typeof draftGridSchema>;
 
 /** What a saved draft may hold. */
-export const markupPlanDraftSchema = z.strictObject({ grids: z.array(draftGrid).max(GRIDS_MAX) });
+export const markupPlanDraftSchema = z.strictObject({
+  grids: z.array(draftGridSchema).max(GRIDS_MAX),
+});
 
-const weightRule = z.discriminatedUnion("kind", [
+export const weightRuleSchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("none") }),
   z.strictObject({
     kind: z.literal("divisor"),
@@ -81,6 +87,6 @@ const weightRule = z.discriminatedUnion("kind", [
 
 /** The platform's divisor list, by service. */
 export const weightRulesSchema = z.strictObject({
-  services: z.record(serviceCode, weightRule),
+  services: z.record(serviceCodeSchema, weightRuleSchema),
 });
 export type WeightRules = z.infer<typeof weightRulesSchema>;

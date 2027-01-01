@@ -1,5 +1,12 @@
 import { z } from "zod";
-import { markupCents, PERCENT_BASES, percentBp, serviceCode, zoneCode } from "./document";
+import {
+  markupCentsSchema,
+  PERCENT_BASES,
+  percentBpSchema,
+  serviceCodeSchema,
+  zoneCodeSchema,
+} from "./document";
+import { layerAddsUp } from "./layer";
 import { WEIGHT_SOURCES } from "./weight";
 
 /**
@@ -18,9 +25,9 @@ const matchedRule = {
   versionNo: z.int().min(1),
   zoneColumn: z.enum(["named", "other"]),
   bandUpToOz: ounces.nullable(),
-  percentBp,
-  flatCents: markupCents,
-  minCents: markupCents,
+  percentBp: percentBpSchema,
+  flatCents: markupCentsSchema,
+  minCents: markupCentsSchema,
   percentPartCents: cents,
   minApplied: z.boolean(),
 };
@@ -54,7 +61,7 @@ const platformPart = z.discriminatedUnion("scope", [
 const fields = {
   schema: z.literal(1),
   currency: z.literal("USD"),
-  service: serviceCode,
+  service: serviceCodeSchema,
   carrierCostCents: z.int().min(1).max(CARRIER_COST_CENTS_MAX),
   platformMarkupCents: cents,
   platformPriceCents: cents,
@@ -63,7 +70,7 @@ const fields = {
   percentBase: z.enum(PERCENT_BASES),
   platform: platformPart,
   threePl: z.strictObject({ scope: z.enum(["default", "client"]), ...matchedRule }),
-  zone: zoneCode.nullable(),
+  zone: zoneCodeSchema.nullable(),
   zoneSource: z.enum(ZONE_SOURCES).nullable(),
   weight: z.strictObject({
     packageOz: ounces,
@@ -88,6 +95,12 @@ export const priceSnapshotSchema = z
       s.platform.scope !== "house_exempt" ||
       (s.platformMarkupCents === 0 && s.percentBase === "platform_price"),
     "The house 3PL pays no platform markup",
+  )
+  .refine(
+    (s) =>
+      layerAddsUp(s.platform, s.platformMarkupCents) &&
+      layerAddsUp(s.threePl, s.threePlMarkupCents),
+    "A layer's markup must follow from its own parts",
   );
 export type PriceSnapshot = z.infer<typeof priceSnapshotSchema>;
 
@@ -122,10 +135,16 @@ export interface PriceReversal {
   carrierCostCents: number;
 }
 
-/** What a void gives back: everything, as frozen at purchase (AC-12). */
-export const reversalOf = (snapshot: PriceSnapshot): PriceReversal => ({
-  clientRefundCents: snapshot.clientPriceCents,
-  platformMarkupCents: snapshot.platformMarkupCents,
-  threePlOwedCents: snapshot.threePlMarkupCents,
-  carrierCostCents: snapshot.carrierCostCents,
-});
+/**
+ * What a void gives back: everything, as frozen at purchase (AC-12). Takes the stored record
+ * as it was read, and throws a `ZodError` when it is not a whole price.
+ */
+export function reversalOf(stored: unknown): PriceReversal {
+  const snapshot = priceSnapshotSchema.parse(stored);
+  return {
+    clientRefundCents: snapshot.clientPriceCents,
+    platformMarkupCents: snapshot.platformMarkupCents,
+    threePlOwedCents: snapshot.threePlMarkupCents,
+    carrierCostCents: snapshot.carrierCostCents,
+  };
+}

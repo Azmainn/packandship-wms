@@ -1,16 +1,14 @@
 import { z } from "zod";
 import { canonicalMeasure, measureText } from "./decimals";
 import {
-  gridList,
   PERCENT_BASES,
   type PricingLayer,
-  serviceCode,
-  type ServiceGrid,
-  weightRulesSchema,
-  zoneCode,
+  serviceCodeSchema,
+  serviceGridSchema,
+  zoneCodeSchema,
 } from "./document";
 import { findCell, gridProblems } from "./grid";
-import { layerMarkup } from "./layer";
+import { isCents, layerMarkup } from "./layer";
 import { CARRIER_COST_CENTS_MAX, type PriceSnapshot, ZONE_SOURCES } from "./snapshot";
 import { bandWeight } from "./weight";
 
@@ -18,7 +16,11 @@ const planVersion = z.strictObject({
   planId: z.uuid(),
   versionId: z.uuid(),
   versionNo: z.int().min(1),
-  grids: gridList,
+  /**
+   * As stored. Only the grid chosen for the service is checked, so a broken grid of another
+   * service stops that service alone, and pricing many services stays cheap.
+   */
+  grids: z.array(z.unknown()),
 });
 type PlanVersion = z.infer<typeof planVersion>;
 
@@ -40,9 +42,9 @@ const platformLayer = z.discriminatedUnion("kind", [
 
 export const priceQuoteInputSchema = z
   .strictObject({
-    service: serviceCode,
+    service: serviceCodeSchema,
     carrierCostCents: z.int().min(1).max(CARRIER_COST_CENTS_MAX),
-    zone: zoneCode.nullable(),
+    zone: zoneCodeSchema.nullable(),
     zoneSource: z.enum(ZONE_SOURCES).nullable(),
     weight: z
       .strictObject({
@@ -58,7 +60,7 @@ export const priceQuoteInputSchema = z
           (w.widthIn === null) === (w.heightIn === null),
         "Give all three sizes or none",
       ),
-    weightRules: z.strictObject({ versionId: z.uuid(), rules: weightRulesSchema }).nullable(),
+    weightRules: z.strictObject({ versionId: z.uuid(), rules: z.unknown() }).nullable(),
     platform: platformLayer,
     threePl: z.strictObject({ client: planVersion.nullable(), default: planVersion.nullable() }),
   })
@@ -82,14 +84,22 @@ const block = (reason: Exclude<QuoteBlock, { layer: unknown }>["reason"]): Quote
   reason,
 });
 
+const namedGrid = z.object({ service: serviceCodeSchema });
+
+/** True also when nobody can read whose grid it is: falling through to another plan would guess. */
+function mayPrice(grid: unknown, service: string): boolean {
+  const named = namedGrid.safeParse(grid);
+  return !named.success || named.data.service === service;
+}
+
 /** The first version that has a grid for the service. Only that grid is used after this. */
 function chooseGrid<Scope extends string>(
   service: string,
   versions: { scope: Scope; version: PlanVersion | null }[],
 ) {
   for (const { scope, version } of versions) {
-    const grids = version?.grids.filter((grid) => grid.service === service) ?? [];
-    if (version && grids[0]) return { scope, version, grid: grids[0], only: grids.length === 1 };
+    const grids = version?.grids.filter((grid) => mayPrice(grid, service)) ?? [];
+    if (version && grids.length > 0) return { scope, version, grids };
   }
   return null;
 }
@@ -97,14 +107,15 @@ function chooseGrid<Scope extends string>(
 /** One layer on its base: the matched cell, and the markup it gives. */
 function priceLayer<Scope extends string>(
   layer: PricingLayer,
-  chosen: { scope: Scope; version: PlanVersion; grid: ServiceGrid; only: boolean },
+  chosen: { scope: Scope; version: PlanVersion; grids: unknown[] },
   baseCents: number,
   zone: string | null,
   bandOz: string,
 ) {
-  const { scope, version, grid } = chosen;
+  const { scope, version, grids } = chosen;
   // A published grid passed these checks. One that did not is refused, never guessed at.
-  if (!chosen.only || gridProblems(grid).length > 0) return block("INVALID_RULE");
+  const grid = grids.length === 1 ? serviceGridSchema.safeParse(grids[0]).data : undefined;
+  if (!grid || gridProblems(grid).length > 0) return block("INVALID_RULE");
   const found = findCell(grid, zone, bandOz);
   if (!found.ok) {
     return found.reason === "INVALID_RULE"
@@ -114,7 +125,7 @@ function priceLayer<Scope extends string>(
   const { percentBp, flatCents } = found.cell;
   const minCents = grid.minMarkupCents;
   const markup = layerMarkup({ baseCents, percentBp, flatCents, minCents });
-  if (markup.markupCents < 0) return block("INVALID_RULE");
+  if (!isCents(markup.markupCents)) return block("INVALID_RULE");
   return {
     ok: true as const,
     markupCents: markup.markupCents,
@@ -185,9 +196,9 @@ function pricePlatformLayer(input: PriceQuoteInput, bandOz: string): PlatformRes
  * The price of one package for one service (spec 0029): carrier cost, plus the platform's
  * markup, plus the 3PL's. The first thing missing ends it with a reason and no price.
  *
- * Throws a `ZodError` when the input itself is wrong (a negative percent, a cost of 0, a
- * value above its cap): a caller's fault, found before any math. A reason is for rules
- * that are not there.
+ * Throws a `ZodError` when the quote's own inputs are wrong (a cost of 0, a third decimal):
+ * a caller's fault. A rule that is missing or broken (a negative percent, a value above its
+ * cap) is a reason, found before that rule is used in any math.
  */
 export function priceQuote(raw: PriceQuoteInput): PriceQuote {
   const input = priceQuoteInputSchema.parse(raw);

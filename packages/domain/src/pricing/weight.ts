@@ -1,5 +1,6 @@
-import { fromHundredths, toHundredths } from "./decimals";
-import type { WeightRules } from "./document";
+import { z } from "zod";
+import { canonicalMeasure, fromHundredths, toHundredths } from "./decimals";
+import { weightRuleSchema } from "./document";
 
 export const WEIGHT_SOURCES = ["carrier", "package", "dimensional"] as const;
 export type WeightSource = (typeof WEIGHT_SOURCES)[number];
@@ -24,29 +25,35 @@ export type BandWeight =
       /** The rules version that decided; none when the carrier's weight did. */
       weightRuleVersionId: string | null;
     }
-  | { ok: false; reason: "NO_WEIGHT_RULE" | "NO_DIMENSIONS" };
+  | { ok: false; reason: "NO_WEIGHT_RULE" | "NO_DIMENSIONS" | "INVALID_RULE" };
 
-/** The weight that picks the band, the same for both layers (spec 0029 AC-7). */
+const rulesByService = z.object({ services: z.record(z.string(), z.unknown()) });
+
+/**
+ * The weight that picks the band, the same for both layers (spec 0029 AC-7). Reads only this
+ * service's rule, and only without a carrier weight, so a broken rule blocks its own service.
+ */
 export function bandWeight(
   service: string,
   weight: PackageWeight,
-  weightRules: { versionId: string; rules: WeightRules } | null,
+  weightRules: { versionId: string; rules: unknown } | null,
 ): BandWeight {
   if (weight.carrierBillableOz !== null) {
     return {
       ok: true,
-      bandOz: fromHundredths(toHundredths(weight.carrierBillableOz)),
+      bandOz: canonicalMeasure(weight.carrierBillableOz),
       source: "carrier",
       dimensionalOz: null,
       weightRuleVersionId: null,
     };
   }
+  if (!weightRules) return { ok: false, reason: "NO_WEIGHT_RULE" };
+  const services = rulesByService.safeParse(weightRules.rules).data?.services;
+  if (!services) return { ok: false, reason: "INVALID_RULE" };
   // `hasOwn`: a service code such as "constructor" must not find an inherited value.
-  const rule =
-    weightRules && Object.hasOwn(weightRules.rules.services, service)
-      ? weightRules.rules.services[service]
-      : undefined;
-  if (!weightRules || !rule) return { ok: false, reason: "NO_WEIGHT_RULE" };
+  if (!Object.hasOwn(services, service)) return { ok: false, reason: "NO_WEIGHT_RULE" };
+  const rule = weightRuleSchema.safeParse(services[service]).data;
+  if (!rule) return { ok: false, reason: "INVALID_RULE" };
 
   const packageWeight = toHundredths(weight.packageOz);
   const byPackage: BandWeight = {

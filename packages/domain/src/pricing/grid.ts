@@ -42,7 +42,10 @@ export interface GridProblem {
   path: (string | number)[];
 }
 
-/** How the parts of one grid disagree with each other; single values are the schema's job. */
+/**
+ * How the parts of one grid disagree with each other; single values are the schema's job. A
+ * zone written twice in one column is allowed: it names the same cells.
+ */
 export function gridProblems(grid: DraftGrid): GridProblem[] {
   const problems: GridProblem[] = [];
 

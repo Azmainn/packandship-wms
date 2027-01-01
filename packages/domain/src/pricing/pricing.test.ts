@@ -1,3 +1,5 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import * as browser from "../browser";
 import { project, ROLES } from "../policy";
@@ -224,6 +226,18 @@ describe("two layers (AC-2, AC-3, AC-10)", () => {
     expect(priceSnapshotSchema.safeParse({ ...priced(quote()), clientPriceCents: 1 }).success).toBe(
       false,
     );
+  });
+
+  it("reads no clock, no chance and no environment", () => {
+    const files = readdirSync(__dirname).filter(
+      (f) => f.endsWith(".ts") && !f.endsWith(".test.ts"),
+    );
+    expect(files).toContain("quote.ts");
+    for (const file of files) {
+      expect(readFileSync(join(__dirname, file), "utf8"), file).not.toMatch(
+        /\bDate\b|Math\.random|\bprocess\b|globalThis|performance\b/,
+      );
+    }
   });
 
   it("never reaches the browser", () => {
@@ -456,9 +470,17 @@ describe("band weight (AC-7)", () => {
     expect(bandWeight(SERVICE, noSizes, null)).toEqual(noRule);
     expect(bandWeight("test_air", noSizes, divisor(200))).toEqual(noRule);
     expect(bandWeight("constructor", noSizes, divisor(200))).toEqual(noRule);
-    expect(bandWeight(SERVICE, noSizes, divisor(200))).toEqual({
+    for (const rule of [divisor(200), divisor(200, 1728)]) {
+      expect(bandWeight(SERVICE, noSizes, rule)).toEqual({ ok: false, reason: "NO_DIMENSIONS" });
+    }
+  });
+
+  it("keeps a dimensional weight longer than any typed one", () => {
+    const huge = bandWeight(SERVICE, box("99999", "99999", "99999"), divisor(1));
+    expect(huge).toMatchObject({ ok: true, bandOz: "15999520004799984.00" });
+    expect(huge.ok && findCell(grid(0), "1", huge.bandOz)).toEqual({
       ok: false,
-      reason: "NO_DIMENSIONS",
+      reason: "NO_WEIGHT_BAND",
     });
   });
 
@@ -500,12 +522,18 @@ describe("never silent, never under cost (AC-8, AC-9)", () => {
 
   const weight = quote().weight;
   it.each<[string, Partial<PriceQuoteInput>]>([
+    ["a minimum above the cap", { platform: platform([grid(0, 0, 100_001)]) }],
     ["a negative percent", { platform: platform([grid(-1)]) }],
     ["a negative flat amount", { platform: platform([grid(0, -1)]) }],
     ["a negative minimum", { threePl: { client: null, default: version(3, grid(0, 0, -1)) } }],
     ["a percent above the cap", { platform: platform([grid(100_001)]) }],
     ["an amount above the cap", { platform: platform([grid(0, 100_001)]) }],
     ["half a cent", { platform: platform([grid(0, 0.5)]) }],
+  ])("blocks a rule with %s", (_name, over) => {
+    expect(priceQuote(quote(over))).toEqual({ ok: false, reason: "INVALID_RULE" });
+  });
+
+  it.each<[string, Partial<PriceQuoteInput>]>([
     ["a cost of 0", { carrierCostCents: 0 }],
     ["a cost in parts of a cent", { carrierCostCents: 10.5 }],
     ["a cost above the cap", { carrierCostCents: 10_000_001 }],
@@ -532,6 +560,73 @@ describe("never silent, never under cost (AC-8, AC-9)", () => {
     expect(priceQuote(quote({ threePl: { client: null, default: version(3, ...grids) } }))).toEqual(
       blocked,
     );
+  });
+
+  describe("a broken grid (one bad rule stops its own service only)", () => {
+    const broken = { ...grid(-1), service: "test_air" };
+
+    it("does not stop another service, in any plan", () => {
+      const good = priced(quote());
+      const withBroken = quote({
+        platform: platform([grid(1000, 20), broken], { override: version(2, broken) }),
+        threePl: { client: version(4, broken), default: version(3, broken, grid(1000, 30)) },
+        weightRules: {
+          versionId: id(9),
+          rules: { services: { test_air: { kind: "guess" }, [SERVICE]: { kind: "none" } } },
+        },
+      });
+      expect(priced(withBroken)).toEqual(good);
+      const byPackage = { ...withBroken.weight, carrierBillableOz: null };
+      expect(priced({ ...withBroken, weight: byPackage }).clientPriceCents).toBe(1262);
+      expect(priceQuote({ ...withBroken, service: "test_air" })).toEqual({
+        ok: false,
+        reason: "INVALID_RULE",
+      });
+      expect(priceQuote({ ...withBroken, service: "test_air", weight: byPackage })).toEqual({
+        ok: false,
+        reason: "INVALID_RULE",
+      });
+    });
+
+    it.each([null, "x", {}, { ...grid(0), service: "Test Ground" }])(
+      "blocks rather than fall through when nobody can read whose grid it is: %j",
+      (unreadable) => {
+        const own = { ...version(4), grids: [unreadable] };
+        expect(
+          priceQuote(quote({ threePl: { client: own, default: version(3, grid(0)) } })),
+        ).toEqual({ ok: false, reason: "INVALID_RULE" });
+      },
+    );
+
+    it("blocks on weight rules it can't read, but not when the carrier gave the weight", () => {
+      const weightRules = { versionId: id(9), rules: null };
+      expect(priced(quote({ weightRules })).clientPriceCents).toBe(1262);
+      const byPackage = { ...weight, carrierBillableOz: null };
+      expect(priceQuote(quote({ weightRules, weight: byPackage }))).toEqual({
+        ok: false,
+        reason: "INVALID_RULE",
+      });
+    });
+  });
+
+  it("the functions on their own refuse what they can't read exactly", () => {
+    const box = { ...weight, carrierBillableOz: null };
+    const none = { versionId: id(9), rules: { services: { [SERVICE]: { kind: "none" } } } };
+    for (const bad of ["15.999", "-5", "", "0.00", "abc", "1e3", " 1"]) {
+      expect(() => findCell(grid(0), "1", bad), bad).toThrow(RangeError);
+      expect(() => bandWeight(SERVICE, { ...box, packageOz: bad }, none), bad).toThrow(RangeError);
+      expect(() => bandWeight(SERVICE, { ...box, carrierBillableOz: bad }, none), bad).toThrow(
+        RangeError,
+      );
+    }
+    const good = { baseCents: 1000, percentBp: 333, flatCents: 0, minCents: 0 };
+    for (const key of ["baseCents", "percentBp", "flatCents", "minCents"] as const) {
+      for (const bad of [-1, 0.25, Number.NaN, Infinity, 2 ** 53]) {
+        expect(() => layerMarkup({ ...good, [key]: bad }), `${key} ${bad}`).toThrow(RangeError);
+      }
+    }
+    // Each number is safe, their product is not.
+    expect(() => layerMarkup({ ...good, baseCents: 2 ** 52 })).toThrow(RangeError);
   });
 
   it("findCell on its own never makes up a missing cell", () => {
@@ -574,6 +669,22 @@ describe("views and void (AC-11, AC-12)", () => {
       expect(JSON.stringify(seen), role).not.toMatch(
         /carrierCost|platformMarkup|"platform"|orgVersionId/,
       );
+    }
+  });
+
+  it("refuses to reverse what is not a whole price", () => {
+    const s = priced(quote());
+    expect(reversalOf(JSON.parse(JSON.stringify(s)))).toEqual(reversalOf(s));
+    for (const bad of [
+      {},
+      null,
+      { ...s, clientPriceCents: 1263 },
+      // 500 cents more on the 3PL's markup and on the price: the sum is right, the layer is not.
+      { ...s, threePlMarkupCents: 642, clientPriceCents: 1762 },
+      { ...s, platformMarkupCents: 620, platformPriceCents: 1620, clientPriceCents: 1762 },
+      { ...s, threePl: { ...s.threePl, minApplied: true } },
+    ]) {
+      expect(() => reversalOf(bad)).toThrowError(/^\[/);
     }
   });
 
@@ -660,6 +771,26 @@ describe("publish checks (AC-15)", () => {
     expect(check({ ...good, ...change })).toEqual(problems);
   });
 
+  it("tells an empty cell from one of the wrong shape", () => {
+    expect(check({ ...good, cells: [["x", good.cells[0]![1]], ...good.cells.slice(1)] })).toEqual([
+      "DOCUMENT_INVALID grids.0.cells.0.0",
+    ]);
+  });
+
+  it("names the other grids' problems beside a wrong shape", () => {
+    const sea = { ...good, service: "test_sea", otherZones: "yes" };
+    expect(check(sea, { ...good, weightBands: bands("8", "8", "32") }, good)).toEqual([
+      "DOCUMENT_INVALID grids.0.otherZones",
+      "SERVICE_UNKNOWN grids.0.service",
+      "BANDS_NOT_RISING grids.1.weightBands.1.upToOz",
+      "SERVICE_REPEATED grids.2.service",
+    ]);
+  });
+
+  it("allows a zone written twice in one column", () => {
+    expect(check({ ...good, zoneColumns: [["1", "1"], ["8"]] })).toEqual([]);
+  });
+
   it("names a service that appears twice", () => {
     expect(check(good, good)).toEqual(["SERVICE_REPEATED grids.1.service"]);
   });
@@ -689,6 +820,8 @@ describe("publish checks (AC-15)", () => {
     const org = { layer: "platform", platformOrgPlan: true } as const;
     expect(codes(org)).toEqual(["PERCENT_BASE_REQUIRED"]);
     expect(codes({ ...org, percentBase: "carrier_cost" })).toEqual([]);
+    expect(codes({ ...org, percentBase: undefined })).toEqual(["PERCENT_BASE_REQUIRED"]);
+    expect(codes({ percentBase: undefined })).toEqual([]);
     const notAllowed = ["PERCENT_BASE_NOT_ALLOWED"];
     expect(codes({ layer: "platform", percentBase: "platform_price" })).toEqual(notAllowed);
     expect(codes({ percentBase: "platform_price" })).toEqual(notAllowed);
