@@ -95,7 +95,7 @@ flowchart LR
 
 ## 6. Tenancy, roles and navigation
 
-Hierarchy: **Organization** (the operator running the platform) → **Warehouses** → **Clients** → stores, SKUs, orders, wallets. Each client is assigned to one warehouse (default "Pack and Ship") and holds a contract and a carrier markup plan.
+Hierarchy (ADR 0007): **Platform** (Pack and Ship as the software company; "Master Control") → **Organization** (a 3PL; Pack and Ship's own Florida 3PL is the house organization) → **Warehouses** → **Clients** → stores, SKUs, orders, wallets. A platform person is house 3PL staff holding a platform grant and switches between "Master Control" and "3PL mode" (spec 0032). Each client is assigned to one warehouse (default "Pack and Ship") and holds a contract and a carrier markup plan.
 
 - Every tenant table has `org_id`; client-owned tables also have `client_id`. **Postgres RLS is on for all of them.** The app connects as a non-owner role and sets `app.org_id` (and client/warehouse scope) with `SET LOCAL` per transaction. Migrations use a separate privileged role.
 - **Roles:** `admin`, `finance`, `supervisor`, `operator`, `client_admin`, `client_viewer`. Scopes (warehouse, client) are enforced on every query and object. MFA is required for privileged roles. Authorization is a central deny-by-default policy checked on the server.
@@ -240,9 +240,13 @@ Flow: rate request (origin + destination + parcel) → carrier quote (cost, serv
 - **Base cost:** provider shipping cost plus included carrier surcharges/insurance, counted exactly once. Optional client fees are disclosed separately. Re-rate if package or service changes.
 - **Carrier adjustments** after purchase are a separate ledger entry linked to the label (pass through or absorb per contract); never recalculate the original markup.
 
+**Two layers (ADR 0007, spec 0029):** the formula above runs twice. The platform layer takes the carrier cost as base (grid per 3PL, optional override per warehouse); the 3PL layer takes, per a platform-set base, the platform price (default) or the carrier cost (grid per client, else the 3PL's default). When the carrier reports no billable weight, the band weight is the larger of package weight and dimensional weight from one platform-set divisor list. An optional "Other zones" column is the only fallback. A void reverses all layers. The house 3PL's platform layer is a recorded zero.
+
 Worked examples (illustrative, use as unit tests): carrier $5.10 + flat $0.75 → $5.85; $8.40 + flat $1.55 → $9.95; $10.00 with 12% + $0.50 → markup $1.70, price $11.70; $16.20 with 10% min $2.00 → markup $2.00, price $18.20.
 
 ### 11.2 Wallet and charges
+
+**Who holds the money (ADR 0007):** every client's top-up goes to Pack and Ship's (the platform's) Stripe account; the platform pays the carriers and owes each 3PL its markup share (a separate share ledger, paid monthly by bank). Warehouse service fees stay out of the wallet: the 3PL bills them itself. Details: spec 0030.
 
 Prepaid only, per client and currency. Available balance = posted credits − posted debits − active holds. The wallet never goes negative through label purchases: a purchase that doesn't fit is blocked before any hold. Each client has its own Stripe customer profile (saved card or bank account in Stripe's hosted portal) for top-ups and auto-reload.
 
@@ -253,13 +257,12 @@ Prepaid only, per client and currency. Available balance = posted credits − po
 | Label debit | One debit per successful label; release the hold for failed rows |
 | Void refund | Credit the approved refundable amount; keep a pending state |
 | Carrier adjustment | Separate entry with provider event ID, reason and dispute status |
-| Service charge | Pick/pack, storage, receiving or other fee, linked to the operational event |
 
 Auto-funding is opt-in, capped, with payment-failure notices. Chargebacks create compensating entries. Review client totals before any spend and require explicit confirmation.
 
 ### 11.3 Service billing (event-based)
 
-Operational events create unique **pending** charge records, storing the rate contract version and quantity. Finance reviews, approves and posts; period close locks lines. Fees: receiving (accepted units/cartons/pallets), pick and pack (first + additional items), packaging (consumed packaging SKU), storage (daily snapshot of occupied bins/pallet positions), returns (completed inspection/disposition), special work (approved labor/kitting). Postage and warehouse services stay distinct on statements. Prepaid statements summarize charges already paid; postpaid invoicing is not planned.
+The 3PL collects these fees itself; the software records them and keeps the statements (ADR 0007 item 5). Operational events create unique **pending** charge records, storing the rate contract version and quantity. Finance reviews, approves and posts; period close locks lines. Fees: receiving (accepted units/cartons/pallets), pick and pack (first + additional items), packaging (consumed packaging SKU), storage (daily snapshot of occupied bins/pallet positions), returns (completed inspection/disposition), special work (approved labor/kitting). Postage and warehouse services stay distinct on statements. Prepaid statements summarize charges already paid; postpaid invoicing is not planned.
 
 ## 12. Label purchase saga (the hard part)
 
