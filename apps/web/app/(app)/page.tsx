@@ -2,6 +2,7 @@ import { roleKind } from "@pns/domain/browser";
 import { Suspense } from "react";
 import { AppPage } from "@/components/app/app-page";
 import { PausedClientsNotice } from "@/components/app/clients-paused-notice";
+import { NeedsAttention } from "@/components/app/needs-attention";
 import { meCan } from "@/lib/api";
 import { requireNav } from "@/lib/server-api";
 import { HealthStatus } from "./health-status";
@@ -33,13 +34,19 @@ export default async function Home() {
         </Suspense>
       </>
     ) : null;
+  const sheets = (
+    <>
+      {meCan(me, "exceptions.read") ? <NeedsAttention /> : null}
+      {clients}
+    </>
+  );
   return showHealth ? (
-    <AppPage title="Overview" sheets={clients}>
+    <AppPage title="Overview" sheets={sheets}>
       <HealthStatus />
     </AppPage>
   ) : (
     <AppPage title="Overview">
-      <div className="grid grid-cols-1 gap-4">{clients}</div>
+      <div className="grid grid-cols-1 gap-4">{sheets}</div>
     </AppPage>
   );
 }
