@@ -53,6 +53,8 @@ export const jobs = {
   channelsRefreshProducts: { name: "channels.refresh-products", payload: eventJob },
   /** Gives a product matched by hand to the open orders of its store (spec 0022 AC-13). */
   channelsApplyMapping: { name: "channels.apply-mapping", payload: eventJob },
+  /** Brings in a store's open orders from a day on (spec 0022 AC-15). */
+  channelsBackfillOrders: { name: "channels.backfill-orders", payload: eventJob },
   /** Once a day: store tokens that would end within 30 days (spec 0022 AC-10). */
   channelsRenewTokens: {
     name: "channels.renew-tokens",

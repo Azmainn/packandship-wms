@@ -4,18 +4,10 @@ import { emitEvent, recordAudit } from "../audit";
 import type { Tx } from "../database";
 import { lockOrder } from "../orders/facts";
 import { writeOrderFact } from "../orders/write-fact";
-import {
-  exceptions,
-  orderLines,
-  orders,
-  skuMappings,
-  skus,
-  storeConnections,
-  syncRuns,
-} from "../schema";
+import { orderLines, orders, skuMappings, skus, storeConnections, syncRuns } from "../schema";
 import type { StoreRef } from "./connection";
 import { ChannelRefusedError } from "./errors";
-import { lockRunningRun } from "./runs";
+import { lockRunningRun, resolveRunFailure } from "./runs";
 
 /** One variant of a store, as a connector answers it. */
 export interface VariantInput {
@@ -172,18 +164,7 @@ export async function finishProductsRun(tx: Tx, ref: StoreRef, runId: string): P
     .update(syncRuns)
     .set({ status: "done", finishedAt: sql`now()` })
     .where(eq(syncRuns.id, runId));
-  // Reading works again, so nobody has to look at an earlier failure.
-  await tx
-    .update(exceptions)
-    .set({ resolvedAt: sql`now()` })
-    .where(
-      and(
-        eq(exceptions.storeId, ref.storeId),
-        eq(exceptions.kind, "store_sync_failed"),
-        eq(exceptions.sourceRef, "products"),
-        isNull(exceptions.resolvedAt),
-      ),
-    );
+  await resolveRunFailure(tx, ref.storeId, "products");
   const unmatched = await tx.$count(
     skuMappings,
     and(eq(skuMappings.storeId, ref.storeId), isNull(skuMappings.skuId)),

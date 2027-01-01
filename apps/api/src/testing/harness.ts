@@ -5,6 +5,7 @@ import type { NestExpressApplication } from "@nestjs/platform-express";
 import { MigratorDatabase, schema as s } from "@pns/db";
 import { createTestDatabase, type TestDatabase } from "@pns/db/testing";
 import type { MemoryMailer } from "@pns/integrations-email";
+import type { ChannelConnector } from "@pns/integrations-shopify";
 import { FakeShopify } from "@pns/integrations-shopify/fake";
 import { setupQueues } from "@pns/worker";
 import { ROLES, type Role } from "@pns/domain";
@@ -58,7 +59,11 @@ export interface Harness {
  */
 export async function startHarness(
   baseUrl: string,
-  opts: { publicLimit?: { max: number; windowMs: number } } = {},
+  opts: {
+    publicLimit?: { max: number; windowMs: number };
+    /** In place of the store in memory: the rehearsal's, which calls a server of this machine. */
+    connector?: ChannelConnector;
+  } = {},
 ): Promise<Harness> {
   const tdb = await createTestDatabase(baseUrl);
   await setupQueues(tdb.url);
@@ -75,7 +80,7 @@ export async function startHarness(
     .useValue(breach.policy)
     // No test ever reaches a real store (spec 0022).
     .overrideProvider(CHANNEL_CONNECTOR)
-    .useValue(new FakeShopify())
+    .useValue(opts.connector ?? new FakeShopify())
     .overrideProvider(PUBLIC_LIMIT)
     .useValue(opts.publicLimit ?? { max: 10_000, windowMs: 900_000 })
     .compile();

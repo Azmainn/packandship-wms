@@ -47,7 +47,12 @@ const labels = (html: string) =>
 describe("a store's sales channel in the drawer (spec 0022)", () => {
   it("an admin connects, matches and disconnects, and sees which access is missing", () => {
     const html = render({ connect: true, match: true });
-    expect(labels(html)).toEqual(["Products of Shop 2", "Disconnect Shop 2", "Connect Shop 3"]);
+    expect(labels(html)).toEqual([
+      "Products of Shop 2",
+      "Import orders of Shop 2",
+      "Disconnect Shop 2",
+      "Connect Shop 3",
+    ]);
     expect(html).toContain("Access is missing: Orders.");
   });
   it("a supervisor only matches, and anyone else gets no button", () => {

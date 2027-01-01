@@ -47,6 +47,11 @@ export const events = {
     payload: z.strictObject({ storeId: z.uuid(), runId: z.uuid() }),
     routes: [jobs.channelsRefreshProducts.name],
   },
+  /** An admin asked for a store's open orders from a day on (spec 0022 AC-14). */
+  "store.backfill_requested": {
+    payload: z.strictObject({ storeId: z.uuid(), runId: z.uuid() }),
+    routes: [jobs.channelsBackfillOrders.name],
+  },
   /** A store's variant was matched to a product by hand (spec 0022 AC-13). */
   "sku_mapping.matched": {
     payload: z.strictObject({ mappingId: z.uuid(), storeId: z.uuid(), skuId: z.uuid() }),

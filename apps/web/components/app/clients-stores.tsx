@@ -94,10 +94,12 @@ export interface StoreChannelAccess {
   open: (dialog: StoreDialog) => void;
 }
 
-const CHANNEL_LABELS: Record<ChannelAction, string> = {
-  connect: "Connect",
-  products: "Products",
-  disconnect: "Disconnect",
+/** What each button says, and before the store's name for a screen reader. */
+const CHANNEL_LABELS: Record<ChannelAction, { text: string; before: string }> = {
+  connect: { text: "Connect", before: "Connect" },
+  products: { text: "Products", before: "Products of" },
+  orders: { text: "Import orders", before: "Import orders of" },
+  disconnect: { text: "Disconnect", before: "Disconnect" },
 };
 
 /** Under a store: why it is not connected, and what to do with its sales channel. */
@@ -120,10 +122,10 @@ function StoreChannel({
           <Button
             key={kind}
             size="sm"
-            aria-label={`${CHANNEL_LABELS[kind]}${kind === "products" ? " of" : ""} ${store.name}`}
+            aria-label={`${CHANNEL_LABELS[kind].before} ${store.name}`}
             onClick={(e) => access.open({ kind, store, opener: e.currentTarget })}
           >
-            {CHANNEL_LABELS[kind]}
+            {CHANNEL_LABELS[kind].text}
           </Button>
         ))}
       </div>

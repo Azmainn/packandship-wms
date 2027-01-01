@@ -20,6 +20,8 @@ const ANSWERS: Record<ChannelRefusal, [status: number, code: string, message: st
   STORE_NOT_CONNECTED: [409, "STORE_NOT_CONNECTED", "This store is not connected"],
   SYNC_RUNNING: [409, "SYNC_RUNNING", "This store is being read now. Try again when it is done"],
   SKU_NOT_ACTIVE: [409, "SKU_NOT_ACTIVE", "This product is archived"],
+  FROM_TOO_OLD: [422, "FROM_TOO_OLD", "Pick a day in the last 59 days"],
+  FROM_IN_FUTURE: [422, "FROM_IN_FUTURE", "Pick today or an earlier day"],
 };
 
 /** Runs a command and answers its refusal with our error shape. */

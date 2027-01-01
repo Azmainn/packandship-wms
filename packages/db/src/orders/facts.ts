@@ -61,6 +61,7 @@ export async function readOrderFacts(tx: Tx, order: OrderRow): Promise<OrderFact
   return {
     source: order.source,
     channelPaid: order.channelPaid,
+    channelHold: order.channelHold,
     insideArea: await readInsideArea(tx, order.id),
     addressComplete: order.addressProblems.length === 0,
     allLinesMapped: lines.length > 0 && lines.every((line) => line.skuStatus === "active"),
