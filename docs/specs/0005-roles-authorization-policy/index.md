@@ -94,6 +94,8 @@ A pure table in `packages/domain` (no I/O, no Nest), a `@Can(action)` decorator 
 | `supervisor`, `operator` | `none` (no money field at all) | `full` (needed to pack and ship) |
 | `client_admin`, `client_viewer` | `client_price` | `full`, own orders only |
 
+**Changed by spec 0029 (1 Jan 2027, ADR 0007 item 8), in force once 0029 PR 1 is on `main`:** the money levels become `platform`, `three_pl` and `client_price`; `full` and `none` go away. `admin` and `finance` get `three_pl` (the platform's price to the 3PL, the 3PL's own markup and the client price, never the carrier cost, except in the house 3PL, whose platform markup is zero). `supervisor`, `operator`, `client_admin` and `client_viewer` get `client_price`. No role maps to `platform`; only a platform scope in Master Control reads at that level (spec 0032), through a second permission table, `PLATFORM_PERMISSIONS`, and the audit actor kind `platform`. The `customer` column is unchanged.
+
 ### Code shape
 
 - `packages/domain/src/policy/`: `roles.ts` (`ROLES`, kinds), `actions.ts` (`ACTIONS` as a const list), `table.ts` (`PERMISSIONS: Record<Action, readonly Role[]>`), `can.ts`, `visibility.ts` (`visibilityFor(role)`, `project(audience, value, schemas)`), `mask.ts` (`maskShipTo`), `scopes.ts` (`scopesFitRole`). Pure, only `zod`.

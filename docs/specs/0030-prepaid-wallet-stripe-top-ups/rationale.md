@@ -192,7 +192,12 @@ Made while applying them (each can be overruled; runner up after the semicolon):
 72. The statement name keeps its shortest length of 2. The owner's answer named the longest length and the letter, not the shortest; a shortest length of 1.
 73. The statement name is not stored on the top up. A name changed between two tries of one top up makes Stripe refuse the repeat, and that top up ends through the check of AC-15; a copy of the name on the top up row, which is a new column.
 
-Left open, in the Follow-up of `index.md`: the platform action that settles an unclear refund part. Not written, because no answer covers it: what the top up route answers when Stripe refuses a repeat for too little time left, and what a `REFUSED` from `createRefund` does to a part whose earlier call got no answer (the review's note 1 and its finding MIN-2).
+Left open, in the Follow-up of `index.md`: the platform action that settles an unclear refund part. The two points this paragraph also left open (a refused repeat of a top up, and a `REFUSED` refund after a lost answer) are closed below as calls 74 and 75.
+
+Closed the same day, as agent defaults for Ayaz to confirm (the review's note 1 and MIN-2; runner up after the semicolon):
+
+74. A `REFUSED` answer to a repeat of `createCheckout` ends the top up as `cancelled`, and the client starts a new one. Stripe refuses the repeat when too little time is left or the values changed, so trying again can't help; sending it again under a new key, which could open a second payment page for one top up.
+75. A `REFUSED` answer from `createRefund` for a part whose earlier call got no answer first calls `findRefund`. One match takes that refund; anything else stays `pending` on the platform work list, and no money goes back to the wallet. Stripe answers a repeat of a refund that already went through with a refusal (`charge_already_refunded`), so taking the refusal as a failure would credit the wallet for money that also went back to the card; taking every `REFUSED` as final.
 
 ## What was checked in Stripe's docs
 

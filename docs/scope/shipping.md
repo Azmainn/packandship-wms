@@ -13,8 +13,9 @@ The `ShippingProvider` interface (rates, labels, voids, tracking, SCAN forms) an
 
 ### 27. Markup engine · planned · needs a decision · Ayaz · two key
 A pure, deterministic function in `packages/domain`: resolve the rule (client, carrier, service, origin, zone, weight band; then wildcard; then default), apply percent plus dollars with a minimum, integer cents, half up rounding; block on a missing zone or weight unless an approved fallback exists.
-**Done when:** the four worked examples in `ARCHITECTURE.md` section 11.1 pass as unit tests, the 1 lb boundary lands in the right band, an unknown zone blocks the quote, and selling below cost is rejected.
-- [ ] Design it (spec): `/architect markup engine`
+**Done when:** the four worked examples in `ARCHITECTURE.md` section 11.1 pass as unit tests, the 1 lb boundary lands in the right band, an unknown zone blocks the quote, and selling below cost is rejected. Two layers (ADR 0007): the platform's grid per 3PL, with an optional grid for one warehouse, then the 3PL's grid per client, each rounded on its own and frozen at purchase; the house 3PL's platform layer is a recorded zero (`house_exempt`); the weight rules (billable weight, dimensions) block a quote they can't settle; each level sees only its own view of a price (`platform`, `three_pl`, `client_price`).
+spec [0029](../specs/0029-markup-engine.md) (approved by Ayaz, 1 Jan 2027). PR 1, the pure engine, is draft #180.
+- [x] Design it (spec): `/architect markup engine`
 
 ### 28. Markup plan editor · planned · needs a decision · Alif · two key
 The matrix per carrier service (weight bands down, zones across, each cell "10% + $0.30"), clone plan, draft, validate, publish with an effective date, preview of affected prices, and a test quote. Admin and finance only.
@@ -23,13 +24,15 @@ The matrix per carrier service (weight bands down, zones across, each cell "10% 
 
 ### 29. Prepaid wallet & Stripe top ups · planned · needs a decision · Ayaz · two key
 The wallet ledger per client (credits, holds, debits, refunds, unique by business event), top ups through Stripe hosted checkout credited only from a verified webhook, and the wallet screen with a top up prompt when a buy does not fit.
-**Done when:** a test mode top up credits exactly once even when the webhook repeats, available balance = posted credits minus posted debits minus active holds, two simultaneous purchases above the balance authorize only what fits, and no card data touches our servers.
-- [ ] Design it (spec): `/architect prepaid wallet & stripe top ups`
+**Done when:** a test mode top up credits exactly once even when the webhook repeats, available balance = posted credits minus posted debits minus active holds, two simultaneous purchases above the balance authorize only what fits, and no card data touches our servers. Also: the client pays the listed top up fee as its own line; a dispute takes the money back and freezes the wallet; a refund of unused balance returns only what was paid in; each label writes the share the platform owes the 3PL, paid out monthly by bank.
+spec [0030](../specs/0030-prepaid-wallet-stripe-top-ups/index.md) (approved by Ayaz, 1 Jan 2027). Part A, the Stripe adapter, is draft #179. Stripe test mode only in Phase 2.
+- [x] Design it (spec): `/architect prepaid wallet & stripe top ups`
 
 ### 30. Package presets & package step · planned · needs a decision · Alif
 Package presets and the Package step of the fulfillment drawer: preset, dimensions, weight, per order edits, validation before fetching rates.
 **Done when:** a preset fills dimensions and weight, invalid packages cannot fetch rates, and any change invalidates earlier quotes.
-- [ ] Design it (spec): `/architect package presets & package step`
+spec [0031](../specs/0031-package-presets-package-step.md) (approved by Ayaz, 1 Jan 2027). Part A, the pure package rules, is draft #178. On Alif's list (ADR 0006).
+- [x] Design it (spec): `/architect package presets & package step`
 
 ### 31. Buy one label (label purchase saga) · planned · needs a decision · two key
 The first shipping thread: one order through Orders, Package, Rates (3 best shown, cost hidden from non finance roles), Review, Buy. Claim, wallet hold, persist the attempt before the call, buy, then one transaction stores the label, posts the debit, releases the hold, sets Shipped, issues stock once and writes the outbox event.
@@ -65,3 +68,9 @@ Receive Calatonship tracking webhooks and run a daily poll for shipped, undelive
 Select several orders in the list view, run the same drawer with "apply to selected orders" only for compatible orders, claim them as a `REGULAR` batch in one transaction that checks order versions, and persist each row's result independently. Live bulk buying stays off until features 29 and 32 are tested.
 **Done when:** a changed order fails the claim with a clear list, partial success keeps the good labels, failed rows retry with no duplicate charge, and the review step shows the total before any spend.
 - [ ] Design it (spec): `/architect bulk regular fulfillment`
+
+### 70. Platform role, Master Control and finance shell · planned · Ayaz · two key
+A Pack and Ship staff account with a platform grant switches between "3PL mode" (staff of the house 3PL) and "Master Control" from the sidebar. Master Control reads every 3PL's money, read only and audited, behind MFA, and is the only place platform money rules change. Grants are given and taken by terminal commands only.
+**Done when:** the mode comes from the route, never from the client; a platform scope targets one 3PL at a time and writes only its allow list; every look is in the audit log; a user without a grant gets a 404; orders, stores and shopper details stay closed until Azman's yes on ADR 0007 item 7.
+spec [0032](../specs/0032-platform-role-finance-shell.md) (approved by Ayaz, 1 Jan 2027). PR 1 takes migration 0021 after 0020 is on `main`.
+- [x] Design it (spec): `/architect platform role`
