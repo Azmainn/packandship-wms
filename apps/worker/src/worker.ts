@@ -9,7 +9,10 @@ import { runAuthCleanup } from "./auth-cleanup";
 import { backfillOrders } from "./channel-backfill";
 import type { ChannelWork } from "./channel-connection";
 import { applyMapping, refreshProducts } from "./channel-products";
+import { purgePayloads } from "./channel-purge";
+import { pollStores, syncStore } from "./channel-sync";
 import { renewStoreTokens } from "./channel-tokens";
+import { processWebhook } from "./channel-webhook";
 import { cleanHandler } from "./clean-handler";
 import { importFile } from "./import-file";
 import { purgeImports } from "./import-purge";
@@ -293,6 +296,39 @@ export async function startWorker(options: StartWorkerOptions): Promise<RunningW
           for (const job of batch) await renewStoreTokens(channels, relayUrl, logger, job.signal);
         }),
       );
+      // Spec 0026. One at a time, and the next at once while any wait: an order is here within a
+      // minute of its message.
+      await boss.work(
+        jobs.channelsProcessWebhook.name,
+        { includeMetadata: true, burstWhenBatchFull: true },
+        cleanHandler(async (batch: JobWithMetadata<unknown>[]) => {
+          for (const job of batch) {
+            await processWebhook(channels, job.data, logger, {
+              signal: job.signal,
+              lastTry: job.retryCount >= job.retryLimit,
+            });
+          }
+        }),
+      );
+      await boss.work(
+        jobs.channelsSyncStore.name,
+        { includeMetadata: true, pollingIntervalSeconds: 5, burstWhenBatchFull: true },
+        cleanHandler(async (batch: JobWithMetadata<unknown>[]) => {
+          for (const job of batch) {
+            await syncStore(channels, job.data, logger, {
+              signal: job.signal,
+              lastTry: job.retryCount >= job.retryLimit,
+            });
+          }
+        }),
+      );
+      await boss.work(
+        jobs.channelsPollStores.name,
+        { pollingIntervalSeconds: 10 },
+        cleanHandler(async (batch) => {
+          for (const job of batch) await pollStores(channels, relayUrl, logger, job.signal);
+        }),
+      );
       // Spec 0025: the rows are encrypted, so this queue needs the data keys too.
       await boss.work(
         jobs.ordersImportFile.name,
@@ -312,6 +348,13 @@ export async function startWorker(options: StartWorkerOptions): Promise<RunningW
       { pollingIntervalSeconds: 10 },
       cleanHandler(async (batch) => {
         for (const { signal } of batch) await purgeImports(consumers, relayUrl, logger, signal);
+      }),
+    );
+    await boss.work(
+      jobs.channelsPurgePayloads.name,
+      { pollingIntervalSeconds: 10 },
+      cleanHandler(async (batch) => {
+        for (const { signal } of batch) await purgePayloads(consumers, relayUrl, logger, signal);
       }),
     );
     relay = startRelay(relayUrl, boss, logger);

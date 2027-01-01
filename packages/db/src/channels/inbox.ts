@@ -2,7 +2,7 @@ import { and, eq, isNotNull, lt, sql } from "drizzle-orm";
 import { emitEvent } from "../audit";
 import type { Database, Tx } from "../database";
 import type { DataProtection } from "../protection";
-import { storeConnections, webhookInbox } from "../schema";
+import { storeConnections, stores, webhookInbox } from "../schema";
 import { decryptSecret, disconnectStore, type StoreRef } from "./connection";
 import { reportException } from "./exceptions";
 
@@ -74,13 +74,18 @@ export async function receiveWebhook(
 
 /** A message that still waits for its work; undefined when that was done. */
 export async function readWaitingWebhook(tx: Tx, dp: DataProtection, inboxId: string) {
-  const [row] = await tx.select().from(webhookInbox).where(eq(webhookInbox.id, inboxId));
-  if (!row) throw new Error("the message is not readable in this scope");
+  const [found] = await tx
+    .select({ row: webhookInbox, status: stores.status })
+    .from(webhookInbox)
+    .innerJoin(stores, eq(stores.id, webhookInbox.storeId))
+    .where(eq(webhookInbox.id, inboxId));
+  if (!found) throw new Error("the message is not readable in this scope");
+  const { row } = found;
   if (row.status !== "received" && row.status !== "failed") return undefined;
   const { webhookId, topic, triggeredAt, payloadEnc } = row;
   const payload =
     payloadEnc === null ? null : dp.decryptField(payloadEnc, payloadContext(row, webhookId));
-  return { webhookId, topic, triggeredAt, payload };
+  return { webhookId, topic, triggeredAt, payload, storeActive: found.status === "active" };
 }
 
 type Outcome = { status: "done" | "skipped" } | { status: "failed" | "dead"; errorCode: string };

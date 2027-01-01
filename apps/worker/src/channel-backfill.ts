@@ -23,7 +23,7 @@ const kept = <T extends object>(fields: T) =>
   };
 
 /** The store's order as facts for the import; its statuses decide nothing here (AC-19). */
-const toImport = (order: StoreOrder): StoreOrderInput => ({
+export const toImport = (order: StoreOrder): StoreOrderInput & { channelUpdatedAt: Date } => ({
   source: "shopify",
   sourceId: order.id,
   number: order.number,
@@ -31,6 +31,7 @@ const toImport = (order: StoreOrder): StoreOrderInput => ({
   shipTo: kept(order.shipTo ?? {}),
   channelPaid: order.paid,
   channelHold: order.held,
+  channelUpdatedAt: order.updatedAt,
   ...kept({ channelPaymentStatus: order.paymentStatus, servicePromise: order.service }),
   tags: order.tags,
   note: order.note,

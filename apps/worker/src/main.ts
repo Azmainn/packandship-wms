@@ -1,6 +1,7 @@
 import { assertAuthLogin, assertRestrictedLogin, createDataProtection, Database } from "@pns/db";
 import { createShopifyConnector } from "@pns/integrations-shopify";
 import { parseEnv } from "@pns/shared";
+import { webhookAddress } from "./channel-connection";
 import { workerEnvSchema } from "./env";
 import { startWorker } from "./worker";
 
@@ -35,6 +36,7 @@ async function main() {
         indexKey: env.DATA_INDEX_KEY,
       }),
       connector: createShopifyConnector(),
+      webhookAddress: webhookAddress(env.WEB_ORIGIN),
     },
     logger: { info: log("info"), error: log("error") },
   });

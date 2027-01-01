@@ -7,6 +7,8 @@ import {
 } from "@pns/db";
 import { ConnectorError, type ShopAccess } from "@pns/integrations-shopify";
 import type { SyncRunKind } from "@pns/shared";
+import { Client } from "pg";
+import { z } from "zod";
 import { type ChannelContext, isRefusal, renewalWith } from "./channel-connection";
 import type { WorkerLogger } from "./worker";
 
@@ -68,5 +70,49 @@ export async function endingRun(
       if (lastTry) await fail(error instanceof ConnectorError ? error.code : "INTERNAL");
       throw error;
     }
+  }
+}
+
+const PAGE = 100;
+
+/**
+ * Every row of a finder, a function of ours that reads over every org and answers ids only, page
+ * by page after the last one's id. On a connection as `pns_relay` that is closed before the work
+ * starts.
+ */
+export async function findOverAllOrgs<T extends z.ZodType>(
+  relayConnectionString: string,
+  logger: WorkerLogger,
+  finder: {
+    name: string;
+    /** Takes the id to go on after as `$1` and the page's size as `$2`. */
+    text: string;
+    params?: unknown[];
+    row: T;
+    idOf: (row: z.output<T>) => string;
+  },
+): Promise<z.output<T>[]> {
+  const found: z.output<T>[] = [];
+  const client = new Client({
+    connectionString: relayConnectionString,
+    application_name: finder.name,
+    connectionTimeoutMillis: 5_000,
+    statement_timeout: 60_000,
+  });
+  // A socket error must fail the job, not end the process.
+  client.on("error", (err) =>
+    logger.error("finder connection error", { finder: finder.name, error: err.message }),
+  );
+  await client.connect();
+  try {
+    for (;;) {
+      const last = found.at(-1);
+      const after = last === undefined ? null : finder.idOf(last);
+      const { rows } = await client.query(finder.text, [after, PAGE, ...(finder.params ?? [])]);
+      found.push(...z.array(finder.row).parse(rows));
+      if (rows.length < PAGE) return found;
+    }
+  } finally {
+    await client.end();
   }
 }
