@@ -72,6 +72,24 @@ export default defineConfig(
     },
   },
   {
+    // The fake's webhook secret is public: an app that loaded it would take a made up payment.
+    files: ["apps/**/*.{ts,tsx}", "packages/**/*.ts"],
+    ignores: ["packages/domain/**", "**/*.test.{ts,tsx}", "**/src/testing/**", "**/e2e/**"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              regex: "(^@pns/integrations-stripe|integrations/stripe/(src|dist))/fake",
+              message: "The fake payment provider is for tests only.",
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
     files: ["apps/web/**/*.{ts,tsx}"],
     languageOptions: { globals: { ...globals.browser } },
     plugins: { "react-hooks": reactHooks, "@next/next": nextPlugin },

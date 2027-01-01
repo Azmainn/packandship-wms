@@ -86,5 +86,6 @@ it("lets exactly these reach the browser", () => {
     "storeCreateInputSchema",
     "storeRenameInputSchema",
     "suggestClientCode",
+    "topUpFee",
   ]);
 });
