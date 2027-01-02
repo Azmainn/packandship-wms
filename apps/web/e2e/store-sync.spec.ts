@@ -158,7 +158,7 @@ test("setup: a connected store, an order, and people of the other roles", async 
     { email: CLIENT_VIEWER, role: "client_viewer", clientIds: [made.client] },
   ];
   for (const person of people) {
-    await call(page, "/api/v1/invites", { name: `Juniper ${person.role}`, ...person });
+    await call(page, "/api/v1/invites", { name: "Juniper Person", ...person });
     const context = await browser.newContext();
     await acceptInvite(await context.newPage(), person.email, PASSWORD, {
       needsTwoFactor: person.role === "finance",
@@ -194,7 +194,8 @@ test("AC-13: it is a secondary button left of Import CSV, for a client with a st
   await openOrders(page);
   await expect(lastSynced(page)).toHaveText("Not synced yet");
   await expect(syncButton(page)).toHaveAttribute("data-variant", "secondary");
-  await expect(bar(page).locator("[data-slot=button]")).toHaveText([
+  // The menu button of a phone is in the bar too, hidden at this width.
+  await expect(bar(page).locator("[data-slot=button]:visible")).toHaveText([
     "Sync orders",
     "Import CSV",
     "New order",
@@ -438,7 +439,11 @@ test("AC-17: operators, finance and client roles see neither, and the API refuse
   });
   for (const person of [OPERATOR, FINANCE, CLIENT_VIEWER, CLIENT_ADMIN]) {
     await open(page, person, "/");
-    await page.waitForLoadState("networkidle");
+    // Loaded: whatever this page asks for at its start was asked.
+    await expect(page.getByTestId("your-clients").getByRole("table")).not.toHaveAttribute(
+      "aria-busy",
+      "true",
+    );
     await expect(page.getByText("Needs attention"), person).toHaveCount(0);
     await page.goto("/orders?tab=all");
     await listed(page);
