@@ -1,7 +1,7 @@
 import { Inject, Injectable, Logger } from "@nestjs/common";
 import {
-  ChannelRefusedError,
   type Database,
+  readRuns,
   schema as s,
   setMapping,
   startProductsRun,
@@ -20,6 +20,7 @@ import type { RequestAuth } from "../auth/request-auth";
 import { ApiError } from "../common/errors";
 import { DATABASE } from "../infra.module";
 import { answering } from "./channel-errors";
+import { requireStore } from "./require-store";
 
 /** Whether an order waits for the last row of a page, and that row's id. */
 const cursorSchema = z.tuple([z.boolean(), z.uuid()]);
@@ -74,18 +75,7 @@ export class MappingsService {
           .limit(query.limit + 1);
         const items = found.slice(0, query.limit).map(toMapping);
         const last = items.at(-1);
-        const [run] = await tx
-          .select({
-            status: s.syncRuns.status,
-            startedAt: s.syncRuns.startedAt,
-            finishedAt: s.syncRuns.finishedAt,
-            seen: s.syncRuns.seen,
-            errorCode: s.syncRuns.errorCode,
-          })
-          .from(s.syncRuns)
-          .where(and(eq(s.syncRuns.storeId, storeId), eq(s.syncRuns.kind, "products")))
-          .orderBy(desc(s.syncRuns.startedAt))
-          .limit(1);
+        const [run] = await readRuns(tx, storeId, { kind: "products", limit: 1 });
         return storeMappingsSchema.parse({
           items,
           nextCursor:
@@ -138,15 +128,6 @@ export class MappingsService {
     }
     return mapping;
   }
-}
-
-/** Outside the caller's scope, or another client's: there is no such store. */
-async function requireStore(tx: Tx, clientId: string, storeId: string): Promise<void> {
-  const count = await tx.$count(
-    s.stores,
-    and(eq(s.stores.id, storeId), eq(s.stores.clientId, clientId)),
-  );
-  if (count === 0) throw new ChannelRefusedError("STORE_NOT_FOUND");
 }
 
 function selectMappings(tx: Tx, storeId: string) {

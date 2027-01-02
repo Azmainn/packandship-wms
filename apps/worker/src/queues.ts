@@ -32,7 +32,17 @@ export const queueDefinitions = [
   { name: jobs.stockSettleSku.name, options: patient },
   { name: jobs.channelsRefreshProducts.name, options: patient },
   { name: jobs.channelsApplyMapping.name, options: patient },
+  { name: jobs.channelsBackfillOrders.name, options: patient },
   { name: jobs.channelsRenewTokens.name, options: { ...options, retryLimit: 2, retryDelay: 60 } },
+  // Spec 0026 AC-9: five more tries, over about a quarter of an hour. The poll covers the rest.
+  {
+    name: jobs.channelsProcessWebhook.name,
+    options: { ...options, retryLimit: 5, retryDelay: 30 },
+  },
+  // Over well before the next round: until then the run keeps another one from starting.
+  { name: jobs.channelsSyncStore.name, options: { ...options, retryLimit: 3, retryDelay: 30 } },
+  { name: jobs.channelsPollStores.name, options: { ...options, retryLimit: 1, retryDelay: 60 } },
+  { name: jobs.channelsPurgePayloads.name, options: { ...options, retryLimit: 2, retryDelay: 60 } },
   // The next run of a sweep does what this one did not.
   { name: jobs.stockSweepPending.name, options: { ...options, retryLimit: 1, retryDelay: 60 } },
   { name: jobs.stockSweepNightly.name, options: { ...options, retryLimit: 1, retryDelay: 60 } },
@@ -55,4 +65,7 @@ export const scheduleDefinitions = [
   { name: jobs.channelsRenewTokens.name, cron: "47 8 * * *" },
   // Spec 0025: the order files whose 30 days are over.
   { name: jobs.importsPurge.name, cron: "57 8 * * *" },
+  // Spec 0026: what changed in every store, and the messages whose 30 days are over.
+  { name: jobs.channelsPollStores.name, cron: "*/15 * * * *" },
+  { name: jobs.channelsPurgePayloads.name, cron: "7 9 * * *" },
 ] as const;

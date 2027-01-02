@@ -8,7 +8,7 @@ import {
   type DataProtection,
 } from "@pns/db";
 import { type ChannelConnector, createShopifyConnector } from "@pns/integrations-shopify";
-import { startWorker, type RunningWorker } from "@pns/worker";
+import { startWorker, type RunningWorker, webhookAddress } from "@pns/worker";
 import type { ApiEnv } from "./config/env";
 import { BackgroundWork } from "./common/background";
 import { reportToSentry } from "./observability/sentry";
@@ -74,7 +74,12 @@ type Config = ConfigService<ApiEnv, true>;
           // The daily auth sweep opens one short lived pns_auth connection (ADR 0005).
           authConnectionString: config.get("DATABASE_AUTH_URL"),
           // Reads products and renews tokens of connected stores (spec 0022).
-          channels: { protection, connector },
+          channels: {
+            protection,
+            connector,
+            // Where the stores send their messages (spec 0026 AC-11).
+            webhookAddress: webhookAddress(config.get("WEB_ORIGIN")),
+          },
           // Dead letters go to Sentry as well as the log (spec 0006 AC-10, spec 0007 AC-9).
           reporter: { report: reportToSentry },
           logger: {

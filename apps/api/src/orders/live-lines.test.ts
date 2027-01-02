@@ -27,6 +27,8 @@ const READERS: Record<string, readonly [reads: number, liveOnly: number]> = {
   "packages/db/src/orders/edits.ts": [3, 2],
   // `liveLinesOf` itself, and its two uses.
   "packages/db/src/orders/facts.ts": [2, 3],
+  // What a store still wants shipped is compared with the lines the order has now.
+  "packages/db/src/orders/store-facts.ts": [1, 1],
   "packages/db/src/stock/reservations.ts": [1, 1],
   "packages/db/src/testing.ts": [1, 1],
 };

@@ -93,6 +93,10 @@ export const importOrderInputSchema = z
       .max(LINES_MAX),
     channelPaid: z.boolean().default(false),
     channelPaymentStatus: text(200).optional(),
+    /** The store itself holds the order back (spec 0022 AC-16). */
+    channelHold: z.boolean().default(false),
+    /** The store's own time of its last change (spec 0026): what it sends later is newer. */
+    channelUpdatedAt: z.date().optional(),
     servicePromise: text(500).optional(),
     tags: z.array(text(500)).max(1_000).default([]),
   })

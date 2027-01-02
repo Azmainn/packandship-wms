@@ -233,8 +233,11 @@ describe.skipIf(!baseUrl && !process.env.CI)("auth schema and invites", () => {
           "app.stock_ledger_differences", // spec 0017: the nightly check, pns_relay only
           "app.stock_reservation_differences", // spec 0021: the nightly check, pns_relay only
           "app.store_tokens_to_renew", // spec 0022: the daily token job, pns_relay only
+          "app.stores_to_poll", // spec 0026: the 15 minute poll, pns_relay only
           "app.user_in_scope",
           "app.viewer_is_client", // spec 0018: hides a note from client users
+          "app.webhook_store", // spec 0026: the store behind a signed message, pns_app only
+          "app.webhooks_to_purge", // spec 0026: the daily purge job, pns_relay only
         ]);
       });
     },
@@ -289,6 +292,59 @@ describe.skipIf(!baseUrl && !process.env.CI)("auth schema and invites", () => {
       ]);
     });
   });
+
+  it.each([
+    {
+      name: "webhook_store",
+      answers:
+        "TABLE(store_id uuid, org_id uuid, client_id uuid, status text, app_secret_enc text)",
+      app: true,
+      relay: false,
+    },
+    {
+      name: "stores_to_poll",
+      answers: "TABLE(org_id uuid, client_id uuid, store_id uuid)",
+      app: false,
+      relay: true,
+    },
+    {
+      name: "webhooks_to_purge",
+      answers: "TABLE(org_id uuid, client_id uuid, webhook_id uuid)",
+      app: false,
+      relay: true,
+    },
+  ])(
+    "$name is SECURITY DEFINER, STABLE, pinned search_path, for one login only (spec 0026)",
+    async ({ name, answers, app, relay }) => {
+      await asOwner(async (c) => {
+        const { rows } = await c.query(
+          `select pg_get_userbyid(p.proowner) = current_user as mine, p.prosecdef as secdef,
+                  p.provolatile as volatile, p.proconfig as config,
+                  pg_get_function_result(p.oid) as answers,
+                  has_function_privilege($1, p.oid, 'EXECUTE') as app,
+                  has_function_privilege($2, p.oid, 'EXECUTE') as relay,
+                  has_function_privilege($3, p.oid, 'EXECUTE') as auth,
+                  exists (select 1 from aclexplode(p.proacl) a where a.grantee = 0) as pub
+             from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+            where n.nspname = 'app' and p.proname = $4`,
+          [APP_ROLE, RELAY_ROLE, AUTH_ROLE, name],
+        );
+        expect(rows).toEqual([
+          {
+            mine: true,
+            secdef: true,
+            volatile: "s",
+            config: ["search_path=pg_catalog, pg_temp"],
+            answers,
+            app,
+            relay,
+            auth: false,
+            pub: false,
+          },
+        ]);
+      });
+    },
+  );
 
   it("imports_to_purge is SECURITY DEFINER, pinned search_path, pns_relay only, and answers ids (spec 0025)", async () => {
     await asOwner(async (c) => {

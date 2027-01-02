@@ -5,7 +5,13 @@ export {
   releaseOrder,
   replacedHoldReason,
 } from "./cancellation";
-export { csvSourceId, manualSourceId, nextOrderNumber, type OrderRow } from "./create";
+export {
+  channelAddressHash,
+  csvSourceId,
+  manualSourceId,
+  nextOrderNumber,
+  type OrderRow,
+} from "./create";
 export { applyOrderCommand } from "./command";
 export { changeOrderLines, matchOrderLine, replaceOrderAddress } from "./edits";
 export * from "./errors";

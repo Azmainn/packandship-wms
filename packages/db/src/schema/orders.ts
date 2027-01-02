@@ -86,6 +86,8 @@ export const orders = pgTable(
     channelHold: boolean("channel_hold").notNull().default(false),
     /** A keyed hash of the address the store sent; spec 0026 compares it. */
     channelAddressHash: text("channel_address_hash"),
+    /** The store's own time of change when we last took it over (spec 0026); NULL is older. */
+    channelUpdatedAt: timestamp("channel_updated_at", { withTimezone: true }),
     placedAt: timestamp("placed_at", { withTimezone: true }).notNull(),
     servicePromise: text("service_promise"),
     tags: text("tags")

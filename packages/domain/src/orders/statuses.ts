@@ -131,6 +131,8 @@ export const RECHECK_CAUSES = [
   "sku_mapping",
   "payment",
   "client_change",
+  // The store held the order back, or let it go (spec 0026 AC-5, AC-6).
+  "store_change",
 ] as const;
 export type RecheckCause = (typeof RECHECK_CAUSES)[number];
 

@@ -548,9 +548,12 @@ describe.skipIf(!baseUrl && !process.env.CI)("migrations on a database that hold
     const read = async () =>
       (await pg.query<Record<string, unknown>>("select o.* from orders o")).rows;
     const before = await read();
+    // This migration alone: 0020 adds a column to `orders`, so that one does wait for a reader.
+    const upToIt = foldersUpTo(indexOf("_csv_import"));
+    cleanup.push(() => rmSync(upToIt, { recursive: true, force: true }));
     await pg.query("begin");
     await read();
-    await migrateTo(url, MIGRATIONS_FOLDER);
+    await migrateTo(url, upToIt);
     await pg.query("commit");
     expect(before).toHaveLength(1);
     expect(await read()).toEqual(before);
@@ -593,6 +596,49 @@ describe.skipIf(!baseUrl && !process.env.CI)("migrations on a database that hold
     await pg.query("commit");
     await migrateTo(url, MIGRATIONS_FOLDER);
     expect((await pg.query("select count(*)::int as n from import_jobs")).rows).toEqual([{ n: 0 }]);
+  });
+
+  // Spec 0026: a table, four empty columns and one more cause.
+  it("the webhook migration changes no order, event or connection", async () => {
+    const { url, pg } = await stoppedAt(indexOf("_shopify_webhooks") - 1, ["ACME"]);
+    await pg.query(
+      `insert into stores (org_id, client_id, channel, name, shop_domain)
+       select org_id, id, 'shopify', 'Shop', 'old-rows.myshopify.com' from clients`,
+    );
+    await pg.query(
+      `insert into store_connections (store_id, org_id, client_id, app_client_id, app_secret_enc)
+       select id, org_id, client_id, 'key', 'ciphertext' from stores`,
+    );
+    await pg.query(
+      `insert into orders (org_id, client_id, store_id, warehouse_id, source, source_id, number,
+                           placed_at)
+       select c.org_id, c.id, st.id, c.warehouse_id, 'shopify', '1', '#1', now()
+         from clients c join stores st on st.client_id = c.id`,
+    );
+    const addEvent = (cause: string) =>
+      pg.query(
+        `insert into order_events (org_id, client_id, order_id, order_version, command, cause,
+                                   from_status, to_status, request_key)
+         select org_id, client_id, id, 2, 'recheck', $1, 'NEW', 'NEW', $1 from orders`,
+        [cause],
+      );
+    await addEvent("payment");
+    const read = async (table: string) =>
+      (await pg.query<Record<string, unknown>>(`select * from ${table}`)).rows;
+    const before = [await read("orders"), await read("order_events")] as const;
+    const [connection] = await read("store_connections");
+    expect(before.map((rows) => rows.length)).toEqual([1, 1]);
+
+    // A cause this migration adds is refused before it.
+    await expect(addEvent("store_change")).rejects.toMatchObject({ code: "23514" });
+    await migrateTo(url, MIGRATIONS_FOLDER);
+    expect(await read("orders")).toEqual([{ ...before[0][0], channel_updated_at: null }]);
+    expect(await read("order_events")).toEqual(before[1]);
+    expect(await read("store_connections")).toEqual([
+      { ...connection, synced_through: null, last_poll_at: null, webhooks_checked_at: null },
+    ]);
+    await pg.query("delete from order_events");
+    await addEvent("store_change");
   });
 
   // Spec 0015 AC-12: rows made before the client and store rules.

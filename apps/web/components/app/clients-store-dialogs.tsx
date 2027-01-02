@@ -39,6 +39,7 @@ import type { ChannelAction } from "@/lib/store-connection";
 import { useMounted } from "@/lib/use-mounted";
 import { useOpenForm } from "@/lib/use-open-form";
 import { ConfirmDialog } from "./confirm-dialog";
+import { StoreBackfillDialog } from "./store-backfill";
 import { ConnectStoreDialog, DisconnectStoreDialog } from "./store-connect";
 import { StoreProductsDialog } from "./store-products";
 
@@ -395,6 +396,8 @@ export function StoreDialogs({
       return <DisconnectStoreDialog {...about} />;
     case "products":
       return <StoreProductsDialog {...about} />;
+    case "orders":
+      return <StoreBackfillDialog {...about} />;
     default:
       return <AskStore {...about} command={kind} />;
   }

@@ -31,6 +31,7 @@ const CAUSE_LABELS: Record<RecheckCause, string> = {
   sku_mapping: "product matching",
   payment: "payment update",
   client_change: "client status changed",
+  store_change: "hold in the store changed",
 };
 
 /** "Address changed.", "Items changed." or both (spec 0028 AC-5); null when no part is named. */

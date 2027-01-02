@@ -5,6 +5,7 @@ import { asc, eq, sql } from "drizzle-orm";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
+  channelAddressHash,
   applyOrderCommand,
   createDataProtection,
   csvSourceId,
@@ -446,6 +447,56 @@ describe.skipIf(!baseUrl && !process.env.CI)("order lifecycle", () => {
           .orderBy(asc(s.orderLines.lineNo)),
       );
       expect(rows).toEqual([{ variant: "4501" }, { variant: null }]);
+    });
+
+    it("spec 0022 AC-16: a hold in the store keeps the order in New, and stops nothing else", async () => {
+      const t = await makeTenant();
+      const { order } = await run(t, channel(t, { channelHold: true }));
+      expect(order).toMatchObject({
+        status: "NEW",
+        channelHold: true,
+        readinessBlockers: ["channel_hold"],
+      });
+      const { event, order: after } = await app.withScope(t.scope, (tx) =>
+        writeOrderFact(
+          tx,
+          order.id,
+          async () => {
+            await tx.update(s.orders).set({ channelHold: false }).where(eq(s.orders.id, order.id));
+          },
+          { cause: "edited" },
+        ),
+      );
+      expect([event?.toStatus, after.readinessBlockers]).toEqual(["READY_TO_SHIP", []]);
+    });
+
+    it("spec 0022: the address a channel sent is kept as a keyed hash, a direct one's is not", async () => {
+      const t = await makeTenant();
+      const hashOf = async (input: ImportOrderInput) =>
+        (await run(t, input)).order.channelAddressHash;
+      expect(await hashOf(manual(t))).toBeNull();
+      expect(await hashOf(manual(t, { source: "csv", sourceId: "csv:hash" }))).toBeNull();
+      const hash = await hashOf(channel(t));
+      // The next sync hashes what the store sends, as it sends it.
+      expect(hash).toBe(channelAddressHash(dp, t.orgId, shipTo));
+      expect(hash).toMatch(/^v1:[\w-]{43}$/);
+      const same = { ...shipTo, region: " TX", postalCode: "78701-0001", country: "USA" };
+      expect(await hashOf(channel(t, { shipTo: same }))).toBe(hash);
+      // The customer's email is no part of the address.
+      expect(await hashOf(channel(t, { shipTo: { ...shipTo, email: "a@b.test" } }))).toBe(hash);
+      expect(await hashOf(channel(t, { shipTo: { ...shipTo, email: "" } }))).toBe(hash);
+      for (const other of [
+        { ...shipTo, address1: "2 Main St" },
+        { ...shipTo, address2: "Apt 1" },
+        { ...shipTo, company: shipTo.name, name: "" },
+        { ...shipTo, phone: "5125550100" },
+        { ...shipTo, country: "CA" },
+        {},
+      ]) {
+        expect(await hashOf(channel(t, { shipTo: other }))).not.toBe(hash);
+      }
+      // Another org with the same address, or another key, gives another hash.
+      expect(channelAddressHash(dp, randomUUID(), shipTo)).not.toBe(hash);
     });
 
     it.each(["onboarding", "paused"] as const)(

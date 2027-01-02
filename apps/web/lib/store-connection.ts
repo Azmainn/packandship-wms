@@ -15,8 +15,8 @@ import { issuePaths } from "./clients";
  * client drawer (spec 0022 AC-8 to AC-13).
  */
 
-/** What the drawer offers for one store: connecting for admins, matching for whoever may. */
-export type ChannelAction = "connect" | "products" | "disconnect";
+/** What the drawer offers for one store: connecting and old orders for admins, matching for whoever may. */
+export type ChannelAction = "connect" | "products" | "orders" | "disconnect";
 export function channelActions(
   store: Pick<Store, "channel" | "status">,
   may: { connect: boolean; match: boolean },
@@ -25,7 +25,7 @@ export function channelActions(
   if (store.status === "disconnected") return may.connect ? ["connect"] : [];
   return [
     ...(may.match ? ["products" as const] : []),
-    ...(may.connect ? ["disconnect" as const] : []),
+    ...(may.connect ? (["orders", "disconnect"] as const) : []),
   ];
 }
 
@@ -73,7 +73,7 @@ export function isShopPage(address: string, shopDomain: string | null): boolean 
 
 const ACCESS_LABELS: Record<string, string> = { read_orders: "Orders", read_products: "Products" };
 
-const BLOCKED =
+export const BLOCKED =
   "Shopify blocked our server. Check the list of allowed IP addresses of the app in Shopify.";
 
 /** Why the return from Shopify was refused (AC-9), for the reason in the page's address. */
@@ -117,7 +117,7 @@ export function connectionProblem(
 export type MappingState = "unmatched" | "all";
 export type MappingsPage = z.infer<typeof storeMappingsSchema>;
 
-const channelPath = (clientId: string, storeId: string) =>
+export const channelPath = (clientId: string, storeId: string) =>
   `/api/v1/clients/${clientId}/stores/${storeId}`;
 export const connectionUrl = (clientId: string, storeId: string) =>
   `${channelPath(clientId, storeId)}/connection`;

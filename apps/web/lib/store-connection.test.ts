@@ -29,8 +29,8 @@ describe("channelActions", () => {
   const supervisor = { connect: false, match: true };
   it.each([
     ["shopify", "disconnected", ["connect"], []],
-    ["shopify", "active", ["products", "disconnect"], ["products"]],
-    ["shopify", "paused", ["products", "disconnect"], ["products"]],
+    ["shopify", "active", ["products", "orders", "disconnect"], ["products"]],
+    ["shopify", "paused", ["products", "orders", "disconnect"], ["products"]],
     ["shopify", "archived", [], []],
     ["manual", "active", [], []],
   ] as const)("%s, %s", (channel, status, admins, supervisors) => {

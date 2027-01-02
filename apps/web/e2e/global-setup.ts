@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { Client } from "pg";
 import { runSeed } from "@pns/db";
 import { createTestDatabase, testKey } from "@pns/db/testing";
+import { jobs } from "@pns/shared";
 import { setupQueues } from "@pns/worker";
 import { SESSIONS_DIR } from "./session";
 import {
@@ -54,6 +55,9 @@ export default async function globalSetup(): Promise<void> {
     const db = new Client({ connectionString: tdb.url });
     await db.connect();
     try {
+      // The 15 minute look at the stores (spec 0026) would start runs of its own in the middle of
+      // a test. The worker's tests cover it.
+      await db.query("delete from pgboss.schedule where name = $1", [jobs.channelsPollStores.name]);
       await db.query(
         `insert into clients (org_id, warehouse_id, code, name)
          select $1, id, v.code, v.name from warehouses,

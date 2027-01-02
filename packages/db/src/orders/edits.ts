@@ -70,7 +70,7 @@ const ADDRESS_FIELDS = {
 } as const satisfies Record<keyof NormalizedShipTo, string>;
 
 /** The names of the fields that differ from what is stored. All of them when that can't be read. */
-function changedAddressFields(dp: DataProtection, order: OrderRow, next: NormalizedShipTo) {
+export function changedAddressFields(dp: DataProtection, order: OrderRow, next: NormalizedShipTo) {
   const fields = Object.keys(ADDRESS_FIELDS) as (keyof NormalizedShipTo)[];
   const names = (changed: typeof fields) => changed.map((field) => ADDRESS_FIELDS[field]);
   try {
@@ -329,13 +329,11 @@ function parseLines<T>(schema: z.ZodType<T>, lines: unknown): T {
  * `lines` is a person's list, for an order entered by hand or from a file: with the version they
  * saw and their key. A repeated key writes nothing. The caller checks `orders.edit`.
  *
- * `sourceLines` is what a sales channel's order holds now, from its sync: the only way such an
+ * `sourceLines` is what a sales channel's order holds now, from its sync (spec 0026 PR 1): the only way such an
  * order's lines change. It needs no version, may name lines without a product, and knows its
  * lines by `sourceLineId`; of a line it knows only the quantity is taken, because products are
  * the business of the store's mapping. The caller finds the product of a new line and writes
  * its own note. The list that is there already writes nothing.
- *
- * @public `sourceLines` is for spec 0026 PR 2.
  */
 export async function changeOrderLines(
   tx: Tx,
