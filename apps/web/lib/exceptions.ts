@@ -91,7 +91,7 @@ export const storeReference = ({
 }: Pick<ExceptionItem, "kind" | "sourceRef" | "order">): string | null =>
   order === null && (kind === "order_unreadable" || kind === "webhook_dead") ? sourceRef : null;
 
-export const timesText = (times: number): string => (times === 1 ? "Once" : `${times} times`);
+export const timesText = (times: number): string => (times === 1 ? "once" : `${times} times`);
 
 /** To the order's drawer, over the list that holds every order. */
 export const exceptionOrderHref = (orderId: string): string =>

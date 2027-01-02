@@ -28,7 +28,7 @@ export default async function OrdersPage() {
       }
       action={
         canCreate || canSync ? (
-          <div className="flex max-w-56 flex-wrap items-center justify-end gap-2 lg:max-w-none">
+          <div className="flex max-w-56 flex-wrap items-center justify-end gap-2 md:max-w-96 lg:max-w-none">
             {canSync ? <SyncOrders /> : null}
             {canCreate ? (
               <>

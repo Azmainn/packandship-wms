@@ -72,7 +72,7 @@ it("the store's reference shows only where we have no order to open", () => {
 });
 
 it("counts, and an empty page", () => {
-  expect([1, 2].map(timesText)).toEqual(["Once", "2 times"]);
+  expect([1, 2].map(timesText)).toEqual(["once", "2 times"]);
   expect(emptyText(false)).toBe("Nothing needs attention right now.");
   expect(emptyText(true)).toBe("Nothing more on this page.");
 });

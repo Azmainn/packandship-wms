@@ -317,7 +317,7 @@ test("AC-15: each open problem is in plain words, with where, when and how often
     /^Last good sync\s*\w+ \d+, 202\d, /,
   ]);
   await expect(rowOf(page, "An order could not be read")).toContainText("990001");
-  await expect(rowOf(page, "Store disconnected")).toContainText("Once");
+  await expect(rowOf(page, "Store disconnected")).toContainText("once");
   // These two end by themselves once the store works again.
   for (const title of ["Orders could not be synced", "Store disconnected"]) {
     await expect(doneButton(page, title)).toHaveCount(0);

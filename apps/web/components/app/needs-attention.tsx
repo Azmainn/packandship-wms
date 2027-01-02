@@ -35,7 +35,7 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
 }
 
 /** One thing that went wrong: what, where, since when, and the way to be done with it. */
-export function AttentionRow({
+function AttentionRow({
   item,
   onDone,
 }: {
