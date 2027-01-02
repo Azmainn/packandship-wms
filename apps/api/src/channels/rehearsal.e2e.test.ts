@@ -832,7 +832,7 @@ describe.skipIf(!baseUrl && !process.env.CI)("rehearsal of the check on the real
         const res = await api(h, cookie).get("/api/v1/exceptions");
         const { items } = exceptionsSchema.parse(res.body);
         expect(items.filter((one) => one.store.id === t.storeId)).toMatchObject([
-          { kind: "store_disconnected", errorCode: "APP_UNINSTALLED", resolvable: false },
+          { kind: "store_disconnected", errorCode: "APP_UNINSTALLED", resolvable: true },
         ]);
       },
       STEP_TIMEOUT,

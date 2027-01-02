@@ -1,8 +1,8 @@
-import { type ExceptionKind, RESOLVABLE_EXCEPTION_KINDS } from "@pns/shared";
+import { type ExceptionKind, isResolvableException } from "@pns/shared";
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { recordAudit } from "../audit";
 import type { Tx } from "../database";
-import { exceptions } from "../schema";
+import { exceptions, stores } from "../schema";
 import type { StoreRef } from "./connection";
 import { ChannelRefusedError } from "./errors";
 
@@ -83,7 +83,8 @@ export async function resolveUnreadable(
 type ExceptionRow = typeof exceptions.$inferSelect;
 
 /**
- * A person is done with it (spec 0026 AC-15), in the caller's transaction and scope. One that was
+ * A person is done with it (spec 0026 AC-15; any kind once the store is archived or disconnected),
+ * in the caller's transaction and scope. One that was
  * done already stays as it is. Undefined when this scope has no such row.
  */
 export async function resolveException(
@@ -93,7 +94,11 @@ export async function resolveException(
 ): Promise<ExceptionRow | undefined> {
   const [row] = await tx.select().from(exceptions).where(eq(exceptions.id, id)).for("update");
   if (!row || row.resolvedAt !== null) return row;
-  if (!(RESOLVABLE_EXCEPTION_KINDS as readonly ExceptionKind[]).includes(row.kind)) {
+  const [store] = await tx
+    .select({ status: stores.status })
+    .from(stores)
+    .where(eq(stores.id, row.storeId));
+  if (!isResolvableException(row.kind, store?.status ?? "")) {
     throw new ChannelRefusedError("RESOLVES_ITSELF");
   }
   const [resolved] = await tx

@@ -2,11 +2,10 @@ import { Inject, Injectable, Logger } from "@nestjs/common";
 import { type Database, resolveException, schema as s, type Tx } from "@pns/db";
 import {
   type ExceptionItem,
-  type ExceptionKind,
   type ExceptionList,
   exceptionSchema,
   exceptionsSchema,
-  RESOLVABLE_EXCEPTION_KINDS,
+  isResolvableException,
 } from "@pns/shared";
 import { and, desc, eq, isNull } from "drizzle-orm";
 import type { z } from "zod";
@@ -65,7 +64,12 @@ const selectExceptions = (tx: Tx) =>
       at: exactTime(s.exceptions.lastSeenAt),
       row: s.exceptions,
       client: { id: s.clients.id, name: s.clients.name },
-      store: { id: s.stores.id, name: s.stores.name, lastSyncedAt: s.stores.lastSyncedAt },
+      store: {
+        id: s.stores.id,
+        name: s.stores.name,
+        lastSyncedAt: s.stores.lastSyncedAt,
+        status: s.stores.status,
+      },
       order: { id: s.orders.id, number: s.orders.number },
     })
     .from(s.exceptions)
@@ -86,11 +90,15 @@ const toItem = ({
     errorCode: row.details.errorCode ?? null,
     sourceRef: row.sourceRef,
     client,
-    store: { ...store, lastSyncedAt: store.lastSyncedAt?.toISOString() ?? null },
+    store: {
+      id: store.id,
+      name: store.name,
+      lastSyncedAt: store.lastSyncedAt?.toISOString() ?? null,
+    },
     order,
     firstSeenAt: row.firstSeenAt.toISOString(),
     lastSeenAt: row.lastSeenAt.toISOString(),
     timesSeen: row.timesSeen,
-    resolvable: (RESOLVABLE_EXCEPTION_KINDS as readonly ExceptionKind[]).includes(row.kind),
+    resolvable: isResolvableException(row.kind, store.status),
     resolvedAt: row.resolvedAt?.toISOString() ?? null,
   });

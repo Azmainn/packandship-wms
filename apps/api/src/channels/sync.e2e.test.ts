@@ -415,5 +415,21 @@ describe.skipIf(!baseUrl && !process.env.CI)("syncing stores by hand (spec 0026)
         expect(await idsOf()).toContain(id);
       }
     });
+
+    it("once the store is archived or disconnected, every kind can be marked as done (M6)", async () => {
+      for (const status of ["archived", "disconnected"]) {
+        const t = await makeStore();
+        const id = await report(t, { kind: "store_sync_failed" });
+        await rows(
+          "update stores set status = $1, archived_at = case when $1 = 'archived' then now() end where id = $2",
+          [status, t.storeId],
+        );
+        const item = (await list()).items.find((i) => i.id === id);
+        expect(item, status).toMatchObject({ resolvable: true });
+        const done = await resolve(id);
+        expect(done.status, JSON.stringify(done.body)).toBe(200);
+        expect(await idsOf()).not.toContain(id);
+      }
+    });
   });
 });

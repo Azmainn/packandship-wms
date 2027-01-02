@@ -791,7 +791,11 @@ describe.skipIf(!baseUrl && !process.env.CI)("taking over what a store changed (
     it("only for an active store with a token", async () => {
       const t = await makeTenant();
       for (const status of ["paused", "disconnected"]) {
-        await own(sql`update stores set status = ${status} where id = ${t.ref.storeId}`);
+        await own(
+          sql`update stores set status = ${status},
+                 archived_at = case when ${status} = 'archived' then now() end
+               where id = ${t.ref.storeId}`,
+        );
         await expect(start(t), status).rejects.toMatchObject({ code: "STORE_NOT_CONNECTED" });
       }
       expect(await runOf(t)).toBeUndefined();
@@ -908,6 +912,27 @@ describe.skipIf(!baseUrl && !process.env.CI)("taking over what a store changed (
       const other = await makeTenant();
       const id = await add("webhook_dead");
       expect(await as(other, (tx) => resolveException(tx, id, other.userId))).toBeUndefined();
+    });
+
+    it("any kind once the store is archived or disconnected (M6)", async () => {
+      for (const status of ["archived", "disconnected"]) {
+        const t = await makeTenant();
+        await own(
+          sql`update stores set status = ${status},
+                 archived_at = case when ${status} = 'archived' then now() end
+               where id = ${t.ref.storeId}`,
+        );
+        for (const kind of ["store_sync_failed", "store_disconnected"]) {
+          const id = (
+            await own<{ id: string }>(
+              sql`insert into exceptions (org_id, client_id, store_id, kind, source_ref)
+                values (${t.ref.orgId}, ${t.ref.clientId}, ${t.ref.storeId}, ${kind}, 'x') returning id`,
+            )
+          )[0]!.id;
+          const done = await as(t, (tx) => resolveException(tx, id, t.userId));
+          expect(done, `${status} ${kind}`).toMatchObject({ kind, resolvedBy: t.userId });
+        }
+      }
     });
   });
 });

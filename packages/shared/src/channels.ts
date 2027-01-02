@@ -29,6 +29,15 @@ export const RESOLVABLE_EXCEPTION_KINDS = [
   "webhook_dead",
   "items_changed_in_store",
 ] as const satisfies readonly ExceptionKind[];
+/**
+ * Whether a person may mark it as done (AC-15). The other kinds end by themselves once the store
+ * works again, but a store that is archived or disconnected never works again, so then any kind
+ * may be marked as done (review of PR 1, M6).
+ */
+export const isResolvableException = (kind: ExceptionKind, storeStatus: string): boolean =>
+  (RESOLVABLE_EXCEPTION_KINDS as readonly ExceptionKind[]).includes(kind) ||
+  storeStatus === "archived" ||
+  storeStatus === "disconnected";
 
 // The connection and the product matching of a store (spec 0022). The web imports this one file
 // (`@pns/shared/channels`).
