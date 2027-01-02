@@ -1,7 +1,8 @@
 "use client";
 
 import { DotsThreeIcon } from "@phosphor-icons/react";
-import { useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
@@ -18,9 +19,11 @@ import {
   storeActionsLabel,
   storesInOrder,
 } from "@/lib/client-stores";
-import { type ClientDetail, saveFailure } from "@/lib/clients";
+import { type ClientDetail, clientKeys, saveFailure } from "@/lib/clients";
 import { STORE_CHANNEL_LABELS } from "@/lib/status";
+import { useSyncRuns } from "@/lib/store-backfill-query";
 import { type ChannelAction, channelActions } from "@/lib/store-connection";
+import { syncState } from "@/lib/store-sync";
 import { STORE_LABELS, type StoreDialog, useStoreCommand } from "./clients-store-dialogs";
 import { LocalDate } from "./local-date";
 import { StoreStatusPill } from "./status-pill";
@@ -84,6 +87,31 @@ function StoreMenu({
         ))}
       </DropdownMenuContent>
     </DropdownMenu>
+  );
+}
+
+/**
+ * Under the last sync of a connected store: that one runs now, or that the newest one failed and
+ * why (spec 0026 AC-15). For admins, who may read the store's runs.
+ */
+function StoreSyncState({ clientId, store }: { clientId: string; store: Store }) {
+  const queryClient = useQueryClient();
+  const { data } = useSyncRuns(clientId, store.id);
+  const state = data ? syncState(data.items) : null;
+  const running = state === "running";
+  const wasRunning = useRef(false);
+  useEffect(() => {
+    // The time of the last sync is the client's, so it is read again when the sync is over.
+    if (wasRunning.current && !running) {
+      void queryClient.invalidateQueries({ queryKey: clientKeys.detail(clientId) });
+    }
+    wasRunning.current = running;
+  }, [clientId, queryClient, running]);
+  if (state === null) return null;
+  return state === "running" ? (
+    <span className="text-xs text-muted-foreground">Syncing now…</span>
+  ) : (
+    <span className="text-xs wrap-anywhere text-destructive-text">{state.failed}</span>
   );
 }
 
@@ -182,6 +210,9 @@ export function ClientStores({
                     {s.lastSyncedAt ? <LocalDate iso={s.lastSyncedAt} withTime /> : "Never"}
                   </span>
                 )}
+                {channel?.connect && s.channel !== "manual" && s.status === "active" ? (
+                  <StoreSyncState clientId={client.id} store={s} />
+                ) : null}
               </span>
               <span className="flex shrink-0 items-center gap-1">
                 <StoreStatusPill store={s} />
