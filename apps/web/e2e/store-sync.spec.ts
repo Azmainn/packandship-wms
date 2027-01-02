@@ -11,12 +11,12 @@ import { ADMIN, CLIENT_ADMIN, OPERATOR } from "./users";
 // database. The answers that start nothing are the API's own. Made up clients, shops and people.
 test.describe.configure({ mode: "serial" });
 
-const NAME = "Juniper Goods";
-const STORE = "Juniper shop";
-const SUPERVISOR = "juniper.supervisor@example.com";
-const FINANCE = "juniper.finance@example.com";
-const CLIENT_VIEWER = "juniper.viewer@example.com";
-const PASSWORD = "juniper sync long passphrase 6";
+const NAME = "Yarrow Goods";
+const STORE = "Yarrow shop";
+const SUPERVISOR = "yarrow.supervisor@example.com";
+const FINANCE = "yarrow.finance@example.com";
+const CLIENT_VIEWER = "yarrow.viewer@example.com";
+const PASSWORD = "yarrow sync long passphrase 6";
 const STATUS = "**/api/v1/stores/sync*";
 const LIST = "**/api/v1/exceptions*";
 const made = { client: "", store: "", bare: "", order: "", number: "" };
@@ -127,7 +127,7 @@ test("setup: a connected store, an order, and people of the other roles", async 
   browser,
 }) => {
   await signInAs(page, ADMIN);
-  made.client = String((await call(page, "/api/v1/clients", { name: NAME, code: "JUNIPER" })).id);
+  made.client = String((await call(page, "/api/v1/clients", { name: NAME, code: "YARROW" })).id);
   made.bare = String(
     (await call(page, "/api/v1/clients", { name: "Larch Goods", code: "LARCHNO" })).id,
   );
@@ -135,14 +135,14 @@ test("setup: a connected store, an order, and people of the other roles", async 
   const client = await call(page, `/api/v1/clients/${made.client}/stores`, {
     channel: "shopify",
     name: STORE,
-    shopDomain: "made-up-juniper.myshopify.com",
+    shopDomain: "made-up-yarrow.myshopify.com",
   });
   made.store = (client.stores as { id: string; name: string }[]).find((s) => s.name === STORE)!.id;
   const order = (
     await call(page, "/api/v1/orders", {
       clientId: made.client,
       shipTo: {},
-      lines: [{ description: "Juniper mug", quantity: 1 }],
+      lines: [{ description: "Yarrow mug", quantity: 1 }],
       allowIncomplete: true,
     })
   ).order as { id: string; number: string };
@@ -158,7 +158,7 @@ test("setup: a connected store, an order, and people of the other roles", async 
     { email: CLIENT_VIEWER, role: "client_viewer", clientIds: [made.client] },
   ];
   for (const person of people) {
-    await call(page, "/api/v1/invites", { name: "Juniper Person", ...person });
+    await call(page, "/api/v1/invites", { name: "Yarrow Person", ...person });
     const context = await browser.newContext();
     await acceptInvite(await context.newPage(), person.email, PASSWORD, {
       needsTwoFactor: person.role === "finance",
